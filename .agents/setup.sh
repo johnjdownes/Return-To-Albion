@@ -77,7 +77,7 @@ if command -v apt-get >/dev/null 2>&1; then
 fi
 
 # Initialize all git submodules recursively (parallelized for faster cold checkouts).
-git submodule update --init --recursive --jobs 8
+git submodule update --init --recursive --depth 1 --jobs 
 
 # Map host architecture to the CMake preset and Godot fetch architecture names.
 case "$(uname -m)" in
