@@ -167,6 +167,12 @@ unset(_REFII_DEFAULT_PACKAGE_OUTPUT_DIR)
 set(REFII_PACKAGE_STAMP_DIR "${CMAKE_BINARY_DIR}/package/stamps")
 
 include(CMakeDependentOption)
+# Declared before src/extractor, Fable2/src/lua and src/shader, which read it: an option
+# declared after them is undefined on a fresh configure and silently skips their tools.
+option(REFII_BUILD_TOOLS
+    "Build optional lightweight test tool executables (bnk extractor, decompiler, shader utilities)"
+    ON
+)
 set(REFII_SDL3_WINDOW_SUPPORTED OFF)
 if((UNIX AND NOT APPLE) OR WIN32)
     set(REFII_SDL3_WINDOW_SUPPORTED ON)
@@ -462,10 +468,6 @@ option(REFII_BUILD_UPSCALER "Build the Real-ESRGAN texture upscaler (ncnn + Vulk
 # The C ABI Godot P/Invokes to host the guest in its own process, rather than spawning
 # `refii` as a child. Cheap to build and it links only the runtime.
 option(REFII_BUILD_HOST_BRIDGE "Build the Godot host bridge over the guest runtime" ON)
-option(REFII_BUILD_TOOLS
-    "Build optional lightweight test tool executables (bnk extractor, decompiler, shader utilities)"
-    ON
-)
 
 
 # The shader pipeline's input/output/workspace/translator cache knobs used to
