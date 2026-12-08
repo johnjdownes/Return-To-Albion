@@ -619,6 +619,12 @@ Update g_update;
 /// accepted (its Lua gates — GetCanRotateCamera, a target lock — are seen only on a hand-over).
 uint32_t g_refused = 0u;
 
+/// The camera a target lock refused: that refusal is the lock's, not the camera's gates, and ends
+/// with the lock. Without the split it outlived the lock: the camera stayed drawn with no turn
+/// ahead (kModeNone), so the pad's host camera never saw a free camera to engage on and no turn
+/// was ever handed to clear it.
+uint32_t g_lock_refused = 0u;
+
 /// A ranged aim that moved its cursor, by owner: the game tick it last did. An aim seen this tick or
 /// the one before is running — the two updates' order within a tick is not relied on.
 struct AimSeen {
@@ -933,6 +939,13 @@ void HandToStringAndCage(PPCContext& ctx, CameraScript& script, uint8_t* base, u
     return;
   }
   update.free_camera = !locked;
+  refii_bridge_mouse_look_rotate_speed(static_cast<float>(speed));
+  if (!locked && g_lock_refused != 0u) {
+    if (g_refused == g_lock_refused) {
+      g_refused = 0u;
+    }
+    g_lock_refused = 0u;
+  }
 
   // x in the receiver's units: a posted degree is a degree of turn at sensitivity 0.5.
   const double per_unit = speed / rate;
@@ -950,9 +963,11 @@ void HandToStringAndCage(PPCContext& ctx, CameraScript& script, uint8_t* base, u
     g_wheel_switch = waiting;
     SwitchByWheel(script, base, wrapper, wheel);
     g_refused = wrapper;
+    g_lock_refused = wrapper;
   } else if (locked) {
     FlickTheLock(script, wrapper, yaw);
     g_refused = wrapper;
+    g_lock_refused = wrapper;
   } else if (x != 0.0f) {
     g_flick.ClearSpent();
     double before = 0.0;
@@ -1065,6 +1080,9 @@ extern "C" void RefiiMouseLookBeforeCameraUpdate(PPCContext& ctx, uint8_t* base,
   g_update.kind = KindOf(script);
   if (g_refused != 0u && g_refused != wrapper) {
     g_refused = 0u;
+  }
+  if (g_lock_refused != 0u && g_lock_refused != wrapper) {
+    g_lock_refused = 0u;
   }
 
   switch (g_update.kind) {

@@ -232,6 +232,22 @@ public static class SettingMetadata
     /// <summary>Whether changing <paramref name="key"/> waits until the next launch.</summary>
     public static bool NeedsRestart(string key) => ApplyTimingOf(key) == SettingApplyTiming.NextLaunch;
 
+    /// <summary>
+    /// Whether changing <paramref name="key"/> from <paramref name="before"/> to <paramref name="after"/>
+    /// waits until the next launch: a next-launch setting always, and `low_latency_mode` (otherwise
+    /// live) when the change enters or leaves Ultra, whose main-thread drawing starts at the next launch.
+    /// </summary>
+    public static bool NeedsRestart(string key, string? before, string? after) =>
+        NeedsRestart(key) ||
+        (key == Refii.Core.Engine_LowLatency.Key &&
+            Refii.Core.Engine_LowLatency.ChangesRenderThread(before, after));
+
+    /// <summary>Whether <paramref name="key"/> at <paramref name="value"/> carries the restart note.</summary>
+    public static bool NeedsRestartAt(string key, string value) =>
+        NeedsRestart(key) ||
+        (key == Refii.Core.Engine_LowLatency.Key &&
+            Refii.Core.Engine_LowLatency.Normalize(value) == Refii.Core.Engine_LowLatency.Ultra);
+
     /// <summary>Whether changing <paramref name="key"/> waits until the next launch in <paramref name="definitions"/>.</summary>
     public static bool NeedsRestart(string key, IEnumerable<RuntimeCVarDefinition> definitions) =>
         ApplyTimingOf(key, definitions) == SettingApplyTiming.NextLaunch;
@@ -246,7 +262,8 @@ public static class SettingMetadata
     {
         foreach ((string key, string value) in writes)
         {
-            if (!RuntimeConfig.SameValue(ValueOf(current, key), value) && NeedsRestart(key))
+            string before = ValueOf(current, key);
+            if (!RuntimeConfig.SameValue(before, value) && NeedsRestart(key, before, value))
             {
                 return true;
             }
@@ -960,7 +977,7 @@ public static class SettingMetadata
             [Refii.Core.Engine_LowLatency.Key] = new(
                 SettingsTab.Display, "Frame Rate & Sync", SettingTier.Essential, "Low Latency Mode",
                 "How far the picture may trail the game to smooth out late updates: Standard up to 27 ms, Low 13 ms, "
-                + "Ultra 7 ms plus one frame after a restart. Lower reacts sooner but may stutter.",
+                + "Ultra 7 ms and one frame less after a restart. Lower reacts sooner but may stutter.",
                 Order: 55),
             ["max_fps"] = new(
                 SettingsTab.Display, "Frame Rate & Sync", SettingTier.Essential, "Frame Rate Limit",
@@ -1020,7 +1037,7 @@ public static class SettingMetadata
                 Order: 520),
             ["render_thread"] = new(
                 SettingsTab.Display, "Advanced Display", SettingTier.Advanced, "Multi-Threaded Renderer",
-                "Runs Godot rendering on a dedicated thread. Applies on next launch.",
+                "Runs Godot rendering on a dedicated thread. Low Latency Mode Ultra turns it off whatever this says. Applies on next launch.",
                 Order: 530),
             ["debanding"] = new(
                 SettingsTab.Display, "Advanced Display", SettingTier.Advanced, "Gradient Debanding",

@@ -118,6 +118,10 @@ public sealed class GameWindowScalingTests
 	{
 		AssertThat(GameWindow.IsIntelArc("Intel(R) Arc(TM) A770 Graphics", "Intel")).IsTrue();
 		AssertThat(GameWindow.IsIntelArc("Intel(R) Arc(TM) B580 Graphics", "")).IsTrue();
+		AssertThat(GameWindow.IsIntelArc("Intel(R) Arc(TM) Graphics", "Intel")).IsTrue();
+		AssertThat(GameWindow.IsIntelArc("Intel(R) Iris(R) Xe Graphics", "Intel")).IsTrue();
+		AssertThat(GameWindow.IsIntelArc("Intel(R) Graphics", "Intel")).IsTrue();
+		AssertThat(GameWindow.IsIntelArc("Intel(R) Iris(R) Plus Graphics", "Intel")).IsFalse();
 		AssertThat(GameWindow.IsIntelArc("Intel(R) UHD Graphics 770", "Intel")).IsFalse();
 		AssertThat(GameWindow.IsIntelArc("NVIDIA GeForce RTX 4070", "NVIDIA")).IsFalse();
 		AssertThat(GameWindow.IsIntelArc("AMD Radeon RX 7900 XTX (Search Architecture)", "AMD")).IsFalse();

@@ -42,6 +42,12 @@ public partial class GameWorld : Node3D
 	/// </summary>
 	public static bool MouseLookFreeCamera { get; private set; }
 
+	/// <summary>
+	/// The free camera's RotateSpeed as the guest last stated it (degrees a second at full push), 0
+	/// before any: the rate player one's pad turn is posted at (Engine_PadHostCamera).
+	/// </summary>
+	public static float MouseLookRotateSpeed { get; private set; }
+
 	public static Vector3 MouseLookPivot { get; private set; }
 
 	/// <summary>Everything the guest's camera has turned and pitched for the mouse, degrees. Run totals.</summary>

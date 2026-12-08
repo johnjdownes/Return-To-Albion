@@ -83,6 +83,13 @@ public abstract class Engine_TitleGame
 	public virtual bool WarmsEffectPipelines => false;
 
 	/// <summary>
+	/// The guest's own stick deadzones (left, right, of 32767), which the player's deadzone and camera
+	/// curve are shaped onto (<see cref="Engine_StickShaping"/>); null where they were not read, and
+	/// the sticks then reach the guest as the pad reports them.
+	/// </summary>
+	public virtual (int Left, int Right)? GuestStickDeadzones => null;
+
+	/// <summary>
 	/// The title presents a host question on a page (Engine_UiHostBoxes.AskPage, the host page book).
 	/// Where it cannot, the mod save gate does not refuse a start to ask: a save made with mods that are
 	/// not enabled loads with their values held out, as Continue on the question would.

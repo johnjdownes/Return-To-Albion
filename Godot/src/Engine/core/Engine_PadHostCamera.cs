@@ -12,7 +12,8 @@ namespace Refii.Core;
 /// (<see cref="Engine_MouseLook"/>; Fable2/src/vfs/src/hooks/mouse_look.cpp). Posted through the same
 /// path, the stick turns the drawn camera the frame it is pushed.</para>
 /// <para>THE SAME TURN RATE. SACCamera's ROTATE assigns <c>-x * (RotateSpeed / TickRate)</c> degrees
-/// a tick, RotateSpeed 120 at 15 ticks a second, times the profile sensitivity; a posted degree is
+/// a tick, RotateSpeed 120 as shipped (the guest states the live camera's, HostBridge.MouseLookState.RotateSpeed)
+/// at 15 ticks a second, times the profile sensitivity; a posted degree is
 /// handed to that receiver as <c>x = degrees * TickRate / RotateSpeed</c>. So a push of <c>x</c>
 /// posted at <see cref="DegreesPerSecond"/> × x per second turns as far as the stick did once its
 /// easing settled, and the guest still applies the profile's sensitivity.</para>
@@ -42,7 +43,15 @@ public sealed class Engine_PadHostCamera
 	/// <paramref name="rightX"/> is the stick as the guest would read it (deadzone shaping and
 	/// horizontal invert applied).
 	/// </summary>
-	public int Route(int rightX, bool eligible, double deltaSeconds, out double rightDegrees)
+	public int Route(int rightX, bool eligible, double deltaSeconds, out double rightDegrees) =>
+		Route(rightX, eligible, deltaSeconds, 0.0, out rightDegrees);
+
+	/// <summary>
+	/// As <see cref="Route(int, bool, double, out double)"/>, at the camera's own
+	/// <paramref name="rotateSpeed"/> (SACCamera's RotateSpeed, degrees a second at full push, as the
+	/// guest states it); 0 or less for the shipped <see cref="DegreesPerSecond"/>.
+	/// </summary>
+	public int Route(int rightX, bool eligible, double deltaSeconds, double rotateSpeed, out double rightDegrees)
 	{
 		rightDegrees = 0.0;
 		if (!eligible)
@@ -65,9 +74,13 @@ public sealed class Engine_PadHostCamera
 		double seconds = double.IsFinite(deltaSeconds) && deltaSeconds > 0.0
 			? System.Math.Min(deltaSeconds, MaxFrameSeconds)
 			: 0.0;
-		rightDegrees = push * DegreesPerSecond * seconds;
+		rightDegrees = push * RateFor(rotateSpeed) * seconds;
 		return 0;
 	}
+
+	/// <summary>The turn rate a full push posts: the camera's stated RotateSpeed, or the shipped 120.</summary>
+	public static double RateFor(double rotateSpeed) =>
+		rotateSpeed > 0.0 && double.IsFinite(rotateSpeed) ? rotateSpeed : DegreesPerSecond;
 
 	/// <summary>Lets go: the next eligible frame engages only once the stick is at rest.</summary>
 	public void Release() => Engaged = false;

@@ -136,7 +136,7 @@ public sealed class Engine_UiControllerSticksOptions : Engine_UiHostOptionsPage
 		return (int[])_stored.Clone();
 	}
 
-	/// <summary>A: the rows into the launcher's model and saved by it; play takes them within two seconds.</summary>
+	/// <summary>A: the rows into the launcher's model and saved by it; play rereads them at once.</summary>
 	public override bool Commit(Func<int, int> index)
 	{
 		if (_model is null)
@@ -164,6 +164,8 @@ public sealed class Engine_UiControllerSticksOptions : Engine_UiHostOptionsPage
 
 		_model.Save();
 		Godot.GD.Print($"[controller-sticks] {_model.StatusMessage}: {string.Join(", ", values)}");
+		// Play takes the new sticks at once, not at the next two-second settings read.
+		GameInput.RereadControlSettings();
 		Read();
 		return true;
 	}

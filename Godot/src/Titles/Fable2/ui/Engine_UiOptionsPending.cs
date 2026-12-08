@@ -83,6 +83,9 @@ public static class Engine_UiOptionsPending
 
 	private static int _row;
 
+	/// <summary>How many rows the open page's cursor walks: a host page's count, else the guest page's.</summary>
+	public static int Rows => Engine_UiHostOptionsPage.Current?.Count ?? _rows;
+
 	/// <summary>How many rows the cursor walks: player two's Game page has its subtitle row alone.</summary>
 	private static int _rows;
 

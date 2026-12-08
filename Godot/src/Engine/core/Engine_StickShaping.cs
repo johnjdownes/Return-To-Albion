@@ -38,7 +38,19 @@ public static class Engine_StickShaping
 	/// <paramref name="guestDeadzone"/> the guest's for this stick; <paramref name="curve"/> the
 	/// response exponent (1 linear).
 	/// </summary>
-	public static (int X, int Y) Shape(int x, int y, double innerDeadzone, int guestDeadzone, double curve)
+	public static (int X, int Y) Shape(int x, int y, double innerDeadzone, int guestDeadzone, double curve) =>
+		Shape(x, y, innerDeadzone, guestDeadzone, curve, perAxis: false);
+
+	/// <summary>
+	/// As <see cref="Shape(int, int, double, int, double)"/>; with <paramref name="perAxis"/>, for a
+	/// stick the guest dead-zones one axis at a time (the right stick, as
+	/// <see cref="PastGuestDeadzone"/> reads it). The radial travel is shaped as before, then each
+	/// axis's share of it is placed past the guest's deadzone on its own, so
+	/// <see cref="PastGuestDeadzone"/> of each axis gives back exactly the shaped travel. Without it a
+	/// diagonal push past the player's deadzone could land inside the guest's on both axes (each
+	/// about 0.7 of the push), and the camera would not move on diagonals.
+	/// </summary>
+	public static (int X, int Y) Shape(int x, int y, double innerDeadzone, int guestDeadzone, double curve, bool perAxis)
 	{
 		double guest = guestDeadzone / Full;
 		double inner = innerDeadzone > 0.0 && double.IsFinite(innerDeadzone)
@@ -57,9 +69,28 @@ public static class Engine_StickShaping
 		}
 
 		double travel = (magnitude - inner) / (1.0 - inner);
-		double shaped = guest + ((1.0 - guest) * System.Math.Pow(travel, exponent));
+		double curved = System.Math.Pow(travel, exponent);
+		if (perAxis)
+		{
+			double length = magnitude * Full;
+			return (PastDeadzone(curved * x / length, guest), PastDeadzone(curved * y / length, guest));
+		}
+		double shaped = guest + ((1.0 - guest) * curved);
 		double scale = shaped / magnitude;
 		return (Axis(x * scale), Axis(y * scale));
+	}
+
+	/// <summary>One axis's signed travel (−1..1) as the value the guest dead-zones back to it.</summary>
+	private static int PastDeadzone(double travel, double guest)
+	{
+		if (travel == 0.0 || !double.IsFinite(travel))
+		{
+			return 0;
+		}
+		double encoded = guest + ((1.0 - guest) * System.Math.Min(System.Math.Abs(travel), 1.0));
+		// One past the deadzone at the least, so a sliver of travel is not rounded onto its edge.
+		double value = System.Math.Max(encoded * Full, (guest * Full) + 1.0);
+		return Axis(System.Math.Sign(travel) * value);
 	}
 
 	/// <summary>

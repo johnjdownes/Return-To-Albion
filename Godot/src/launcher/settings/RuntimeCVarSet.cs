@@ -146,17 +146,23 @@ public static partial class RuntimeCVarsGodot
                 + "way the mouse turns it: the turn shows the frame you push the stick, with no easing. "
                 + "On while the controller is the device in use and the free camera is up; a target "
                 + "lock, aiming, first person and menus keep the console's stick. Off keeps the "
-                + "console's camera, which reads the stick 15 times a second and eases into turns."),
+                + "console's camera, which reads the stick 15 times a second and eases into turns.",
+                // Engine_PadHostCamera posts SACCamera's turn: Fable 2's camera, read only there.
+                OwnerTitle: Refii.Core.Engine_Title.Fable2.Folder),
             new(Refii.Game.GameInput.LeftDeadzoneKey, ControlsCategory, RuntimeCVarType.Int, "0",
                 "The left stick's dead zone, in percent of its travel. 0 keeps the game's own (24%). "
                 + "Lower makes small pushes count on a pad that rests near the centre; full travel "
-                + "still reaches full speed."),
+                + "still reaches full speed.",
+                // Shaped onto the guest deadzones only Fable 2 states (Engine_TitleGame.GuestStickDeadzones).
+                OwnerTitle: Refii.Core.Engine_Title.Fable2.Folder),
             new(Refii.Game.GameInput.RightDeadzoneKey, ControlsCategory, RuntimeCVarType.Int, "0",
                 "The right stick's dead zone, in percent of its travel. 0 keeps the game's own (27%). "
-                + "Lower lets the camera answer smaller pushes."),
+                + "Lower lets the camera answer smaller pushes.",
+                OwnerTitle: Refii.Core.Engine_Title.Fable2.Folder),
             new(Refii.Game.GameInput.CameraCurveKey, ControlsCategory, RuntimeCVarType.Double, "1.0",
                 "The right stick's response curve. 1.0 is linear, as the console; higher values turn "
-                + "slowly for small pushes and fast at full push, for finer aiming."),
+                + "slowly for small pushes and fast at full push, for finer aiming.",
+                OwnerTitle: Refii.Core.Engine_Title.Fable2.Folder),
             new("mouse_sensitivity", ControlsCategory, RuntimeCVarType.Double, "1.0",
                 "How far the camera turns for a given mouse movement. 1.0 is the default; 2.0 " +
                 "turns twice as far."),

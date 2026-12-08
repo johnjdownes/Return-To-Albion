@@ -50,7 +50,7 @@ public class SettingExplanationsTests
 	}
 
 	[TestCase]
-	public void AnExplanationTakesTheLastSlotOnlyWhileThePageIsOpen()
+	public void TheExplanationSlotIsKeptOnlyWhileThePageIsOpen()
 	{
 		Engine_UiOptionsPageModel Model(bool open, string description) => new()
 		{
@@ -60,7 +60,8 @@ public class SettingExplanationsTests
 
 		AssertThat(Model(true, "Explains").RowSlots(5, describes: true)).IsEqual(4);
 		AssertThat(Model(true, "Explains").RowSlots(5, describes: false)).IsEqual(5);
-		AssertThat(Model(true, string.Empty).RowSlots(5, describes: true)).IsEqual(5);
+		// A row with no explanation keeps the slot, so the window holds still as the cursor walks.
+		AssertThat(Model(true, string.Empty).RowSlots(5, describes: true)).IsEqual(4);
 		AssertThat(Model(false, "Explains").RowSlots(5, describes: true)).IsEqual(5);
 		AssertThat(Model(true, "Explains").RowSlots(1, describes: true)).IsEqual(1);
 

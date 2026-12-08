@@ -68,14 +68,16 @@ public static partial class RuntimeCVarsGodot
             + "the simulation's last two steps, and when a step arrives late a small margin "
             + "absorbs it so motion keeps gliding. 'Standard' allows up to 27 ms of margin; "
             + "'Low' 13 ms; 'Ultra' 7 ms, and from the next launch also draws on the main thread, "
-            + "saving up to one more frame where the processor has headroom. Lower settings show "
-            + "a late step as a brief hold instead. Costs nothing while steps arrive on time.",
+            + "saving up to one more frame where the processor has headroom (it overrides "
+            + "render_thread). With less margin a late step is not absorbed: motion carries on "
+            + "along its last direction for up to half a step (33 ms) and holds only past that. "
+            + "Costs nothing while steps arrive on time.",
             "standard|Standard,low|Low,ultra|Ultra"),
         new("draw_latency_ticks", DisplayCategory, RuntimeCVarType.Double, "0",
             "Overrides low_latency_mode's margin: the most the picture may trail the newest "
             + "simulation step to absorb a late one, in 1/15 s ticks, at most 0.4. 0 follows "
-            + "low_latency_mode. Lower values hold motion briefly when a step is late instead "
-            + "of gliding through it."),
+            + "low_latency_mode. With lower values a late step carries motion on along its last "
+            + "direction for up to half a step, then holds, instead of gliding through it."),
 
         new("rendering_driver", DisplayCategory, RuntimeCVarType.String,
             OperatingSystem.IsWindows() ? "d3d12" : "vulkan",
@@ -88,7 +90,8 @@ public static partial class RuntimeCVarsGodot
         new("render_thread", DisplayCategory, RuntimeCVarType.Bool, "true",
             "Run Godot's renderer on its own thread, so the frame costs the longer of the "
             + "game update and the draw rather than their sum. Godot marks this mode "
-            + "experimental; off follows Godot's default. Takes effect at the next launch.",
+            + "experimental; off follows Godot's default. low_latency_mode 'ultra' turns it off "
+            + "whatever this says. Takes effect at the next launch.",
             Capabilities: SettingCapabilities.DesktopWindow,
             ApplyTiming: SettingApplyTiming.NextLaunch),
 

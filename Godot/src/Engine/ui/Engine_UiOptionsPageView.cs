@@ -222,7 +222,8 @@ public sealed partial class Engine_UiOptionsPageView : Node3D
 				// the lowest value shown, on a page whose own placements reach into that slot (Audio's).
 				float y = Mathf.Min(_layout.LabelY(model.Page, slots), lowestValue - _layout.PickDrop);
 				_description.Position = new Vector3(_layout.X(model.Page, slots), y, 0f);
-				int size = DescriptionSize(model.Description, y - _layout.DescriptionBottom);
+				float room = y - _layout.DescriptionBottom;
+				int size = DescriptionSize(model.Description, room);
 				if (size != _descriptionShownSize)
 				{
 					_description.SetMeta("text_size", size);
@@ -230,7 +231,11 @@ public sealed partial class Engine_UiOptionsPageView : Node3D
 					_shownDescription = "\u0001";
 				}
 
-				Text(_description, model.Description, ref _shownDescription);
+				// Past the smallest size the text is cut at a word, never drawn over the prompts below.
+				string text = FitsAt(model.Description, size, room)
+					? model.Description
+					: Engine_UiOptionsDescriptionFit.Cut(model.Description, candidate => FitsAt(candidate, size, room));
+				Text(_description, text, ref _shownDescription);
 				Engine_UiSceneBuilder.RestateOpacity(_description, 1f);
 			}
 		}
@@ -368,6 +373,19 @@ public sealed partial class Engine_UiOptionsPageView : Node3D
 		return _descriptionSmallest;
 	}
 
+	/// <summary>Whether <paramref name="text"/> at <paramref name="size"/> stands within <paramref name="room"/>.</summary>
+	private bool FitsAt(string text, int size, float room)
+	{
+		if (float.IsInfinity(room) || float.IsNaN(room) || text.Length == 0)
+		{
+			return true;
+		}
+
+		float unit = _description is { } node ? Mathf.Abs(node.Transform.Basis.Scale.Y) : 1f;
+		unit = unit > 0f ? unit : 1f;
+		return _art.Measure(text, size, _descriptionWidth, 1).Height * unit <= room;
+	}
+
 	/// <summary>Adds a clone to the view at a template position.</summary>
 	private Node3D? Place(Node3D? clone, float x, float y)
 	{
@@ -415,4 +433,35 @@ public sealed partial class Engine_UiOptionsPageView : Node3D
 	}
 
 	private static Node3D? Find(Node root, string name) => Engine_UiTheme.FindByName(root, name) as Node3D;
+}
+
+/// <summary>An options explanation cut to the room it has.</summary>
+public static class Engine_UiOptionsDescriptionFit
+{
+	/// <summary>The ellipsis a cut explanation ends with.</summary>
+	public const string Ellipsis = "\u2026";
+
+	/// <summary>
+	/// The longest whole-word start of <paramref name="text"/>, ended with <see cref="Ellipsis"/>,
+	/// that <paramref name="fits"/>; empty when not even its first word does.
+	/// </summary>
+	public static string Cut(string text, System.Func<string, bool> fits)
+	{
+		if (fits(text))
+		{
+			return text;
+		}
+
+		string[] words = text.Split(' ', System.StringSplitOptions.RemoveEmptyEntries);
+		for (int count = words.Length - 1; count > 0; --count)
+		{
+			string candidate = string.Join(' ', words, 0, count).TrimEnd(',', ';', ':', '.', '-') + Ellipsis;
+			if (fits(candidate))
+			{
+				return candidate;
+			}
+		}
+
+		return string.Empty;
+	}
 }

@@ -1674,7 +1674,7 @@ public partial class SettingsPanel : VBoxContainer
 	private static string? ComposeSettingNote(string key, string value)
 	{
 		string? valueNote = SettingMetadata.ValueNote(key, value);
-		string? restartNote = SettingMetadata.NeedsRestart(key) ? SettingMetadata.RestartSettingNote : null;
+		string? restartNote = SettingMetadata.NeedsRestartAt(key, value) ? SettingMetadata.RestartSettingNote : null;
 		if (valueNote is null)
 		{
 			return restartNote;

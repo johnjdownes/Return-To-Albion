@@ -911,12 +911,15 @@ public partial class GameWindow : Node
 	/// whenever <c>!settings.Vsync</c> (<c>vsync_mode = "off"</c>) on both Vulkan and D3D12.
 	/// </summary>
 	/// <remarks>
-	/// MAILBOX ON DIRECT3D 12 TOO. Plain vsync with Godot's frame queue lets a frame that renders
-	/// faster than the display wait up to two refreshes before it is shown (33 ms at 60 Hz), which
-	/// is the default Windows path's whole input-lag budget. Mailbox shows the newest finished frame
-	/// at each refresh without tearing. Direct3D 12 has no adaptive mode, so that stays plain vsync,
-	/// and so does mailbox on an Intel Arc adapter (<see cref="IsIntelArc"/>), whose drivers have
-	/// latched stale presentation surfaces across unfocused load transitions.
+	/// MAILBOX IS ASKED FOR ON DIRECT3D 12 TOO. Plain vsync with Godot's frame queue can hold a
+	/// finished frame for up to the queue's depth in refreshes before it is shown; mailbox, where the
+	/// driver provides it, shows the newest finished frame at each refresh without tearing. Whether a
+	/// driver provides it is the driver's: Vulkan may fall back to plain vsync (<see cref="SettleVsync"/>
+	/// then tries adaptive), and how Godot's Direct3D 12 driver presents a mailbox request was not
+	/// verified here, so the mode the swap chain settled on is logged on both. Direct3D 12 has no
+	/// adaptive mode, so that stays plain vsync, and so does mailbox on an Intel Arc or Xe adapter
+	/// (<see cref="IsIntelArc"/>), whose drivers have latched stale presentation surfaces across
+	/// unfocused load transitions.
 	/// </remarks>
 	public static DisplayServer.VSyncMode ResolveVsyncMode(GameWindowSettings settings, bool isD3d12,
 		string adapterName = "", string adapterVendor = "") =>
@@ -932,16 +935,26 @@ public partial class GameWindow : Node
 			};
 
 	/// <summary>
-	/// Whether the adapter is an Intel Arc GPU, by Godot's adapter name and vendor
-	/// (e.g. "Intel(R) Arc(TM) A770 Graphics", vendor "Intel").
+	/// Whether the adapter is an Intel GPU of the Arc and Xe driver family, by Godot's adapter name and
+	/// vendor: a discrete or integrated Arc ("Intel(R) Arc(TM) A770 Graphics", "Intel(R) Arc(TM)
+	/// Graphics"), an Iris Xe ("Intel(R) Iris(R) Xe Graphics"), or the newer integrated parts that
+	/// name themselves plainly "Intel(R) Graphics". Older UHD and HD parts are not matched.
 	/// </summary>
 	public static bool IsIntelArc(string? adapterName, string? adapterVendor)
 	{
 		string name = adapterName ?? string.Empty;
 		bool intel = name.Contains("Intel", System.StringComparison.OrdinalIgnoreCase) ||
 			(adapterVendor ?? string.Empty).Contains("Intel", System.StringComparison.OrdinalIgnoreCase);
-		return intel && System.Text.RegularExpressions.Regex.IsMatch(name, @"\bArc\b",
-			System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+		if (!intel)
+		{
+			return false;
+		}
+
+		const System.Text.RegularExpressions.RegexOptions IgnoreCase =
+			System.Text.RegularExpressions.RegexOptions.IgnoreCase;
+		return System.Text.RegularExpressions.Regex.IsMatch(name, @"\bArc\b", IgnoreCase) ||
+			System.Text.RegularExpressions.Regex.IsMatch(name, @"\bIris\b(\(R\))?\s*Xe\b", IgnoreCase) ||
+			System.Text.RegularExpressions.Regex.IsMatch(name.Trim(), @"^Intel(\(R\))?\s+Graphics$", IgnoreCase);
 	}
 
 	private void ApplyViewportQualityAndVsync(
@@ -1040,9 +1053,10 @@ public partial class GameWindow : Node
 				RenderingServer.GetVideoAdapterName(), RenderingServer.GetVideoAdapterVendor());
 			DisplayServer.WindowSetVsyncMode(wanted, (int)DisplayServer.MainWindowId);
 
-			if (scheduleMailboxSettle && !isD3d12 && wanted == DisplayServer.VSyncMode.Mailbox)
+			if (scheduleMailboxSettle && wanted == DisplayServer.VSyncMode.Mailbox)
 			{
-				_triedAdaptive = false;
+				// Direct3D 12 has no adaptive mode to fall back to: there the settle only logs.
+				_triedAdaptive = isD3d12;
 				GetTree().CreateTimer(1.0).Timeout += SettleVsync;
 			}
 		}

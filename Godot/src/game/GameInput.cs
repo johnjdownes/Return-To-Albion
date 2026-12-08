@@ -836,6 +836,12 @@ public partial class GameInput : Node
 		public uint Buttons, PhysicalButtons, OtherButtons, LeftTrigger, RightTrigger;
 		public int LeftX, LeftY, RightX, RightY;
 
+		/// <summary>
+		/// The sticks as the device reported them, before the deadzone shaping: what tells a person's
+		/// push from a resting pad's drift (<see cref="Active"/>). Set by <see cref="Merge"/> only.
+		/// </summary>
+		public int RawLeftX, RawLeftY, RawRightX, RawRightY;
+
 		/// <summary>Merges unchanged analog polling with the caller's physical button sample.</summary>
 		/// <param name="joypad">The device whose current analog values are read.</param>
 		/// <param name="buttons">Event-retained physical button sample combined with current polling.</param>
@@ -849,12 +855,23 @@ public partial class GameInput : Node
 			RightTrigger = System.Math.Max(RightTrigger, rightTrigger);
 			// Negated: Godot's stick Y is screen-space (down positive), the Xbox's is up-positive.
 			// Shaped for the guest's deadzone (Engine_StickShaping): untouched at the defaults.
-			(int leftX, int leftY) = Refii.Core.Engine_StickShaping.Shape(
-				Axis(joypad, JoyAxis.LeftX), -Axis(joypad, JoyAxis.LeftY),
-				LeftDeadzone, Refii.Core.Engine_StickShaping.GuestLeftDeadzone, 1.0);
-			(int rightX, int rightY) = Refii.Core.Engine_StickShaping.Shape(
-				Axis(joypad, JoyAxis.RightX), -Axis(joypad, JoyAxis.RightY),
-				RightDeadzone, Refii.Core.Engine_StickShaping.GuestRightDeadzone, CameraCurve);
+			// Only for a title whose guest deadzones are known (Engine_TitleGame.GuestStickDeadzones);
+			// elsewhere the sticks pass as read. The right stick per axis, as its guest dead-zones it.
+			int rawLeftX = Axis(joypad, JoyAxis.LeftX), rawLeftY = -Axis(joypad, JoyAxis.LeftY);
+			int rawRightX = Axis(joypad, JoyAxis.RightX), rawRightY = -Axis(joypad, JoyAxis.RightY);
+			(int leftX, int leftY) = (rawLeftX, rawLeftY);
+			(int rightX, int rightY) = (rawRightX, rawRightY);
+			if (Engine_TitleGame.Active.GuestStickDeadzones is { } guest)
+			{
+				(leftX, leftY) = Refii.Core.Engine_StickShaping.Shape(
+					rawLeftX, rawLeftY, LeftDeadzone, guest.Left, 1.0);
+				(rightX, rightY) = Refii.Core.Engine_StickShaping.Shape(
+					rawRightX, rawRightY, RightDeadzone, guest.Right, CameraCurve, perAxis: true);
+			}
+			RawLeftX = Dominant(RawLeftX, rawLeftX);
+			RawLeftY = Dominant(RawLeftY, rawLeftY);
+			RawRightX = Dominant(RawRightX, rawRightX);
+			RawRightY = Dominant(RawRightY, rawRightY);
 			LeftX = Dominant(LeftX, leftX);
 			LeftY = Dominant(LeftY, leftY);
 			RightX = Dominant(RightX, rightX);
@@ -872,11 +889,19 @@ public partial class GameInput : Node
 			LeftY = Dominant(LeftY, device.LeftY);
 			RightX = Dominant(RightX, device.RightX);
 			RightY = Dominant(RightY, device.RightY);
+			RawLeftX = Dominant(RawLeftX, device.RawLeftX);
+			RawLeftY = Dominant(RawLeftY, device.RawLeftY);
+			RawRightX = Dominant(RawRightX, device.RawRightX);
+			RawRightY = Dominant(RawRightY, device.RawRightY);
 		}
 
-		/// <summary>Whether this sample is someone using the device (<see cref="Refii.Mods.ModInputPresses.Active"/>).</summary>
+		/// <summary>
+		/// Whether this device sample is someone using the device (<see cref="Refii.Mods.ModInputPresses.Active"/>),
+		/// judged on the sticks as read: a smaller player deadzone moves a resting pad's drift past
+		/// the guest's, which would otherwise read as a person's push.
+		/// </summary>
 		public readonly bool Active => Refii.Mods.ModInputPresses.Active(
-			Buttons, LeftTrigger, RightTrigger, LeftX, LeftY, RightX, RightY);
+			Buttons, LeftTrigger, RightTrigger, RawLeftX, RawLeftY, RawRightX, RawRightY);
 	}
 
 	/// <summary>

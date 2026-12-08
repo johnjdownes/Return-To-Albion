@@ -121,9 +121,13 @@ public sealed class Engine_UiDisplayOptions : Engine_UiHostOptionsPage
 		if (lowLatencyRow)
 		{
 			var latencies = new List<(string, string)>();
+			string[] offered = Refii.Core.Engine_LowLatency.ModesFor(Refii.Core.Engine_Platform.IsMobileOs);
 			foreach ((string value, string captionKey) in LowLatencyModes)
 			{
-				latencies.Add((value, Engine_OwnWords.Say(captionKey)));
+				if (System.Array.IndexOf(offered, value) >= 0)
+				{
+					latencies.Add((value, Engine_OwnWords.Say(captionKey)));
+				}
 			}
 
 			// Normalised: a hand-edited value the launcher would read as Standard shows as Standard.

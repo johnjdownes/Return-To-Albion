@@ -20,6 +20,10 @@ public sealed class Fable2Title : Engine_TitleGame
 	public override bool KeepsDecalTexturesAcrossRegions => true;
 	public override bool WarmsEffectPipelines => true;
 
+	/// <summary>XInput's 7849 and 8689, which Fable 2's guest applies (Engine_StickShaping).</summary>
+	public override (int Left, int Right)? GuestStickDeadzones =>
+		(Engine_StickShaping.GuestLeftDeadzone, Engine_StickShaping.GuestRightDeadzone);
+
 	/// <summary>The host page book (Engine_UiHostBoxPage) presents the mod save gate's question.</summary>
 	public override bool AsksHostQuestions => true;
 

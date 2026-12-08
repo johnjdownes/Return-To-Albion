@@ -12,8 +12,10 @@ namespace Refii.Core;
 /// guest's last two stated ticks, less a margin that grows to the measured lateness of arriving
 /// ticks (<see cref="Engine_PairPlayhead.MarginTicks"/>). The margin only exists while ticks arrive
 /// late, so lowering its cap costs nothing when they are on time. When they are late, a lower cap
-/// shows the late tick as a brief hold instead of absorbing it: Standard caps it at 0.40 of a tick
-/// (26.7 ms), Low at 0.20 (13.3 ms), Ultra at 0.10 (6.7 ms).</para>
+/// does not absorb the late tick: the playhead carries (Engine_PairPlayhead's carry, used by the
+/// shared Pair) and draws past the newest pair along its last motion, up to
+/// Engine_PairPlayhead.Ceiling (half a tick, 33 ms), and holds only past that. Standard caps the
+/// margin at 0.40 of a tick (26.7 ms), Low at 0.20 (13.3 ms), Ultra at 0.10 (6.7 ms).</para>
 /// <para>ULTRA ALSO DRAWS ON THE MAIN THREAD from the next launch. Godot's separate render thread
 /// draws frame N while the game prepares N+1, which buys throughput for up to one frame of latency.
 /// Worth it only where the main thread has headroom.</para>
@@ -52,6 +54,16 @@ public static class Engine_LowLatency
 			_ => Engine_PairPlayhead.MaxMarginTicks,
 		};
 	}
+
+	/// <summary>Whether a change from <paramref name="before"/> to <paramref name="after"/> enters or leaves Ultra, and so the render thread.</summary>
+	public static bool ChangesRenderThread(string? before, string? after) =>
+		(Normalize(before) == Ultra) != (Normalize(after) == Ultra);
+
+	/// <summary>
+	/// The modes a player may pick: Ultra's main-thread drawing is a desktop launch (the Android
+	/// renderer's thread is its own setting, android_render_thread), so a phone offers Standard and Low.
+	/// </summary>
+	public static string[] ModesFor(bool mobileOs) => mobileOs ? new[] { Standard, Low } : new[] { Standard, Low, Ultra };
 
 	/// <summary>Whether the game process should run Godot's renderer on its own thread: `render_thread`, unless Ultra.</summary>
 	public static bool SeparateRenderThread(IReadOnlyDictionary<string, string> config) =>
