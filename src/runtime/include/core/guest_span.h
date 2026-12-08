@@ -94,8 +94,20 @@ struct GuestMemoryView {
                (address >= 0xA0000000u && address < 0xC0000000u);
     }
 
+    static bool PlausibleRange(uint32_t address, std::size_t size) {
+        if (size == 0u) {
+            return true;
+        }
+        if (size > 0xC0000000u) {
+            return false;
+        }
+        const uint64_t end = static_cast<uint64_t>(address) + static_cast<uint64_t>(size);
+        return (address >= 0x10000u && end <= 0x84000000ull) ||
+               (address >= 0xA0000000u && end <= 0xC0000000ull);
+    }
+
     uint32_t Word(uint32_t address) const {
-        if (base == nullptr || !PlausibleAddr(address)) {
+        if (base == nullptr || !PlausibleRange(address, sizeof(uint32_t))) {
             return 0u;
         }
         uint32_t value = 0u;
@@ -122,7 +134,7 @@ struct GuestMemoryView {
 
     void Copy(uint32_t address, void* out, std::size_t size) const {
         if (size == 0u) return;
-        if (base == nullptr || !PlausibleAddr(address)) {
+        if (base == nullptr || !PlausibleRange(address, size)) {
             std::memset(out, 0, size);
             return;
         }

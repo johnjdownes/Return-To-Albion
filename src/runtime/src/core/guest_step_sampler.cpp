@@ -165,12 +165,19 @@ uint32_t Walk(const PPCContext* context, const uint8_t* base, const StackRange& 
 }
 
 void FormatFrames(const uint32_t* frames, uint32_t count, char* out, size_t capacity) {
+  if (out == nullptr || capacity == 0u) {
+    return;
+  }
   size_t used = 0;
   for (uint32_t i = 0; i < count && used + 14 < capacity; ++i) {
-    used += static_cast<size_t>(
-        std::snprintf(out + used, capacity - used, "%s0x%08X", i == 0 ? "" : " < ", frames[i]));
+    const int w = std::snprintf(out + used, capacity - used, "%s0x%08X", i == 0 ? "" : " < ", frames[i]);
+    if (w <= 0) {
+      break;
+    }
+    const size_t avail = capacity - 1u - used;
+    used += static_cast<size_t>(w) < avail ? static_cast<size_t>(w) : avail;
   }
-  out[used < capacity ? used : capacity - 1] = '\0';
+  out[used] = '\0';
 }
 
 /// Walks the blocked thread (the one whose live context the pump stated) and logs every other

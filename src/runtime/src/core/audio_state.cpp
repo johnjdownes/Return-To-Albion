@@ -160,8 +160,13 @@ bool PushHostAudioFrame(const float* planar_be, uint32_t timeout_ms) {
     // With nothing attached, do not make the guest sit out the timeout on every frame.
     const bool have_space =
         g_host_audio_consumer_attached.load(std::memory_order_acquire) &&
-        ring.space_available.wait_for(guard, std::chrono::milliseconds(timeout_ms),
-                                      [&ring] { return ring.count < kFrameRingCapacity; });
+        ring.space_available.wait_for(
+            guard, std::chrono::milliseconds(timeout_ms), [&ring] {
+                return !g_host_audio_consumer_attached.load(std::memory_order_acquire) ||
+                       ring.count < kFrameRingCapacity;
+            }) &&
+        g_host_audio_consumer_attached.load(std::memory_order_acquire) &&
+        ring.count < kFrameRingCapacity;
 
     if (!have_space) {
         // The consumer is gone, not merely late. Drop the frame and let the caller
@@ -259,12 +264,23 @@ void SetHostAudioDriverInstalled(bool installed) {
 void SetHostAudioConsumerAttached(bool attached) {
     g_host_audio_consumer_attached.store(attached, std::memory_order_release);
     if (!attached) {
-        auto& ring = Ring();
-        std::lock_guard guard(ring.mutex);
-        ring.read_at = 0;
-        ring.write_at = 0;
-        ring.count = 0;
-        ring.space_available.notify_all();
+        HostAudioCreditFn credit_fn = nullptr;
+        void* credit_context = nullptr;
+        uint32_t dropped = 0;
+        {
+            auto& ring = Ring();
+            std::lock_guard guard(ring.mutex);
+            dropped = ring.count;
+            credit_fn = ring.credit_fn;
+            credit_context = ring.credit_context;
+            ring.read_at = 0;
+            ring.write_at = 0;
+            ring.count = 0;
+            ring.space_available.notify_all();
+        }
+        if (credit_fn != nullptr && dropped != 0) {
+            credit_fn(credit_context, dropped);
+        }
     }
 }
 

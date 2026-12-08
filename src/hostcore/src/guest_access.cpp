@@ -373,6 +373,9 @@ bool StoreGuestBytesGuarded(uint8_t* target, const void* value, std::size_t size
 /// Copies `size` guest bytes at `address` into `out`, or zero-fills and returns false when
 /// they are not readable. The one read primitive everything else here is built on.
 bool CopyGuest(const uint8_t* base, uint32_t address, void* out, std::size_t size) {
+    if (size == 0u) {
+        return true;
+    }
     if (base == nullptr) {
         std::memset(out, 0, size);
         return false;
@@ -466,13 +469,18 @@ void ReadGuestFloats(const uint8_t* base, uint32_t address, float* out, uint32_t
 /// few host-side writes are latches on objects the guest handed over, so a miss is a stale
 /// pointer, not a reason to fault.
 bool StoreGuest(uint8_t* base, uint32_t address, const void* value, std::size_t size) {
+    if (size == 0u) {
+        return true;
+    }
     if (base == nullptr) {
         return false;
     }
 
 #ifdef _WIN32
     ++g_guarded_guest_reads;
+    rex::runtime::EnterHostProbe();
     const bool ok = StoreGuestBytesGuarded(base + address, value, size);
+    rex::runtime::LeaveHostProbe();
     --g_guarded_guest_reads;
 #else
     const bool ok = StoreGuestBytesGuarded(base + address, value, size);

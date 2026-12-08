@@ -119,4 +119,14 @@ public sealed class EngineMemoryTierTests
         AssertThat(Engine_MemoryTier.HeadroomBytes("MemTotal: 9 kB\nSwapFree: 24 kB\n")).IsEqual(-1L);
         AssertThat(Engine_MemoryTier.HeadroomBytes("MemAvailable: lots\n")).IsEqual(-1L);
     }
+
+    [TestCase]
+    public void ReadTotalMemoryBytesMatchesProcMeminfoWhenAvailable()
+    {
+        long procKb = Engine_MemoryTier.ReadProcMeminfoKilobytes("MemTotal:");
+        if (procKb > 0)
+        {
+            AssertThat(Engine_MemoryTier.ReadTotalMemoryBytes()).IsEqual(procKb * 1024L);
+        }
+    }
 }

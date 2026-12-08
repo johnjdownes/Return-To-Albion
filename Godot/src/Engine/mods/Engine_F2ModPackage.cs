@@ -55,12 +55,13 @@ public sealed class F2ModPackage : IDisposable
 			return false;
 		}
 
+		FileStream? stream = null;
 		try
 		{
-			var stream = new FileStream(packagePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-			if (stream.Length < HeaderSize)
+			stream = new FileStream(packagePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+			ulong fileLength = (ulong)stream.Length;
+			if (fileLength < HeaderSize)
 			{
-				stream.Dispose();
 				error = "Package file is truncated.";
 				return false;
 			}
@@ -69,7 +70,6 @@ public sealed class F2ModPackage : IDisposable
 			uint magic = reader.ReadUInt32();
 			if (magic != Magic)
 			{
-				stream.Dispose();
 				error = $"Invalid magic: 0x{magic:X8}, expected 0x{Magic:X8} ('F2MD').";
 				return false;
 			}
@@ -77,7 +77,6 @@ public sealed class F2ModPackage : IDisposable
 			uint version = reader.ReadUInt32();
 			if (version != CurrentVersion)
 			{
-				stream.Dispose();
 				error = $"Unsupported package version: {version}.";
 				return false;
 			}
@@ -87,26 +86,42 @@ public sealed class F2ModPackage : IDisposable
 			uint metaLength = reader.ReadUInt32();
 			ulong indexOffset = reader.ReadUInt64();
 
-			var instance = new F2ModPackage(packagePath) { _stream = stream };
+			var instance = new F2ModPackage(packagePath);
 
 			// 1. Read Metadata
-			if (metaLength > 0 && metaOffset + metaLength <= (ulong)stream.Length)
+			if (metaLength > 0 && metaOffset <= fileLength && metaLength <= fileLength - metaOffset)
 			{
 				stream.Seek((long)metaOffset, SeekOrigin.Begin);
 				byte[] metaBytes = reader.ReadBytes((int)metaLength);
+				if (metaBytes.Length != (int)metaLength)
+				{
+					error = "Package metadata is truncated.";
+					return false;
+				}
 				string tomlText = Encoding.UTF8.GetString(metaBytes);
 				instance.Metadata = ModWorkspace.ParseModToml(tomlText);
 			}
 
 			// 2. Read Index Table
-			if (indexOffset > 0 && indexOffset < (ulong)stream.Length)
+			if (indexOffset > 0 && indexOffset + 4UL <= fileLength)
 			{
 				stream.Seek((long)indexOffset, SeekOrigin.Begin);
 				uint entryCount = reader.ReadUInt32();
+				const ulong MinEntryBytes = 30UL;
+				if ((ulong)entryCount > (fileLength - indexOffset - 4UL) / MinEntryBytes)
+				{
+					error = "Package index entry count exceeds file length.";
+					return false;
+				}
 				for (uint i = 0; i < entryCount; i++)
 				{
 					ushort pathLen = reader.ReadUInt16();
 					byte[] pathBytes = reader.ReadBytes(pathLen);
+					if (pathBytes.Length != pathLen)
+					{
+						error = "Package index entry is truncated.";
+						return false;
+					}
 					string relPath = Encoding.UTF8.GetString(pathBytes);
 					ulong offset = reader.ReadUInt64();
 					ulong size = reader.ReadUInt64();
@@ -124,6 +139,8 @@ public sealed class F2ModPackage : IDisposable
 				}
 			}
 
+			instance._stream = stream;
+			stream = null;
 			package = instance;
 			return true;
 		}
@@ -131,6 +148,10 @@ public sealed class F2ModPackage : IDisposable
 		{
 			error = ex.Message;
 			return false;
+		}
+		finally
+		{
+			stream?.Dispose();
 		}
 	}
 
@@ -190,6 +211,12 @@ public sealed class F2ModPackage : IDisposable
 	/// </summary>
 	public byte[] ReadEntryBytes(F2ModEntry entry)
 	{
+		if (entry.Size > int.MaxValue)
+		{
+			throw new InvalidDataException($"Package entry '{entry.Path}' exceeds maximum array length ({entry.Size} bytes).");
+		}
+
+		int expected = (int)entry.Size;
 		lock (_lock)
 		{
 			if (_stream is null)
@@ -198,11 +225,17 @@ public sealed class F2ModPackage : IDisposable
 			}
 
 			_stream.Seek((long)entry.Offset, SeekOrigin.Begin);
-			byte[] buffer = new byte[entry.Size];
-			int read = _stream.Read(buffer, 0, (int)entry.Size);
-			if (read < (int)entry.Size)
+			byte[] buffer = new byte[expected];
+			int total = 0;
+			while (total < expected)
 			{
-				Array.Resize(ref buffer, read);
+				int read = _stream.Read(buffer, total, expected - total);
+				if (read <= 0)
+				{
+					Array.Resize(ref buffer, total);
+					break;
+				}
+				total += read;
 			}
 			return buffer;
 		}

@@ -73,10 +73,13 @@ REX_EXTERN(rex_lhGuiQueryScreen_Update) {
   const uint32_t result = Call(ctx, base, s.frame, 0x82CC2D80u, {h + 0x4Cu, 0u, 1u});
   bool renamed = false;
   if (result == 0u) {
-    const uint32_t registries = LoadU32(base, LoadU32(base, Gui(base) + 32u) + 32u);
-    const uint32_t begin = LoadU32(base, registries + 28u);
-    const uint32_t end = LoadU32(base, registries + 32u);
-    const uint32_t registry = Plausible(begin) && ((end - begin) >> 2) > 6u ? LoadU32(base, begin + 24u) : 0u;
+    const uint32_t gui = Gui(base);
+    const uint32_t gui32 = Plausible(gui) ? LoadU32(base, gui + 32u) : 0u;
+    const uint32_t registries = Plausible(gui32) ? LoadU32(base, gui32 + 32u) : 0u;
+    const uint32_t begin = Plausible(registries) ? LoadU32(base, registries + 28u) : 0u;
+    const uint32_t end = Plausible(registries) ? LoadU32(base, registries + 32u) : 0u;
+    const uint32_t registry =
+        Plausible(begin) && end >= begin && ((end - begin) >> 2) > 6u ? LoadU32(base, begin + 24u) : 0u;
     const uint32_t target = LoadU32(base, h + 28u);
     const uint32_t comp20 = Plausible(target) ? refii_mod_component(base, target, 20u) : 0u;
     if (registry != 0u && comp20 != 0u && (Call(ctx, base, s.frame, 0x823A3C40u, {comp20}) & 0xFFu) != 0u) {

@@ -26,8 +26,22 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetProperties(int32_t player, char* out,
     }
     const int32_t holder = hero == PlayerEntityForKey(base, 2u) ? 2 : 1;
     const auto stated = [](uint32_t of) {
-        std::vector<RefiiStatedProperty> list(refii_bridge_property_list_snapshot(of, nullptr, 0u));
-        list.resize(refii_bridge_property_list_snapshot(of, list.data(), static_cast<uint32_t>(list.size())));
+        std::vector<RefiiStatedProperty> list;
+        uint32_t needed = refii_bridge_property_list_snapshot(of, nullptr, 0u);
+        for (int attempt = 0; attempt < 4 && needed > 0u; ++attempt) {
+            list.resize(needed);
+            const uint32_t actual = refii_bridge_property_list_snapshot(
+                of, list.data(), static_cast<uint32_t>(list.size()));
+            if (actual <= list.size()) {
+                list.resize(actual);
+                return list;
+            }
+            needed = actual;
+        }
+        if (needed > 0u && !list.empty()) {
+            return list;
+        }
+        list.clear();
         return list;
     };
     std::vector<std::pair<RefiiStatedProperty, bool>> owned;
@@ -55,7 +69,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetProperties(int32_t player, char* out,
         float condition = 1.0f;
         const std::string key = refii::property::ConditionKey(property.uid);
         refii_bridge_player_get(1, key.c_str(), key.size(), &condition);
-        condition = std::clamp(condition, 0.0f, 1.0f);
+        condition = std::isfinite(condition) ? std::clamp(condition, 0.0f, 1.0f) : 1.0f;
         char line[512];
         std::snprintf(line, sizeof(line), "%016llX\t%s\t%u\t%d\t%d\t%.4f\t%d\t%d\n",
                       static_cast<unsigned long long>(property.uid), property.name, flags, property.income,

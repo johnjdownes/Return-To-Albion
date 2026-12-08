@@ -88,9 +88,14 @@ uint32_t Fable2GetClassicParticles(float* out, uint32_t capacity) {
     // The probe container the lit particle's ambient asks (`sub_821907F8`): *(scene+3408), read
     // at 0x821CA98C..A0 as *(*(view+4)+20)+0xD50. Its +72/+76 vector holds 12-byte entries.
     const uint32_t container = read32(scene + 3408u);
-    const uint32_t probes = plausible(container)
-        ? (read32(container + 76u) - read32(container + 72u)) / 12u
-        : 0u;
+    uint32_t probes = 0u;
+    if (plausible(container)) {
+        const uint32_t probes_begin = read32(container + 72u);
+        const uint32_t probes_end = read32(container + 76u);
+        if (plausible(probes_begin) && probes_end >= probes_begin && (probes_end - probes_begin) <= 12u * 65536u) {
+            probes = (probes_end - probes_begin) / 12u;
+        }
+    }
 
     uint32_t used = 2u;
     const auto& owners = CachedParticleTwinOwners(base);
@@ -102,7 +107,7 @@ uint32_t Fable2GetClassicParticles(float* out, uint32_t capacity) {
         }
         const uint32_t objects_begin = read32(node + 12u);
         const uint32_t objects_end = read32(node + 16u);
-        if (!plausible(objects_begin) || objects_end < objects_begin) {
+        if (!plausible(objects_begin) || objects_end < objects_begin || (objects_end - objects_begin) > 4u * 16384u) {
             continue;
         }
         const uint32_t count_objects = (objects_end - objects_begin) / 4u;
@@ -263,9 +268,14 @@ uint32_t Fable2GetClassicTrails(float* out, uint32_t capacity) {
     }
     const uint32_t lighting = read32(refii::guest::Address(0x834A4D60u));
     const uint32_t container = read32(scene + 3408u);
-    const uint32_t probes = plausible(container)
-        ? (read32(container + 76u) - read32(container + 72u)) / 12u
-        : 0u;
+    uint32_t probes = 0u;
+    if (plausible(container)) {
+        const uint32_t probes_begin = read32(container + 72u);
+        const uint32_t probes_end = read32(container + 76u);
+        if (plausible(probes_begin) && probes_end >= probes_begin && (probes_end - probes_begin) <= 12u * 65536u) {
+            probes = (probes_end - probes_begin) / 12u;
+        }
+    }
 
     uint32_t used = 2u;
     const auto& owners = CachedParticleTwinOwners(base);
@@ -277,7 +287,7 @@ uint32_t Fable2GetClassicTrails(float* out, uint32_t capacity) {
         }
         const uint32_t objects_begin = read32(node + 12u);
         const uint32_t objects_end = read32(node + 16u);
-        if (!plausible(objects_begin) || objects_end < objects_begin) {
+        if (!plausible(objects_begin) || objects_end < objects_begin || (objects_end - objects_begin) > 4u * 16384u) {
             continue;
         }
         for (uint32_t at = objects_begin; at + 4u <= objects_end; at += 4u) {

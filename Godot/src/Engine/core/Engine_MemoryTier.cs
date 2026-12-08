@@ -130,17 +130,17 @@ public static class Engine_MemoryTier
     public static MemoryTier ResolveEffectiveTier(MemoryTier hardwareTier, bool isLowRam) =>
         isLowRam ? MemoryTier.Low : (hardwareTier == MemoryTier.Low ? MemoryTier.Medium : hardwareTier);
 
-    /// <summary>Reads total physical memory across platforms via .NET GC memory info, falling back to <c>/proc/meminfo</c>.</summary>
+    /// <summary>Reads total physical memory across platforms via <c>/proc/meminfo</c> on Linux/Android, falling back to .NET GC memory info.</summary>
     public static long ReadTotalMemoryBytes()
     {
-        long bytes = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
-        if (bytes > 0)
+        long kb = ReadProcMeminfoKilobytes("MemTotal:");
+        if (kb > 0)
         {
-            return bytes;
+            return kb * 1024L;
         }
 
-        long kb = ReadProcMeminfoKilobytes("MemTotal:");
-        return kb > 0 ? kb * 1024L : 0;
+        long bytes = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+        return bytes > 0 ? bytes : 0;
     }
 
     /// <summary>Whether detected system memory falls in <see cref="MemoryTier.Low"/>; unreadable counts as false.</summary>

@@ -16,8 +16,13 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetCompletedQuests(uint32_t index, uint3
                                                            int32_t* out_renown,
                                                            char* out_conclusion,
                                                            uint32_t conclusion_capacity) {
-    static refii::vfs::QuestEntry entries[refii::vfs::kMaxCompletedQuests];
+    static thread_local refii::vfs::QuestEntry entries[refii::vfs::kMaxCompletedQuests];
     const uint32_t total = refii::vfs::QuestSnapshot(entries, refii::vfs::kMaxCompletedQuests);
+
+    if (out_record != nullptr) *out_record = 0u;
+    if (out_money != nullptr) *out_money = 0;
+    if (out_renown != nullptr) *out_renown = 0;
+    WriteOut("", out_conclusion, conclusion_capacity);
 
     if (index < total && index < refii::vfs::kMaxCompletedQuests) {
         const refii::vfs::QuestEntry& entry = entries[index];
@@ -215,29 +220,29 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetQuestTaskStates(uint32_t record_id, u
         return 0;
     }
 
-    const auto plausible = [](uint32_t a) { return a >= 0x10000u && a < 0xC0000000u; };
     const uint32_t begin = GuestWordAt(base, log + 0x10u);
     const uint32_t end = GuestWordAt(base, log + 0x14u);
-    if (!plausible(begin) || !plausible(end) || end < begin || ((end - begin) % 12u) != 0u) {
+    if (!PlausibleGuestAddress(begin) || !PlausibleGuestAddress(end) || end < begin ||
+        ((end - begin) % 12u) != 0u || (end - begin) > 12u * 1024u) {
         return 0;
     }
 
     for (uint32_t at = begin; at < end; at += 12u) {
         const uint32_t quest = GuestWordAt(base, at + 4u);
-        if (!plausible(quest) || GuestWordAt(base, quest + 4u) != record_id) {
+        if (!PlausibleGuestAddress(quest) || GuestWordAt(base, quest + 4u) != record_id) {
             continue;
         }
 
         const uint32_t tasks = GuestWordAt(base, quest + 104u);
         const uint32_t tasks_end = GuestWordAt(base, quest + 108u);
-        if (!plausible(tasks) || tasks_end <= tasks || ((tasks_end - tasks) % 8u) != 0u ||
-            (tasks_end - tasks) > 0x400u) {
+        if (!PlausibleGuestAddress(tasks) || tasks_end <= tasks || !PlausibleGuestAddress(tasks_end - 1u) ||
+            ((tasks_end - tasks) % 8u) != 0u || (tasks_end - tasks) > 0x400u) {
             return 0;
         }
 
         uint32_t count = 0;
         for (uint32_t entry = tasks; entry < tasks_end && count < capacity; entry += 8u) {
-            out[count++] = base[entry + 4u] != 0u ? 1u : 0u;
+            out[count++] = GuestByteAt(base, entry + 4u) != 0u ? 1u : 0u;
         }
 
         return count;

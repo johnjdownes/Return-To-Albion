@@ -108,16 +108,20 @@ public sealed class Engine_SaveLuaStream
 					throw new InvalidDataException($"the Lua section ends at {reader.Position} of {bytes.Length}");
 				}
 			}
-			catch (Exception e) when (e is InvalidDataException or IndexOutOfRangeException or ArgumentException)
+			catch (Exception e) when (e is IndexOutOfRangeException or ArgumentException or EndOfStreamException or OverflowException)
 			{
-				failure = e is InvalidDataException ? e : new InvalidDataException("the Lua section is truncated: " + e.Message);
+				failure = new InvalidDataException("the Lua section is truncated: " + e.Message, e);
+			}
+			catch (Exception e)
+			{
+				failure = e;
 			}
 		}, 256 * 1024 * 1024);
 		thread.Start();
 		thread.Join();
 		if (failure != null)
 		{
-			throw failure;
+			System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
 		}
 
 		return stream;
@@ -325,7 +329,7 @@ public sealed class Engine_SaveLuaStream
 			{
 				Emit(Root);
 			}
-			catch (InvalidDataException e)
+			catch (Exception e)
 			{
 				failure = e;
 			}
@@ -334,7 +338,7 @@ public sealed class Engine_SaveLuaStream
 		thread.Join();
 		if (failure != null)
 		{
-			throw failure;
+			System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
 		}
 
 		return output.ToArray();

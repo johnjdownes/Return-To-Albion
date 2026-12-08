@@ -198,10 +198,12 @@ public static class Engine_RenderDoc
 		}
 
 		uint count = _numCaptures();
-		IntPtr length = Marshal.AllocHGlobal(sizeof(uint));
-		IntPtr stamp = Marshal.AllocHGlobal(sizeof(ulong));
+		IntPtr length = IntPtr.Zero;
+		IntPtr stamp = IntPtr.Zero;
 		try
 		{
+			length = Marshal.AllocHGlobal(sizeof(uint));
+			stamp = Marshal.AllocHGlobal(sizeof(ulong));
 			for (uint i = 0; i < count; ++i)
 			{
 				// Two calls, as the API is shaped: the first with no buffer answers the length.
@@ -219,8 +221,10 @@ public static class Engine_RenderDoc
 				IntPtr buffer = Marshal.AllocHGlobal(bytes + 1);
 				try
 				{
+					Marshal.WriteByte(buffer, bytes, 0);
 					if (_getCapture(i, buffer, length, stamp) != 0u)
 					{
+						Marshal.WriteByte(buffer, bytes, 0);
 						string? path = Marshal.PtrToStringAnsi(buffer);
 						if (!string.IsNullOrEmpty(path))
 						{
@@ -236,8 +240,8 @@ public static class Engine_RenderDoc
 		}
 		finally
 		{
-			Marshal.FreeHGlobal(length);
-			Marshal.FreeHGlobal(stamp);
+			if (length != IntPtr.Zero) Marshal.FreeHGlobal(length);
+			if (stamp != IntPtr.Zero) Marshal.FreeHGlobal(stamp);
 		}
 
 		return captures;

@@ -19,6 +19,7 @@
 #include "anim_batch_cache.h"
 #include "core/audio_state.h"
 #include "core/entity_walk_common.h"
+#include "core/guest_span.h"
 #include "core/gui_native_calls.h"
 #include "core/mod_values.h"
 #include "core/mouse_look_state.h"
@@ -1531,6 +1532,132 @@ void TestFxSplinesMultiEmitter324AndReconcileZombies() {
   refii_bridge_fx_ev_clear();
 }
 
+void TestStep3BugFixes() {
+  // 1. GuestMemoryView::PlausibleRange bounds & unguarded out-of-range zero-fill.
+  constexpr uint32_t kCrossXex = 0x84000000u - 2u;
+  Require(refii::hostcore::GuestMemoryView::PlausibleRange(0x82000000u, 4u),
+          "PlausibleRange accepts valid 32-bit range within 0x84000000");
+  Require(!refii::hostcore::GuestMemoryView::PlausibleRange(kCrossXex, 4u),
+          "PlausibleRange rejects range crossing 0x84000000");
+  Require(!refii::hostcore::GuestMemoryView::PlausibleRange(0xBFFFFFFEu, 4u),
+          "PlausibleRange rejects range crossing 0xC0000000");
+  Require(!refii::hostcore::GuestMemoryView::PlausibleRange(0xFFFFFFFEu, 4u),
+          "PlausibleRange rejects 32-bit wraparound");
+
+  std::vector<uint8_t> guest_mem(0x10020u, 0u);
+  guest_mem[0x10000u] = 0x12u;
+  guest_mem[0x10001u] = 0x34u;
+  guest_mem[0x10002u] = 0x56u;
+  guest_mem[0x10003u] = 0x78u;
+  const refii::hostcore::GuestMemoryView view{guest_mem.data(), nullptr};
+  Require(refii::hostcore::GuestMemoryView::PlausibleRange(0x10000u, 4u),
+          "PlausibleRange accepts 0x10000 test window");
+  Require(view.Word(0x10000u) == 0x12345678u,
+          "GuestMemoryView::Word reads valid big-endian word");
+  uint8_t copy_out[4] = {0xAAu, 0xBBu, 0xCCu, 0xDDu};
+  view.Copy(0x10000u, copy_out, 4u);
+  Require(copy_out[0] == 0x12u && copy_out[1] == 0x34u && copy_out[2] == 0x56u &&
+              copy_out[3] == 0x78u,
+          "GuestMemoryView::Copy reads valid range");
+
+  const uint32_t bad_addrs[3] = {kCrossXex, 0xBFFFFFFEu, 0xFFFFFFFEu};
+  for (uint32_t bad : bad_addrs) {
+    Require(view.Word(bad) == 0u, "out-of-range GuestMemoryView::Word returns 0");
+    std::memset(copy_out, 0xEE, sizeof(copy_out));
+    view.Copy(bad, copy_out, sizeof(copy_out));
+    Require(copy_out[0] == 0u && copy_out[1] == 0u && copy_out[2] == 0u && copy_out[3] == 0u,
+            "out-of-range GuestMemoryView::Copy zero-fills destination");
+  }
+
+  // 2. Host audio consumer detach refunds dropped queued frames and wakes full-ring writer.
+  std::atomic<uint32_t> audio_credits{0u};
+  const auto credit_fn = +[](void* ctx, uint32_t frames) {
+    static_cast<std::atomic<uint32_t>*>(ctx)->fetch_add(frames, std::memory_order_relaxed);
+  };
+  refii::vfs::SetHostAudioConsumerAttached(false);
+  refii::vfs::SetHostAudioCreditSink(credit_fn, &audio_credits);
+  audio_credits.store(0u, std::memory_order_relaxed);
+  refii::vfs::SetHostAudioConsumerAttached(true);
+  Require(refii::vfs::HostAudioQueuedFrames() == 0u, "audio ring starts empty");
+
+  std::vector<float> audio_frame(refii::vfs::kGuestAudioFloatsPerFrame, 0.0f);
+  Require(refii::vfs::PushHostAudioFrame(audio_frame.data(), 0u), "push audio frame 1");
+  Require(refii::vfs::PushHostAudioFrame(audio_frame.data(), 0u), "push audio frame 2");
+  Require(refii::vfs::HostAudioQueuedFrames() == 2u, "2 audio frames queued");
+
+  refii::vfs::SetHostAudioConsumerAttached(false);
+  Require(refii::vfs::HostAudioQueuedFrames() == 0u, "detach clears queued audio frames");
+  Require(audio_credits.load(std::memory_order_relaxed) == 2u,
+          "detach credits 2 dropped queued frames");
+
+  audio_credits.store(0u, std::memory_order_relaxed);
+  refii::vfs::SetHostAudioConsumerAttached(true);
+  for (uint32_t i = 0u; i < 64u; ++i) {
+    Require(refii::vfs::PushHostAudioFrame(audio_frame.data(), 0u), "fill audio ring frame");
+  }
+  Require(refii::vfs::HostAudioQueuedFrames() == 64u, "audio ring reaches 64-frame capacity");
+
+  std::atomic<bool> push_started{false};
+  std::atomic<bool> full_push_ok{true};
+  const auto t0 = std::chrono::steady_clock::now();
+  std::thread audio_pusher([&] {
+    push_started.store(true, std::memory_order_release);
+    full_push_ok.store(refii::vfs::PushHostAudioFrame(audio_frame.data(), 5000u),
+                       std::memory_order_release);
+  });
+  while (!push_started.load(std::memory_order_acquire)) {
+    std::this_thread::yield();
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  refii::vfs::SetHostAudioConsumerAttached(false);
+  audio_pusher.join();
+  const auto audio_wake_ms =
+      std::chrono::duration_cast<std::chrono::milliseconds>(
+          std::chrono::steady_clock::now() - t0)
+          .count();
+  Require(!full_push_ok.load(std::memory_order_acquire),
+          "detached consumer wakes blocked full-ring PushHostAudioFrame with false");
+  Require(audio_wake_ms < 2000, "full-ring PushHostAudioFrame wakes promptly on detach");
+  Require(audio_credits.load(std::memory_order_relaxed) == 64u,
+          "full-ring detach credits all 64 dropped frames");
+  Require(refii::vfs::HostAudioQueuedFrames() == 0u, "audio ring empty after full-ring detach");
+  refii::vfs::SetHostAudioCreditSink(nullptr, nullptr);
+  refii::vfs::SetHostAudioConsumerAttached(false);
+
+  // 3. refii_mod_bus_number overlapping keys & long string strtod fallback; refii_mod_bus_run near-full buffer.
+  Require(refii_mod_bus_number("a_a_a=7", 7u, "a_a") == 0.0,
+          "refii_mod_bus_number rejects non-comma-delimited suffix overlap");
+  Require(refii_mod_bus_number("a_a_a=1,a_a=7", 13u, "a_a") == 7.0,
+          "refii_mod_bus_number finds exact key after prefix overlap");
+  const std::string long_fields = "x=+42," + std::string(80u, 'y');
+  Require(refii_mod_bus_number(long_fields.data(), long_fields.size(), "x") == 42.0,
+          "refii_mod_bus_number parses strtod fallback value in >64-byte string");
+
+  const auto write_a = +[](int32_t, const char*, size_t, char* out, size_t capacity, void*) -> int32_t {
+    if (capacity < 4u) return 0;
+    std::memcpy(out, "a=1", 4u);
+    return 3;
+  };
+  const auto write_b = +[](int32_t, const char*, size_t, char* out, size_t capacity, void*) -> int32_t {
+    if (capacity < 4u) return 0;
+    std::memcpy(out, "b=2", 4u);
+    return 3;
+  };
+  refii_mod_bus_name("step3_bus", 63);
+  refii_mod_bus_subscribe("step3_bus", write_a, nullptr, 10);
+  refii_mod_bus_subscribe("step3_bus", write_b, nullptr, 0);
+
+  char near_full[5] = {};
+  const int32_t near_len = refii_mod_bus_run(63, "", 0u, near_full, sizeof(near_full));
+  Require(near_len == 3 && std::strcmp(near_full, "a=1") == 0,
+          "refii_mod_bus_run omits trailing dangling comma when buffer is nearly full");
+
+  char plenty[32] = {};
+  const int32_t full_len = refii_mod_bus_run(63, "", 0u, plenty, sizeof(plenty));
+  Require(full_len == 7 && std::strcmp(plenty, "a=1,b=2") == 0,
+          "refii_mod_bus_run merges multiple handlers when buffer fits");
+}
+
 }  // namespace
 
 int main() {
@@ -1561,5 +1688,6 @@ int main() {
   TestStaticWorldInitialHostPositionMismatchPromotes();
   TestTextureLayersEmptyCommitSemantics();
   TestFxSplinesMultiEmitter324AndReconcileZombies();
+  TestStep3BugFixes();
   return 0;
 }

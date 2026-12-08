@@ -85,6 +85,7 @@ void Fill(Output& o, size_t count) {
     if (channels != o.stride) {
         o.stride = channels;
         o.staged = 0;
+        o.phase = 0.0;
         o.channels.store(channels, std::memory_order_relaxed);
     }
 
@@ -135,15 +136,15 @@ void Release(Output& o, size_t count) {
 
 /// One pair's share of one mix step. `src` and `dst` are Godot AudioFrames: two floats each.
 void Process(const float* src, float* dst, int32_t frame_count) {
+    if (frame_count <= 0 || src == nullptr || dst == nullptr) {
+        return;
+    }
     Output& o = Out();
     const uint32_t pairs = std::max(1u, o.pairs.load(std::memory_order_relaxed));
     if (o.step_calls >= pairs) {
         o.step_calls = 0;
     }
     const uint32_t pair = o.step_calls++;
-    if (frame_count <= 0 || src == nullptr || dst == nullptr) {
-        return;
-    }
     const size_t count = static_cast<size_t>(frame_count);
     const double ratio = Ratio(o);
     const size_t needed = Needed(o, count);

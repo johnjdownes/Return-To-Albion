@@ -136,8 +136,9 @@ extern "C" double refii_mod_bus_number(const char* fields, size_t length, const 
   while ((at = text.find(name_sv, at)) != std::string_view::npos) {
     const size_t eq = at + name_sv.size();
     if ((at == 0 || text[at - 1] == ',') && eq < text.size() && text[eq] == '=') {
+      const size_t comma = text.find(',', eq + 1);
       const char* const val_begin = text.data() + eq + 1;
-      const char* const val_end = text.data() + text.size();
+      const char* const val_end = text.data() + (comma == std::string_view::npos ? text.size() : comma);
       double out_val = 0.0;
       const auto [ptr, ec] = std::from_chars(val_begin, val_end, out_val);
       if (ec == std::errc{}) {
@@ -152,7 +153,7 @@ extern "C" double refii_mod_bus_number(const char* fields, size_t length, const 
       }
       return 0.0;
     }
-    at += name_sv.size();
+    at += 1;
   }
   return 0.0;
 }
@@ -195,7 +196,10 @@ extern "C" int32_t refii_mod_bus_run(int32_t kind, const char* fields, size_t le
       continue;
     }
     const size_t len = static_cast<size_t>(std::min<int32_t>(n, static_cast<int32_t>(sizeof(answer)) - 1));
-    if (written > 0 && written + 1 < capacity) {
+    if (written > 0) {
+      if (written + 2 >= capacity) {
+        break;
+      }
       out[written++] = ',';
     }
     const size_t copy_len = std::min(len, (capacity - 1u) - written);

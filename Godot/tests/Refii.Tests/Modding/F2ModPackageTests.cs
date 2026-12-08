@@ -556,4 +556,40 @@ public class F2ModPackageTests
             if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
         }
     }
+
+    [TestCase]
+    public void TestTryOpenRejectsCorruptBoundsAndClosesFileStream()
+    {
+        string tempDir = Path.Combine(Refii.Tests.TestTemp.Root, "refii_corrupt_f2mod_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        string pkgPath = Path.Combine(tempDir, "Corrupt.f2mod");
+
+        try
+        {
+            using (var fs = File.Create(pkgPath))
+            using (var bw = new BinaryWriter(fs, Encoding.UTF8))
+            {
+                bw.Write(0x444D3246u); // "F2MD"
+                bw.Write(1u);          // CurrentVersion
+                bw.Write(0u);          // flags
+                bw.Write(ulong.MaxValue - 4UL); // wrapping metaOffset
+                bw.Write(16u);                  // metaLength
+                bw.Write(32UL);                 // indexOffset right after header
+                bw.Write(100000u);              // impossibly huge entryCount
+            }
+
+            bool ok = F2ModPackage.TryOpen(pkgPath, out F2ModPackage? pkg, out string error);
+            AssertThat(ok).IsFalse();
+            AssertThat(pkg).IsNull();
+            AssertThat(error.Length > 0).IsTrue();
+
+            // Must be deletable immediately because TryOpen disposed its stream on failure.
+            File.Delete(pkgPath);
+            AssertThat(File.Exists(pkgPath)).IsFalse();
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
+        }
+    }
 }
