@@ -71,6 +71,7 @@ audio/voice_playback=false
 renderer/rendering_method.android="forward_plus"
 rendering_device/driver.android="vulkan"
 rendering_device/staging_buffer/block_size_kb=1024
+rendering_device/pipeline_cache/save_chunk_size_mb=0.25
 rendering_device/pipeline_cache/save_chunk_size_mb.android=0.25
 rendering_device/staging_buffer/max_size_mb=64
 rendering_device/staging_buffer/texture_upload_region_size_px=128

@@ -16,8 +16,10 @@ namespace Refii.Models;
 /// worker: every shader in the tree is drawn for real — spatial ones on a full-attribute mesh
 /// under a shadow-casting light, canvas ones as a quad, sky ones as the warm viewport's sky —
 /// and only when the last one has rendered does <see cref="Done"/> release the guest boot.
-/// The pipeline cache still only persists on clean exit, but a killed run no longer matters:
-/// the next one warms again behind the same screen instead of starving the pump.
+/// The game child never exits cleanly (GameExit.EndChildProcess hard-exits past Godot's teardown),
+/// so the pipeline cache persists only through Godot's chunked saves, kept small on every platform
+/// in project.godot (`pipeline_cache/save_chunk_size_mb`). Whatever a run did not save, the next
+/// one warms again behind the same screen instead of starving the pump.
 /// </summary>
 public partial class Engine_ShaderWarmup : Node
 {

@@ -47,6 +47,15 @@ set(REFII_LIBRARY_OUTPUT_DIR
     "Directory where Refii runtime libraries and import/static libraries are emitted"
     FORCE
 )
+# Beside the other output dirs, before src/extractor, Fable2/src/lua and src/shader place
+# their tools in it: set after them, it is empty on a fresh configure and every tool lands
+# in its own source subdirectory (and loses its $ORIGIN/../lib RPATH) until a second configure.
+set(REFII_TOOL_OUTPUT_DIR
+    "${REFII_PACKAGE_OUTPUT_DIR}/tools"
+    CACHE STRING
+    "Output directory for optional lightweight tool executables"
+    FORCE
+)
 set(REFII_RUNTIME_DATA_DIR "${REFII_RUNTIME_OUTPUT_DIR}/assets")
 set(REFII_LONG_PATHS_MANIFEST
     "${CMAKE_CURRENT_SOURCE_DIR}/packaging/windows/refii_long_paths.manifest")
@@ -477,12 +486,6 @@ option(REFII_BUILD_HOST_BRIDGE "Build the Godot host bridge over the guest runti
 # remaining shader jobs are compiling the tools and seeding the launcher's
 # default target list.
 
-set(REFII_TOOL_OUTPUT_DIR
-    "${REFII_PACKAGE_OUTPUT_DIR}/tools"
-    CACHE STRING
-    "Output directory for optional lightweight tool executables"
-    FORCE
-)
 if(APPLE)
     set(REFII_SHADER_DEFAULT_VALIDATION_TARGETS "vulkan,metal")
 elseif(WIN32)
