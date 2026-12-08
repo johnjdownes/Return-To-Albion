@@ -28,6 +28,22 @@ namespace Refii.Game;
 /// between. The relay's command line is fixed once Windows elevates it, so it carries the SHA-256 of
 /// the file as written; the relay refuses a file that does not match, and it always starts its own
 /// executable rather than one the file names.
+///
+/// THE HASH IS NOT AUTHENTICATION. It is unkeyed and travels on a command line any unelevated
+/// process can compose, so anything able to show the user a UAC prompt for this executable can
+/// supply its own request and its matching hash. What keeps the elevated game from becoming that
+/// process's tool is what the relay accepts, whatever the hash says:
+/// <list type="bullet">
+/// <item>the request file only at this user's own <c>user://elevated-launch.json</c>, never
+/// through a reparse point, and deleted only once it is that file AND it matched
+/// (<see cref="IsOwnRequestFile"/>): a relay pointed elsewhere neither reads nor deletes;</item>
+/// <item>Godot flags only from a fixed set, each with a checked value (<see cref="SanitizeArguments"/>):
+/// no <c>--script</c>, <c>--main-pack</c> or a log file outside the titles' own logs;</item>
+/// <item>environment only from a fixed set of keys with plain values (<see cref="SanitizeEnvironment"/>),
+/// never the launcher's whole environment: no <c>DOTNET_STARTUP_HOOKS</c>, profiler, Vulkan-layer or
+/// RenderDoc library path, and no <c>PATH</c> — the relay builds that from its own;</item>
+/// <item>the working directory is the executable's own folder, never one the file names.</item>
+/// </list>
 /// </remarks>
 public static class GameElevatedLaunch
 {
@@ -40,6 +56,203 @@ public static class GameElevatedLaunch
 		string WorkingDirectory,
 		List<string> Arguments,
 		Dictionary<string, string> Environment);
+
+	/// <summary>The request file's name in <c>user://</c>; the relay accepts no other.</summary>
+	public const string RequestFileName = "elevated-launch.json";
+
+	/// <summary>Godot flags the game child is started with that take no value.</summary>
+	private static readonly HashSet<string> BareFlags = new(StringComparer.Ordinal) { "--gpu-profile" };
+
+	/// <summary>Environment keys the launcher sets for the game child, and nothing else.</summary>
+	public static readonly IReadOnlySet<string> AllowedEnvironmentKeys = new HashSet<string>(StringComparer.Ordinal)
+	{
+		"REFII_GAME_CHILD",
+		Refii.Core.Engine_Title.EnvironmentVariable,
+		Refii.Core.Engine_Title.PayloadEnvironmentVariable,
+		Refii.Textures.Engine_TextureUpload.SeparateRenderThreadEnvironmentVariable,
+		"REFII_YIELD_BACKOFF",
+		"REFII_GUEST_SHORT_SLEEPS",
+		"REFII_TICK_WAIT_SLEEP_US",
+		"REFII_COMPLETION_PERIOD_MS",
+		"REFII_REXNET_IDLE_WAIT_MS",
+		"REFII_GUEST_WAIT_CHECK_MS",
+		"DOTNET_GCgen0size",
+		"DOTNET_gcServer",
+		"DOTNET_GCHeapCount",
+		"DOTNET_GCNoAffinitize",
+		"DOTNET_GCGen0MaxBudget",
+		"DOTNET_GCDynamicAdaptationMode",
+	};
+
+	/// <summary>A plain value: a number, a hex number or a flag word; never a path or a list.</summary>
+	private static readonly System.Text.RegularExpressions.Regex PlainValue =
+		new("^[A-Za-z0-9_.-]{0,64}$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+	/// <summary>
+	/// Whether <paramref name="file"/> is exactly <paramref name="expected"/> (this user's own request
+	/// file), compared as full paths, case-insensitively where the file system is.
+	/// </summary>
+	public static bool IsOwnRequestFile(string? file, string expected, bool ignoreCase)
+	{
+		if (string.IsNullOrWhiteSpace(file) || string.IsNullOrWhiteSpace(expected))
+		{
+			return false;
+		}
+
+		try
+		{
+			string full = Path.GetFullPath(file);
+			string own = Path.GetFullPath(expected);
+			return string.Equals(full, own, ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+		}
+		catch (Exception)
+		{
+			return false;
+		}
+	}
+
+	/// <summary>Whether the file or the folder holding it is a reparse point (junction, symlink); true when unreadable.</summary>
+	private static bool ThroughReparsePoint(string file)
+	{
+		try
+		{
+			string? folder = Path.GetDirectoryName(Path.GetFullPath(file));
+			if (folder is null || (File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0)
+			{
+				return true;
+			}
+
+			return File.Exists(file) && (File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0;
+		}
+		catch (Exception)
+		{
+			return true;
+		}
+	}
+
+	/// <summary>
+	/// The request's Godot arguments if every one is a flag the launcher passes, with a value it would
+	/// pass; null (and the reason) otherwise. <paramref name="projectPath"/> is the only <c>--path</c>
+	/// accepted (null: none), <paramref name="logFiles"/> the only <c>--log-file</c> targets.
+	/// </summary>
+	public static List<string>? SanitizeArguments(
+		IReadOnlyList<string>? arguments, string? projectPath, IReadOnlyCollection<string> logFiles,
+		bool ignoreCase, out string reason)
+	{
+		reason = string.Empty;
+		var kept = new List<string>();
+		if (arguments is null)
+		{
+			return kept;
+		}
+
+		StringComparison paths = ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+		for (int i = 0; i < arguments.Count; i++)
+		{
+			string flag = arguments[i] ?? string.Empty;
+			if (BareFlags.Contains(flag))
+			{
+				kept.Add(flag);
+				continue;
+			}
+
+			string? value = i + 1 < arguments.Count ? arguments[i + 1] : null;
+			bool valid = flag switch
+			{
+				"--rendering-driver" => value is "d3d12" or "vulkan",
+				"--render-thread" => value is "separate",
+				"--log-file" => value is not null && logFiles.Any(log => SamePath(value, log, paths)),
+				"--path" => value is not null && projectPath is not null && SamePath(value, projectPath, paths),
+				_ => false,
+			};
+			if (!valid)
+			{
+				reason = value is null || !flag.StartsWith("--", StringComparison.Ordinal)
+					? $"argument '{flag}' is not one the launcher passes"
+					: $"argument '{flag} {value}' is not one the launcher passes";
+				return null;
+			}
+
+			kept.Add(flag);
+			kept.Add(value!);
+			i++;
+		}
+
+		return kept;
+	}
+
+	private static bool SamePath(string a, string b, StringComparison comparison)
+	{
+		try
+		{
+			return string.Equals(
+				Path.TrimEndingDirectorySeparator(Path.GetFullPath(a)),
+				Path.TrimEndingDirectorySeparator(Path.GetFullPath(b)), comparison);
+		}
+		catch (Exception)
+		{
+			return false;
+		}
+	}
+
+	/// <summary>
+	/// The request's environment reduced to <see cref="AllowedEnvironmentKeys"/> with plain values, the
+	/// title and its payload module a pair the titles name; null (and the reason) when anything else
+	/// is asked for. Keys compare case-insensitively on Windows, where <c>Path</c> and <c>PATH</c> are one.
+	/// </summary>
+	public static Dictionary<string, string>? SanitizeEnvironment(
+		IReadOnlyDictionary<string, string>? environment,
+		IReadOnlyCollection<(string Key, string Module)> titles,
+		bool ignoreCase, out string reason)
+	{
+		reason = string.Empty;
+		StringComparer keys = ignoreCase ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+		var allowed = new HashSet<string>(AllowedEnvironmentKeys, keys);
+		var kept = new Dictionary<string, string>(keys);
+		if (environment is null)
+		{
+			return kept;
+		}
+
+		foreach ((string key, string value) in environment)
+		{
+			if (!allowed.Contains(key))
+			{
+				reason = $"environment variable '{key}' is not one the launcher sets";
+				return null;
+			}
+
+			if (!PlainValue.IsMatch(value ?? string.Empty))
+			{
+				reason = $"environment variable '{key}' has a value the launcher does not set";
+				return null;
+			}
+
+			if (kept.ContainsKey(key))
+			{
+				reason = $"environment variable '{key}' is named twice";
+				return null;
+			}
+
+			kept[key] = value ?? string.Empty;
+		}
+
+		kept.TryGetValue(Refii.Core.Engine_Title.EnvironmentVariable, out string? title);
+		kept.TryGetValue(Refii.Core.Engine_Title.PayloadEnvironmentVariable, out string? module);
+		if (title is not null || module is not null)
+		{
+			bool known = titles.Any(t =>
+				string.Equals(t.Key, title, StringComparison.OrdinalIgnoreCase) &&
+				string.Equals(t.Module, module, StringComparison.OrdinalIgnoreCase));
+			if (!known)
+			{
+				reason = $"title '{title}' with module '{module}' is not a title this build runs";
+				return null;
+			}
+		}
+
+		return kept;
+	}
 
 	/// <summary>
 	/// Play has to ask: Windows, Tracy's advanced data wanted, and the launcher not already
@@ -54,7 +267,12 @@ public static class GameElevatedLaunch
 	/// <summary>True in the relay process: started by <see cref="Launch"/>, not by a player.</summary>
 	public static bool IsRelay => RelayFile is not null;
 
-	private static readonly (string? File, string? Hash) Relay = ParseRelayArguments(OS.GetCmdlineUserArgs());
+	// Lazy: the command line is Godot's, and the type's other statics (the allowlists) must be
+	// usable where no engine runs (the tests).
+	private static readonly Lazy<(string? File, string? Hash)> RelayArguments =
+		new(() => ParseRelayArguments(OS.GetCmdlineUserArgs()));
+
+	private static (string? File, string? Hash) Relay => RelayArguments.Value;
 
 	private static string? RelayFile => Relay.File;
 
@@ -107,20 +325,24 @@ public static class GameElevatedLaunch
 		handle = new Refii.Launcher.Core.ProcessHandle();
 		error = string.Empty;
 
-		var inherited = new Dictionary<string, string>();
-		foreach (System.Collections.DictionaryEntry entry in System.Environment.GetEnvironmentVariables())
+		// NOT the launcher's environment: only the variables the game child is defined by, the same
+		// set the relay will accept (SanitizeEnvironment). PATH is built by the relay from its own.
+		bool ignoreCase = OperatingSystem.IsWindows();
+		Dictionary<string, string>? forwarded = SanitizeEnvironment(
+			environment
+				.Where(kv => !string.Equals(kv.Key, "PATH", StringComparison.OrdinalIgnoreCase))
+				.ToDictionary(kv => kv.Key, kv => kv.Value, ignoreCase ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal),
+			KnownTitles(), ignoreCase, out string refused);
+		if (forwarded is null)
 		{
-			inherited[(string)entry.Key] = (string?)entry.Value ?? string.Empty;
+			error = "the Administrator launch was refused: " + refused +
+				" (RenderDoc capture cannot run as Administrator).";
+			return false;
 		}
 
-		foreach ((string key, string value) in environment)
-		{
-			inherited[key] = value;
-		}
-
-		string workingDirectory = Directory.GetCurrentDirectory();
-		var request = new Request(workingDirectory, arguments.ToList(), inherited);
-		string file = ProjectSettings.GlobalizePath("user://elevated-launch.json");
+		string workingDirectory = ExecutableDirectory();
+		var request = new Request(workingDirectory, arguments.ToList(), forwarded);
+		string file = ProjectSettings.GlobalizePath("user://" + RequestFileName);
 
 		try
 		{
@@ -175,26 +397,46 @@ public static class GameElevatedLaunch
 	public static void RunRelay(Node host)
 	{
 		SceneTree tree = host.GetTree();
+		bool ignoreCase = OperatingSystem.IsWindows();
+		string ownFile = ProjectSettings.GlobalizePath("user://" + RequestFileName);
+		string? file = RelayFile;
+
+		// Not this user's own request file, or reached through a junction: neither read nor deleted.
+		// An elevated delete of whatever path the command line names would be an arbitrary delete.
+		if (!IsOwnRequestFile(file, ownFile, ignoreCase) || ThroughReparsePoint(ownFile))
+		{
+			GD.PrintErr($"[launch] elevated relay: {file} is not this user's {RequestFileName}; refusing it");
+			tree.Quit(1);
+			return;
+		}
+
 		Request? request = null;
+		bool matched = false;
 		try
 		{
-			byte[] content = File.ReadAllBytes(RelayFile!);
-			if (RequestMatches(content, Relay.Hash))
+			byte[] content = File.ReadAllBytes(ownFile);
+			matched = RequestMatches(content, Relay.Hash);
+			if (matched)
 			{
 				request = JsonSerializer.Deserialize<Request>(content);
 			}
 			else
 			{
-				GD.PrintErr($"[launch] elevated relay: {RelayFile} is not the request the launcher wrote; refusing it");
+				GD.PrintErr($"[launch] elevated relay: {ownFile} is not the request the launcher wrote; refusing it");
 			}
 		}
 		catch (Exception exception)
 		{
-			GD.PrintErr($"[launch] elevated relay: cannot read {RelayFile}: {exception.Message}");
+			GD.PrintErr($"[launch] elevated relay: cannot read {ownFile}: {exception.Message}");
 		}
 		finally
 		{
-			TryDelete(RelayFile!);
+			// Only the file the launcher wrote, checked again just before: a mismatched or swapped
+			// file is left where it is.
+			if (matched && !ThroughReparsePoint(ownFile))
+			{
+				TryDelete(ownFile);
+			}
 		}
 
 		if (request is null)
@@ -203,12 +445,36 @@ public static class GameElevatedLaunch
 			return;
 		}
 
-		// This executable, never one named by the file: the relay only ever starts the game as itself.
+		string? projectPath = OS.HasFeature("editor") ? ProjectSettings.GlobalizePath("res://") : null;
+		List<string>? arguments = SanitizeArguments(
+			request.Arguments, projectPath, Refii.Core.Engine_Title.All.Select(t => t.GodotLogPath).ToList(),
+			ignoreCase, out string argumentRefusal);
+		Dictionary<string, string>? environment = SanitizeEnvironment(
+			request.Environment, KnownTitles(), ignoreCase, out string environmentRefusal);
+		if (arguments is null || environment is null)
+		{
+			GD.PrintErr("[launch] elevated relay: refusing the request: " +
+				(arguments is null ? argumentRefusal : environmentRefusal));
+			tree.Quit(1);
+			return;
+		}
+
+		// The loader finds TracyClient.dll and the other delay-loaded libraries in bin/, ahead of
+		// the relay's own (elevated) PATH; never a PATH the request names.
+		string binDir = Refii.Core.Engine_AppRoot.BinDirectory;
+		if (Directory.Exists(binDir))
+		{
+			environment["PATH"] = binDir + Path.PathSeparator +
+				(System.Environment.GetEnvironmentVariable("PATH") ?? string.Empty);
+		}
+
+		// This executable, never one named by the file, in its own folder: the relay only ever starts
+		// the game as itself.
 		if (!Refii.Launcher.Core.Platform.LaunchProcess(
-				request.WorkingDirectory,
+				ExecutableDirectory(),
 				OS.GetExecutablePath(),
-				request.Arguments,
-				request.Environment,
+				arguments,
+				environment,
 				out Refii.Launcher.Core.ProcessHandle game,
 				out string error))
 		{
@@ -245,6 +511,12 @@ public static class GameElevatedLaunch
 		{
 		}
 	}
+
+	private static IReadOnlyCollection<(string Key, string Module)> KnownTitles() =>
+		Refii.Core.Engine_Title.All.Select(t => (t.Key, t.ModuleName)).ToList();
+
+	private static string ExecutableDirectory() =>
+		Path.GetDirectoryName(OS.GetExecutablePath()) ?? Directory.GetCurrentDirectory();
 
 	private static void TryDelete(string file)
 	{
