@@ -53,9 +53,6 @@ public partial class GameWindow : Node
 	/// <summary>The live session, once <see cref="_Ready"/> has run.</summary>
 	public GameSession? Session => _session;
 
-	/// <summary>Whether the title UI node has attached.</summary>
-	public bool HasUi => _ui is not null;
-
 	/// <summary>Whether any title UI node (including titles without an <see cref="IGameTitleUi"/> wrapper) is live.</summary>
 	public bool HasActiveUi => _uiNode is not null && IsInstanceValid(_uiNode);
 

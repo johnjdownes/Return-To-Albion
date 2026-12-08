@@ -65,45 +65,10 @@ public static partial class Engine_UiInventorySource
 		public const int Suits = 25;
 
 		/// <summary>
-		/// Every integer the guest names `KeyItems`. 2 is the category proper; 9..14 and 26 are
-		/// folded onto it by `sub_826CEB60`'s jump table, which is why hairstyles and makeup
-		/// appear under KeyItems on the real screen — that is the shipped grouping, not a defect.
-		/// </summary>
-		public static readonly int[] KeyItemsFold = { 2, 9, 10, 11, 12, 13, 14, 26 };
-
-		/// <summary>
 		/// 14 and 24 name a group but the guest spawns no header row for them
 		/// (`sub_82430B58` returns 0 — table slots 0x82430BB8 and 0x82430BE0).
 		/// </summary>
 		public static bool HasHeaderRow(int category) => category != 14 && category != 24;
-
-		/// <summary>
-		/// The Babel tag for a category's header row — `GUI_SCREEN_INVENTORY_CATEGORIES_*`, all
-		/// of which resolve in the shipped book. Empty where the guest spawns no header (14, 24)
-		/// or names no group.
-		/// </summary>
-		public static string TagOf(int category) => category switch
-		{
-			Weapons => Tag + "WEAPONS",
-			2 or 9 or 10 or 11 or 12 or 13 or 26 => Tag + "TOOLS",
-			Gifts => Tag + "GIFTS",
-			Trophies => Tag + "TROPHIES",
-			Food => Tag + "FOOD",
-			Potions => Tag + "POTIONS",
-			Augmentations => Tag + "AUGMENTATIONS",
-			Dyes => Tag + "DYES",
-			Furniture => Tag + "FURNITURE",
-			Books => Tag + "BOOKS",
-			Hats => Tag + "HATS",
-			Coats => Tag + "COATS",
-			Shirts => Tag + "SHIRTS",
-			Gloves => Tag + "GLOVES",
-			Pants => Tag + "PANTS",
-			Shoes => Tag + "SHOES",
-			Accessories => Tag + "MASKS",
-			Suits => Tag + "SUITS",
-			_ => string.Empty,
-		};
 
 		private const string Tag = "GUI_SCREEN_INVENTORY_CATEGORIES_";
 

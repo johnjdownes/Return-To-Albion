@@ -1836,33 +1836,6 @@ public static class Engine_TexLibrary
 	}
 
 	/// <summary>
-	/// Probes for artist-authored ORM textures matching the material's diffuse, normal, or specular names.
-	/// </summary>
-	private static bool TryResolveAuthoredOrm(
-		string diffusePath,
-		string specularPath,
-		string normalPath,
-		Func<string, byte[]?> read,
-		out ImageTexture? texture,
-		out bool hasHeight)
-	{
-		if (!TryPrepareAuthoredOrm(diffusePath, specularPath, normalPath, read, out PreparedOrm? prep) || prep is null)
-		{
-			texture = null;
-			hasHeight = false;
-			return false;
-		}
-
-		using (prep)
-		{
-			hasHeight = prep.HasHeight;
-			texture = prep.Ready ?? Refii.Core.Engine_ServerSyncs.RunGpuUpload(
-				prep.EstimatedBytes, () => prep.CommitOnMainThread());
-			return texture is not null;
-		}
-	}
-
-	/// <summary>
 	/// Determines if an authored ORM texture contains valid height data in its alpha channel.
 	/// </summary>
 	/// <remarks>

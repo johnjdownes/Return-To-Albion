@@ -364,8 +364,6 @@ public static class Installer
     public static string GetGameMarkerPath() =>
         GetGameMarkerPath(Refii.Core.Engine_Title.Active);
 
-    public static string GetGameTitle() => Refii.Core.Engine_Title.Active.Name;
-
     /// <summary>Path to <paramref name="title"/>'s configured game data directory.</summary>
     public static string GetGameDataDirectoryPath(Refii.Core.Engine_Title title) =>
         Path.Combine(GetInstallBasePath(title), GetGameDataDirectoryName());

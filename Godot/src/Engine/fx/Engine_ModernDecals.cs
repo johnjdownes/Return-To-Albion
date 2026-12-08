@@ -80,8 +80,6 @@ public partial class Engine_ModernDecals : Node3D
         }
     }
 
-    internal static void ResetFadeDistanceCacheForTests() => _configuredFadeDistance = null;
-
     private struct DrawnDecal
     {
         public uint Serial;

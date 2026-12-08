@@ -119,11 +119,6 @@ public static class LevelRecordMetadata
         return unchecked((uint)node.GetMeta(ParentHashMeta).AsInt64());
     }
 
-    public static string GetEntityName(Node? node) =>
-        node is not null && node.HasMeta(EntityNameMeta)
-            ? node.GetMeta(EntityNameMeta).AsString()
-            : string.Empty;
-
     public static string GetLayerName(Node? node)
     {
         if (node is null)

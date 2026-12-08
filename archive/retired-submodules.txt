@@ -14,3 +14,8 @@ src/renderer/thirdparty/plume/contrib/Vulkan-Headers     2fa203425eb4af9dfc6b03f
 src/renderer/thirdparty/plume/contrib/VulkanMemoryAllocator 29b35ea4232688c0f42cdff0c10848290760a417   https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator
 src/renderer/thirdparty/plume/contrib/volk               be3dbd49bf77052665e96b6c7484af855e7e5f67   https://github.com/zeux/volk
 src/renderer/thirdparty/renderdoc                        a9bafd27237262a7ae1e0cff6729573e917f1c4b   https://github.com/baldurk/renderdoc
+
+# Retired 2026-12-08 (audit Step 4B) with src/assetbrowser: OFF by default, did not compile
+# with clang, and its one runtime use (the XMA decoder) moved to src/xmadecode. The in-repo
+# shadow ABI (src/assetbrowser/shadow/) is in git history before this commit.
+src/assetbrowser/assetbrowser-sdk                        9259114c918447779be17f679b685367ae950516   https://github.com/adarec1994/Fable2AssetBrowser.git

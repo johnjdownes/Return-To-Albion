@@ -266,13 +266,6 @@ public static class Engine_ShadowSkeletons
 		}
 	}
 
-	/// <summary>Records Oracle shadow suppression so <see cref="EndWalk"/> never un-hides suppressed proxies.</summary>
-	public static void SetOracleShadowSuppressed(MeshInstance3D body, bool suppressed)
-	{
-		bool bodyMeshCulled = ByBody.TryGetValue(body, out Entry? existing) && existing.BodyMeshOracleCulled;
-		SetOracleCullVisibility(body, suppressed, bodyMeshCulled);
-	}
-
 	/// <summary>Updates both shadow suppression and body-mesh occlusion so occluded casters keep visible sun shadows.</summary>
 	public static void SetOracleCullVisibility(MeshInstance3D body, bool shadowSuppressed, bool bodyMeshOracleCulled)
 	{
@@ -303,10 +296,6 @@ public static class Engine_ShadowSkeletons
 			entry.BodyMeshOracleCulled,
 			entry.Body.IsVisibleInTree(),
 			entry.Body.GetParent() is Node3D parent && parent.IsVisibleInTree());
-
-	/// <summary>True when <paramref name="body"/> has its shadow proxy suppressed by the visibility oracle.</summary>
-	public static bool IsOracleShadowSuppressed(MeshInstance3D body) =>
-		ByBody.TryGetValue(body, out Entry? entry) && entry.OracleShadowSuppressed;
 
 	/// <summary>Triggers a one-shot shadow-only pose sync (8 Hz outdoor shadow-bleed for occluded NPCs).</summary>
 	public static void RequestShadowBleedWrite(Skeleton3D live)

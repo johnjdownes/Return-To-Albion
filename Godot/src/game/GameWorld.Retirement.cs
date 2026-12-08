@@ -68,23 +68,6 @@ public partial class GameWorld
 		}
 	}
 
-	/// <summary>Last retirement observations; these are diagnostics, not proof of complete reclamation.</summary>
-	/// <param name="Gate">Ordering, deadline and producer observation.</param>
-	/// <param name="ManagedBeforeBytes">Managed live-byte estimate before reference retirement.</param>
-	/// <param name="ManagedAfterBytes">Latest estimate after a pass or completion.</param>
-	/// <param name="TextureBeforeBytes">Renderer-reported texture bytes before retirement.</param>
-	/// <param name="TextureAfterBytes">Latest renderer-reported texture bytes.</param>
-	/// <param name="BufferBeforeBytes">Renderer-reported buffer bytes before retirement.</param>
-	/// <param name="BufferAfterBytes">Latest renderer-reported buffer bytes.</param>
-	public readonly record struct RegionRetirementDiagnostics(GameRegionRetirement.Snapshot Gate,
-		long ManagedBeforeBytes, long ManagedAfterBytes, long TextureBeforeBytes, long TextureAfterBytes,
-		long BufferBeforeBytes, long BufferAfterBytes);
-
-	/// <summary>The latest value-only gate observation, preserving a completed gate until the next transition.</summary>
-	public RegionRetirementDiagnostics? RetirementStatus => _retirement is null ? null : new(
-		_retirement.Status, _retirementManagedBefore, _retirementManagedAfter,
-		_retirementTextureBefore, _retirementTextureAfter, _retirementBufferBefore, _retirementBufferAfter);
-
 	private bool _buildWasHeld;
 	private Node? _meshCopiesForgottenForRegion;
 

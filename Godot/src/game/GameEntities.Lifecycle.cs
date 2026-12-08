@@ -49,69 +49,6 @@ public partial class GameEntities
     }
 
     /// <summary>
-    /// Matches a guest-stated <c>Mode == 3</c> double-trail endpoint pair (<paramref name="statedWorldA"/>,
-    /// <paramref name="statedWorldB"/>) against all currently drawn non-sheath melee weapons so unowned
-    /// sword trails still lock to Godot's 60/120 FPS animated weapon pose. Returns false for non-weapon
-    /// trails such as spell circles.
-    /// </summary>
-    public bool TryMatchDrawnWeaponTrailSpan(
-        Vector3 statedWorldA,
-        Vector3 statedWorldB,
-        out uint matchedEntity,
-        out bool swapped,
-        out Vector3 drawnWorldA,
-        out Vector3 drawnWorldB)
-    {
-        matchedEntity = 0u;
-        swapped = false;
-        drawnWorldA = Vector3.Zero;
-        drawnWorldB = Vector3.Zero;
-        float bestErr = float.PositiveInfinity;
-
-        foreach (uint child in _attachments.Children)
-        {
-            if (_attachments.TryGetDummyName(child, out string dummy) &&
-                dummy.Contains("Sheath", System.StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            if (!_entities.TryGetValue(child, out DynamicEntityRecord? childRec) ||
-                childRec.Node is not { } node ||
-                !GodotObject.IsInstanceValid(node) ||
-                !TryGetStatedAndDrawnTransform(child, out Transform3D stated, out Transform3D drawn) ||
-                !TryResolveWeaponLocalSpan(node, out Vector3 holdLocal, out Vector3 topLocal))
-            {
-                continue;
-            }
-
-            Vector3 statedHold = stated * holdLocal;
-            Vector3 statedTop = stated * topLocal;
-            if (!IsCompatibleWeaponTrailMatch(
-                    statedHold, statedTop, statedWorldA, statedWorldB, out bool candidateSwapped, out float err) ||
-                err >= bestErr)
-            {
-                continue;
-            }
-
-            Vector3 dHold = drawn * holdLocal;
-            Vector3 dTop = drawn * topLocal;
-            if (!dHold.IsFinite() || !dTop.IsFinite())
-            {
-                continue;
-            }
-
-            bestErr = err;
-            matchedEntity = child;
-            swapped = candidateSwapped;
-            drawnWorldA = candidateSwapped ? dTop : dHold;
-            drawnWorldB = candidateSwapped ? dHold : dTop;
-        }
-
-        return matchedEntity != 0u;
-    }
-
-    /// <summary>
     /// Host-owned fallback when the guest emits an unowned Mode 3 weapon/flourish trail whose owner and
     /// attached entity were both reported as 0: matches the closest currently drawn non-sheath weapon
     /// near <paramref name="worldPoint"/> so the trail tracks the host weapon blade at display Hz.

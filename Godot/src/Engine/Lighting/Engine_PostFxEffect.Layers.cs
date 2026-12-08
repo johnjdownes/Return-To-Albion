@@ -248,8 +248,6 @@ public partial class Engine_PostFxEffect
         }
 
         Vector2I size = buffers.GetInternalSize();
-        Vector2I target = buffers.GetTargetSize();
-        _renderBuffers.Publish(size.X, size.Y, target.X, target.Y, buffers.GetViewCount(), DateTime.UtcNow);
         if (size.X <= 0 || size.Y <= 0)
         {
             return;

@@ -901,26 +901,6 @@ public static partial class Engine_LevelLights
 	/// <summary>Clears the runtime placed-light toggle index across region teardown.</summary>
 	public static void ResetRuntimeLightIndex() => RuntimeLightsByRecord.Clear();
 
-	internal static void RegisterRuntimeLightForTest(
-		uint recordHash, Light3D node, bool initialActive, uint[]? clusterMembers = null)
-	{
-		node.SetMeta(RuntimeActiveMeta, initialActive);
-		node.SetMeta(InitialActiveMeta, initialActive);
-		if (clusterMembers is { Length: > 1 })
-		{
-			var state = new ClusterActiveState();
-			for (int i = 0; i < clusterMembers.Length; i++)
-			{
-				uint memberHash = clusterMembers[i];
-				state.MemberActive[memberHash] = initialActive;
-				AddRuntimeLightTarget(memberHash, new RuntimeLightTarget(node, memberHash, state));
-			}
-			return;
-		}
-
-		AddRuntimeLightTarget(recordHash, new RuntimeLightTarget(node, recordHash, null));
-	}
-
 	private static void RegisterRuntimeLightTarget(in ResolvedLightInstance item, Light3D node)
 	{
 		if (item.MemberEntities is { Length: > 1 } members)

@@ -391,8 +391,7 @@ public static partial class HostBridge
 		/// <summary>Guest trail ring write cursor <c>(head + cnt) &amp; mask</c>.</summary>
 		uint TrailRingTail = 0u,
 
-		/// <summary>A <c>Mode == 3</c> double-trail emitter carries a valid guest ring readable via
-		/// <see cref="GetFxDoubleTrailRing"/> (flag 4096).</summary>
+		/// <summary>A <c>Mode == 3</c> double-trail emitter carries a valid guest ring (flag 4096).</summary>
 		bool DoubleTrailRing = false);
 
 	/// <summary>
@@ -1112,9 +1111,6 @@ public static partial class HostBridge
 
 	private static bool _fxMeshesMissing;
 
-
-	/// <summary>One raw guest-space entry from <see cref="GetFxDoubleTrailRing"/>.</summary>
-	public readonly record struct GuestDoubleTrailPoint(Vector3 EdgeA, Vector3 EdgeB, float KeyTime);
 
 	private static float Bits(uint raw) => BitConverter.Int32BitsToSingle(unchecked((int)raw));
 

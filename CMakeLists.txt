@@ -516,23 +516,6 @@ unset(REFII_SHADER_DEFAULT_VALIDATION_TARGETS)
 set(REFII_VFS_LIBRARIES)
 set(REFII_HOOK_OBJECTS)
 
-# OFF: the Fable2AssetBrowser submodule is reference source, not part of the game build.
-# Its XMA decoder — the one thing Godot actually needed from it — is now served by
-# src/xmadecode via FFmpeg. What remains is the .mdl -> glTF converter, which its own
-# shadow/assetbrowser-sdk/abi/README.md still describes as "not yet buildable in-tree".
-#
-# It also does not currently compile with clang on ANY architecture: wmaprodata.h is
-# #included inside `namespace Xma { namespace { ... } }` and pulls in <stddef.h>, whose
-# clang version declares `namespace std { ... nullptr_t; }` — so a nested
-# Xma::(anonymous namespace)::std swallows every later std::array/std::once_flag (20
-# errors, verified identical on x86_64 and ARM64). No compile flag works around it; the
-# fix belongs upstream, moving that include out of the namespace.
-option(REFII_BUILD_ASSETBROWSER
-       "Build the Fable2AssetBrowser native library (reference; see comment above)" OFF)
-if(REFII_BUILD_ASSETBROWSER)
-    add_subdirectory(src/assetbrowser)
-endif()
-
 if(REFII_BUILD_UPSCALER)
     add_subdirectory(src/upscaler)
 endif()

@@ -366,27 +366,6 @@ public static class ModInstaller
 		}
 	}
 
-	/// <summary>
-	/// <see cref="DownloadAsync"/> then <see cref="InstallFromFile"/>, for a caller that has
-	/// nothing to show the player in between; the download is removed either way.
-	/// </summary>
-	public static async Task<ModInstallResult> InstallFromUrlAsync(
-		string url, IProgress<float>? progress, CancellationToken cancel = default, string? modsRoot = null, string? packageExtension = null)
-	{
-		string ext = string.IsNullOrEmpty(packageExtension) ? ModWorkspace.PackageExtension : packageExtension;
-		string root = modsRoot ?? DefaultModsRoot;
-		ModInstallResult downloaded = await DownloadAsync(url, progress, cancel, root, ext).ConfigureAwait(false);
-		if (!downloaded.Ok)
-		{
-			DiscardDownload(downloaded.Path, root);
-			return downloaded;
-		}
-
-		ModInstallResult installed = InstallFromFile(downloaded.Path, root, ext);
-		DiscardDownload(downloaded.Path, root);
-		return installed;
-	}
-
 	/// <summary>Deletes a file only when it lies in <see cref="DownloadsDirectory"/>.</summary>
 	public static void DiscardDownload(string path, string? modsRoot = null)
 	{

@@ -591,15 +591,6 @@ public static class Engine_ServerSyncs
 		return image;
 	}
 
-	/// <summary>`RenderingServer.TextureGetRdTexture` (counted; a plain read on the render thread).</summary>
-	public static Godot.Rid RdTexture(Godot.Rid texture)
-	{
-		long from = Begin();
-		Godot.Rid rd = Godot.RenderingServer.TextureGetRdTexture(texture);
-		End(Site.TextureRd, from);
-		return rd;
-	}
-
 	/// <summary>`RenderingServer.GlobalShaderParameterGetList` (counted).</summary>
 	public static Godot.Collections.Array<Godot.StringName> GlobalParameters()
 	{

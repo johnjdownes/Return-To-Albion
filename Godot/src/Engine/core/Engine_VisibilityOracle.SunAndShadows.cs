@@ -30,32 +30,6 @@ public static partial class Engine_VisibilityOracle
     }
 
     /// <summary>
-    /// Computes the world AABB of an object's cast directional shadow extruded along <paramref name="lightTravelWorld"/>
-    /// (normalized direction from sun/moon toward ground; Y &lt; 0 when the light is above the horizon). Pure.
-    /// </summary>
-    public static Aabb ComputeSunSweptShadowAabb(
-        Vector3 center,
-        Vector3 halfExtents,
-        Vector3 lightTravelWorld,
-        float maxShadowLengthMetres)
-    {
-        Vector3 min = center - halfExtents;
-        Vector3 max = center + halfExtents;
-        Aabb baseBox = new(min, max - min);
-        if (maxShadowLengthMetres <= 0f || lightTravelWorld.LengthSquared() < 1e-6f)
-        {
-            return baseBox;
-        }
-
-        Vector3 dir = lightTravelWorld.Normalized();
-        float boxHeight = MathF.Max(halfExtents.Y * 2.0f, 1.0f);
-        float sinElev = MathF.Max(-dir.Y, 0.20f);
-        float castLen = MathF.Min(maxShadowLengthMetres, MathF.Max(boxHeight / sinElev, boxHeight * 1.5f));
-        Vector3 offset = dir * castLen;
-        return baseBox.Merge(new Aabb(min + offset, max - min));
-    }
-
-    /// <summary>
     /// Builds the exact convex Extruded Camera Shadow Hull <c>H</c> by sweeping the active camera
     /// frustum (capped at <paramref name="sunFarDepth"/>) backward toward the sun/moon
     /// (<c>-lightTravelWorld</c>) by <paramref name="maxExtrusionMetres"/>. Any caster outside
@@ -669,55 +643,6 @@ public static partial class Engine_VisibilityOracle
                 casterIndoors,
                 outdoorsInSunlight,
                 tier);
-        }
-    }
-
-    /// <summary>
-    /// Returns true if the directional shadow cast by <paramref name="slot"/> can possibly reach any
-    /// active camera view within CVar <paramref name="sunFarDepth"/>.
-    /// </summary>
-    public static bool IsSunShadowPotentiallyVisible(
-        int slot,
-        Vector3 lightTravelWorld,
-        float sunFarDepth,
-        float localBleedMetres)
-    {
-        if (sunFarDepth <= 0f || (uint)slot >= MaxSlots)
-        {
-            return false;
-        }
-
-        lock (Sync)
-        {
-            ref readonly SlotEntry s = ref Slots[slot];
-            if (!s.Active)
-            {
-                return false;
-            }
-
-            bool anyView = false;
-            for (int v = 0; v < Views.Length; v++)
-            {
-                if (!Views[v].Active)
-                {
-                    continue;
-                }
-
-                anyView = true;
-                if (IsSunShadowPotentiallyVisibleForFrustum(
-                        Views[v].Planes,
-                        Views[v].Eye,
-                        s.Center,
-                        s.HalfExtents,
-                        lightTravelWorld,
-                        sunFarDepth,
-                        localBleedMetres))
-                {
-                    return true;
-                }
-            }
-
-            return !anyView;
         }
     }
 

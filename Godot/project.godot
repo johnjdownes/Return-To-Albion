@@ -65,8 +65,6 @@ enabled=PackedStringArray("res://addons/bnk_mount/plugin.cfg", "res://addons/hud
 [refii]
 
 audio/voice_playback=false
-banks/native_dir="res://../out/build/assetbrowser"
-banks/game_data_root="res://../out/build/linux-amd64-debug/bin/assets/game/data"
 
 [rendering]
 

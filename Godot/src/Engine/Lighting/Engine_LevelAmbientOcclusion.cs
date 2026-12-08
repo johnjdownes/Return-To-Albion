@@ -1219,12 +1219,6 @@ public static class Engine_LevelAmbientOcclusion
 		});
 	}
 
-	private readonly record struct PropPlacementWorkItem(
-		ulong Key,
-		Transform3D Transform,
-		CachedModelAoSource Source,
-		int BaseVertexOffset);
-
 	/// <summary>
 	/// Bakes a <see cref="StaticAoContainer"/> from a pre-built world <see cref="Engine_LevelShadowMaps.BvhTree"/>,
 	/// static prop blocks, and optional primary <see cref="GhfHeights"/> terrain heightfield.

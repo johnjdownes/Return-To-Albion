@@ -29,7 +29,7 @@ public static partial class Engine_NativeLibraries
 	///
 	/// A LIST, not one directory: the libraries are produced by different targets into
 	/// different build outputs — <c>librefii_bnk_extractor</c> into a config's
-	/// <c>lib/</c>, <c>librefii_assetbrowser</c> into its own build dir — so a single
+	/// <c>lib/</c>, others into their own build dirs — so a single
 	/// configured directory can only ever find one of them.
 	/// </summary>
 	private static readonly List<string> Paths = new();

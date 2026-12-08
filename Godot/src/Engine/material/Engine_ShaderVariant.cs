@@ -286,13 +286,6 @@ public static class Engine_ShaderVariant
     public static bool IsBuild(string path) => Builds.ContainsKey(path);
 
     /// <summary>
-    /// Whether <paramref name="path"/> is a full surface or terrain shader that should be compiled
-    /// with <c>FABLE_MODERN_DIRECT</c> in this process.
-    /// </summary>
-    public static bool ShouldComposeModernDirect(string path) =>
-        ModernDirect && IsFullSurfaceOrTerrainPath(path);
-
-    /// <summary>
     /// Whether <paramref name="path"/> is a full surface or terrain shader eligible for zero-permutation
     /// process-wide defines (<see cref="ComposeFull"/>).
     /// </summary>

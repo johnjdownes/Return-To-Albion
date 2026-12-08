@@ -65,12 +65,6 @@ public class GameTitleInput
 	/// <summary>Whether the player is in the world with nothing of the title's holding the input.</summary>
 	public virtual bool WorldHasInput => HostBridge.IsInGame;
 
-	/// <summary>Max pads supported by hold-until-released tracking.</summary>
-	protected const int HeldPadSlots = 4;
-
-	private readonly uint[] _heldUntilReleased = new uint[HeldPadSlots];
-	private readonly bool[] _holdNextPad = new bool[HeldPadSlots];
-
 	/// <summary>
 	/// Whether a menu or box holds the input of the local player on <paramref name="seat"/> (<see cref="ModPlayer"/>'s 1 or
 	/// 2): that player's mod claims and presses are suspended while it does (<c>ModInput.Withhold</c>, <c>Press</c>,
@@ -82,35 +76,10 @@ public class GameTitleInput
 	/// <summary>
 	/// The guest has just been handed an empty pad (photo mode took the input): every button
 	/// still down stays hidden from it until released, so the hand-back is not a fresh press.
+	/// Each title masks its own pads (Fable 2 by <c>_heldAcrossUnmask</c>, Fable 3 by its hand-back).
 	/// </summary>
 	public virtual void HoldUntilReleased()
 	{
-		for (int pad = 0; pad < _holdNextPad.Length; ++pad)
-		{
-			_holdNextPad[pad] = true;
-		}
-	}
-
-	/// <summary>Applies pending <see cref="HoldUntilReleased"/> masking to <paramref name="guest"/>.</summary>
-	protected void ApplyHoldUntilReleased(int pad, ref GameInput.PadState guest)
-	{
-		if ((uint)pad >= (uint)HeldPadSlots)
-		{
-			return;
-		}
-		if (_holdNextPad[pad])
-		{
-			_holdNextPad[pad] = false;
-			_heldUntilReleased[pad] = guest.Buttons;
-		}
-		_heldUntilReleased[pad] &= guest.Buttons;
-		uint mask = _heldUntilReleased[pad];
-		if (mask != 0u)
-		{
-			guest.Buttons &= ~mask;
-			guest.PhysicalButtons &= ~mask;
-			guest.OtherButtons &= ~mask;
-		}
 	}
 
 	/// <summary>A title overlay is held under the pointer: the cursor is free and the camera still.</summary>

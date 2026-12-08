@@ -177,9 +177,6 @@ public static class Engine_EntityAppearance
         }
     }
 
-    /// <summary>Whether a look needs the node itself: a batch or a married twin cannot carry it.</summary>
-    public static bool NeedsOwnNode(in HostBridge.EntityAppearance look) => !look.IsConstructed;
-
     /// <summary>
     /// Applies the look to <paramref name="node"/>. Idempotent and free when nothing changed; the
     /// common case — a constructed look on a node that never had another — touches no engine

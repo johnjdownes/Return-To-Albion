@@ -191,21 +191,6 @@ public static partial class Fable2Bridge
 		return RefiiHostGetHeroWeapons(out uint melee, out uint ranged) != 0 ? (melee, ranged) : null;
 	}
 
-	/// <summary>
-	/// The weapon switches the menu has pending, as record ids — what the weapons list emphasises
-	/// before the weapon in hand until the menu closes and the swap is applied. 0 for none. Stated
-	/// by the menu's pick and clear (pending_weapons_stated.cpp).
-	/// </summary>
-	public static (uint Melee, uint Ranged)? PendingWeapons()
-	{
-		if (TryGetAbiVersion() is null || !IsGuestUp)
-		{
-			return null;
-		}
-
-		return (HostBridge.Stated(HostBridge.StatedValue.PendingMelee), HostBridge.Stated(HostBridge.StatedValue.PendingRanged));
-	}
-
 	/// <summary>The co-op session's raw words off the authoritative network manager (ABI 134).</summary>
 	public readonly record struct CoopSessionWords(
 		bool ManagerPresent, bool Session, bool Host, bool Client, bool Lost, bool ClientJoined,

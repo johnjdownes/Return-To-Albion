@@ -479,15 +479,6 @@ public static partial class HostBridge
 		return folded.ToArray();
 	}
 
-	/// <summary>
-	/// One attachment the guest has STATED: <paramref name="Child"/> hangs on
-	/// <paramref name="Parent"/>'s dummy <paramref name="Dummy"/>.
-	/// </summary>
-	/// <param name="Index">The ordinal among equally-named dummies on the parent model.</param>
-	/// <param name="Ticket">The attachment's id; it changes when the child is re-attached.</param>
-	public readonly record struct GuestAttachment(
-		uint Child, uint Parent, int Index, uint Ticket, string Dummy);
-
 	private static readonly ByteStrings AttachmentDummies = new(Encoding.ASCII);
 
 	/// <summary>One live guest entity, in guest world space.</summary>

@@ -233,9 +233,6 @@ public static class SupportedGame
 		return string.Join(", ", parts);
 	}
 
-	/// <summary>The supported pressings as "716F0A0D (USA / Europe), 05FBECEA (Russia)".</summary>
-	public static string PressingsText => PressingsTextFor(Title);
-
 	/// <summary>The title updates that may be installed for <paramref name="title"/>, as "TU_... for 716F0A0D".</summary>
 	public static string TitleUpdatesTextFor(Refii.Core.Engine_Title title)
 	{
@@ -254,15 +251,9 @@ public static class SupportedGame
 		return text;
 	}
 
-	/// <summary>The title updates that may be installed, as "TU_... for 716F0A0D".</summary>
-	public static string TitleUpdatesText => TitleUpdatesTextFor(Title);
-
 	/// <summary>What the player has to bring for <paramref name="title"/>, for messages.</summary>
 	public static string RequirementFor(Refii.Core.Engine_Title title) =>
 		NameFor(title) + " (title ID " + title.TitleId.ToString("X8") + ", media ID " + PressingsTextFor(title) + ")";
-
-	/// <summary>What the player has to bring, for messages.</summary>
-	public static string Requirement => RequirementFor(Title);
 
 	/// <summary>Finds a supported pressing for <paramref name="title"/> matching <paramref name="mediaId"/>.</summary>
 	public static Pressing? FindPressing(Refii.Core.Engine_Title title, ReadOnlySpan<byte> mediaId)

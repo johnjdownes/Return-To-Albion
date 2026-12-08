@@ -465,7 +465,7 @@ public static class Engine_LevelFx
             return 0;
         }
 
-        FxBank? bank = _bankOverrideForTesting ?? FableFx.SharedBank();
+        FxBank? bank = FableFx.SharedBank();
         if (bank is null)
         {
             return 0;
@@ -1372,11 +1372,6 @@ public static class Engine_LevelFx
 
     private static readonly Dictionary<string, Engine_GmdSkeleton?> GmdCache = new();
 
-    private static FxBank? _bankOverrideForTesting;
-
-    /// <summary>Injects an FxBank override for testing FX spawning without loading files from disk.</summary>
-    public static void InjectBankForTesting(FxBank? bank) => _bankOverrideForTesting = bank;
-
     /// <summary>Injects a GMD skeleton for testing dummy attachment resolution without loading files from disk.</summary>
     public static void InjectGmdForTesting(string modelPath, Engine_GmdSkeleton? skeleton)
     {
@@ -1389,7 +1384,6 @@ public static class Engine_LevelFx
     /// <summary>Drops the per-model rig and skeleton lookups; keyed by path, so region-scoped.</summary>
     public static void ClearCaches()
     {
-        _bankOverrideForTesting = null;
         lock (RigCache)
         {
             RigCache.Clear();

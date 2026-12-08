@@ -568,22 +568,6 @@ public partial class GameWorld
 	private static bool CompactsLargeObjectsOnRetirement() =>
 		CompactsLargeObjects();
 
-	/// <summary>
-	/// `loh_compaction_defer_seconds` (legacy key retained for config compatibility).
-	/// </summary>
-	private static int DeferSeconds()
-	{
-		try
-		{
-			return System.Math.Max(0, Refii.Core.Engine_RefiiConfig.Int(
-				Refii.Core.Engine_RefiiConfig.Read(out _), DeferSecondsKey, 5));
-		}
-		catch (System.Exception)
-		{
-			return 5;
-		}
-	}
-
 	public const string DeferSecondsKey = "loh_compaction_defer_seconds";
 
 	/// <summary>One frame of play: the owed compaction runs only once paused under the pause menu.</summary>

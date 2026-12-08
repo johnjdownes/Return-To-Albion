@@ -112,11 +112,6 @@ public partial class Engine_PostFxEffect : CompositorEffect
     /// <summary>The exposure global this chain's view reads.</summary>
     private string ExposureGlobal => View == 0 ? GlobalExposureName : GlobalExposureSecondName;
 
-    private readonly Engine_RenderBufferTelemetry _renderBuffers = new();
-
-    /// <summary>Player one's world renderer-reported extents; null until its compositor has rendered.</summary>
-    internal static Engine_RenderBufferTelemetry.Sample? RenderBuffers => _publishers[0]?._renderBuffers.Latest;
-
     private sealed class KeyedSet
     {
         private Rid _a;
