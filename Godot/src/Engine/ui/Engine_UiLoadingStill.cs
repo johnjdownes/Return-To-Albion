@@ -52,15 +52,32 @@ public static class Engine_UiLoadingStill
 			}
 		}
 
-		await owner.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-		if (!Lands(asked, _asked))
+		try
 		{
-			return;
-		}
+			await owner.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+			if (!Lands(asked, _asked))
+			{
+				return;
+			}
 
-		Texture2D? frame = GodotObject.IsInstanceValid(owner) ? ReadBack(owner.GetViewport()) : null;
-		ShowHidden();
-		taken(frame);
+			Texture2D? frame = GodotObject.IsInstanceValid(owner) ? ReadBack(owner.GetViewport()) : null;
+			ShowHidden();
+			taken(frame);
+		}
+		catch (Exception ex)
+		{
+			if (!Refii.Core.Engine_AppRoot.IsTestHost)
+			{
+				GD.PushError($"[ui] Engine_UiLoadingStill.Take failed: {ex.Message}");
+			}
+		}
+		finally
+		{
+			if (Lands(asked, _asked))
+			{
+				ShowHidden();
+			}
+		}
 	}
 
 	/// <summary>Cancels the still in flight, if any, and brings its layers back.</summary>

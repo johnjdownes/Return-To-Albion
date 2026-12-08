@@ -1021,37 +1021,7 @@ public static partial class HostBridge
 	}
 
 	/// <summary>The game's FNV-1 of a name: a GDB record's hash (refii_mod_fnv1).</summary>
-	public static uint Fnv1(string name)
-	{
-		uint hash = 0x811C9DC5u;
-		if (string.IsNullOrEmpty(name))
-		{
-			return hash;
-		}
-
-		int maxBytes = Encoding.UTF8.GetMaxByteCount(name.Length);
-		byte[]? rented = null;
-		Span<byte> buf = maxBytes <= 256
-			? stackalloc byte[256]
-			: (rented = System.Buffers.ArrayPool<byte>.Shared.Rent(maxBytes));
-		try
-		{
-			int len = Encoding.UTF8.GetBytes(name.AsSpan(), buf);
-			for (int i = 0; i < len; i++)
-			{
-				hash = unchecked(hash * 0x01000193u) ^ buf[i];
-			}
-
-			return hash;
-		}
-		finally
-		{
-			if (rented is not null)
-			{
-				System.Buffers.ArrayPool<byte>.Shared.Return(rented);
-			}
-		}
-	}
+	public static uint Fnv1(string name) => Refii.Core.Engine_GameHash.Fnv1(name);
 
 	/// <summary>An entity's network id (the guest's 64-bit UID), or 0.</summary>
 	public static ulong GetEntityUid(uint entity)

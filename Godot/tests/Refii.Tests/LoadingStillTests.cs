@@ -34,4 +34,14 @@ public sealed class LoadingStillTests
 		string fable3Title = RepoSourceHelper.ReadGodotFile("src/Titles/Fable3/Fable3Title.cs");
 		AssertThat(fable3Title).Contains("OutOfTheStill = new[] { layer, loading }");
 	}
+
+	[TestCase]
+	public void TakeGuardsHiddenLayersWithTryCatchFinally()
+	{
+		string source = RepoSourceHelper.ReadGodotFile("src/Engine/ui/Engine_UiLoadingStill.cs");
+		AssertThat(source).Contains("try");
+		AssertThat(source).Contains("catch (Exception ex)");
+		AssertThat(source).Contains("finally");
+		AssertThat(source).Contains("ShowHidden();");
+	}
 }

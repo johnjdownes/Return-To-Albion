@@ -232,6 +232,17 @@ uint16_t GuestHalfAt(const uint8_t* base, uint32_t address);
 /// One guest doubleword, big-endian, or 0 when it is not readable.
 uint64_t GuestWord64At(const uint8_t* base, uint32_t address);
 
+/// True when `address` lies inside the guest's user virtual address range (excludes low/NULL guard pages).
+inline constexpr bool PlausibleGuestAddress(uint32_t address) {
+    return address >= 0x10000u && address < 0xC0000000u;
+}
+
+/// One guest 32-bit big-endian float, or 0.0f when it is not readable.
+float GuestFloatAt(const uint8_t* base, uint32_t address);
+
+/// Reads `count` big-endian 32-bit floats at `address` into `out`, zero-filling when `base` is null or `address` is implausible.
+void ReadGuestFloats(const uint8_t* base, uint32_t address, float* out, uint32_t count);
+
 /// CopyGuest a 4 KiB page at a time (guest_span.h): an unreadable page zeroes only its own bytes.
 /// False when any page was not readable.
 bool CopyGuestPages(const uint8_t* base, uint32_t address, void* out, std::size_t size);

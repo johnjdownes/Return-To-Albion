@@ -2130,16 +2130,7 @@ public partial class RefiiHost : Node
 	public string hash(string name) => ModRowSubject.Hex(Fnv1(name ?? string.Empty));
 
 	/// <summary>refii_mod_fnv1 over the name's UTF-8 bytes, as the game hashes a name.</summary>
-	internal static uint Fnv1(string name)
-	{
-		uint hash = 0x811C9DC5u;
-		foreach (byte b in Encoding.UTF8.GetBytes(name))
-		{
-			hash = unchecked(hash * 0x01000193u) ^ b;
-		}
-
-		return hash;
-	}
+	internal static uint Fnv1(string name) => Refii.Core.Engine_GameHash.Fnv1(name);
 
 	/// <summary>Refii.split_screen as the guest last answered (coop_state): local co-op drawn as two halves.</summary>
 	public bool split_screen() => _splitScreen;

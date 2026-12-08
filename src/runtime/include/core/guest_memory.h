@@ -6,6 +6,10 @@
 #include <cstdint>
 #include <cstring>
 
+#if defined(_MSC_VER) && !defined(__clang__)
+#include <intrin.h>
+#endif
+
 namespace refii::guestmem {
 
 inline constexpr bool PlausibleGuest(uint32_t address) {
@@ -89,6 +93,32 @@ inline void StoreGuestF32(uint8_t* base, uint32_t address, float value) {
   uint32_t raw = 0u;
   std::memcpy(&raw, &value, sizeof(raw));
   StoreGuestU32(base, address, raw);
+}
+
+/// Atomically increments a big-endian 32-bit guest word at `address` (matching guest lwarx/stwcx.).
+inline void AtomicIncrementGuestU32(uint8_t* base, uint32_t address) {
+  if (base == nullptr || !PlausibleGuest(address) || (address & 3u) != 0u) {
+    return;
+  }
+#if defined(_MSC_VER) && !defined(__clang__)
+  volatile long* word = reinterpret_cast<volatile long*>(base + address);
+  long seen = *word;
+  for (;;) {
+    const uint32_t next_val = ByteSwap32(static_cast<uint32_t>(seen)) + 1u;
+    const long desired = static_cast<long>(ByteSwap32(next_val));
+    const long prev = _InterlockedCompareExchange(word, desired, seen);
+    if (prev == seen) {
+      break;
+    }
+    seen = prev;
+  }
+#else
+  uint32_t* word = reinterpret_cast<uint32_t*>(base + address);
+  uint32_t seen = __atomic_load_n(word, __ATOMIC_ACQUIRE);
+  while (!__atomic_compare_exchange_n(
+      word, &seen, ByteSwap32(ByteSwap32(seen) + 1u), true, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+  }
+#endif
 }
 
 }  // namespace refii::guestmem

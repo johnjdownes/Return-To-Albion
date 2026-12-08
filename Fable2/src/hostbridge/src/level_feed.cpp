@@ -295,15 +295,13 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostWorldIsReady(void) {
         return 0;
     }
 
-    uint32_t mode = 0;
-    mode = __builtin_bswap32(GuestWordAt(base, refii::guest::Address(0x83496AB8u)));
-    mode = __builtin_bswap32(mode);
-    if (mode < 0x10000u || mode >= 0xC0000000u) {
+    const uint32_t mode = GuestWordAt(base, refii::guest::Address(0x83496AB8u));
+    if (!PlausibleGuestAddress(mode)) {
         return 0;
     }
 
     const uint32_t game = GuestWordAt(base, mode + 0x0Cu);
-    if (game < 0x10000u || game >= 0xC0000000u) {
+    if (!PlausibleGuestAddress(game)) {
         return 0;
     }
 

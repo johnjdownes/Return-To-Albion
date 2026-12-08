@@ -436,16 +436,7 @@ public sealed class Engine_SaveLuaStream
 	}
 
 	/// <summary>FNV-1 (32-bit), the game's <c>FNVHash</c>: a permanent's key.</summary>
-	public static uint Fnv(string name)
-	{
-		uint hash = 0x811C9DC5;
-		foreach (byte b in Encoding.UTF8.GetBytes(name))
-		{
-			hash = unchecked(hash * 0x01000193) ^ b;
-		}
-
-		return hash;
-	}
+	public static uint Fnv(string name) => Refii.Core.Engine_GameHash.Fnv1(name);
 
 	private static uint ReadU32(byte[] b, int at) =>
 		(uint)((b[at] << 24) | (b[at + 1] << 16) | (b[at + 2] << 8) | b[at + 3]);

@@ -55,6 +55,7 @@
 #include <rex/ppc/context.h>
 #include <rex/ppc/func.h>
 
+#include "core/guest_memory.h"
 #include "core/guest_state.h"
 
 extern "C" REX_FUNC(__imp__rex_lhWorld_Frame);
@@ -100,11 +101,7 @@ float LoadF32(uint8_t* base, uint32_t at) {
 
 /// One more reference on a guest reference count (its word at `count`), as the guest's own lwarx loop.
 void AddReference(uint8_t* base, uint32_t count) {
-  auto* word = reinterpret_cast<uint32_t*>(base + count);
-  uint32_t seen = __atomic_load_n(word, __ATOMIC_ACQUIRE);
-  while (!__atomic_compare_exchange_n(word, &seen, __builtin_bswap32(__builtin_bswap32(seen) + 1u), true,
-                                      __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
-  }
+  refii::guestmem::AtomicIncrementGuestU32(base, count);
 }
 
 }  // namespace

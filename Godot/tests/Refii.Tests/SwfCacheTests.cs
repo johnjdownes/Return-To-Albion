@@ -262,4 +262,36 @@ public sealed class SwfCacheTests
         AssertThat(Engine_SwfCache.PartBytes(0, colours: true, uvs: true)).IsEqual(0L);
         AssertThat(Engine_SwfCache.PartBytes(200_000_000, colours: true, uvs: false)).IsEqual(4_800_000_000L);
     }
+
+    /// <summary><see cref="Engine_SwfCache.CreateParts"/> and <see cref="Engine_SwfCache.OpenParts"/> round-trip both raw and deflated streams.</summary>
+    [TestCase]
+    public void PartsRoundTripInRawAndDeflatedModes()
+    {
+        string folder = TempFolder();
+        try
+        {
+            byte[] payload = { 0x10, 0x20, 0x30, 0x40, 0x55, 0xAA, 0xFF, 0x01 };
+            foreach (bool deflated in new[] { false, true })
+            {
+                string path = Path.Combine(folder, deflated ? "deflated.parts" : "raw.parts");
+                using (Stream writer = Engine_SwfCache.CreateParts(path, deflated))
+                {
+                    writer.Write(payload, 0, payload.Length);
+                }
+
+                byte[] readBack = new byte[payload.Length];
+                using (Stream reader = Engine_SwfCache.OpenParts(path, deflated))
+                {
+                    int read = reader.Read(readBack, 0, readBack.Length);
+                    AssertThat(read).IsEqual(payload.Length);
+                }
+
+                AssertThat(readBack.AsSpan().SequenceEqual(payload)).IsTrue();
+            }
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
 }

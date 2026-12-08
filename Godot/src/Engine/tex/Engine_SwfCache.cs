@@ -164,12 +164,38 @@ public static class Engine_SwfCache
     internal static Stream OpenParts(string path, bool deflated)
     {
         var file = new FileStream(path, FileMode.Open, System.IO.FileAccess.Read, FileShare.Read, FileBuffer);
-        return deflated ? new DeflateStream(file, CompressionMode.Decompress) : file;
+        if (!deflated)
+        {
+            return file;
+        }
+
+        try
+        {
+            return new DeflateStream(file, CompressionMode.Decompress);
+        }
+        catch
+        {
+            file.Dispose();
+            throw;
+        }
     }
 
     internal static Stream CreateParts(string path, bool deflated)
     {
         var file = new FileStream(path, FileMode.Create, System.IO.FileAccess.Write, FileShare.Read, FileBuffer);
-        return deflated ? new DeflateStream(file, CompressionLevel.Fastest) : file;
+        if (!deflated)
+        {
+            return file;
+        }
+
+        try
+        {
+            return new DeflateStream(file, CompressionLevel.Fastest);
+        }
+        catch
+        {
+            file.Dispose();
+            throw;
+        }
     }
 }

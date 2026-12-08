@@ -182,6 +182,12 @@ public static class Engine_RenderDoc
 	/// <summary>Whether a capture is in progress right now.</summary>
 	public static bool IsCapturing => _isCapturing is not null && _isCapturing() != 0u;
 
+	/// <summary>Maximum plausible native capture path length accepted from RenderDoc.</summary>
+	internal const int MaxCapturePathBytes = 64 * 1024;
+
+	/// <summary>Returns true when a RenderDoc capture path length falls within (0, <see cref="MaxCapturePathBytes"/>].</summary>
+	internal static bool IsValidCaptureLength(int bytes) => bytes > 0 && bytes <= MaxCapturePathBytes;
+
 	/// <summary>Every capture this process has written, oldest first.</summary>
 	public static List<(string Path, ulong Timestamp)> Captures()
 	{
@@ -205,6 +211,11 @@ public static class Engine_RenderDoc
 				}
 
 				int bytes = Marshal.ReadInt32(length);
+				if (!IsValidCaptureLength(bytes))
+				{
+					continue;
+				}
+
 				IntPtr buffer = Marshal.AllocHGlobal(bytes + 1);
 				try
 				{

@@ -24,17 +24,17 @@ namespace {
 using refii::hostcore::GuestByteAt;
 using refii::hostcore::GuestReader;
 using refii::hostcore::GuestWordAt;
+using refii::hostcore::PlausibleGuestAddress;
+using refii::hostcore::ReadGuestFloats;
 using refii::hostcore::ReadGuestWords;
 using refii::hostcore::SafeKernelMemory;
 using refii::hostcore::SharedAnimWalkCounters;
 using refii::hostcore::Title;
 
-inline bool Plausible(uint32_t addr) { return addr >= 0x10000u && addr < 0xC0000000u; }
-
 bool ReadMeshRecordsVector(const uint8_t* base, uint32_t entity,
                            const refii::hostcore::TitleCallbacks& cb,
                            uint32_t* out_begin, uint32_t* out_end) {
-    if (!Plausible(entity) || cb.find_component == nullptr) {
+    if (!PlausibleGuestAddress(entity) || cb.find_component == nullptr) {
         return false;
     }
     constexpr uint8_t kMultiMeshId = 5u;
@@ -44,29 +44,19 @@ bool ReadMeshRecordsVector(const uint8_t* base, uint32_t entity,
         return false;
     }
     const uint32_t component = cb.find_component(base, entity, kMultiMeshId);
-    if (!Plausible(component)) {
+    if (!PlausibleGuestAddress(component)) {
         return false;
     }
     const uint32_t begin = GuestWordAt(base, component + cb.comp5_begin_offset);
     const uint32_t end = GuestWordAt(base, component + cb.comp5_end_offset);
     const uint32_t cap = GuestWordAt(base, component + cb.comp5_cap_offset);
-    if (!Plausible(begin) || end <= begin || cap < end || ((end - begin) % 64u) != 0u ||
+    if (!PlausibleGuestAddress(begin) || end <= begin || cap < end || ((end - begin) % 64u) != 0u ||
         ((cap - begin) % 64u) != 0u || (end - begin) > 0x10000u) {
         return false;
     }
     *out_begin = begin;
     *out_end = end;
     return true;
-}
-
-void ReadGuestFloats(const uint8_t* base, uint32_t at, float* to, uint32_t count) {
-    if (count == 0u || !Plausible(at)) {
-        std::memset(to, 0, count * sizeof(float));
-        return;
-    }
-    uint32_t words[16];
-    ReadGuestWords(GuestReader{base}, at, words, count);
-    std::memcpy(to, words, count * sizeof(float));
 }
 
 }  // namespace
@@ -77,7 +67,7 @@ REFII_HOST_ABI_EXPORT uint64_t RefiiHostGetEntityUid(uint32_t entity) {
     auto* memory = SafeKernelMemory();
     const uint8_t* base = memory != nullptr ? memory->virtual_membase() : nullptr;
     const auto& cb = Title();
-    if (base == nullptr || !Plausible(entity)) {
+    if (base == nullptr || !PlausibleGuestAddress(entity)) {
         return 0u;
     }
     const uint32_t off = cb.entity_uid_offset;
@@ -92,11 +82,11 @@ REFII_HOST_ABI_EXPORT int RefiiHostGetEntityClothDistance(uint32_t entity, float
     auto* memory = SafeKernelMemory();
     const uint8_t* base = memory != nullptr ? memory->virtual_membase() : nullptr;
     const auto& cb = Title();
-    if (base == nullptr || !Plausible(entity) || cb.find_component == nullptr) {
+    if (base == nullptr || !PlausibleGuestAddress(entity) || cb.find_component == nullptr) {
         return 0;
     }
     const uint32_t renderable = cb.find_component(base, entity, 3u);
-    if (!Plausible(renderable)) {
+    if (!PlausibleGuestAddress(renderable)) {
         return 0;
     }
     const uint32_t raw = GuestWordAt(base, renderable + cb.cloth_distance_offset);
@@ -185,7 +175,7 @@ REFII_HOST_ABI_EXPORT uint64_t RefiiHostGetEntitySkeletonKey(uint32_t entity) {
     auto* memory = SafeKernelMemory();
     const uint8_t* base = memory != nullptr ? memory->virtual_membase() : nullptr;
     const auto& cb = Title();
-    if (base == nullptr || !Plausible(entity) || cb.read_skeleton_key == nullptr) {
+    if (base == nullptr || !PlausibleGuestAddress(entity) || cb.read_skeleton_key == nullptr) {
         return 0u;
     }
     return cb.read_skeleton_key(base, entity);
@@ -225,7 +215,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetFxMeshes(float* out, uint32_t capacit
     }
     uint32_t table = 0u;
     uint32_t table_end = 0u;
-    if (cb.fx_twin_table(base, &table, &table_end) == 0u || !Plausible(table)) {
+    if (cb.fx_twin_table(base, &table, &table_end) == 0u || !PlausibleGuestAddress(table)) {
         return 1u;
     }
     uint32_t used = 1u;
@@ -241,7 +231,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetFxMeshes(float* out, uint32_t capacit
                 continue;
             }
             const uint32_t twin = GuestWordAt(base, table + handle * 4u);
-            if (!Plausible(twin)) {
+            if (!PlausibleGuestAddress(twin)) {
                 continue;
             }
             float* m = out + used;
@@ -269,7 +259,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetFxMeshes(float* out, uint32_t capacit
                 continue;
             }
             const uint32_t twin = GuestWordAt(base, table + id * 4u);
-            if (!Plausible(twin)) {
+            if (!PlausibleGuestAddress(twin)) {
                 continue;
             }
             float* m = out + used;
@@ -281,7 +271,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetFxMeshes(float* out, uint32_t capacit
             ReadGuestFloats(base, twin + 256u, m + 15, 4u);
             const uint32_t state = GuestWordAt(base, twin + 176u);
             float alpha = 1.0f;
-            if (Plausible(state)) {
+            if (PlausibleGuestAddress(state)) {
                 float lanes[3];
                 ReadGuestFloats(base, state + 104u, lanes, 2u);
                 ReadGuestFloats(base, state + 16u, lanes + 2, 1u);

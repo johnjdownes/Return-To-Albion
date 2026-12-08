@@ -83,6 +83,7 @@
 #include "refii_host.h"
 
 #include "host_abi.h"
+#include "core/guest_memory.h"
 #include "guest_span.h"
 #include "host_core.h"
 
@@ -416,21 +417,49 @@ uint8_t GuestByteAt(const uint8_t* base, uint32_t address) {
 uint32_t GuestWordAt(const uint8_t* base, uint32_t address) {
     uint32_t value = 0;
     CopyGuest(base, address, &value, sizeof(value));
-    return __builtin_bswap32(value);
+    return refii::guestmem::ByteSwap32(value);
 }
 
 /// One guest halfword, big-endian, or 0 when it is not readable.
 uint16_t GuestHalfAt(const uint8_t* base, uint32_t address) {
     uint16_t value = 0;
     CopyGuest(base, address, &value, sizeof(value));
-    return __builtin_bswap16(value);
+    return refii::guestmem::ByteSwap16(value);
 }
 
 /// One guest doubleword, big-endian, or 0 when it is not readable.
 uint64_t GuestWord64At(const uint8_t* base, uint32_t address) {
     uint64_t value = 0;
     CopyGuest(base, address, &value, sizeof(value));
-    return __builtin_bswap64(value);
+    return refii::guestmem::ByteSwap64(value);
+}
+
+/// One guest 32-bit big-endian float, or 0.0f when it is not readable.
+float GuestFloatAt(const uint8_t* base, uint32_t address) {
+    const uint32_t bits = GuestWordAt(base, address);
+    float value = 0.0f;
+    std::memcpy(&value, &bits, sizeof(value));
+    return value;
+}
+
+/// Reads `count` big-endian 32-bit floats at `address` into `out`, zero-filling when `base` is null or `address` is implausible.
+void ReadGuestFloats(const uint8_t* base, uint32_t address, float* out, uint32_t count) {
+    if (out == nullptr || count == 0u) {
+        return;
+    }
+    if (base == nullptr || !PlausibleGuestAddress(address)) {
+        std::memset(out, 0, static_cast<std::size_t>(count) * sizeof(float));
+        return;
+    }
+    uint32_t words[64];
+    uint32_t offset = 0u;
+    const GuestReader reader{base};
+    while (offset < count) {
+        const uint32_t chunk = (count - offset) < 64u ? (count - offset) : 64u;
+        ReadGuestWords(reader, address + offset * 4u, words, chunk);
+        std::memcpy(out + offset, words, chunk * sizeof(float));
+        offset += chunk;
+    }
 }
 
 /// Stores `size` bytes into guest memory, or returns false when the page is not there. The

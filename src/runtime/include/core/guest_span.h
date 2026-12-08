@@ -17,6 +17,8 @@
 #include <cstdint>
 #include <cstring>
 
+#include "guest_memory.h"
+
 namespace refii::hostcore {
 
 constexpr uint32_t kGuestSpanPage = 0x1000u;
@@ -39,7 +41,7 @@ void ForEachGuestPage(uint32_t address, void* out, std::size_t size, Copy&& copy
 inline uint32_t GuestBlockWord(const void* block, std::size_t index) {
     uint32_t value;
     std::memcpy(&value, static_cast<const uint8_t*>(block) + (index * 4u), sizeof(value));
-    return __builtin_bswap32(value);
+    return refii::guestmem::ByteSwap32(value);
 }
 
 /// `count` big-endian words at `address`, in one copy, into host order.
@@ -47,7 +49,7 @@ template <typename Memory>
 void ReadGuestWords(const Memory& memory, uint32_t address, uint32_t* out, std::size_t count) {
     memory.Copy(address, out, count * 4u);
     for (std::size_t i = 0; i < count; ++i) {
-        out[i] = __builtin_bswap32(out[i]);
+        out[i] = refii::guestmem::ByteSwap32(out[i]);
     }
 }
 
@@ -68,7 +70,7 @@ struct GuestSpan {
     uint32_t Word(uint32_t offset) const {
         uint32_t value;
         std::memcpy(&value, bytes + (offset - First), sizeof(value));
-        return __builtin_bswap32(value);
+        return refii::guestmem::ByteSwap32(value);
     }
 
     void Words(uint32_t offset, uint32_t* out, uint32_t count) const {
@@ -104,7 +106,7 @@ struct GuestMemoryView {
         } else {
             std::memcpy(&value, base + address, sizeof(value));
         }
-        return __builtin_bswap32(value);
+        return refii::guestmem::ByteSwap32(value);
     }
 
     uint8_t Byte(uint32_t address) const {
