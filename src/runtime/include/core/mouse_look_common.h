@@ -29,6 +29,10 @@ constexpr double kFlickWindowSeconds = 0.2;
 constexpr uint32_t kFlagLookInverted = 1u << 0;
 constexpr uint32_t kFlagHostAimApplied = 1u << 1;
 constexpr uint32_t kFlagHasHead = 1u << 2;
+/// The free third-person camera (SACCamera) takes look input and holds no target lock: a turn
+/// handed to it now would turn it. Stated whether or not the last handed turn was refused, so a
+/// host turning it for a stick can tell a lock (hands off) from a camera waiting for its next turn.
+constexpr uint32_t kFlagFreeCamera = 1u << 3;
 
 /// A target lock's flick accumulator: collects turns in one direction inside a time window and
 /// emits at most one switch (-1 / +1) per deliberate flick.

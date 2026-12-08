@@ -39,6 +39,7 @@ public sealed class Fable2Input : GameTitleInput
 		if (pad == 0)
 		{
 			PublishHolds(seen.Buttons);
+			published = TurnCameraWithPad(published);
 		}
 
 		// Player two's save picker on the co-op screen, off player two's own pad.
@@ -62,6 +63,29 @@ public sealed class Fable2Input : GameTitleInput
 		}
 
 		return published;
+	}
+
+	private readonly Engine_PadHostCamera _padCamera = new();
+
+	/// <summary>
+	/// Player one's right stick as a display-rate camera turn (<see cref="Engine_PadHostCamera"/>):
+	/// while the pad is the device in use, the world has the input and the free third-person camera
+	/// takes a turn with no target lock, the stick's sideways push is posted as the mouse's turn is
+	/// and leaves the packet. The guest still receives the vertical, and the whole stick everywhere else.
+	/// </summary>
+	private Published TurnCameraWithPad(Published published)
+	{
+		GameControllerPacket packet = published.Packet;
+		bool eligible = GamepadHostCamera && !Engine_UiInputMode.KeyboardMouse && WorldHasInput &&
+			GameWorld.MouseLookFreeCamera && !GameWorld.HostAimActive && !Engine_UiPlatformKeyboard.IsOpen;
+		int rightX = _padCamera.Route(packet.RightX, eligible, FrameDelta, out double rightDegrees);
+		PadTurnsCamera = _padCamera.Engaged;
+		if (rightDegrees != 0.0)
+		{
+			HostBridge.PostMouseLook((float)rightDegrees, 0f);
+		}
+
+		return rightX == packet.RightX ? published : published with { Packet = packet with { RightX = rightX } };
 	}
 
 	public override object? Describe() => new

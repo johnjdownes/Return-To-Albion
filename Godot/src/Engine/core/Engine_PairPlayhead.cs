@@ -193,6 +193,22 @@ public sealed class Engine_PairPlayhead
 	/// <summary>Upper bound on <see cref="MarginTicks"/> so recovery after transient slowdowns never starves DrawAlpha.</summary>
 	public const double MaxMarginTicks = 0.40;
 
+	private double _marginCapTicks = MaxMarginTicks;
+
+	/// <summary>
+	/// The most margin this playhead may take, in intervals: <see cref="MaxMarginTicks"/> unless a
+	/// lower-latency choice (<see cref="Engine_LowLatency"/>) lowers it. Below the measured lateness
+	/// a late tick holds the draw point briefly instead of being absorbed; never above
+	/// <see cref="MaxMarginTicks"/>. A lowered cap is reached by the margin's own slew, not a jump.
+	/// </summary>
+	public double MarginCapTicks
+	{
+		get => _marginCapTicks;
+		set => _marginCapTicks = double.IsFinite(value)
+			? System.Math.Clamp(value, 0.0, MaxMarginTicks)
+			: MaxMarginTicks;
+	}
+
 	/// <summary>The most the margin may add per unit of elapsed real time: 2% transient slow motion at worst.</summary>
 	private const double MarginRiseTolerance = 0.02;
 
@@ -294,7 +310,7 @@ public sealed class Engine_PairPlayhead
 
 		double last = _marginFrameUsec;
 		_marginFrameUsec = nowUsec;
-		double target = Ready ? System.Math.Min(LatenessTicks, MaxMarginTicks) : 0.0;
+		double target = Ready ? System.Math.Min(LatenessTicks, _marginCapTicks) : 0.0;
 		if (last <= 0.0 || nowUsec <= last || _nominalUsec <= 0.0)
 		{
 			return;

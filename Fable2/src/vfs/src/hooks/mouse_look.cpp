@@ -207,6 +207,7 @@ using refii::mouselook::TargetLockFlickTracker;
 using refii::mouselook::WheelSwitchQueue;
 using refii::mouselook::kFlagHasHead;
 using refii::mouselook::kFlagHostAimApplied;
+using refii::mouselook::kFlagFreeCamera;
 using refii::mouselook::kFlagLookInverted;
 using refii::mouselook::kHeightDeadZone;
 using refii::mouselook::kModeAim;
@@ -600,6 +601,8 @@ struct Update {
   uint32_t aim = 0u;
   uint32_t hero = 0u;
   bool inverted = false;
+  /// The free third-person camera, taking input, with no target lock (kFlagFreeCamera).
+  bool free_camera = false;
   bool host_aim = false;
   float host_fwd[3] = {0.0f, 0.0f, 0.0f};
   double smooth_added = 0.0;
@@ -929,6 +932,7 @@ void HandToStringAndCage(PPCContext& ctx, CameraScript& script, uint8_t* base, u
     update.mode = kModeNone;
     return;
   }
+  update.free_camera = !locked;
 
   // x in the receiver's units: a posted degree is a degree of turn at sensitivity 0.5.
   const double per_unit = speed / rate;
@@ -1136,9 +1140,11 @@ extern "C" void RefiiMouseLookAfterCameraUpdate(PPCContext& ctx, uint8_t* base, 
   }
   if (!current) {
     update.mode = kModeNone;
+    update.free_camera = false;
   }
 
-  const uint32_t flags = update.inverted ? kFlagLookInverted : 0u;
+  const uint32_t flags = (update.inverted ? kFlagLookInverted : 0u) |
+                         (update.free_camera ? kFlagFreeCamera : 0u);
   refii_bridge_mouse_look_state_ex(GameTick(base), update.taken, update.taken_pitch, update.held,
                                    update.absorbed, 0.0f, update.factor, pivot, 0.0f, 0.0f, 0.0f,
                                    update.mode, 0u, 0.0f, 0.0f, 0.0f, flags);

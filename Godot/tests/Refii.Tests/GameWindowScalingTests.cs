@@ -96,7 +96,14 @@ public sealed class GameWindowScalingTests
 			["vsync_mode"] = "mailbox",
 		}, "refii.toml");
 		AssertThat(GameWindow.ResolveVsyncMode(mailbox, isD3d12: false)).IsEqual(DisplayServer.VSyncMode.Mailbox);
-		AssertThat(GameWindow.ResolveVsyncMode(mailbox, isD3d12: true)).IsEqual(DisplayServer.VSyncMode.Enabled);
+		AssertThat(GameWindow.ResolveVsyncMode(mailbox, isD3d12: true, "NVIDIA GeForce RTX 4070", "NVIDIA"))
+			.IsEqual(DisplayServer.VSyncMode.Mailbox);
+		AssertThat(GameWindow.ResolveVsyncMode(mailbox, isD3d12: true, "AMD Radeon RX 7800 XT", "AMD"))
+			.IsEqual(DisplayServer.VSyncMode.Mailbox);
+		AssertThat(GameWindow.ResolveVsyncMode(mailbox, isD3d12: true, "Intel(R) Arc(TM) A770 Graphics", "Intel"))
+			.IsEqual(DisplayServer.VSyncMode.Enabled);
+		AssertThat(GameWindow.ResolveVsyncMode(mailbox, isD3d12: false, "Intel(R) Arc(TM) A770 Graphics", "Intel"))
+			.IsEqual(DisplayServer.VSyncMode.Mailbox);
 
 		var adaptive = GameWindowSettings.FromValues(new Dictionary<string, string>
 		{
@@ -104,6 +111,17 @@ public sealed class GameWindowScalingTests
 		}, "refii.toml");
 		AssertThat(GameWindow.ResolveVsyncMode(adaptive, isD3d12: false)).IsEqual(DisplayServer.VSyncMode.Adaptive);
 		AssertThat(GameWindow.ResolveVsyncMode(adaptive, isD3d12: true)).IsEqual(DisplayServer.VSyncMode.Enabled);
+	}
+
+	[TestCase]
+	public void IsIntelArc_MatchesArcAdaptersOnly()
+	{
+		AssertThat(GameWindow.IsIntelArc("Intel(R) Arc(TM) A770 Graphics", "Intel")).IsTrue();
+		AssertThat(GameWindow.IsIntelArc("Intel(R) Arc(TM) B580 Graphics", "")).IsTrue();
+		AssertThat(GameWindow.IsIntelArc("Intel(R) UHD Graphics 770", "Intel")).IsFalse();
+		AssertThat(GameWindow.IsIntelArc("NVIDIA GeForce RTX 4070", "NVIDIA")).IsFalse();
+		AssertThat(GameWindow.IsIntelArc("AMD Radeon RX 7900 XTX (Search Architecture)", "AMD")).IsFalse();
+		AssertThat(GameWindow.IsIntelArc(null, null)).IsFalse();
 	}
 
 	[TestCase]

@@ -544,7 +544,7 @@ public static partial class HostBridge
 	/// <param name="PitchLimit">For the aim mode: the camera's elevation bound, degrees.</param>
 	/// <param name="Aim">For the aim mode: the ranged aim object whose reticule turns with the view.</param>
 	/// <param name="HeadGuest">For the aim mode: hero head pivot in guest world space.</param>
-	/// <param name="Flags">Flag bits: bit 0 LookInverted, bit 1 HostAimApplied, bit 2 HasHead.</param>
+	/// <param name="Flags">Flag bits: bit 0 LookInverted, bit 1 HostAimApplied, bit 2 HasHead, bit 3 FreeCamera.</param>
 	public readonly record struct MouseLookState(
 		uint Sequence, uint Tick, double Posted, double Taken, double Absorbed,
 		double PostedPitch, double TakenPitch, double AbsorbedPitch, float Factor,
@@ -557,6 +557,13 @@ public static partial class HostBridge
 		public bool LookInverted => (Flags & 1u) != 0u;
 		public bool HostAimApplied => (Flags & 2u) != 0u;
 		public bool HasHead => (Flags & 4u) != 0u;
+
+		/// <summary>
+		/// The free third-person camera takes look input and holds no target lock (kFlagFreeCamera,
+		/// mouse_look_common.h): a turn posted now would turn it, even while <see cref="Mode"/> is
+		/// none because the last one was refused.
+		/// </summary>
+		public bool FreeCamera => (Flags & 8u) != 0u;
 	}
 
 	private const int MouseLookValues = 19;

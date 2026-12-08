@@ -141,6 +141,22 @@ public static partial class RuntimeCVarsGodot
                 Refii.Core.Engine_Platform.IsMobileOs ? "50" : "100",
                 "How strong vibration is, as a percentage of what the game asks for, on a controller or handheld vibrator. "
                 + "controller_vibration turns it off."),
+            new(Refii.Game.GameInput.GamepadHostCameraKey, ControlsCategory, RuntimeCVarType.Bool, "true",
+                "Turn the camera with the controller's right stick at the display's frame rate, the "
+                + "way the mouse turns it: the turn shows the frame you push the stick, with no easing. "
+                + "On while the controller is the device in use and the free camera is up; a target "
+                + "lock, aiming, first person and menus keep the console's stick. Off keeps the "
+                + "console's camera, which reads the stick 15 times a second and eases into turns."),
+            new(Refii.Game.GameInput.LeftDeadzoneKey, ControlsCategory, RuntimeCVarType.Int, "0",
+                "The left stick's dead zone, in percent of its travel. 0 keeps the game's own (24%). "
+                + "Lower makes small pushes count on a pad that rests near the centre; full travel "
+                + "still reaches full speed."),
+            new(Refii.Game.GameInput.RightDeadzoneKey, ControlsCategory, RuntimeCVarType.Int, "0",
+                "The right stick's dead zone, in percent of its travel. 0 keeps the game's own (27%). "
+                + "Lower lets the camera answer smaller pushes."),
+            new(Refii.Game.GameInput.CameraCurveKey, ControlsCategory, RuntimeCVarType.Double, "1.0",
+                "The right stick's response curve. 1.0 is linear, as the console; higher values turn "
+                + "slowly for small pushes and fast at full push, for finer aiming."),
             new("mouse_sensitivity", ControlsCategory, RuntimeCVarType.Double, "1.0",
                 "How far the camera turns for a given mouse movement. 1.0 is the default; 2.0 " +
                 "turns twice as far."),

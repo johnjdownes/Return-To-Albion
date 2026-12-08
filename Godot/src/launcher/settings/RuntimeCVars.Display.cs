@@ -57,16 +57,25 @@ public static partial class RuntimeCVarsGodot
             + "waits for every refresh, so a frame that misses one shows at half the rate; "
             + "'adaptive' waits when the frame is fast and tears when it is slow; 'off' "
             + "draws as fast as it can and may tear. Where the driver has no mailbox it falls "
-            + "back to 'adaptive', and to 'on' only if that is missing too.",
+            + "back to 'adaptive', and to 'on' only if that is missing too. Direct3D 12 has no "
+            + "'adaptive' (it is 'on' there), and uses 'on' for 'mailbox' on Intel Arc GPUs.",
             "mailbox|Mailbox,on|On,adaptive|Adaptive,off|Off",
             Capabilities: SettingCapabilities.DesktopWindow),
 
+        new(Refii.Core.Engine_LowLatency.Key, DisplayCategory, RuntimeCVarType.String,
+            Refii.Core.Engine_LowLatency.Standard,
+            "How close the picture is drawn to the game's simulation. The world is drawn between "
+            + "the simulation's last two steps, and when a step arrives late a small margin "
+            + "absorbs it so motion keeps gliding. 'Standard' allows up to 27 ms of margin; "
+            + "'Low' 13 ms; 'Ultra' 7 ms, and from the next launch also draws on the main thread, "
+            + "saving up to one more frame where the processor has headroom. Lower settings show "
+            + "a late step as a brief hold instead. Costs nothing while steps arrive on time.",
+            "standard|Standard,low|Low,ultra|Ultra"),
         new("draw_latency_ticks", DisplayCategory, RuntimeCVarType.Double, "0",
-            "How far behind the game's simulation the picture is drawn, in 1/15 s ticks. "
-            + "The 360 drew half a tick behind. 0 follows the frame time: half a tick plus "
-            + "one frame, so a faster display draws closer to the simulation. A fixed value "
-            + "below what the frame time allows makes motion hold and step instead of "
-            + "gliding; above 1.5 adds lag for nothing."),
+            "Overrides low_latency_mode's margin: the most the picture may trail the newest "
+            + "simulation step to absorb a late one, in 1/15 s ticks, at most 0.4. 0 follows "
+            + "low_latency_mode. Lower values hold motion briefly when a step is late instead "
+            + "of gliding through it."),
 
         new("rendering_driver", DisplayCategory, RuntimeCVarType.String,
             OperatingSystem.IsWindows() ? "d3d12" : "vulkan",

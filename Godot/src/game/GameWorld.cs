@@ -36,6 +36,12 @@ public partial class GameWorld : Node3D
 	/// <summary>How the guest's camera turns for the mouse (an Engine_MouseLook mode), and its pivot as stated.</summary>
 	public static int MouseLookMode { get; private set; }
 
+	/// <summary>
+	/// The guest's free third-person camera takes look input with no target lock, as last read whole
+	/// (<see cref="HostBridge.MouseLookState.FreeCamera"/>): where player one's pad may turn it.
+	/// </summary>
+	public static bool MouseLookFreeCamera { get; private set; }
+
 	public static Vector3 MouseLookPivot { get; private set; }
 
 	/// <summary>Everything the guest's camera has turned and pitched for the mouse, degrees. Run totals.</summary>

@@ -101,7 +101,8 @@ public partial class GameWorld
 		{
 			// Host-ownership contract: guest camera only updates on guest simulation steps. Between
 			// steps, advance the host camera timeline and apply local mouse-look at display Hz.
-			if (Refii.Ui.Engine_UiInputMode.KeyboardMouse &&
+			// The pad's display-rate turn (GameInput.PadTurnsCamera) is posted like the mouse's.
+			if ((Refii.Ui.Engine_UiInputMode.KeyboardMouse || GameInput.PadTurnsCamera) &&
 				HostBridge.GetMouseLook() is { } lookMid)
 			{
 				_mouseLook.ObservePosted(lookMid.Posted, lookMid.PostedPitch);

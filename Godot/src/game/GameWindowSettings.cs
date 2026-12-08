@@ -36,8 +36,20 @@ public readonly partial struct GameWindowSettings
 	/// <summary>Frame cap when window is unfocused; 0 leaves background rendering uncapped.</summary>
 	public int UnfocusedMaxFps { get; init; }
 
-	/// <summary>`draw_latency_ticks`: a pinned draw latency in game ticks; 0 follows the frame time.</summary>
+	/// <summary>
+	/// `draw_latency_ticks`: above 0, the most the drawn world may trail the newest stated tick for
+	/// late arrivals, in game ticks (at most 0.40); 0 follows <see cref="LowLatencyMode"/>.
+	/// </summary>
 	public float DrawLatencyTicks { get; init; }
+
+	/// <summary>`low_latency_mode`: standard, low or ultra (<see cref="Refii.Core.Engine_LowLatency"/>).</summary>
+	public string LowLatencyMode
+	{
+		get => _lowLatencyMode ?? Refii.Core.Engine_LowLatency.Standard;
+		init => _lowLatencyMode = value;
+	}
+
+	private readonly string? _lowLatencyMode;
 
 	/// <summary>`mesh_lod_pixels`: the viewport's mesh LOD threshold in pixels.</summary>
 	public float MeshLodPixels { get; init; }
@@ -240,6 +252,8 @@ public readonly partial struct GameWindowSettings
 			MaxFps = Math.Max(0, Engine_RefiiConfig.Int(values, "max_fps", 0)),
 			UnfocusedMaxFps = ParseUnfocusedMaxFps(Engine_RefiiConfig.Int(values, "unfocused_max_fps", 0)),
 			DrawLatencyTicks = Engine_RefiiConfig.Float(values, "draw_latency_ticks", 0f),
+			LowLatencyMode = Refii.Core.Engine_LowLatency.Normalize(
+				Engine_RefiiConfig.String(values, Refii.Core.Engine_LowLatency.Key, Refii.Core.Engine_LowLatency.Standard)),
 			MeshLodPixels = Math.Clamp(Engine_RefiiConfig.Float(values, "mesh_lod_pixels", 1f), 0f, 64f),
 			SunShadowMap = ResolveConfiguredSunShadowMap(values),
 			SunShadowFilter = Math.Clamp(Engine_RefiiConfig.Int(values, "sun_shadow_filter", 3), 0, 5),

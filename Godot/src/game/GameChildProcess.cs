@@ -381,8 +381,9 @@ public static class GameChildProcess
 
 	/// <summary>
 	/// Whether to pass <c>--render-thread separate</c> to the spawned game process,
-	/// honoring the <c>render_thread</c> CVar regardless of rendering driver.
+	/// honoring the <c>render_thread</c> CVar regardless of rendering driver, and off under
+	/// <c>low_latency_mode = ultra</c> (<see cref="Refii.Core.Engine_LowLatency"/>).
 	/// </summary>
 	public static bool ShouldUseSeparateRenderThread(IReadOnlyDictionary<string, string> config, string resolvedDriver) =>
-		Refii.Core.Engine_RefiiConfig.Bool(config, "render_thread", true);
+		Refii.Core.Engine_LowLatency.SeparateRenderThread(config);
 }

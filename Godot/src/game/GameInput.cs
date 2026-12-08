@@ -60,6 +60,7 @@ public partial class GameInput : Node
 	public override void _Process(double delta)
 	{
 		using var _framePhase = Refii.Core.Engine_FramePhases.Measure("gameinput");
+		FrameDelta = delta;
 		// The guest can end while this node is up; nothing is published into a torn-down runtime.
 		if (HostBridge.TryGetAbiVersion() is null)
 		{
@@ -552,6 +553,32 @@ public partial class GameInput : Node
 	/// <summary>`camera_invert_x` in refii.toml — the horizontal invert the guest lacks.</summary>
 	public static bool InvertCameraX { get; private set; }
 
+	/// <summary>`gamepad_host_camera`: player one's right stick turns the free camera at display rate (Engine_PadHostCamera).</summary>
+	public const string GamepadHostCameraKey = "gamepad_host_camera";
+
+	/// <summary>`gamepad_deadzone_left` / `gamepad_deadzone_right`: the player's inner deadzone, percent; 0 is the game's own.</summary>
+	public const string LeftDeadzoneKey = "gamepad_deadzone_left";
+
+	public const string RightDeadzoneKey = "gamepad_deadzone_right";
+
+	/// <summary>`gamepad_camera_curve`: the right stick's response exponent, 1 linear (Engine_StickShaping).</summary>
+	public const string CameraCurveKey = "gamepad_camera_curve";
+
+	public static bool GamepadHostCamera { get; private set; } = true;
+
+	/// <summary>The left and right sticks' inner deadzones as fractions of travel; 0 is the game's own.</summary>
+	public static double LeftDeadzone { get; private set; }
+
+	public static double RightDeadzone { get; private set; }
+
+	public static double CameraCurve { get; private set; } = 1.0;
+
+	/// <summary>This frame's delta, for the pad's display-rate camera turn.</summary>
+	public static double FrameDelta { get; private set; }
+
+	/// <summary>True while player one's right stick is posted as the camera's turn (the title's pad camera is engaged).</summary>
+	public static bool PadTurnsCamera { get; internal set; }
+
 	/// <summary>`mouse_sensitivity` in refii.toml, 1.0 by default.</summary>
 	public static float MouseSensitivity { get; private set; } = 1f;
 
@@ -631,7 +658,18 @@ public partial class GameInput : Node
 		MouseSensitivity = Mathf.Clamp(
 			Refii.Core.Engine_RefiiConfig.Float(values, "mouse_sensitivity", 1f), 0.05f, 10f);
 		MouseZoomSensitivity = Refii.Core.Engine_RefiiConfig.Bool(values, "mouse_zoom_sensitivity", true);
+		GamepadHostCamera = Refii.Core.Engine_RefiiConfig.Bool(values, GamepadHostCameraKey, true);
+		LeftDeadzone = DeadzoneFraction(Refii.Core.Engine_RefiiConfig.Float(values, LeftDeadzoneKey, 0f));
+		RightDeadzone = DeadzoneFraction(Refii.Core.Engine_RefiiConfig.Float(values, RightDeadzoneKey, 0f));
+		CameraCurve = Mathf.Clamp(Refii.Core.Engine_RefiiConfig.Float(values, CameraCurveKey, 1f), 1f,
+			(float)Refii.Core.Engine_StickShaping.MaxCurve);
 	}
+
+	/// <summary>A deadzone setting in percent as a fraction of travel; 0 (the game's own) or out of range is 0.</summary>
+	internal static double DeadzoneFraction(float percent) =>
+		percent > 0f && float.IsFinite(percent)
+			? System.Math.Min(percent / 100.0, Refii.Core.Engine_StickShaping.MaxInnerDeadzone)
+			: 0.0;
 
 	/// <summary>
 	/// The Godot joypad holding each guest pad, −1 free. A gamepad takes the lowest free pad
@@ -809,11 +847,18 @@ public partial class GameInput : Node
 			PhysicalButtons |= buttons;
 			LeftTrigger = System.Math.Max(LeftTrigger, leftTrigger);
 			RightTrigger = System.Math.Max(RightTrigger, rightTrigger);
-			LeftX = Dominant(LeftX, Axis(joypad, JoyAxis.LeftX));
 			// Negated: Godot's stick Y is screen-space (down positive), the Xbox's is up-positive.
-			LeftY = Dominant(LeftY, -Axis(joypad, JoyAxis.LeftY));
-			RightX = Dominant(RightX, Axis(joypad, JoyAxis.RightX));
-			RightY = Dominant(RightY, -Axis(joypad, JoyAxis.RightY));
+			// Shaped for the guest's deadzone (Engine_StickShaping): untouched at the defaults.
+			(int leftX, int leftY) = Refii.Core.Engine_StickShaping.Shape(
+				Axis(joypad, JoyAxis.LeftX), -Axis(joypad, JoyAxis.LeftY),
+				LeftDeadzone, Refii.Core.Engine_StickShaping.GuestLeftDeadzone, 1.0);
+			(int rightX, int rightY) = Refii.Core.Engine_StickShaping.Shape(
+				Axis(joypad, JoyAxis.RightX), -Axis(joypad, JoyAxis.RightY),
+				RightDeadzone, Refii.Core.Engine_StickShaping.GuestRightDeadzone, CameraCurve);
+			LeftX = Dominant(LeftX, leftX);
+			LeftY = Dominant(LeftY, leftY);
+			RightX = Dominant(RightX, rightX);
+			RightY = Dominant(RightY, rightY);
 		}
 
 		/// <summary>Folds one device's sample in: buttons OR'd, triggers the harder pull, sticks the stronger push.</summary>

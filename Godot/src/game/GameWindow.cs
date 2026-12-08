@@ -873,6 +873,7 @@ public partial class GameWindow : Node
 			"max_fps",
 			"unfocused_max_fps",
 			"draw_latency_ticks",
+			Refii.Core.Engine_LowLatency.Key,
 			"mesh_lod_pixels",
 			GameWindowSettings.SunShadowMapKey,
 			"sun_shadow_filter",
@@ -909,15 +910,39 @@ public partial class GameWindow : Node
 	/// and the active rendering driver. Explicitly honours <see cref="DisplayServer.VSyncMode.Disabled"/>
 	/// whenever <c>!settings.Vsync</c> (<c>vsync_mode = "off"</c>) on both Vulkan and D3D12.
 	/// </summary>
-	public static DisplayServer.VSyncMode ResolveVsyncMode(GameWindowSettings settings, bool isD3d12) =>
+	/// <remarks>
+	/// MAILBOX ON DIRECT3D 12 TOO. Plain vsync with Godot's frame queue lets a frame that renders
+	/// faster than the display wait up to two refreshes before it is shown (33 ms at 60 Hz), which
+	/// is the default Windows path's whole input-lag budget. Mailbox shows the newest finished frame
+	/// at each refresh without tearing. Direct3D 12 has no adaptive mode, so that stays plain vsync,
+	/// and so does mailbox on an Intel Arc adapter (<see cref="IsIntelArc"/>), whose drivers have
+	/// latched stale presentation surfaces across unfocused load transitions.
+	/// </remarks>
+	public static DisplayServer.VSyncMode ResolveVsyncMode(GameWindowSettings settings, bool isD3d12,
+		string adapterName = "", string adapterVendor = "") =>
 		!settings.Vsync
 			? DisplayServer.VSyncMode.Disabled
 			: settings.VsyncMode switch
 			{
 				"on" => DisplayServer.VSyncMode.Enabled,
 				"adaptive" => isD3d12 ? DisplayServer.VSyncMode.Enabled : DisplayServer.VSyncMode.Adaptive,
-				_ => isD3d12 ? DisplayServer.VSyncMode.Enabled : DisplayServer.VSyncMode.Mailbox,
+				_ => isD3d12 && IsIntelArc(adapterName, adapterVendor)
+					? DisplayServer.VSyncMode.Enabled
+					: DisplayServer.VSyncMode.Mailbox,
 			};
+
+	/// <summary>
+	/// Whether the adapter is an Intel Arc GPU, by Godot's adapter name and vendor
+	/// (e.g. "Intel(R) Arc(TM) A770 Graphics", vendor "Intel").
+	/// </summary>
+	public static bool IsIntelArc(string? adapterName, string? adapterVendor)
+	{
+		string name = adapterName ?? string.Empty;
+		bool intel = name.Contains("Intel", System.StringComparison.OrdinalIgnoreCase) ||
+			(adapterVendor ?? string.Empty).Contains("Intel", System.StringComparison.OrdinalIgnoreCase);
+		return intel && System.Text.RegularExpressions.Regex.IsMatch(name, @"\bArc\b",
+			System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+	}
 
 	private void ApplyViewportQualityAndVsync(
 		Window root,
@@ -927,7 +952,10 @@ public partial class GameWindow : Node
 		bool scheduleMailboxSettle)
 	{
 		System.Collections.Generic.IReadOnlyDictionary<string, string> config = Engine_RefiiConfig.Read(out _);
-		Refii.Core.Engine_TickClock.Pin = settings.DrawLatencyTicks;
+		// The drawn world's latency lever: the shared playhead's margin cap (Engine_LowLatency).
+		// Engine_TickClock's own latency is a diagnostic only and keeps following the display.
+		Refii.Core.Engine_TickClock.Pair.MarginCapTicks =
+			Refii.Core.Engine_LowLatency.MarginCapTicks(settings.LowLatencyMode, settings.DrawLatencyTicks);
 		GameEntities.ApplyPoseFullRateRadius();
 		Refii.Physics.Engine_ClothLand.Apply(config);
 		if (_idlePower is not null && IsInstanceValid(_idlePower))
@@ -1008,7 +1036,8 @@ public partial class GameWindow : Node
 		{
 			bool isD3d12 = RenderingServer.GetCurrentRenderingDriverName()
 				.Contains("d3d12", System.StringComparison.OrdinalIgnoreCase);
-			DisplayServer.VSyncMode wanted = ResolveVsyncMode(settings, isD3d12);
+			DisplayServer.VSyncMode wanted = ResolveVsyncMode(settings, isD3d12,
+				RenderingServer.GetVideoAdapterName(), RenderingServer.GetVideoAdapterVendor());
 			DisplayServer.WindowSetVsyncMode(wanted, (int)DisplayServer.MainWindowId);
 
 			if (scheduleMailboxSettle && !isD3d12 && wanted == DisplayServer.VSyncMode.Mailbox)

@@ -956,6 +956,10 @@ public static class SettingMetadata
                 SettingsTab.Display, "Frame Rate & Sync", SettingTier.Essential, "Vertical Sync (VSync)",
                 "Mailbox eliminates tearing without adding input latency; On locks to refresh rate.",
                 Order: 50),
+            [Refii.Core.Engine_LowLatency.Key] = new(
+                SettingsTab.Display, "Frame Rate & Sync", SettingTier.Essential, "Low Latency Mode",
+                "Draws closer to the simulation. Ultra also draws on the main thread from the next launch.",
+                Order: 55),
             ["max_fps"] = new(
                 SettingsTab.Display, "Frame Rate & Sync", SettingTier.Essential, "Frame Rate Limit",
                 "Caps rendered FPS to save power and heat; simulation always runs at full speed.",
@@ -1021,9 +1025,9 @@ public static class SettingMetadata
                 "Subtle dithering to smooth sky and dark cave gradients.",
                 Order: 540),
             ["draw_latency_ticks"] = new(
-                SettingsTab.Display, "Advanced Display", SettingTier.Advanced, "Simulation Interpolation Latency",
-                "0 automatically tracks frame time; raise only if motion stutters.",
-                new NumericRange(0.0, 2.0, 0.05, " ticks", "Auto"), Order: 550),
+                SettingsTab.Display, "Advanced Display", SettingTier.Advanced, "Late-Step Margin Override",
+                "Auto follows Low Latency Mode; lower values hold motion briefly when a step is late.",
+                new NumericRange(0.0, 0.4, 0.05, " ticks", "Auto"), Order: 550),
 
             // ==================== GRAPHICS TAB ====================
             ["lighting_preset"] = new(
@@ -1338,6 +1342,22 @@ public static class SettingMetadata
                 SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Vibration Strength",
                 "Vibration intensity percentage on a controller or handheld device.",
                 new NumericRange(0, 100, 5, "%"), Order: 111),
+            [Refii.Game.GameInput.GamepadHostCameraKey] = new(
+                SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Responsive Controller Camera",
+                "Right stick turns the camera at full frame rate. Off restores the console's eased camera.",
+                Order: 112),
+            [Refii.Game.GameInput.LeftDeadzoneKey] = new(
+                SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Left Stick Dead Zone",
+                "How far the left stick moves before it counts (Game Default is 24%).",
+                new NumericRange(0, 40, 1, "%", "Game Default"), Order: 113),
+            [Refii.Game.GameInput.RightDeadzoneKey] = new(
+                SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Right Stick Dead Zone",
+                "How far the right stick moves before the camera turns (Game Default is 27%).",
+                new NumericRange(0, 40, 1, "%", "Game Default"), Order: 114),
+            [Refii.Game.GameInput.CameraCurveKey] = new(
+                SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Camera Response Curve",
+                "1.0 is linear; higher gives finer control near the centre of the right stick.",
+                new NumericRange(1.0, 3.0, 0.1, "x"), Order: 115),
             ["glyph_style"] = new(
                 SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Button Prompt Style",
                 "Auto-detects Xbox, PlayStation, or Switch controllers, or locks one icon set.",
