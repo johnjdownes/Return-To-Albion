@@ -174,6 +174,62 @@ public class SaveSnapshotsTests
 	}
 
 	[TestCase]
+	public void AHoldACrashLeftHalfCopiedIsDiscardedNotRestored()
+	{
+		string save = NewSave(out string root);
+		try
+		{
+			// A crash while the hold was being copied: the copy is still `.held.partial`, one file
+			// truncated mid-write. Restoring from it would put the truncated main save over the real one.
+			string partial = Path.Combine(SaveSnapshots.SaveFolder(save)!, SaveSnapshots.HeldPartialName);
+			Directory.CreateDirectory(partial);
+			Write(partial, "mainsave.bin", "ma");
+			Write(partial, "herosave.bin", "hero-1");
+
+			AssertThat(SaveSnapshots.IsStaged(save)).IsFalse();
+			AssertThat(SaveSnapshots.Restore(save)).IsEqual(0);
+			AssertThat(Directory.Exists(partial)).IsFalse();
+			AssertThat(Read(save, "mainsave.bin")).IsEqual("main-1");
+			AssertThat(Read(save, "herosave.bin")).IsEqual("hero-1");
+		}
+		finally
+		{
+			Directory.Delete(root, true);
+		}
+	}
+
+	[TestCase]
+	public void StagingOverAHalfCopiedHoldStillPutsTheSaveBackWhole()
+	{
+		string save = NewSave(out string root);
+		try
+		{
+			AssertThat(SaveSnapshots.Take(save, Key, DateTime.UtcNow, out _)).IsTrue();
+			Write(save, "mainsave.bin", "main-2");
+
+			string folder = SaveSnapshots.SaveFolder(save)!;
+			string partial = Path.Combine(folder, SaveSnapshots.HeldPartialName);
+			Directory.CreateDirectory(partial);
+			Write(partial, "mainsave.bin", "ma");
+
+			AssertThat(SaveSnapshots.Stage(save, Key, out string error)).IsTrue();
+			AssertThat(error).IsEqual(string.Empty);
+			AssertThat(Directory.Exists(partial)).IsFalse();
+			AssertThat(File.Exists(Path.Combine(folder, SaveSnapshots.HeldName, SaveSnapshots.ManifestName))).IsTrue();
+			AssertThat(File.Exists(Path.Combine(folder, SaveSnapshots.HeldName, SaveSnapshots.ManifestName + ".tmp"))).IsFalse();
+			AssertThat(Read(save, "mainsave.bin")).IsEqual("main-1");
+
+			SaveSnapshots.Restore(save);
+			AssertThat(Read(save, "mainsave.bin")).IsEqual("main-2");
+			AssertThat(SaveSnapshots.IsStaged(save)).IsFalse();
+		}
+		finally
+		{
+			Directory.Delete(root, true);
+		}
+	}
+
+	[TestCase]
 	public void NoSnapshotStagesNothing()
 	{
 		string save = NewSave(out string root);

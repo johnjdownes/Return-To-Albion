@@ -557,7 +557,9 @@ public partial class ModdingPanel : VBoxContainer
 			string downloadExt = ext;
 			_ = Task.Run(async () =>
 			{
-				ModInstallResult result = await ModInstaller.DownloadAsync(url, progress, token, root, downloadExt);
+				ModInstallResult result = await Refii.Launcher.Core.BackgroundWork.Guarded(
+					() => ModInstaller.DownloadAsync(url, progress, token, root, downloadExt),
+					exception => ModInstallResult.Failed(exception.Message));
 				Callable.From(() => Finished(result)).CallDeferred();
 			});
 		}
@@ -721,8 +723,9 @@ public partial class ModdingPanel : VBoxContainer
 
 		_ = System.Threading.Tasks.Task.Run(async () =>
 		{
-			(bool ok, string error) = await EditorInstall.RunAsync(
-				status => CallDeferred(nameof(ReportEditor), status, false));
+			(bool ok, string error) = await Refii.Launcher.Core.BackgroundWork.Guarded(
+				() => EditorInstall.RunAsync(status => CallDeferred(nameof(ReportEditor), status, false)),
+				exception => (false, "The editor could not be prepared: " + exception.Message));
 			CallDeferred(
 				nameof(ReportEditor),
 				ok ? "The editor is installed. Press Open Editor to start it." : error,

@@ -1660,6 +1660,48 @@ void TestStep3BugFixes() {
 
 }  // namespace
 
+// Step 5: a credit already taken by the consumer must finish before detaching the sink
+// returns, because the sink's owner (HostAudioDriver) frees itself as soon as it does.
+void TestStep5AudioCreditDetachWaitsForInFlightCredit() {
+  struct CreditProbe {
+    std::atomic<bool> in_credit{false};
+    std::atomic<bool> released{false};
+    std::atomic<uint32_t> late_credits{0u};
+  };
+  static CreditProbe probe;
+  const auto slow_credit = +[](void* ctx, uint32_t) {
+    auto* p = static_cast<CreditProbe*>(ctx);
+    p->in_credit.store(true, std::memory_order_release);
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    if (p->released.load(std::memory_order_acquire)) {
+      p->late_credits.fetch_add(1u, std::memory_order_relaxed);
+    }
+  };
+
+  refii::vfs::SetHostAudioCreditSink(nullptr, nullptr);
+  refii::vfs::SetHostAudioConsumerAttached(false);
+  Require(refii::vfs::SetHostAudioCreditSink(slow_credit, &probe), "probe takes the credit sink");
+  refii::vfs::SetHostAudioConsumerAttached(true);
+
+  std::vector<float> frame(refii::vfs::kGuestAudioFloatsPerFrame, 0.0f);
+  Require(refii::vfs::PushHostAudioFrame(frame.data(), 0u), "push frame for in-flight credit");
+
+  std::vector<float> out(refii::vfs::kGuestAudioFloatsPerFrame, 0.0f);
+  std::thread consumer([&] { refii::vfs::PopHostAudioFrames(out.data(), 1u); });
+  while (!probe.in_credit.load(std::memory_order_acquire)) {
+    std::this_thread::yield();
+  }
+
+  // The driver's teardown: detach, then the owner considers the context dead.
+  refii::vfs::SetHostAudioCreditSink(nullptr, nullptr);
+  probe.released.store(true, std::memory_order_release);
+  consumer.join();
+
+  Require(probe.late_credits.load(std::memory_order_relaxed) == 0u,
+          "no credit runs after SetHostAudioCreditSink(nullptr) has returned");
+  refii::vfs::SetHostAudioConsumerAttached(false);
+}
+
 int main() {
   TestRendererMode();
   TestStatedLightingWorld();
@@ -1689,5 +1731,6 @@ int main() {
   TestTextureLayersEmptyCommitSemantics();
   TestFxSplinesMultiEmitter324AndReconcileZombies();
   TestStep3BugFixes();
+  TestStep5AudioCreditDetachWaitsForInFlightCredit();
   return 0;
 }

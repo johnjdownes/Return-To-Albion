@@ -123,7 +123,7 @@ public static class RuntimeConfig
 
             AppendUnrecognised(builder, values, written);
 
-            File.WriteAllText(configPath, builder.ToString(), new UTF8Encoding(false));
+            Refii.Launcher.Core.AtomicFile.WriteAllText(configPath, builder.ToString(), new UTF8Encoding(false));
             return true;
         }
         catch (Exception exception)
@@ -183,7 +183,7 @@ public static class RuntimeConfig
             string after = EditText(before, changing, removing, title);
             if (after != before)
             {
-                File.WriteAllText(configPath, after, new UTF8Encoding(false));
+                Refii.Launcher.Core.AtomicFile.WriteAllText(configPath, after, new UTF8Encoding(false));
             }
 
             return true;

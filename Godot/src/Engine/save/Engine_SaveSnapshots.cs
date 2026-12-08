@@ -29,11 +29,17 @@ namespace Refii.Save;
 /// manifest of what was staged. A file the game wrote again after staging (a save made since) is
 /// the game's and stays; a staged file still as staged goes back to the held one. A hold left by
 /// a crash mid-load is put back before that save next starts (<see cref="Restore"/> on start_game).
+/// The hold is copied into `.held.partial` and renamed to `.held` only once every file is in it, so a
+/// `.held` is never a crash's truncated copy: a `.held.partial` is thrown away, never restored from,
+/// because nothing in the save folder has changed while it exists.
 /// </remarks>
 public static class SaveSnapshots
 {
 	public const string FolderName = "refii-snapshots";
 	public const string HeldName = ".held";
+
+	/// <summary>The hold while it is being copied; renamed to <see cref="HeldName"/> once whole.</summary>
+	public const string HeldPartialName = ".held.partial";
 
 	/// <summary>A snapshot's own file: when it was taken, unix seconds. Never staged.</summary>
 	public const string TakenName = "refii_snapshot.txt";
@@ -162,15 +168,24 @@ public static class SaveSnapshots
 
 		Restore(saveDirectory);
 		string held = Path.Combine(folder, HeldName);
+		string heldPartial = Path.Combine(folder, HeldPartialName);
 		try
 		{
-			// The hold first, whole, before anything in the folder changes: a crash from here on
-			// leaves the folder's own files where Restore finds them.
-			Directory.CreateDirectory(held);
+			// The hold first, whole, before anything in the folder changes. It is copied aside and
+			// renamed into place, so a crash mid-copy leaves a `.held.partial` that Restore throws
+			// away rather than a `.held` whose truncated files Restore would copy over the save.
+			if (Directory.Exists(heldPartial))
+			{
+				Directory.Delete(heldPartial, true);
+			}
+
+			Directory.CreateDirectory(heldPartial);
 			foreach (string file in Directory.EnumerateFiles(saveDirectory))
 			{
-				File.Copy(file, Path.Combine(held, Path.GetFileName(file)), true);
+				File.Copy(file, Path.Combine(heldPartial, Path.GetFileName(file)), true);
 			}
+
+			Directory.Move(heldPartial, held);
 
 			var wanted = new HashSet<string>(StringComparer.Ordinal);
 			foreach (string file in Directory.EnumerateFiles(snapshot))
@@ -205,7 +220,10 @@ public static class SaveSnapshots
 					info.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture)));
 			}
 
-			File.WriteAllLines(Path.Combine(held, ManifestName), manifest);
+			string manifestPath = Path.Combine(held, ManifestName);
+			string manifestTemp = manifestPath + ".tmp";
+			File.WriteAllLines(manifestTemp, manifest);
+			File.Move(manifestTemp, manifestPath, overwrite: true);
 			return true;
 		}
 		catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -227,6 +245,14 @@ public static class SaveSnapshots
 		if (SaveFolder(saveDirectory) is not { } folder)
 		{
 			return 0;
+		}
+
+		// A hold a crash left half copied: the folder was not touched yet, and its files may be
+		// truncated, so it is discarded and never copied back.
+		string heldPartial = Path.Combine(folder, HeldPartialName);
+		if (Directory.Exists(heldPartial))
+		{
+			Directory.Delete(heldPartial, true);
 		}
 
 		string held = Path.Combine(folder, HeldName);
@@ -283,7 +309,7 @@ public static class SaveSnapshots
 		{
 			string name = Path.GetFileName(original);
 			string file = Path.Combine(saveDirectory, name);
-			if (name != ManifestName && !File.Exists(file))
+			if (name != ManifestName && name != ManifestName + ".tmp" && !File.Exists(file))
 			{
 				File.Copy(original, file);
 				restored++;

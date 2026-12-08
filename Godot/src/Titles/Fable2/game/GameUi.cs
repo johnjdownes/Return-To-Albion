@@ -4229,6 +4229,12 @@ public partial class GameUi : Node, IGameTitleUi
 		// the name — the spell charges' fader (`PlayerSpellCharger`) and charge levels
 		// (`PlayerSpellcharge1..5`), the health and experience faders. What the host states by
 		// name below (the TopBox, the timing meter, the natives) is laid over them.
+		//
+		// REGISTRY 10 IS VERBATIM — no shift. `sub_828421F8` hands the published integer straight
+		// to the slide player, and registry 9 reaches that same call through `sub_82426CA8` with 1
+		// or 2, so the toggle's +1 is the toggle's and not the channel's. Nothing clamps: an index
+		// the owner has no slide for simply finds nothing. The TargetedQuery readout's love / fear /
+		// ugly slide (`axis + 1`, 0x82176f10) arrives here, as the guest writes it.
 		foreach ((int registry, uint hash, int slide) in _hud.Values.RegistrySlides)
 		{
 			if (Engine_UiHudRegistryWrites.SlideKind(registry) is not { } kind)
@@ -4260,18 +4266,6 @@ public partial class GameUi : Node, IGameTitleUi
 			foreach (int ordinal in bindings.Elements(Engine_UiBindings.Kind.SlideFader2, hash))
 			{
 				Fold(ordinal, slide + 1, _hud.Values.RegistryPlayed(3, hash));
-			}
-		}
-
-		// REGISTRY 10 IS VERBATIM — no shift. `sub_828421F8` hands the published integer
-		// straight to the slide player, and registry 9 reaches that same call through
-		// `sub_82426CA8` with 1 or 2, so the toggle's +1 is the toggle's and not the channel's.
-		// Nothing clamps: an index the owner has no slide for simply finds nothing.
-		foreach ((uint hash, int slide) in _hud.Values.SlideSets)
-		{
-			foreach (int ordinal in bindings.Elements(Engine_UiBindings.Kind.SlideSet, hash))
-			{
-				Fold(ordinal, slide, _hud.Values.RegistryPlayed(10, hash));
 			}
 		}
 

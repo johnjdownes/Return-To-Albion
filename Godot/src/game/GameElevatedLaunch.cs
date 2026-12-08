@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 using Godot;
 
@@ -21,6 +22,12 @@ namespace Refii.Game;
 /// launch. The relay is elevated; it starts the game child with the launcher's environment (the
 /// child inherits the elevation), waits for it and exits with its code, so the launcher watches the
 /// relay exactly as it would the game.
+///
+/// THE REQUEST FILE IS NOT TRUSTED ON ITS OWN. It sits in the user's own data folder, written before
+/// the permission prompt and read after it, so any process running as the user could swap it in
+/// between. The relay's command line is fixed once Windows elevates it, so it carries the SHA-256 of
+/// the file as written; the relay refuses a file that does not match, and it always starts its own
+/// executable rather than one the file names.
 /// </remarks>
 public static class GameElevatedLaunch
 {
@@ -30,7 +37,6 @@ public static class GameElevatedLaunch
 	private const int ErrorCancelled = 1223;
 
 	private sealed record Request(
-		string Executable,
 		string WorkingDirectory,
 		List<string> Arguments,
 		Dictionary<string, string> Environment);
@@ -48,14 +54,31 @@ public static class GameElevatedLaunch
 	/// <summary>True in the relay process: started by <see cref="Launch"/>, not by a player.</summary>
 	public static bool IsRelay => RelayFile is not null;
 
-	private static readonly string? RelayFile = FindRelayFile();
+	private static readonly (string? File, string? Hash) Relay = ParseRelayArguments(OS.GetCmdlineUserArgs());
 
-	private static string? FindRelayFile()
+	private static string? RelayFile => Relay.File;
+
+	/// <summary>The relay's request file and the hash it must have, from the user arguments; nulls when absent.</summary>
+	public static (string? File, string? Hash) ParseRelayArguments(string[] args)
 	{
-		string[] args = OS.GetCmdlineUserArgs();
 		int at = Array.IndexOf(args, RelayArgument);
-		return at >= 0 && at + 1 < args.Length ? args[at + 1] : null;
+		if (at < 0 || at + 1 >= args.Length)
+		{
+			return (null, null);
+		}
+
+		return (args[at + 1], at + 2 < args.Length ? args[at + 2] : null);
 	}
+
+	/// <summary>Lowercase hex SHA-256 of the request file's bytes, as the relay's command line carries it.</summary>
+	public static string HashOf(byte[] content) =>
+		Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(content)).ToLowerInvariant();
+
+	/// <summary>Whether the request file read is the one the launcher wrote; false without a hash.</summary>
+	public static bool RequestMatches(byte[] content, string? expectedHash) =>
+		!string.IsNullOrEmpty(expectedHash) &&
+		System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(
+			Encoding.ASCII.GetBytes(HashOf(content)), Encoding.ASCII.GetBytes(expectedHash.ToLowerInvariant()));
 
 	public static bool IsAdministrator()
 	{
@@ -96,12 +119,13 @@ public static class GameElevatedLaunch
 		}
 
 		string workingDirectory = Directory.GetCurrentDirectory();
-		var request = new Request(executable, workingDirectory, arguments.ToList(), inherited);
+		var request = new Request(workingDirectory, arguments.ToList(), inherited);
 		string file = ProjectSettings.GlobalizePath("user://elevated-launch.json");
 
 		try
 		{
-			File.WriteAllText(file, JsonSerializer.Serialize(request));
+			byte[] content = JsonSerializer.SerializeToUtf8Bytes(request);
+			File.WriteAllBytes(file, content);
 
 			var startInfo = new ProcessStartInfo(executable)
 			{
@@ -119,6 +143,7 @@ public static class GameElevatedLaunch
 			startInfo.ArgumentList.Add("--");
 			startInfo.ArgumentList.Add(RelayArgument);
 			startInfo.ArgumentList.Add(file);
+			startInfo.ArgumentList.Add(HashOf(content));
 
 			Process? relay = Process.Start(startInfo);
 			if (relay is null)
@@ -153,7 +178,15 @@ public static class GameElevatedLaunch
 		Request? request = null;
 		try
 		{
-			request = JsonSerializer.Deserialize<Request>(File.ReadAllText(RelayFile!));
+			byte[] content = File.ReadAllBytes(RelayFile!);
+			if (RequestMatches(content, Relay.Hash))
+			{
+				request = JsonSerializer.Deserialize<Request>(content);
+			}
+			else
+			{
+				GD.PrintErr($"[launch] elevated relay: {RelayFile} is not the request the launcher wrote; refusing it");
+			}
 		}
 		catch (Exception exception)
 		{
@@ -170,9 +203,10 @@ public static class GameElevatedLaunch
 			return;
 		}
 
+		// This executable, never one named by the file: the relay only ever starts the game as itself.
 		if (!Refii.Launcher.Core.Platform.LaunchProcess(
 				request.WorkingDirectory,
-				request.Executable,
+				OS.GetExecutablePath(),
 				request.Arguments,
 				request.Environment,
 				out Refii.Launcher.Core.ProcessHandle game,

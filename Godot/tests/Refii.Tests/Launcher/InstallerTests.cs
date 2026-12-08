@@ -97,4 +97,66 @@ public class InstallerTests
             }
         }
     }
+
+    [TestCase]
+    public void ATitleUpdateWritesItsDataThenThePatchAndDropsStaleData()
+    {
+        string root = Path.Combine(Refii.Tests.TestTemp.Root, "refii_tu_ok_" + Guid.NewGuid().ToString("N"));
+        string patch = Path.Combine(root, "game", "default.xexp");
+        string data = Path.Combine(root, "update", "data", "patch.bnk");
+        string stale = Path.Combine(root, "update", "data", "old.bnk");
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(stale)!);
+            File.WriteAllText(stale, "old");
+
+            bool ok = Installer.WriteTitleUpdateFiles(
+                patch, new byte[] { 1, 2, 3 }, new[] { (data, new byte[] { 9 }) }, new[] { data, stale }, out string error);
+
+            AssertThat(ok).IsTrue();
+            AssertThat(error).IsEqual(string.Empty);
+            AssertThat(File.ReadAllBytes(patch)).IsEqual(new byte[] { 1, 2, 3 });
+            AssertThat(File.ReadAllBytes(data)).IsEqual(new byte[] { 9 });
+            AssertThat(File.Exists(stale)).IsFalse();
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
+
+    [TestCase]
+    public void ATitleUpdateWhoseDataCannotBeWrittenLeavesNoPatchSelectingIt()
+    {
+        string root = Path.Combine(Refii.Tests.TestTemp.Root, "refii_tu_fail_" + Guid.NewGuid().ToString("N"));
+        string patch = Path.Combine(root, "game", "default.xexp");
+        string firstData = Path.Combine(root, "update", "data", "first.bnk");
+        // Its folder's name is taken by a file, so this write fails after the first one landed.
+        string blockedFolder = Path.Combine(root, "update", "blocked");
+        string blockedData = Path.Combine(blockedFolder, "second.bnk");
+        try
+        {
+            // An earlier install's patch is there: it must not survive to select a half-written update.
+            Directory.CreateDirectory(Path.GetDirectoryName(patch)!);
+            File.WriteAllBytes(patch, new byte[] { 7, 7 });
+            Directory.CreateDirectory(Path.GetDirectoryName(blockedFolder)!);
+            File.WriteAllText(blockedFolder, "not a folder");
+
+            bool ok = Installer.WriteTitleUpdateFiles(
+                patch,
+                new byte[] { 1, 2, 3 },
+                new[] { (firstData, new byte[] { 9 }), (blockedData, new byte[] { 8 }) },
+                new[] { firstData, blockedData },
+                out string error);
+
+            AssertThat(ok).IsFalse();
+            AssertThat(error.Length > 0).IsTrue();
+            AssertThat(File.Exists(patch)).IsFalse();
+            AssertThat(File.Exists(firstData)).IsFalse();
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
 }

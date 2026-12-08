@@ -207,36 +207,66 @@ public static class Installer
             return false;
         }
 
+        var dataFiles = new List<(string Path, byte[] Bytes)>(update.DataFiles.Count);
+        foreach ((string name, byte[] bytes) in update.DataFiles)
+        {
+            dataFiles.Add((dataPaths[name], bytes));
+        }
+
+        return WriteTitleUpdateFiles(destinationPath, update.Patch, dataFiles, dataPaths.Values, out error);
+    }
+
+    /// <summary>
+    /// Puts a checked title update in place: the patch at <paramref name="patchPath"/> and its data
+    /// files, replacing <paramref name="staleDataPaths"/>. The patch's presence is what selects the
+    /// patched build, so it goes LAST and the old one goes first: while the data is being written,
+    /// and after any failure, the install reads as the disc executable with no title update rather
+    /// than as a patch over missing or half-written data. Each file is written whole
+    /// (<see cref="AtomicFile"/>).
+    /// </summary>
+    public static bool WriteTitleUpdateFiles(
+        string patchPath,
+        byte[] patch,
+        IReadOnlyList<(string Path, byte[] Bytes)> dataFiles,
+        IEnumerable<string> staleDataPaths,
+        out string error)
+    {
+        var written = new List<string>(dataFiles.Count);
         try
         {
-            string? parent = Path.GetDirectoryName(destinationPath);
-            if (!string.IsNullOrEmpty(parent))
+            if (File.Exists(patchPath))
             {
-                Directory.CreateDirectory(parent!);
+                File.Delete(patchPath);
             }
-
-            File.WriteAllBytes(destinationPath, update.Patch);
 
             // Data from an earlier package never outlives the patch it came with.
-            DeleteTitleUpdateData(dataPaths.Values);
-            foreach ((string name, byte[] bytes) in update.DataFiles)
+            DeleteTitleUpdateData(staleDataPaths);
+            foreach ((string path, byte[] bytes) in dataFiles)
             {
-                string dataPath = dataPaths[name];
-                string? dataParent = Path.GetDirectoryName(dataPath);
-                if (!string.IsNullOrEmpty(dataParent))
-                {
-                    Directory.CreateDirectory(dataParent!);
-                }
-
-                File.WriteAllBytes(dataPath, bytes);
+                AtomicFile.WriteAllBytes(path, bytes);
+                written.Add(path);
             }
 
+            AtomicFile.WriteAllBytes(patchPath, patch);
             error = string.Empty;
             return true;
         }
         catch (Exception exception)
         {
             error = exception.Message;
+            try
+            {
+                if (File.Exists(patchPath))
+                {
+                    File.Delete(patchPath);
+                }
+
+                DeleteTitleUpdateData(written);
+            }
+            catch (Exception)
+            {
+            }
+
             return false;
         }
     }
