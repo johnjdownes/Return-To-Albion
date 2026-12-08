@@ -12,10 +12,6 @@ inline constexpr bool PlausibleGuest(uint32_t address) {
   return address >= 0x10000u && address < 0xC0000000u;
 }
 
-inline constexpr bool PlausiblePhysicalGuest(uint32_t address) {
-  return address >= 0x10000u && address < 0xE0000000u;
-}
-
 inline uint32_t ByteSwap32(uint32_t value) {
 #if defined(_MSC_VER) && !defined(__clang__)
   return _byteswap_ulong(value);
@@ -42,15 +38,6 @@ inline uint64_t ByteSwap64(uint64_t value) {
 
 inline uint32_t LoadGuestU32(const uint8_t* base, uint32_t address) {
   if (base == nullptr || !PlausibleGuest(address)) {
-    return 0u;
-  }
-  uint32_t raw = 0u;
-  std::memcpy(&raw, base + address, sizeof(raw));
-  return ByteSwap32(raw);
-}
-
-inline uint32_t LoadGuestU32Physical(const uint8_t* base, uint32_t address) {
-  if (base == nullptr || !PlausiblePhysicalGuest(address)) {
     return 0u;
   }
   uint32_t raw = 0u;

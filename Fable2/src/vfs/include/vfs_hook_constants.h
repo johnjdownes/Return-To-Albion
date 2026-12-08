@@ -28,6 +28,5 @@ constexpr bool kTraceNonVfsBootFrameProbes = false;
 constexpr bool kTraceFrontendHandoffDiagnostics = true;
 constexpr bool kTraceBikCallbackDiagnostics = false;
 constexpr bool kTraceBikConsumerHandoffDiagnostics = true;
-constexpr bool kTraceMeshModelAudioDiagnostics = false;
 }  // namespace detail
 }  // namespace refii::vfs

@@ -106,10 +106,6 @@ extern "C" {
 /// crashing the editor. Full version changelog lives in docs/host_abi_history.md.
 REFII_HOST_ABI_EXPORT int RefiiHostBridgeAbiVersion(void) { return 286; }
 
-REFII_HOST_ABI_EXPORT void RefiiHostSetStaticOwnedRecords(const uint32_t* record_hashes, uint32_t count) {
-    refii_bridge_static_world_set_owned_records(record_hashes, count);
-}
-
 REFII_HOST_ABI_EXPORT void RefiiHostSetStaticOwnedRecordsWithPositions(
     const uint32_t* record_hashes, const float* guest_positions_xyz, uint32_t count) {
     refii_bridge_static_world_set_owned_records_with_positions(
