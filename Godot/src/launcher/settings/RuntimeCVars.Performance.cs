@@ -8,7 +8,7 @@ public static partial class RuntimeCVarsGodot
     [
         new("mesh_auto_lod", DisplayCategory, RuntimeCVarType.Bool, "true",
             "Generate medium-detail mesh LODs automatically for models that shipped without any. "
-            + "Reduces geometry load with negligible visual difference (skipped automatically on Direct3D 12). "
+            + "Reduces geometry load with negligible visual difference, on Direct3D 12 and Vulkan alike. "
             + "Applies at the next launch.",
             ApplyTiming: SettingApplyTiming.NextLaunch),
 
@@ -57,7 +57,7 @@ public static partial class RuntimeCVarsGodot
 
         new("terrain_lod", DisplayCategory, RuntimeCVarType.Bool, "true",
             "Generate coarser levels for terrain chunks and distant landscape meshes. "
-            + "Reduces ground geometry cost (skipped automatically on Direct3D 12). Applies at the next launch.",
+            + "Reduces ground geometry cost, on Direct3D 12 and Vulkan alike. Applies at the next launch.",
             ApplyTiming: SettingApplyTiming.NextLaunch),
 
         new("terrain_lod_bias", DisplayCategory, RuntimeCVarType.Double, "1",
@@ -243,8 +243,9 @@ public static partial class RuntimeCVarsGodot
             + "re-checked against the game this many times less often (1 to 8). Live."),
 
         new("loh_compaction_defer_seconds", DisplayCategory, RuntimeCVarType.Int, "0",
-            "Memory: the compaction of the app's large memory blocks after a load waits until the pause menu is open, "
-            + "the next loading screen, or after this many seconds of play. 0 runs it at the end of the loading screen."),
+            "Memory: has no effect at present. The app's large memory blocks are compacted at the end of every "
+            + "loading screen, while it still covers the screen; if they grow by 1 GB or more during play, the "
+            + "compaction waits for the pause menu or the next loading screen, never a moment of play."),
 
         new("hero_texture_sources_mb", DisplayCategory, RuntimeCVarType.Int, "0",
             "Memory: how many MB of decoded textures are kept for building characters' layered "

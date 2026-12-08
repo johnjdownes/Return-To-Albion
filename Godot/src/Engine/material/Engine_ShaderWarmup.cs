@@ -41,6 +41,10 @@ public partial class Engine_ShaderWarmup : Node
 	private static Engine_ShaderWarmup? _instance;
 
 	private readonly List<string> _paths = new();
+	// Shaders the game builds in code (the FX_HARD particle builds, spell recipe glow, magic-circle
+	// motes, the UI glint quad): no file scan finds them, so each is named here and made lazily.
+	private readonly List<(string Name, System.Func<Shader?> Make)> _built = new();
+	private int Total => _paths.Count + _built.Count;
 	private int _next;
 	private bool _batchShown;
 	private int _settle = SettleFrames;
@@ -136,8 +140,12 @@ public partial class Engine_ShaderWarmup : Node
 		}
 
 		_paths.Sort();
+		if (Refii.Core.Engine_TitleGame.Active.WarmsEffectPipelines)
+		{
+			AddBuiltEffectShaders();
+		}
 
-		if (_paths.Count == 0)
+		if (Total == 0)
 		{
 			GD.Print("[shader-warmup] no shaders found; skipping");
 			Done = true;
@@ -147,7 +155,7 @@ public partial class Engine_ShaderWarmup : Node
 
 		BuildScreen();
 		BuildViewport();
-		GD.Print($"[shader-warmup] compiling {_paths.Count} shader(s) before the guest starts");
+		GD.Print($"[shader-warmup] compiling {Total} shader(s) before the guest starts");
 
 		TryRequestWarmupMusic();
 	}
@@ -349,24 +357,24 @@ public partial class Engine_ShaderWarmup : Node
 			return;
 		}
 
-		if (_next < _paths.Count)
+		if (_next < Total)
 		{
 			// THE COUNT GOES UP FIRST AND COMPILES ON THE NEXT FRAME. A compile stalls
 			// presentation, so a count written after its batch is always one stall stale —
 			// the screen reads "18/23" while 19..23 compile and the whole thing looks like it
 			// bailed early. Showing the batch, presenting a frame, THEN compiling it keeps the
 			// number on screen true for the stall it labels.
-			int until = System.Math.Min(_next + PerFrame, _paths.Count);
+			int until = System.Math.Min(_next + PerFrame, Total);
 			if (!_batchShown)
 			{
-				_label.Text = $"Preparing shaders   {until} / {_paths.Count}";
+				_label.Text = $"Preparing shaders   {until} / {Total}";
 				_batchShown = true;
 				return;
 			}
 
 			for (; _next < until; _next++)
 			{
-				Warm(_paths[_next]);
+				WarmAt(_next);
 			}
 
 			_batchShown = false;
@@ -379,7 +387,7 @@ public partial class Engine_ShaderWarmup : Node
 			return;
 		}
 
-		GD.Print($"[shader-warmup] {_paths.Count} shader(s) compiled in " +
+		GD.Print($"[shader-warmup] {Total} shader(s) compiled in " +
 			$"{Time.GetTicksMsec() - _startedMs} ms");
 		if (_viewport is not null && IsInstanceValid(_viewport))
 		{
@@ -409,6 +417,83 @@ public partial class Engine_ShaderWarmup : Node
 			return;
 		}
 
+		Draw(shader, path);
+	}
+
+	private void WarmAt(int index)
+	{
+		if (index < _paths.Count)
+		{
+			Warm(_paths[index]);
+			return;
+		}
+
+		(string name, System.Func<Shader?> make) = _built[index - _paths.Count];
+		Shader? shader = null;
+		try
+		{
+			shader = make();
+		}
+		catch (System.Exception e)
+		{
+			GD.PrintErr($"[shader-warmup] could not build {name}: {e.Message}");
+		}
+		if (shader is not null)
+		{
+			Draw(shader, name);
+		}
+	}
+
+	/// <summary>
+	/// The FX shader files whose particles may draw from an FX_HARD build
+	/// (<see cref="Refii.Fx.Engine_FxDepthReads.Hard"/>): those that include the soft-fade file.
+	/// </summary>
+	public static bool HasHardBuild(string path, string code) =>
+		path.Contains("/fx/", System.StringComparison.Ordinal) &&
+		path.EndsWith(".gdshader", System.StringComparison.Ordinal) &&
+		code.Contains("fx_soft.gdshaderinc", System.StringComparison.Ordinal);
+
+	/// <summary>
+	/// Names the code-built effect shaders to draw after the files. The FX_HARD builds are the very
+	/// Shader objects <see cref="Refii.Fx.Engine_FxDepthReads.Hard"/> hands the particles, and the
+	/// recipe and circle shaders are the cached ones their makers reuse, so their first draw in play
+	/// finds the pipelines compiled. Fable 2 only (<see cref="Refii.Core.Engine_TitleGame.WarmsEffectPipelines"/>).
+	/// </summary>
+	private void AddBuiltEffectShaders()
+	{
+		bool hard = Refii.Fx.Engine_FxDepthReads.Enabled || Refii.Fx.Engine_FxDepthReads.HardAll;
+		if (hard)
+		{
+			foreach (string path in _paths.ToArray())
+			{
+				if (!path.Contains("/fx/", System.StringComparison.Ordinal))
+				{
+					continue;
+				}
+				string file = path;
+				_built.Add(($"{file} (FX_HARD)", () =>
+					Engine_ShaderSpecialisation.LoadFile(file) is { } soft && HasHardBuild(file, soft.Code)
+						? Refii.Fx.Engine_FxDepthReads.Hard(soft)
+						: null));
+			}
+		}
+
+		if (!Refii.Core.Engine_RendererMode.ClassicActive)
+		{
+			_built.Add(("spell recipe glow", Refii.Fx.Engine_FxRecipePieces.GlowShaderForWarmup));
+			_built.Add(("spell recipe embers", Refii.Fx.Engine_FxEmbers.ProcessShaderForWarmup));
+			_built.Add(("magic circle motes", Refii.Fx.Engine_RemasterMagicCircle.MoteRenderShaderForWarmup));
+			_built.Add(("magic circle mote process", Refii.Fx.Engine_RemasterMagicCircle.MoteProcessShaderForWarmup));
+		}
+		_built.Add(("UI glint quad", Refii.Ui.Engine_UiParticles.WarmQuadShader));
+	}
+
+	/// <summary>
+	/// One shader, drawn by its own processor type: canvas as a quad, sky as the viewport's sky,
+	/// particles as a one-particle emitter, everything else as a full-attribute mesh.
+	/// </summary>
+	private void Draw(Shader shader, string path)
+	{
 		Engine_MaterialCopy.WarmShader(shader);
 
 		var material = new ShaderMaterial { Shader = shader };
@@ -416,7 +501,17 @@ public partial class Engine_ShaderWarmup : Node
 		int at = code.IndexOf("shader_type", System.StringComparison.Ordinal);
 		string type = at >= 0 ? code.Substring(at, System.Math.Min(40, code.Length - at)) : "";
 
-		if (type.Contains("canvas_item"))
+		if (type.Contains("particles"))
+		{
+			_spatialRoot.AddChild(new GpuParticles3D
+			{
+				Amount = 1,
+				ProcessMaterial = material,
+				DrawPass1 = _quadMesh,
+				Emitting = true,
+			});
+		}
+		else if (type.Contains("canvas_item"))
 		{
 			_canvasRoot.AddChild(new ColorRect
 			{

@@ -17,6 +17,8 @@ public sealed class Fable2Title : Engine_TitleGame
 
 	/// <summary>The save stream and the guest's tolerance of unknown records are proven (ModSaveFilter).</summary>
 	public override bool FiltersSaveRecords => true;
+	public override bool KeepsDecalTexturesAcrossRegions => true;
+	public override bool WarmsEffectPipelines => true;
 
 	/// <summary>The host page book (Engine_UiHostBoxPage) presents the mod save gate's question.</summary>
 	public override bool AsksHostQuestions => true;

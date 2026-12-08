@@ -237,11 +237,13 @@ public static class Engine_FxRecipePieces
 
 	private static Shader? _glow;
 
+	/// <summary>The shared glow shader, made on first use; the shader warm-up draws it before play.</summary>
+	public static Shader GlowShaderForWarmup() => _glow ??= new Shader { Code = GlowShader };
+
 	/// <summary>Additive glow in the vertex colour times <paramref name="tint"/>, shaped by the texture's coverage.</summary>
 	public static ShaderMaterial Glow(Texture2D? texture, Color tint, bool billboard)
 	{
-		_glow ??= new Shader { Code = GlowShader };
-		var material = new ShaderMaterial { Shader = _glow };
+		var material = new ShaderMaterial { Shader = GlowShaderForWarmup() };
 		if (texture is not null)
 		{
 			material.SetShaderParameter("tex", texture);
@@ -321,6 +323,9 @@ public static class Engine_FxEmbers
 
 	private static Shader? _shader;
 
+	/// <summary>The shared ember process shader, made on first use; the shader warm-up runs it before play.</summary>
+	public static Shader ProcessShaderForWarmup() => _shader ??= new Shader { Code = ProcessShader };
+
 	private static StandardMaterial3D ParticleMaterial(Engine_FxRecipePieces.Piece piece)
 	{
 		StandardMaterial3D material = Engine_FxRecipePieces.Billboard(Engine_FxRecipePieces.LoadTexture(piece.Texture), true, piece.Blend);
@@ -330,8 +335,7 @@ public static class Engine_FxEmbers
 
 	public static Node3D Make(Engine_FxRecipePieces.Piece piece)
 	{
-		_shader ??= new Shader { Code = ProcessShader };
-		var process = new ShaderMaterial { Shader = _shader };
+		var process = new ShaderMaterial { Shader = ProcessShaderForWarmup() };
 		process.SetShaderParameter("height", piece.Height);
 		process.SetShaderParameter("radius0", piece.Radius);
 		process.SetShaderParameter("radius1", piece.RadiusTop);

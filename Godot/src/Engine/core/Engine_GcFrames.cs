@@ -58,8 +58,12 @@ public static class Engine_GcFrames
 		public double AllocatedSincePreviousKB;
 	}
 
-	/// <summary>About 70 s of frames at the phone's 30 FPS cap.</summary>
-	public const int Capacity = 2048;
+	/// <summary>
+	/// A minute of frames at 120 FPS and more (about 68 s; four and a half minutes at the phone's
+	/// 30 FPS cap), so a playtest window at a high refresh rate is still whole when it is read back.
+	/// A row is about 40 bytes: some 330 KB in all.
+	/// </summary>
+	public const int Capacity = 8192;
 
 	private const int CollectionCapacity = 128;
 

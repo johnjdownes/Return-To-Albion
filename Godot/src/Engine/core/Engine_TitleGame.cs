@@ -69,6 +69,20 @@ public abstract class Engine_TitleGame
 	public virtual bool FiltersSaveRecords => false;
 
 	/// <summary>
+	/// Decoded decal textures outlive a region swap (bounded, and not on the low-memory tier), so the
+	/// next region's first scorch or blood mark does not decode again. Fable 2's decals repeat across
+	/// regions; elsewhere each region decodes its own.
+	/// </summary>
+	public virtual bool KeepsDecalTexturesAcrossRegions => false;
+
+	/// <summary>
+	/// The shader warm-up also draws the effect shaders the game builds in code (the FX_HARD particle
+	/// builds, spell recipe glow and embers, magic-circle motes, the UI glint quad), so a first spell
+	/// or hit spark does not compile mid-play. Fable 2's were measured; elsewhere only the files warm.
+	/// </summary>
+	public virtual bool WarmsEffectPipelines => false;
+
+	/// <summary>
 	/// The title presents a host question on a page (Engine_UiHostBoxes.AskPage, the host page book).
 	/// Where it cannot, the mod save gate does not refuse a start to ask: a save made with mods that are
 	/// not enabled loads with their values held out, as Continue on the question would.

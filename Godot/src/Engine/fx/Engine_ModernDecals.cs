@@ -10,6 +10,55 @@ namespace Refii.Fx;
 /// </summary>
 public static class Engine_ModernDecalMath
 {
+    /// <summary>Most decal textures kept from one region to the next.</summary>
+    public const int KeptTextureCap = 128;
+
+    /// <summary>
+    /// Whether decal textures outlive a region swap: only where the title asks for it and the
+    /// low-memory tier is not clearing caches. Otherwise every region decodes its decals afresh.
+    /// </summary>
+    public static bool KeepsTexturesAcrossRegions(bool titleKeeps, bool lowRamClear) =>
+        titleKeeps && !lowRamClear;
+
+    /// <summary>
+    /// Whether a decal texture missing from the cache decodes on a worker: during play, so the
+    /// main thread does not stall; under the loading cover or in the test host it decodes inline.
+    /// </summary>
+    public static bool DecodesOffThread(bool loadCoverActive, bool testHost) => !loadCoverActive && !testHost;
+
+    /// <summary>
+    /// Trims a decal texture cache for a region swap: misses go (a bank mounted for the next region
+    /// may hold them), and past <see cref="KeptTextureCap"/> the whole cache goes.
+    /// </summary>
+    public static void PruneForRegion<T>(Dictionary<uint, (T? Texture, bool HasAlpha)> textures, bool keep)
+        where T : class
+    {
+        if (!keep)
+        {
+            textures.Clear();
+            return;
+        }
+        List<uint>? misses = null;
+        foreach (KeyValuePair<uint, (T? Texture, bool HasAlpha)> entry in textures)
+        {
+            if (entry.Value.Texture is null)
+            {
+                (misses ??= new List<uint>()).Add(entry.Key);
+            }
+        }
+        if (misses is not null)
+        {
+            foreach (uint key in misses)
+            {
+                textures.Remove(key);
+            }
+        }
+        if (textures.Count > KeptTextureCap)
+        {
+            textures.Clear();
+        }
+    }
+
     public static Transform3D ComputeLocalDecalTransform(Transform3D worldDecal, Transform3D ownerWorld) =>
         ownerWorld.AffineInverse() * worldDecal;
 }
@@ -93,6 +142,10 @@ public partial class Engine_ModernDecals : Node3D
     private readonly Engine_DecalFeed _feed = new();
     private readonly DrawnDecal[] _drawn = new DrawnDecal[Engine_DecalFeed.Slots];
     private readonly Dictionary<uint, (Texture2D? Texture, bool HasAlpha)> _textures = new();
+    // Decoded on a worker, waiting for the main thread to upload: see TryTakeTexture.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<uint, (Image? Image, bool HasAlpha)> _decoded = new();
+    private readonly HashSet<uint> _decoding = new();
+    private volatile bool _decodeLanded;
 
     private bool _pumpedOnce;
     private bool _allOwnedParented;
@@ -114,6 +167,18 @@ public partial class Engine_ModernDecals : Node3D
     /// <summary>Drops cached decal textures on region unload without disposing borrowed resources.</summary>
     public static void ClearTextures() => Instance?._textures.Clear();
 
+    /// <summary>
+    /// The region-unload step for decal textures: where <paramref name="keep"/>, the decoded textures
+    /// stay for the next region (a fresh one decodes only what it adds); otherwise they all go.
+    /// </summary>
+    public static void ReleaseRegion(bool keep)
+    {
+        if (Instance is { } decals)
+        {
+            Engine_ModernDecalMath.PruneForRegion(decals._textures, keep);
+        }
+    }
+
     public override void _ExitTree()
     {
         for (int i = 0; i < _drawn.Length; i++)
@@ -124,6 +189,12 @@ public partial class Engine_ModernDecals : Node3D
                 _drawn[i].OracleSlot = -1;
             }
         }
+        foreach (KeyValuePair<uint, (Image? Image, bool HasAlpha)> pending in _decoded)
+        {
+            pending.Value.Image?.Dispose();
+        }
+        _decoded.Clear();
+        _decoding.Clear();
         if (ReferenceEquals(Instance, this))
         {
             Instance = null;
@@ -168,9 +239,10 @@ public partial class Engine_ModernDecals : Node3D
             }
         }
 
-        if (!_pumpedOnce || Refii.Core.Engine_GuestFrame.Changed)
+        if (!_pumpedOnce || Refii.Core.Engine_GuestFrame.Changed || _decodeLanded)
         {
             _pumpedOnce = true;
+            _decodeLanded = false;
 
             if (_allOwnedParented)
             {
@@ -365,9 +437,10 @@ public partial class Engine_ModernDecals : Node3D
     {
         if (!_textures.TryGetValue(decal.Texture, out (Texture2D? Texture, bool HasAlpha) cached))
         {
-            Texture2D? loaded = Refii.Level.Engine_EnvironmentTextures.Load(
-                decal.Texture, Refii.Models.Engine_BnkMeshLoader.ReadBytes, out _, out bool loadedAlpha);
-            cached = (loaded, loadedAlpha);
+            if (!TryTakeTexture(decal.Texture, out cached))
+            {
+                return null;
+            }
             _textures[decal.Texture] = cached;
         }
         if (cached.Texture is null)
@@ -390,6 +463,77 @@ public partial class Engine_ModernDecals : Node3D
                 ? uint.MaxValue & ~Engine_FxSystem.ClassicParticleLayer
                 : StaticDecalReceiverLayerMask,
         };
+    }
+
+    /// <summary>
+    /// A texture for the cache: one a worker has decoded, or, under the loading cover, one decoded
+    /// here. During play a miss starts a worker decode and the decal waits for a later pump, so a
+    /// first scorch mark never stalls the frame on a disk read and block decode.
+    /// </summary>
+    private bool TryTakeTexture(uint hash, out (Texture2D? Texture, bool HasAlpha) texture)
+    {
+        if (_decoded.TryRemove(hash, out (Image? Image, bool HasAlpha) ready))
+        {
+            _decoding.Remove(hash);
+            Texture2D? uploaded = null;
+            if (ready.Image is { } image)
+            {
+                uploaded = Refii.Textures.Engine_TextureUpload.CreateTexture(image);
+                Refii.Textures.Engine_TextureUpload.RetireTransientImage(image);
+            }
+            texture = (uploaded, ready.HasAlpha);
+            return true;
+        }
+        if (!Engine_ModernDecalMath.DecodesOffThread(
+                Refii.Core.Engine_ServerSyncs.LoadCoverActive, Refii.Core.Engine_AppRoot.IsTestHost))
+        {
+            Texture2D? loaded = Refii.Level.Engine_EnvironmentTextures.Load(
+                hash, Refii.Models.Engine_BnkMeshLoader.ReadBytes, out _, out bool loadedAlpha);
+            texture = (loaded, loadedAlpha);
+            return true;
+        }
+        if (_decoding.Add(hash))
+        {
+            System.Threading.Tasks.Task.Run(() => DecodeOnWorker(hash));
+        }
+        texture = default;
+        return false;
+    }
+
+    private void DecodeOnWorker(uint hash)
+    {
+        Image? image = null;
+        bool hasAlpha = false;
+        try
+        {
+            string? path = Refii.Level.Engine_EnvironmentTextures.ResolvePath(hash);
+            byte[]? bytes = path is null ? null : Refii.Models.Engine_BnkMeshLoader.ReadBytes(path);
+            image = bytes is null ? null : Refii.Textures.Engine_TexImage.TryCreateImage(bytes, out hasAlpha, out _);
+            if (image is not null && image.IsEmpty())
+            {
+                image.Dispose();
+                image = null;
+            }
+            if (image is not null)
+            {
+                Image ready = Refii.Textures.Engine_TextureUpload.PrepareAhead(image);
+                if (!ReferenceEquals(ready, image))
+                {
+                    image.Dispose();
+                    image = ready;
+                }
+            }
+        }
+        catch (Exception)
+        {
+            image?.Dispose();
+            image = null;
+        }
+        finally
+        {
+            _decoded[hash] = (image, image is not null && hasAlpha);
+            _decodeLanded = true;
+        }
     }
 
     private static Transform3D BuildWorldTransform(Engine_DecalFeed.Decal decal, out Vector3 size)
