@@ -72,7 +72,7 @@ public static class GameElevatedLaunch
 
 	/// <summary>Lowercase hex SHA-256 of the request file's bytes, as the relay's command line carries it.</summary>
 	public static string HashOf(byte[] content) =>
-		Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(content)).ToLowerInvariant();
+		Refii.Core.Engine_Hash.Sha256Hex(content);
 
 	/// <summary>Whether the request file read is the one the launcher wrote; false without a hash.</summary>
 	public static bool RequestMatches(byte[] content, string? expectedHash) =>
