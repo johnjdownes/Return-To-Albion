@@ -51,6 +51,14 @@ public static class Engine_UiGameTemplates
               "eventType": 72
             },
             {
+              "name": "Display",
+              "tag": "REFII_DISPLAY",
+              "command": "options:video-display",
+              "hostOnly": true,
+              "icon": "Art\\GUI\\WheelIcons\\Abilities\\icon_logbook.tga",
+              "counted": false
+            },
+            {
               "name": "DynamicSkyAndWeather",
               "tag": "REFII_F2_DYNAMIC_SKY",
               "command": "options:weather",
@@ -86,6 +94,14 @@ public static class Engine_UiGameTemplates
               "name": "ControllerVibration",
               "tag": "REFII_F2_VIBRATION_TITLE",
               "command": "options:vibration",
+              "hostOnly": true,
+              "icon": "Art\\GUI\\WheelIcons\\Abilities\\icon_logbook.tga",
+              "counted": false
+            },
+            {
+              "name": "ControllerSticks",
+              "tag": "REFII_F2_STICKS_TITLE",
+              "command": "options:controller-sticks",
               "hostOnly": true,
               "icon": "Art\\GUI\\WheelIcons\\Abilities\\icon_logbook.tga",
               "counted": false

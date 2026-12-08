@@ -84,6 +84,28 @@ public sealed class Engine_UiOptionsPageLayout
 	/// <summary>The column the labels and values are centred on.</summary>
 	public float RowX { get; init; }
 
+	/// <summary>
+	/// Whether the template explains the cursor's row (<see cref="Engine_UiOptionsPageModel.Description"/>):
+	/// the explanation stands in the last slot, in the label's art at <see cref="DescriptionScale"/> of its
+	/// size, wrapped to <see cref="DescriptionWidth"/>, and the rows scroll over the slots above it.
+	/// </summary>
+	public bool Describes { get; init; }
+
+	/// <summary>The explanation's text size as a share of the label's.</summary>
+	public float DescriptionScale { get; init; } = 0.7f;
+
+	/// <summary>The explanation's wrap width in the leaf's units; 0 takes the label art's own box width.</summary>
+	public float DescriptionWidth { get; init; }
+
+	/// <summary>
+	/// The lowest the explanation may reach (the prompts' top), in the leaf's units: a longer one is drawn
+	/// smaller, down to <see cref="DescriptionMinScale"/> of the label's size. Negative infinity: no limit.
+	/// </summary>
+	public float DescriptionBottom { get; init; } = float.NegativeInfinity;
+
+	/// <summary>The smallest the explanation is drawn, as a share of the label's size.</summary>
+	public float DescriptionMinScale { get; init; } = 0.5f;
+
 	/// <summary>The first row's label height, the step to the next row, and how far each value kind stands under its label.</summary>
 	public float RowTop { get; init; }
 

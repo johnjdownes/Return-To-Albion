@@ -73,6 +73,9 @@ public sealed class Engine_UiControlsPage : Engine_UiHostOptionsPage
 
 		/// <summary>The inputs (lowercased names) the row binds at <paramref name="index"/>, for the conflict notes.</summary>
 		public virtual IReadOnlyList<string> Bound(int index) => Array.Empty<string>();
+
+		/// <summary>The key of the row's explanation (<see cref="Engine_UiHostOptionsPage.Description"/>), empty for none.</summary>
+		public virtual string DescriptionKey => string.Empty;
 	}
 
 	/// <summary>A section's heading.</summary>
@@ -115,6 +118,16 @@ public sealed class Engine_UiControlsPage : Engine_UiHostOptionsPage
 
 		public override void Store(int index, IDictionary<string, string?> values) =>
 			values[key] = index == 0 ? null : index < options.Count ? options[index].Value : _extra;
+
+		public override string DescriptionKey => key switch
+		{
+			"glyph_style" => "REFII_CONTROLS_BUTTON_PROMPTS_DESC",
+			"glyph_pack" => "REFII_CONTROLS_GLYPH_PACK_DESC",
+			"mouse_sensitivity" => "REFII_CONTROLS_MOUSE_SENSITIVITY_DESC",
+			"camera_invert_x" => "REFII_CONTROLS_INVERT_X_DESC",
+			"mouse_lock" => "REFII_CONTROLS_MOUSE_LOCK_DESC",
+			_ => string.Empty,
+		};
 	}
 
 	/// <summary>Steps onto "reset" and every row of <see cref="Target"/> goes back to its default.</summary>
@@ -123,6 +136,7 @@ public sealed class Engine_UiControlsPage : Engine_UiHostOptionsPage
 		public string Target => target;
 		public override string Label => label;
 		public override int Choices => 2;
+		public override string DescriptionKey => "REFII_CONTROLS_RESET_DESC";
 		public override string Caption(int index) => Caption(index, "A");
 
 		/// <summary>The caption where the page's commit is the button named <paramref name="commitButton"/>.</summary>
@@ -159,6 +173,7 @@ public sealed class Engine_UiControlsPage : Engine_UiHostOptionsPage
 
 		public override int DefaultIndex => DefaultPosition;
 		public override Engine_UiInputCapture.Kind? Captures => Engine_UiInputCapture.Kind.Pad;
+		public override string DescriptionKey => "REFII_CONTROLS_PAD_DESC";
 		public override int Choices => FirstInput + Engine_PadRemap.Count + (_extra is null ? 0 : 1);
 
 		/// <summary>The physical inputs the row binds at <paramref name="index"/>.</summary>
@@ -269,6 +284,7 @@ public sealed class Engine_UiControlsPage : Engine_UiHostOptionsPage
 
 		public override int DefaultIndex => DefaultPosition;
 		public override Engine_UiInputCapture.Kind? Captures => Engine_UiInputCapture.Kind.Keyboard;
+		public override string DescriptionKey => "REFII_CONTROLS_KEY_DESC";
 		public override int Choices => FirstInput + candidates.Count + (_extra is null ? 0 : 1);
 
 		/// <summary>The stored text at an index: null for the default, <c>none</c> unbound, else the names.</summary>
@@ -394,6 +410,7 @@ public sealed class Engine_UiControlsPage : Engine_UiHostOptionsPage
 
 		public override int DefaultIndex => UnboundIndex;
 		public override Engine_UiInputCapture.Kind? Captures => Engine_UiInputCapture.Kind.PadChord;
+		public override string DescriptionKey => "REFII_CONTROLS_PAD_ACTION_DESC";
 		public override int Choices => FirstInput + Engine_PadRemap.Count + (_extra is null ? 0 : 1);
 
 		/// <summary>The chords the row binds at <paramref name="index"/>.</summary>
@@ -561,6 +578,11 @@ public sealed class Engine_UiControlsPage : Engine_UiHostOptionsPage
 	public override int Count => _lines.Count;
 	public override string RowTitle(int row) => row < _lines.Count ? _lines[row].Label : string.Empty;
 	public override int Choices(int row) => row < _lines.Count ? _lines[row].Choices : 1;
+
+	public override string Description(int row) =>
+		row >= 0 && row < _lines.Count && _lines[row].DescriptionKey is { Length: > 0 } key
+			? Refii.Text.Engine_OwnWords.Say(key)
+			: string.Empty;
 
 	public override string Caption(int row, int index)
 	{

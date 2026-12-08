@@ -1,6 +1,7 @@
 namespace Refii.Tests.Ui;
 
 using System.Collections.Generic;
+using System.Linq;
 using GdUnit4;
 using static GdUnit4.Assertions;
 using Refii.Ui;
@@ -62,5 +63,32 @@ public class EngineUiDisplayOptionsTests
 		AssertThat(written["vsync_mode"]).IsEqual("on");
 		AssertThat(written["max_fps"]).IsEqual("60");
 		AssertThat(written.ContainsKey("window_mode")).IsFalse();
+	}
+
+	[TestCase]
+	public void Fable2sPageAddsTheLowLatencyModeAndFable3sKeepsFourRows()
+	{
+		var values = new Dictionary<string, string> { [Refii.Core.Engine_LowLatency.Key] = "\"ULTRA\"" };
+		AssertThat(Engine_UiDisplayOptions.Build(values, Resolutions, Vsyncs).Count).IsEqual(Engine_UiDisplayOptions.RowCount);
+
+		List<Engine_UiDisplayOptions.Row> rows = Engine_UiDisplayOptions.Build(values, Resolutions, Vsyncs, lowLatencyRow: true);
+		AssertThat(rows.Count).IsEqual(Engine_UiDisplayOptions.LowLatencyRowCount);
+		Engine_UiDisplayOptions.Row latency = rows[^1];
+		AssertThat(latency.Key).IsEqual(Refii.Core.Engine_LowLatency.Key);
+		AssertThat(latency.Choices.Select(choice => choice.Value).ToArray()).IsEqual(new[] { "standard", "low", "ultra" });
+		AssertThat(latency.Index).IsEqual(2);
+
+		// A value the launcher reads as Standard shows as Standard, not as an extra choice.
+		values[Refii.Core.Engine_LowLatency.Key] = "fastest";
+		rows = Engine_UiDisplayOptions.Build(values, Resolutions, Vsyncs, lowLatencyRow: true);
+		AssertThat(rows[^1].Index).IsEqual(0);
+		AssertThat(rows[^1].Choices.Count).IsEqual(3);
+
+		var written = new Dictionary<string, string>();
+		Engine_UiDisplayOptions.Store(rows, row => row == rows.Count - 1 ? 1 : rows[row].Index, written);
+		AssertThat(written[Refii.Core.Engine_LowLatency.Key]).IsEqual("low");
+
+		AssertThat(Engine_UiDisplayOptions.Page.Name).IsEqual(Engine_UiDisplayOptions.WithLowLatency.Name);
+		AssertThat(Engine_UiDisplayOptions.LowLatencyOpenCommand.StartsWith(Engine_UiDisplayOptions.OpenCommand, System.StringComparison.Ordinal)).IsFalse();
 	}
 }

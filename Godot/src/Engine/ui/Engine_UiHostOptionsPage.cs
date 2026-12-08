@@ -47,6 +47,12 @@ public abstract class Engine_UiHostOptionsPage
 	/// </summary>
 	public virtual string Caption(int row, int index, string commitButton) => Caption(row, index);
 
+	/// <summary>
+	/// What <paramref name="row"/> does, in the language in force: one or two short sentences saying what
+	/// changes in the game and what each choice costs. Empty for a row that needs none.
+	/// </summary>
+	public virtual string Description(int row) => string.Empty;
+
 	/// <summary>Every row's index as the committed values put it — the page's seed on entry and its preview at the list level.</summary>
 	public abstract int[] Read();
 
@@ -94,6 +100,7 @@ public abstract class Engine_UiHostOptionsPage
 		Row = row => Engine_UiOptionsRow.Pick(RowTitle(row), Caption(row, index(row))),
 		Cursor = open ? cursor : 0,
 		Open = open,
+		Description = open ? Description(cursor) : string.Empty,
 	};
 
 	/// <summary>The page at its committed indices — the list level's preview of a highlighted row's page.</summary>

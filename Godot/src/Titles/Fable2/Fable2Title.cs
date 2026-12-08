@@ -90,6 +90,9 @@ public sealed class Fable2Title : Engine_TitleGame
 		Fable2MenuSources.Register();
 		Refii.Ui.Engine_UiVerbs.AddTitleVerbs(Fable2UiVerbs.All);
 		Refii.Ui.Engine_UiHostOptionsPage.Register(Engine_UiVibrationOptions.OpenCommand, _ => Engine_UiVibrationOptions.Page);
+		Refii.Ui.Engine_UiHostOptionsPage.Register(Engine_UiControllerSticksOptions.OpenCommand, _ => Engine_UiControllerSticksOptions.Page);
+		Refii.Ui.Engine_UiHostOptionsPage.Register(
+			Refii.Ui.Engine_UiDisplayOptions.LowLatencyOpenCommand, _ => Refii.Ui.Engine_UiDisplayOptions.WithLowLatency);
 	}
 
 	public override void RegisterUiVerbs(Refii.Ui.Engine_UiCommandSet set) => Fable2UiVerbs.RegisterHandlers(set);

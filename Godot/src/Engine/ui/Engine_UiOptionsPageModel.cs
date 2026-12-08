@@ -61,6 +61,19 @@ public sealed class Engine_UiOptionsPageModel
 	/// <summary>Whether the page has the input (its prompts up, the cursor's row lit) rather than being the list level's preview.</summary>
 	public bool Open { get; init; }
 
+	/// <summary>
+	/// What the cursor's row does, in a sentence or two, while the page has the input; empty when the page
+	/// gives none. A layout that <see cref="Engine_UiOptionsPageLayout.Describes"/> gives it the last slot.
+	/// </summary>
+	public string Description { get; init; } = string.Empty;
+
+	/// <summary>
+	/// How many of <paramref name="slots"/> show rows: one fewer while an explanation stands in the last
+	/// slot (<paramref name="describes"/>: the layout draws explanations).
+	/// </summary>
+	public int RowSlots(int slots, bool describes) =>
+		describes && Open && Description.Length > 0 && slots > 1 ? slots - 1 : slots;
+
 	/// <summary>The value strength of <paramref name="row"/> with the cursor on <paramref name="cursor"/>.</summary>
 	public static float Strength(int row, int cursor, bool open) => !open || row == cursor ? 1f : Dimmed;
 

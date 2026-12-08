@@ -204,6 +204,7 @@ public static class ModSettingsUi
 		public override string RowTitle(int row) => Settings[row].Label;
 		public override int Choices(int row) => Settings[row].Choices;
 		public override string Caption(int row, int index) => Settings[row].Caption(index);
+		public override string Description(int row) => row >= 0 && row < Settings.Count ? Settings[row].Description : string.Empty;
 
 		public override int[] Read()
 		{
@@ -252,6 +253,7 @@ public static class ModSettingsUi
 		public override string RowTitle(int row) => Settings[row].Label;
 		public override int Choices(int row) => Settings[row].Choices;
 		public override string Caption(int row, int index) => Settings[row].Caption(index);
+		public override string Description(int row) => row >= 0 && row < Settings.Count ? Settings[row].Description : string.Empty;
 
 		/// <summary>The row stating <paramref name="key"/>, or null.</summary>
 		public Row? RowFor(string key) =>

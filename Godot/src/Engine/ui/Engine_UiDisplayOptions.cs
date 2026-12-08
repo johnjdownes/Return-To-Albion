@@ -16,13 +16,26 @@ namespace Refii.Ui;
 /// sync (<c>vsync_mode</c>, its definition's choices) and the frame rate limit (<c>max_fps</c>, the
 /// launcher's 0..240 by 5, 0 uncapped). A writes them and the open window takes them at once
 /// (<see cref="Refii.Game.GameWindow.ApplyDisplaySettings"/>); B leaves them. Fable 3 shows them
-/// under its Game Settings' Display tab (the PC layout) and in its settings hub.
+/// under its Game Settings' Display tab (the PC layout) and in its settings hub. Fable 2 shows
+/// <see cref="WithLowLatency"/> under Options › Video, which adds the low latency mode
+/// (<c>low_latency_mode</c>, <see cref="Refii.Core.Engine_LowLatency"/>) as a fifth row.
 /// </summary>
 public sealed class Engine_UiDisplayOptions : Engine_UiHostOptionsPage
 {
 	public const string OpenCommand = "options:display";
 
-	public static Engine_UiDisplayOptions Page { get; } = new();
+	/// <summary>The command that opens <see cref="WithLowLatency"/>.</summary>
+	public const string LowLatencyOpenCommand = "options:video-display";
+
+	/// <summary>The four rows (Fable 3's Display tab and settings hub).</summary>
+	public static Engine_UiDisplayOptions Page { get; } = new(lowLatencyRow: false);
+
+	/// <summary>The four rows and the low latency mode (Fable 2's Options › Video › Display).</summary>
+	public static Engine_UiDisplayOptions WithLowLatency { get; } = new(lowLatencyRow: true);
+
+	private readonly bool _lowLatencyRow;
+
+	private Engine_UiDisplayOptions(bool lowLatencyRow) => _lowLatencyRow = lowLatencyRow;
 
 	public override string Name => "Display";
 
@@ -31,8 +44,19 @@ public sealed class Engine_UiDisplayOptions : Engine_UiHostOptionsPage
 	/// <summary>The window modes, as the launcher's composite names them.</summary>
 	public static readonly string[] WindowModes = { "windowed", "borderless", "fullscreen" };
 
-	/// <summary>The rows: window mode, resolution, vertical sync, frame rate limit.</summary>
+	/// <summary>The rows of <see cref="Page"/>: window mode, resolution, vertical sync, frame rate limit.</summary>
 	public const int RowCount = 4;
+
+	/// <summary>The rows of <see cref="WithLowLatency"/>: those four, then the low latency mode.</summary>
+	public const int LowLatencyRowCount = RowCount + 1;
+
+	/// <summary>The low latency modes, in the order the row steps through them, and their captions' keys.</summary>
+	public static readonly (string Value, string CaptionKey)[] LowLatencyModes =
+	{
+		(Refii.Core.Engine_LowLatency.Standard, "REFII_DISPLAY_LATENCY_STANDARD"),
+		(Refii.Core.Engine_LowLatency.Low, "REFII_DISPLAY_LATENCY_LOW"),
+		(Refii.Core.Engine_LowLatency.Ultra, "REFII_DISPLAY_LATENCY_ULTRA"),
+	};
 
 	/// <summary>The launcher's frame-limit range: 0 (uncapped) to 240 by 5.</summary>
 	public const int FrameLimitTop = 240;
@@ -52,7 +76,8 @@ public sealed class Engine_UiDisplayOptions : Engine_UiHostOptionsPage
 	public static List<Row> Build(
 		IReadOnlyDictionary<string, string> values,
 		IReadOnlyList<(string Value, string Caption)> resolutions,
-		IReadOnlyList<(string Value, string Caption)> vsyncs)
+		IReadOnlyList<(string Value, string Caption)> vsyncs,
+		bool lowLatencyRow = false)
 	{
 		string Value(string key, string fallback) => values.TryGetValue(key, out string? v) && v.Trim().Trim('"').Length > 0
 			? v.Trim().Trim('"')
@@ -86,14 +111,39 @@ public sealed class Engine_UiDisplayOptions : Engine_UiHostOptionsPage
 				fps == 0 ? Engine_OwnWords.Say("REFII_DISPLAY_UNCAPPED") : fps.ToString(CultureInfo.InvariantCulture) + " FPS"));
 		}
 
-		return new List<Row>
+		var rows = new List<Row>
 		{
 			Choice("REFII_DISPLAY_WINDOW_MODE", "window_mode", modes, mode),
 			Choice("REFII_DISPLAY_RESOLUTION", "display_resolution", resolutions, Value("display_resolution", "1280x720")),
 			Choice("REFII_DISPLAY_VSYNC", "vsync_mode", vsyncs, Value("vsync_mode", "mailbox").ToLowerInvariant()),
 			Choice("REFII_DISPLAY_FRAME_LIMIT", "max_fps", limits, Value("max_fps", "0")),
 		};
+		if (lowLatencyRow)
+		{
+			var latencies = new List<(string, string)>();
+			foreach ((string value, string captionKey) in LowLatencyModes)
+			{
+				latencies.Add((value, Engine_OwnWords.Say(captionKey)));
+			}
+
+			// Normalised: a hand-edited value the launcher would read as Standard shows as Standard.
+			rows.Add(Choice("REFII_DISPLAY_LOW_LATENCY", Refii.Core.Engine_LowLatency.Key, latencies,
+				Refii.Core.Engine_LowLatency.Normalize(Value(Refii.Core.Engine_LowLatency.Key, Refii.Core.Engine_LowLatency.Standard))));
+		}
+
+		return rows;
 	}
+
+	/// <summary>The key of a row's explanation (<see cref="Engine_UiHostOptionsPage.Description"/>), by the setting it stores.</summary>
+	public static string DescriptionKey(string settingKey) => settingKey switch
+	{
+		"window_mode" => "REFII_DISPLAY_WINDOW_MODE_DESC",
+		"display_resolution" => "REFII_DISPLAY_RESOLUTION_DESC",
+		"vsync_mode" => "REFII_DISPLAY_VSYNC_DESC",
+		"max_fps" => "REFII_DISPLAY_FRAME_LIMIT_DESC",
+		Refii.Core.Engine_LowLatency.Key => "REFII_DISPLAY_LOW_LATENCY_DESC",
+		_ => string.Empty,
+	};
 
 	/// <summary>The rows' chosen <paramref name="index"/> into the launcher's values (the window mode as its two keys).</summary>
 	public static void Store(IReadOnlyList<Row> rows, Func<int, int> index, IDictionary<string, string> values)
@@ -157,6 +207,9 @@ public sealed class Engine_UiDisplayOptions : Engine_UiHostOptionsPage
 	public override string Caption(int row, int index) =>
 		row >= 0 && row < _rows.Count && index >= 0 && index < _rows[row].Choices.Count ? _rows[row].Choices[index].Caption : string.Empty;
 
+	public override string Description(int row) =>
+		row >= 0 && row < _rows.Count && DescriptionKey(_rows[row].Key) is { Length: > 0 } key ? Engine_OwnWords.Say(key) : string.Empty;
+
 	/// <summary>Reads the launcher's settings afresh (its model, both titles' files) and answers each row's stored index.</summary>
 	public override int[] Read()
 	{
@@ -182,7 +235,7 @@ public sealed class Engine_UiDisplayOptions : Engine_UiHostOptionsPage
 		}
 
 		_rows.Clear();
-		_rows.AddRange(Build(values, resolutions, vsyncs));
+		_rows.AddRange(Build(values, resolutions, vsyncs, _lowLatencyRow));
 		var indices = new int[_rows.Count];
 		for (int row = 0; row < indices.Length; row++)
 		{

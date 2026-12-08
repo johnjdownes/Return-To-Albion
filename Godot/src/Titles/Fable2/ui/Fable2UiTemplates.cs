@@ -346,6 +346,18 @@ public static class Fable2UiTemplates
 				Children =
 				{
 					gamma,
+
+					// The launcher's Display settings in game (Engine_UiDisplayOptions.WithLowLatency):
+					// window mode, resolution, vertical sync, frame rate limit and low latency mode.
+					new Engine_UiMenuEntry
+					{
+						Name = "Display",
+						Tag = "REFII_DISPLAY",
+						Icon = gamma.Icon,
+						HostOnly = true,
+						Counted = false,
+						Command = Engine_UiDisplayOptions.LowLatencyOpenCommand,
+					},
 					new Engine_UiMenuEntry
 					{
 						Name = "DynamicSkyAndWeather",
@@ -400,6 +412,18 @@ public static class Fable2UiTemplates
 						HostOnly = true,
 						Counted = false,
 						Command = Engine_UiVibrationOptions.OpenCommand,
+					},
+
+					// How the sticks feel (Engine_UiControllerSticksOptions): the responsive camera,
+					// each stick's dead zone and the camera's response curve.
+					new Engine_UiMenuEntry
+					{
+						Name = Engine_UiControllerSticksOptions.PageName,
+						Tag = Engine_UiControllerSticksOptions.TitleKey,
+						Icon = controls.Icon,
+						HostOnly = true,
+						Counted = false,
+						Command = Engine_UiControllerSticksOptions.OpenCommand,
 					},
 					new Engine_UiMenuEntry
 					{

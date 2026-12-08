@@ -74,6 +74,11 @@ public static class Fable2OptionsPageLayout
 		ShownParts = new[] { "grp", "text", "arrowleft", "arrowright", "pip", "bar", "a_button", "y_button", "Done", "Cancel" },
 		HiddenParts = new[] { "frame", "Edit" },
 		RowX = 208f,
+		// A host page explains the cursor's row in the last slot (Engine_UiHostOptionsPage.Description),
+		// across the column the pickboxes span.
+		Describes = true,
+		DescriptionWidth = 420f,
+		DescriptionBottom = -236f,
 		RowTop = 180f,
 		RowPitch = 85f,
 		PickDrop = 40f,
