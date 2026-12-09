@@ -165,8 +165,8 @@ public class GraphicsAuditTests
 		Refii.Launcher.Core.GraphicsPresets.Values(preset, Refii.Launcher.Core.SettingMetadata.DesktopForwardPlus)!;
 
 	/// <summary>
-	/// Fable 2's desktop High resolves with TAA and Ultra with FSR 2 at native resolution, SMAA off
-	/// in both; every preset states `taa`, so switching presets always sets it.
+	/// Fable 2's desktop High and Ultra resolve with TAA at native resolution, SMAA off in both, and
+	/// FSR 2 stays opt-in; every preset states `taa`, so switching presets always sets it.
 	/// </summary>
 	[TestCase]
 	public void Fable2HighAndUltraUseTemporalAa()
@@ -177,9 +177,9 @@ public class GraphicsAuditTests
 		{
 			AssertThat(Desktop("high")["taa"]).IsEqual("true");
 			AssertThat(Desktop("high")["screen_space_aa"]).IsEqual("off");
-			AssertThat(Desktop("ultra")["render_scaler"]).IsEqual("fsr2");
-			AssertThat(Desktop("ultra")["fsr_quality"]).IsEqual("native");
-			AssertThat(Desktop("ultra")["taa"]).IsEqual("false");
+			AssertThat(Desktop("ultra")["taa"]).IsEqual("true");
+			AssertThat(Desktop("ultra")["screen_space_aa"]).IsEqual("off");
+			AssertThat(Desktop("ultra")["render_scaler"]).IsEqual("bilinear");
 			foreach (string preset in Refii.Launcher.Core.GraphicsPresets.Order)
 			{
 				AssertThat(Desktop(preset).ContainsKey("taa")).IsTrue();
@@ -281,5 +281,62 @@ public class GraphicsAuditTests
 		}
 
 		AssertThat(refinedTotal * 10).IsLess(boxTotal * 9);
+	}
+
+	// ---------------------------------------------------------------- wrap-aware upscale
+
+	/// <summary>The padded surface holds the opposite edges around the source, as a repeating sampler reads it.</summary>
+	[TestCase]
+	public void WrapPaddingRepeatsTheOppositeEdges()
+	{
+		const int w = 5, h = 4, pad = 2;
+		var src = new byte[w * h * 4];
+		for (int i = 0; i < w * h; ++i)
+		{
+			src[i * 4] = (byte)(i % w);
+			src[(i * 4) + 1] = (byte)(i / w);
+		}
+
+		byte[] dst = Refii.Textures.Engine_TexLibrary.WrapPaddedBytes(src, w, h, pad);
+		int pw = w + (2 * pad);
+		AssertThat(dst.Length).IsEqual(pw * (h + (2 * pad)) * 4);
+		for (int y = 0; y < h + (2 * pad); ++y)
+		{
+			for (int x = 0; x < pw; ++x)
+			{
+				int at = ((y * pw) + x) * 4;
+				AssertThat((int)dst[at]).IsEqual((((x - pad) % w) + w) % w);
+				AssertThat((int)dst[at + 1]).IsEqual((((y - pad) % h) + h) % h);
+			}
+		}
+	}
+
+	/// <summary>Eight texels of border, less on a tiny surface, none under 4; only repeating world surfaces, only where the title asks.</summary>
+	[TestCase]
+	public void WrapPadAndSemanticsAndCapability()
+	{
+		AssertThat(Refii.Textures.Engine_TexLibrary.WrapPad(512, 256)).IsEqual(8);
+		AssertThat(Refii.Textures.Engine_TexLibrary.WrapPad(8, 64)).IsEqual(4);
+		AssertThat(Refii.Textures.Engine_TexLibrary.WrapPad(3, 64)).IsEqual(0);
+		AssertThat(Refii.Textures.Engine_TexLibrary.WrapsForUpscale(Refii.Textures.TexSemantic.Albedo)).IsTrue();
+		AssertThat(Refii.Textures.Engine_TexLibrary.WrapsForUpscale(Refii.Textures.TexSemantic.Normal)).IsTrue();
+		AssertThat(Source("Godot", "src", "Titles", "Fable2", "Fable2Title.cs"))
+			.Contains("public override bool WrapAwareUpscale => true;");
+		AssertThat(Source("Godot", "src", "Engine", "core", "Engine_TitleGame.cs"))
+			.Contains("public virtual bool WrapAwareUpscale => false;");
+	}
+
+	/// <summary>The refined colour fit is asked for only by the cached upscale output, never by play-time encodes.</summary>
+	[TestCase]
+	public void RefinedBc1OnlyForTheCachedUpscale()
+	{
+		string library = Source("Godot", "src", "Engine", "tex", "Engine_TexLibrary.cs");
+		AssertThat(library).Contains("\"enhanced\", refined: true);");
+		AssertThat(System.Text.RegularExpressions.Regex.Matches(library, "refined: true").Count).IsEqual(1);
+		foreach (string file in new[] { "Engine_HeroTextureMorph.cs", "Engine_TerrainSplatMaterial.cs" })
+		{
+			string path = Directory.GetFiles(Path.Combine(RepoSourceHelper.RepoRoot, "Godot", "src"), file, SearchOption.AllDirectories)[0];
+			AssertThat(File.ReadAllText(path)).NotContains("refined");
+		}
 	}
 }

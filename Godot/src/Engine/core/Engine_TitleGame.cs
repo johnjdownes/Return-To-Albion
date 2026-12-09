@@ -122,6 +122,14 @@ public abstract class Engine_TitleGame
 	public virtual bool RefinedBlockEncoding => false;
 
 	/// <summary>
+	/// A repeating world texture is upscaled with its opposite edges wrapped around it, then cropped,
+	/// so the filter or model sees real neighbours and leaves no seam at each repeat
+	/// (Engine_TexLibrary.WrapPadded); its cache entries are keyed apart. Fable 2's were checked;
+	/// elsewhere the backend sees the bare surface and clamps at its edges.
+	/// </summary>
+	public virtual bool WrapAwareUpscale => false;
+
+	/// <summary>
 	/// The guest's own stick deadzones (left, right, of 32767), which the player's deadzone and camera
 	/// curve are shaped onto (<see cref="Engine_StickShaping"/>); null where they were not read, and
 	/// the sticks then reach the guest as the pad reports them.

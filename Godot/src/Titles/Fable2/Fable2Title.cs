@@ -23,6 +23,7 @@ public sealed class Fable2Title : Engine_TitleGame
 	public override bool SpecularAntiAliasing => true;
 	public override bool PostFxFollowsProjectionJitter => true;
 	public override bool RefinedBlockEncoding => true;
+	public override bool WrapAwareUpscale => true;
 
 	/// <summary>Temporal AA in High (TAA) and Ultra (FSR 2 Native AA): Fable2GraphicsPresets.</summary>
 	public override System.Collections.Generic.IReadOnlyDictionary<string, string>? GraphicsPresetOverrides(string preset) =>

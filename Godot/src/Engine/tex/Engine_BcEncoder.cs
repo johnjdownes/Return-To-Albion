@@ -11,7 +11,7 @@ namespace Refii.Textures;
 internal static class Engine_BcEncoder
 {
     internal static byte[]? Encode(
-        byte[] rgba, int width, int height, TexSurfaceFormat format)
+        byte[] rgba, int width, int height, TexSurfaceFormat format, bool refined = false)
     {
         int size = EncodedBytes(width, height, format);
         if (size == 0)
@@ -20,7 +20,7 @@ internal static class Engine_BcEncoder
         }
 
         var output = new byte[size];
-        return EncodeInto(rgba, width, height, format, output, 0) ? output : null;
+        return EncodeInto(rgba, width, height, format, output, 0, refined) ? output : null;
     }
 
     /// <summary>Block bytes for one level, or 0 for a format this encoder does not write.</summary>
@@ -40,9 +40,16 @@ internal static class Engine_BcEncoder
     };
 
     /// <summary>Encodes one level into <paramref name="output"/> at <paramref name="offset"/>.</summary>
-    /// <remarks>Reads a span so a mip chain is encoded level by level without copying each level out.</remarks>
+    /// <remarks>
+    /// Reads a span so a mip chain is encoded level by level without copying each level out.
+    /// <paramref name="refined"/> asks for <see cref="Bc1BlockRefined"/> on colour blocks; it is
+    /// honoured only where the title allows it (<see cref="Refined"/>). Only work whose result is
+    /// kept on disk asks: the refined fit costs several times the bounds fit, and the hero
+    /// composite and terrain arrays re-encode during play.
+    /// </remarks>
     internal static bool EncodeInto(
-        ReadOnlySpan<byte> rgba, int width, int height, TexSurfaceFormat format, byte[] output, int offset)
+        ReadOnlySpan<byte> rgba, int width, int height, TexSurfaceFormat format, byte[] output, int offset,
+        bool refined = false)
     {
         int blocksW = Math.Max(1, (width + 3) / 4);
         int blocksH = Math.Max(1, (height + 3) / 4);
@@ -57,7 +64,7 @@ internal static class Engine_BcEncoder
         Span<byte> texels = stackalloc byte[16 * 4];
         Span<byte> target = output.AsSpan(offset);
         int cursor = 0;
-        bool refined = Refined;
+        refined = refined && Refined;
 
         for (int by = 0; by < blocksH; ++by)
         {

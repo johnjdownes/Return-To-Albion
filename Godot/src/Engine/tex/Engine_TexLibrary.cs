@@ -2719,9 +2719,9 @@ public static class Engine_TexLibrary
 	/// ConverterVersion. One encoder everywhere is the same rule BuildOrmImage already follows
 	/// for the prebuild and the live path.
 	/// </remarks>
-	private static void CompressOrReport(Image image, bool isNormalMap, string what)
+	private static void CompressOrReport(Image image, bool isNormalMap, string what, bool refined = false)
 	{
-		if (Engine_TexImage.CompressBlocks(image, isNormalMap))
+		if (Engine_TexImage.CompressBlocks(image, isNormalMap, refined: refined))
 		{
 			return;
 		}
@@ -3154,7 +3154,8 @@ public static class Engine_TexLibrary
 		// The compression IS part of the identity. Two callers can hand over the same bytes and the
 		// same semantic and want different artefacts back, and a cache that answered a CPU sampler
 		// with a block-compressed surface would be serving the wrong one with no way to tell.
-		string backendId = compress ? backend.Id : backend.Id + "-raw";
+		bool wrap = WrapsForUpscale(semantic) && Refii.Core.Engine_TitleGame.Active.WrapAwareUpscale;
+		string backendId = (compress ? backend.Id : backend.Id + "-raw") + (wrap ? "-wrap" : string.Empty);
 		string key = Engine_TexCache.Key(source, semantic, backendId, scale);
 		string? derivedKey = compress
 			? Engine_TexCache.KeyFromBaseKey(baseKey ?? Engine_TexCache.BaseKey(source), semantic, backendId, scale)
@@ -3218,10 +3219,26 @@ public static class Engine_TexLibrary
 
 		work.Convert(Image.Format.Rgba8);
 
-		if (!backend.TryUpscale(work, policy.Filter, scale, out Image? upscaled) ||
+		int pad = wrap ? WrapPad(work.GetWidth(), work.GetHeight()) : 0;
+		using Image? padded = pad > 0 ? WrapPadded(work, pad) : null;
+		if (!backend.TryUpscale(padded ?? work, policy.Filter, scale, out Image? upscaled) ||
 			upscaled is null)
 		{
 			return null;
+		}
+
+		if (pad > 0)
+		{
+			if (upscaled.GetWidth() != padded!.GetWidth() * scale || upscaled.GetHeight() != padded.GetHeight() * scale)
+			{
+				upscaled.Dispose();
+				return null;
+			}
+
+			Image cropped = upscaled.GetRegion(new Rect2I(
+				pad * scale, pad * scale, work.GetWidth() * scale, work.GetHeight() * scale));
+			upscaled.Dispose();
+			upscaled = cropped;
 		}
 
 		int expected = original.GetWidth() * scale;
@@ -3240,7 +3257,7 @@ public static class Engine_TexLibrary
 			// A Normal map IS compressed as A Normal map: BC5 keeps two channels at full
 			// precision, where DXT's 5:6:5 endpoints put visible banding into exactly the smooth
 			// gradients a normal map is made of.
-			CompressOrReport(upscaled, semantic == TexSemantic.Normal, "enhanced");
+			CompressOrReport(upscaled, semantic == TexSemantic.Normal, "enhanced", refined: true);
 		}
 
 		// Enhanced: hundreds of milliseconds to rebuild, so the sweep keeps it longest.
@@ -3288,5 +3305,49 @@ public static class Engine_TexLibrary
 		}
 		return FlagsByPath.GetOrAdd(virtualPath, path =>
 			read(path) is { } bytes && TexHeader.TryParse(bytes, out TexHeader header, out _) ? header.Flags : 0);
+	}
+
+	/// <summary>
+	/// Surfaces that repeat across a mesh (world albedo, normal, specular, glow, the built ORM): their
+	/// upscale must see the opposite edge past each border, or the filter's clamp-to-edge leaves a
+	/// seam at every repeat. UI art and cube maps do not repeat. Pure.
+	/// </summary>
+	internal static bool WrapsForUpscale(TexSemantic semantic) => semantic is
+		TexSemantic.Albedo or TexSemantic.Normal or TexSemantic.Specular or TexSemantic.SelfIllumination;
+
+	/// <summary>The wrapped border a W x H surface gets before an upscale: 8 texels, less on a tiny surface; 0 below 4. Pure.</summary>
+	internal static int WrapPad(int width, int height) =>
+		Math.Min(width, height) < 4 ? 0 : Math.Min(8, Math.Min(width, height) / 2);
+
+	/// <summary>
+	/// <paramref name="source"/> (RGBA8) with <paramref name="pad"/> texels of its own opposite edges
+	/// around it, as a repeating sampler sees it, so a reconstruction filter or a tiled model reads
+	/// real neighbours across the border. The caller crops the upscale back by pad x scale.
+	/// </summary>
+	internal static Image WrapPadded(Image source, int pad)
+	{
+		int w = source.GetWidth();
+		int h = source.GetHeight();
+		byte[] dst = WrapPaddedBytes(source.GetData(), w, h, pad);
+		return Image.CreateFromData(w + (2 * pad), h + (2 * pad), false, Image.Format.Rgba8, dst);
+	}
+
+	/// <summary>The texels of <see cref="WrapPadded"/>: RGBA8 rows of (W + 2 pad) x (H + 2 pad). Pure.</summary>
+	internal static byte[] WrapPaddedBytes(byte[] src, int w, int h, int pad)
+	{
+		int pw = w + (2 * pad);
+		int ph = h + (2 * pad);
+		var dst = new byte[pw * ph * 4];
+		for (int y = 0; y < ph; ++y)
+		{
+			int sy = (((y - pad) % h) + h) % h;
+			for (int x = 0; x < pw; ++x)
+			{
+				int sx = (((x - pad) % w) + w) % w;
+				Buffer.BlockCopy(src, ((sy * w) + sx) * 4, dst, ((y * pw) + x) * 4, 4);
+			}
+		}
+
+		return dst;
 	}
 }

@@ -11,10 +11,13 @@ using System.Collections.Generic;
 /// WHY. SMAA alone leaves the 4K frame's sub-pixel shimmer (foliage, thin geometry, wet highlights)
 /// as it was. Fable 2's frame is ready for a temporal resolve: its trees report their sway as motion
 /// (Engine_TreeMotion), its specular is anti-aliased (fable_specular_aa_power), its shaft rays follow
-/// the jitter, and the boot warm-up compiles the motion-vector pipelines. High resolves with TAA at
-/// native resolution (about a third of a millisecond at 4K); Ultra with FSR 2 at native resolution
-/// ("Native AA", about 1.5 to 2.5 ms at 4K), which also sharpens. SMAA goes in both, as the temporal
-/// resolve covers it. Every preset states `taa` so switching presets always sets it.
+/// the jitter, and the boot warm-up compiles the motion-vector pipelines. High and Ultra resolve with
+/// TAA at native resolution (about a third of a millisecond at 4K). SMAA goes in both, as the
+/// temporal resolve covers it. Every preset states `taa` so switching presets always sets it.
+///
+/// FSR 2 STAYS OPT-IN. No preset turns on a render scaler
+/// (LiveUltraLowBugAndHitchTests.AllForwardPresetsDisableFsrByDefaultMakingItOptInOnly), so FSR 2 at
+/// Native, which resolves and sharpens at about 1.5 to 2.5 ms at 4K, is the player's choice.
 ///
 /// GTAO (`ssao_quality`): Ultra traces Full's rays at half resolution (High) instead of at full
 /// resolution, about a quarter of the cost at 4K; the other presets keep Auto.
@@ -39,9 +42,7 @@ internal static class Fable2GraphicsPresets
 	private static readonly IReadOnlyDictionary<string, string> Ultra =
 		new Dictionary<string, string>(StringComparer.Ordinal)
 		{
-			["taa"] = "false",
-			["render_scaler"] = "fsr2",
-			["fsr_quality"] = "native",
+			["taa"] = "true",
 			["screen_space_aa"] = "off",
 			// Ultra's 8192 ground AO bake put GTAO at full resolution: 40 taps a pixel at 4K.
 			// High keeps those rays at half resolution, behind the cross-bilateral upsample.
@@ -61,7 +62,7 @@ internal static class Fable2GraphicsPresets
 	public static string? Summary(string preset) => preset switch
 	{
 		"high" => "Native 100%, TAA, real-time SDFGI global illumination, 4096 sun & 4 cubemap lamp shadows — recommended for discrete GPUs.",
-		"ultra" => "Native 100% FSR 2 anti-aliasing, full-res SDFGI, 8192 4-cascade sun shadows, 8 cubemap lamp shadows & extended draw reach.",
+		"ultra" => "Native 100%, TAA, full-res SDFGI, 8192 4-cascade sun shadows, 8 cubemap lamp shadows & extended draw reach.",
 		_ => null,
 	};
 }

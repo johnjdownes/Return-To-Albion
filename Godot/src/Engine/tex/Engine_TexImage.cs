@@ -50,8 +50,12 @@ public static class Engine_TexImage
 	/// deciding per slice would hand it BC1 for the opaque layers and BC3 for the rest. The
 	/// caller scans its whole set once and states the answer here.
 	/// </param>
+	/// <param name="refined">
+	/// Asks for the refined colour-block fit (<see cref="Engine_BcEncoder.EncodeInto"/>). Only
+	/// results that are cached on disk ask, so play-time encodes keep the fast fit.
+	/// </param>
 	public static bool CompressBlocks(
-		Image image, bool isNormalMap, TexSurfaceFormat? force = null)
+		Image image, bool isNormalMap, TexSurfaceFormat? force = null, bool refined = false)
 	{
 		if (image.GetWidth() < 1 || image.GetHeight() < 1)
 		{
@@ -114,7 +118,7 @@ public static class Engine_TexImage
 				int blockBytes = Engine_BcEncoder.EncodedBytes(levelWidth, levelHeight, target);
 				if (blockBytes != BlockBytesFor(levelWidth, levelHeight, target) ||
 					!Engine_BcEncoder.EncodeInto(
-						source.Slice(offset, levelBytes), levelWidth, levelHeight, target, packed, cursor))
+						source.Slice(offset, levelBytes), levelWidth, levelHeight, target, packed, cursor, refined))
 				{
 					return false;
 				}
