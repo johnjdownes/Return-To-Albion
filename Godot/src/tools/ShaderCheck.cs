@@ -44,6 +44,7 @@ public partial class ShaderCheck : Node
 		"res://src/Engine/material/tree_cards.gdshader",
 		"res://src/Engine/entities/mobile_highlight_composite.gdshader",
 		"res://src/Engine/entities/mobile_highlight_composite_tested.gdshader",
+		"res://src/Engine/ui/colorblind_filter.gdshader",
 	};
 
 	public override void _Ready()
