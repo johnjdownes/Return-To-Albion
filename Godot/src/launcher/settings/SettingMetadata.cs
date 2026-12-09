@@ -1174,6 +1174,10 @@ public static class SettingMetadata
                 SettingsTab.Graphics, "Lighting & Shadows (Fine-Tuning)", SettingTier.Advanced, "GTAO (Screen-Space AO / SSAO)",
                 "Real-time screen-space horizon GTAO crevice darkening in Modern mode.",
                 Order: 849, HandledByLightingModal: true),
+            ["ssao_quality"] = new(
+                SettingsTab.Graphics, "Lighting & Shadows (Fine-Tuning)", SettingTier.Advanced, "GTAO Quality",
+                "How finely GTAO traces: Auto follows the ground AO bake; High keeps Full's rays at half resolution for 4K.",
+                Order: 850, HandledByLightingModal: true),
 
             // Graphics — Advanced
             ["texture_orm_height_enabled"] = new(

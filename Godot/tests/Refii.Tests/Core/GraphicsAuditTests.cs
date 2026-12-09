@@ -203,4 +203,46 @@ public class GraphicsAuditTests
 		AssertThat(Source("Godot", "src", "launcher", "settings", "GraphicsPresets.cs"))
 			.Contains("[\"screen_space_aa\"] = \"smaa\",");
 	}
+
+	// ---------------------------------------------------------------- GTAO quality
+
+	/// <summary>
+	/// `ssao_quality` decouples GTAO from the ground AO bake: auto keeps the old coupling, high is
+	/// full's rays at half resolution, and an unknown value is auto.
+	/// </summary>
+	[TestCase]
+	public void SsaoQualityTiers()
+	{
+		var size = new Godot.Vector2I(3840, 2160);
+		var half = new Godot.Vector2I(1920, 1080);
+		AssertThat(Refii.Lighting.Engine_ScreenSpaceAoEffect.ResolveQualityTier(size, 8192, "auto"))
+			.IsEqual((size, size, 4, 5));
+		AssertThat(Refii.Lighting.Engine_ScreenSpaceAoEffect.ResolveQualityTier(size, 4096, "auto"))
+			.IsEqual((half, size, 3, 3));
+		AssertThat(Refii.Lighting.Engine_ScreenSpaceAoEffect.ResolveQualityTier(size, 8192, "high"))
+			.IsEqual((half, size, 4, 5));
+		AssertThat(Refii.Lighting.Engine_ScreenSpaceAoEffect.ResolveQualityTier(size, 2048, "full"))
+			.IsEqual((size, size, 4, 5));
+		AssertThat(Refii.Lighting.Engine_ScreenSpaceAoEffect.ResolveQualityTier(size, 2048, "low"))
+			.IsEqual((half, size, 2, 3));
+		AssertThat(Refii.Lighting.Engine_ScreenSpaceAoEffect.CanonicalQuality("\"Medium\"")).IsEqual("medium");
+		AssertThat(Refii.Lighting.Engine_ScreenSpaceAoEffect.CanonicalQuality("bogus")).IsEqual("auto");
+	}
+
+	/// <summary>Fable 2's Ultra traces GTAO at High; the others keep Auto, as do other titles.</summary>
+	[TestCase]
+	public void Fable2UltraTracesGtaoAtHigh()
+	{
+		Refii.Core.Engine_Title previous = Refii.Core.Engine_Title.Active;
+		Refii.Core.Engine_Title.Active = Refii.Core.Engine_Title.Fable2;
+		try
+		{
+			AssertThat(Desktop("ultra")["ssao_quality"]).IsEqual("high");
+			AssertThat(Desktop("high")["ssao_quality"]).IsEqual("auto");
+		}
+		finally
+		{
+			Refii.Core.Engine_Title.Active = previous;
+		}
+	}
 }

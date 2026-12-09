@@ -346,6 +346,13 @@ public partial class LightingSettingsDialog : Control
 			"Screen-Space AO (GTAO / SSAO)",
 			"Real-time dual-scale horizon GTAO contact and crevice darkening in Modern mode (default: on)."));
 
+		contentCol.AddChild(BuildOptionRow(
+			"ssao_quality",
+			"GTAO Quality",
+			"How finely GTAO traces. Auto follows the ground AO bake resolution; High keeps Full's rays at half resolution, about a quarter of Full's cost at 4K (default: Auto).",
+			new[] { "auto", "low", "medium", "high", "full" },
+			new[] { "Auto", "Low", "Medium", "High", "Full" }));
+
 		contentCol.AddChild(BuildCheckBoxRow(
 			"baked_ao_enabled",
 			"Baked Ambient Occlusion",
@@ -863,6 +870,7 @@ public partial class LightingSettingsDialog : Control
 			"static_shadow_resolution",
 			"terrain_ao_resolution",
 			"screen_space_ao",
+			"ssao_quality",
 			"baked_ao_enabled",
 			"baked_ao_strength",
 			"ao_light_affect",

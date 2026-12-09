@@ -283,6 +283,12 @@ public static partial class RuntimeCVarsGodot
         new("screen_space_ao", LightingCategory, RuntimeCVarType.Bool, "true",
             "Enable GTAO (Screen-Space Ambient Occlusion / SSAO) contact & crevice darkening in Modern mode."),
 
+        new("ssao_quality", LightingCategory, RuntimeCVarType.String, "auto",
+            "GTAO trace quality in Modern mode. Auto follows Ground AO Bake Resolution (2048 and 4096 trace at half resolution, 8192 at full). "
+            + "Low: half resolution, 2 directions x 3 steps. Medium: half resolution, 3 x 3. High: half resolution, 4 x 5, "
+            + "about a quarter of Full's cost at 4K. Full: full resolution, 4 x 5. Applies immediately.",
+            "auto|Auto,low|Low,medium|Medium,high|High,full|Full"),
+
         new("baked_ao_enabled", LightingCategory, RuntimeCVarType.Bool, "true",
             "Enable Baked Ambient Occlusion (pre-baked model self-AO and cropped GPU ground contact AO) in Modern mode."),
 

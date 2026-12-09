@@ -15,17 +15,25 @@ using System.Collections.Generic;
 /// native resolution (about a third of a millisecond at 4K); Ultra with FSR 2 at native resolution
 /// ("Native AA", about 1.5 to 2.5 ms at 4K), which also sharpens. SMAA goes in both, as the temporal
 /// resolve covers it. Every preset states `taa` so switching presets always sets it.
+///
+/// GTAO (`ssao_quality`): Ultra traces Full's rays at half resolution (High) instead of at full
+/// resolution, about a quarter of the cost at 4K; the other presets keep Auto.
 /// </remarks>
 internal static class Fable2GraphicsPresets
 {
 	private static readonly IReadOnlyDictionary<string, string> Off =
-		new Dictionary<string, string>(StringComparer.Ordinal) { ["taa"] = "false" };
+		new Dictionary<string, string>(StringComparer.Ordinal)
+		{
+			["taa"] = "false",
+			["ssao_quality"] = "auto",
+		};
 
 	private static readonly IReadOnlyDictionary<string, string> High =
 		new Dictionary<string, string>(StringComparer.Ordinal)
 		{
 			["taa"] = "true",
 			["screen_space_aa"] = "off",
+			["ssao_quality"] = "auto",
 		};
 
 	private static readonly IReadOnlyDictionary<string, string> Ultra =
@@ -35,6 +43,9 @@ internal static class Fable2GraphicsPresets
 			["render_scaler"] = "fsr2",
 			["fsr_quality"] = "native",
 			["screen_space_aa"] = "off",
+			// Ultra's 8192 ground AO bake put GTAO at full resolution: 40 taps a pixel at 4K.
+			// High keeps those rays at half resolution, behind the cross-bilateral upsample.
+			["ssao_quality"] = "high",
 		};
 
 	/// <summary>The values set over the shared preset <paramref name="preset"/> (canonical name); null for none.</summary>

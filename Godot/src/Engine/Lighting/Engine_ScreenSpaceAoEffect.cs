@@ -100,10 +100,60 @@ public partial class Engine_ScreenSpaceAoEffect : CompositorEffect
 	/// <list type="bullet">
 	/// <item><description><c>&lt;= 2048</c> (Low / Ultra-Low): half-res trace (upsampled via 3x3 cross-bilateral filter), 2 directions x 3 steps.</description></item>
 	/// <item><description><c>4096</c> (Balanced): half-res trace (upsampled via 3x3 cross-bilateral filter), 3 directions x 3 steps (9 horizon pairs).</description></item>
-	/// <item><description><c>&gt;= 8192</c> (High / Quality): 1:1 full-res trace, 4 directions x 5 steps (20 horizon pairs).</description></item>
+	/// <item><description><c>&gt;= 8192</c> (Ultra, the only preset at 8192): 1:1 full-res trace, 4 directions x 5 steps (20 horizon pairs).</description></item>
 	/// </list>
 	/// </summary>
 	public static (Vector2I TraceSize, Vector2I OutSize, int Directions, int Steps) ResolveQualityTier(
+		Vector2I fullSize,
+		int terrainAoResolution) =>
+		ResolveQualityTier(fullSize, terrainAoResolution, QualityAuto);
+
+	/// <summary>The `ssao_quality` key.</summary>
+	public const string QualityKey = "ssao_quality";
+
+	/// <summary>`ssao_quality` values: auto follows `terrain_ao_resolution` as GTAO always did.</summary>
+	public const string QualityAuto = "auto";
+	public const string QualityLow = "low";
+	public const string QualityMedium = "medium";
+	public const string QualityHigh = "high";
+	public const string QualityFull = "full";
+
+	/// <summary>A known `ssao_quality` value, or auto. Pure.</summary>
+	public static string CanonicalQuality(string? value)
+	{
+		string v = (value ?? string.Empty).Trim().Trim('"').ToLowerInvariant();
+		return v is QualityLow or QualityMedium or QualityHigh or QualityFull ? v : QualityAuto;
+	}
+
+	/// <summary>
+	/// The trace tier for `ssao_quality` <paramref name="quality"/>, decoupled from the ground AO
+	/// bake: low = half-res 2 x 3, medium = half-res 3 x 3, high = half-res 4 x 5 (Ultra's rays at a
+	/// quarter of the pixels; the cross-bilateral upsample keeps edges), full = full-res 4 x 5. Auto
+	/// keeps the old coupling to <paramref name="terrainAoResolution"/>.
+	/// </summary>
+	public static (Vector2I TraceSize, Vector2I OutSize, int Directions, int Steps) ResolveQualityTier(
+		Vector2I fullSize,
+		int terrainAoResolution,
+		string quality)
+	{
+		Vector2I full = new(Math.Max(1, fullSize.X), Math.Max(1, fullSize.Y));
+		Vector2I halfSize = new(Math.Max(1, (full.X + 1) / 2), Math.Max(1, (full.Y + 1) / 2));
+		switch (CanonicalQuality(quality))
+		{
+			case QualityLow:
+				return (halfSize, full, 2, 3);
+			case QualityMedium:
+				return (halfSize, full, 3, 3);
+			case QualityHigh:
+				return (halfSize, full, 4, 5);
+			case QualityFull:
+				return (full, full, 4, 5);
+		}
+
+		return ResolveAutoTier(full, terrainAoResolution);
+	}
+
+	private static (Vector2I TraceSize, Vector2I OutSize, int Directions, int Steps) ResolveAutoTier(
 		Vector2I fullSize,
 		int terrainAoResolution)
 	{
@@ -425,7 +475,7 @@ public partial class Engine_ScreenSpaceAoEffect : CompositorEffect
 		}
 
 		(Vector2I traceSize, Vector2I outSize, int numDirs, int numSteps) =
-			ResolveQualityTier(fullSize, Engine_LevelAmbientOcclusion.TerrainAoResolution);
+			ResolveQualityTier(fullSize, Engine_LevelAmbientOcclusion.TerrainAoResolution, Engine_LevelAmbientOcclusion.SsaoQuality);
 
 		EnsureTargets(traceSize, outSize);
 		if (Engine_RdHealth.IsDeviceLost || !_rawTraceTex.IsValid || !_outAoTex.IsValid)

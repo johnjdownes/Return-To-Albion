@@ -202,6 +202,34 @@ public static class Engine_LevelAmbientOcclusion
 	/// Resolution of the cropped 2D ground contact AO map (<c>terrain_ao_resolution</c> CVar:
 	/// 2048 Low / Ultra Low / Mobile, 4096 Balanced, 8192 Quality).
 	/// </summary>
+	/// <summary>
+	/// `ssao_quality`: the GTAO trace's tier (<see cref="Engine_ScreenSpaceAoEffect.ResolveQualityTier(Godot.Vector2I, int, string)"/>).
+	/// "auto", the default, follows <see cref="TerrainAoResolution"/> as GTAO always did.
+	/// </summary>
+	public static string SsaoQuality
+	{
+		get
+		{
+			if (_ssaoQuality is null)
+			{
+				try
+				{
+					_ssaoQuality = Engine_ScreenSpaceAoEffect.CanonicalQuality(Refii.Core.Engine_RefiiConfig.String(
+						Refii.Core.Engine_RefiiConfig.Read(out _), Engine_ScreenSpaceAoEffect.QualityKey, Engine_ScreenSpaceAoEffect.QualityAuto));
+				}
+				catch (Exception)
+				{
+					_ssaoQuality = Engine_ScreenSpaceAoEffect.QualityAuto;
+				}
+			}
+
+			return _ssaoQuality;
+		}
+		set => _ssaoQuality = Engine_ScreenSpaceAoEffect.CanonicalQuality(value);
+	}
+
+	private static string? _ssaoQuality;
+
 	public static int TerrainAoResolution
 	{
 		get
@@ -235,6 +263,7 @@ public static class Engine_LevelAmbientOcclusion
 		_bakedAoStrength = null;
 		_aoLightAffect = null;
 		_terrainAoResolution = null;
+		_ssaoQuality = null;
 		PublishAoParameters();
 	}
 
