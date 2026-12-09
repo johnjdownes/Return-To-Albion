@@ -177,6 +177,7 @@ These rules came out of the audit-cleanup work (December 2026) and stay in force
 1. **Shared Code Applies to Every Title and Platform**:
    - If a change is in code that Fable 3 or Android also use, make it for every title and platform: no title switch, no per-title variant. Title-only behaviour belongs in that title's own class under `Godot/src/Titles/<Title>/`.
    - `TitleBoundaryTests` forbids `Refii.Titles.*` references from shared code.
+   - **Scope: Fable 2 on PC only (user, 9 Dec 2026).** Work only on what Fable 2 on PC runs. Shared code that Fable 3, Android or other devices also use is in scope, and the rule above still applies to it. Do not work on Fable 3-only or Android / non-PC-only functionality (`Godot/src/Titles/Fable3/`, `Godot/src/android/`, Fable 3's hooks and payload, phone-only launcher paths) unless the user asks for it. This holds even where an approved plan or tracker prompt lists such work: skip that part and note the skip on the tracker.
 2. **WIP Features**:
    - Never delete or retire a WIP feature without the user's explicit approval, even when it looks dead.
 3. **Godot `.uid` Sidecars**:
