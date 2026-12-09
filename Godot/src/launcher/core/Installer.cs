@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 
 namespace Refii.Launcher.Core;
 
@@ -254,20 +255,27 @@ public static class Installer
         catch (Exception exception)
         {
             error = exception.Message;
+            // Best effort per file: one delete that fails (a locked file) must not leave the
+            // rest of the partial install behind.
+            TryDeleteEach(written.Prepend(patchPath));
+            return false;
+        }
+    }
+
+    private static void TryDeleteEach(IEnumerable<string> paths)
+    {
+        foreach (string path in paths)
+        {
             try
             {
-                if (File.Exists(patchPath))
+                if (File.Exists(path))
                 {
-                    File.Delete(patchPath);
+                    File.Delete(path);
                 }
-
-                DeleteTitleUpdateData(written);
             }
             catch (Exception)
             {
             }
-
-            return false;
         }
     }
 
