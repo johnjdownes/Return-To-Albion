@@ -282,8 +282,9 @@ public sealed class SwfCacheTests
                 byte[] readBack = new byte[payload.Length];
                 using (Stream reader = Engine_SwfCache.OpenParts(path, deflated))
                 {
-                    int read = reader.Read(readBack, 0, readBack.Length);
-                    AssertThat(read).IsEqual(payload.Length);
+                    // A deflate stream may hand back fewer bytes per Read; ReadExactly loops until full.
+                    reader.ReadExactly(readBack);
+                    AssertThat(reader.Read(new byte[1], 0, 1)).IsEqual(0);
                 }
 
                 AssertThat(readBack.AsSpan().SequenceEqual(payload)).IsTrue();
