@@ -114,4 +114,48 @@ public class GraphicsAuditTests
 		AssertThat(Source("Godot", "src", "Engine", "Lighting", "fable_postfx_volumetric_shafts.glsl"))
 			.Contains("((2.0 * uv.x - 1.0) + push.centre_x) / px");
 	}
+
+	// ---------------------------------------------------------------- warm-up and in-world AA
+
+	private static Refii.Game.GameWindowSettings Settings(params (string Key, string Value)[] values)
+	{
+		var map = new System.Collections.Generic.Dictionary<string, string>();
+		foreach ((string key, string value) in values)
+		{
+			map[key] = value;
+		}
+
+		return Refii.Game.GameWindowSettings.FromValues(map, "test.toml");
+	}
+
+	/// <summary>
+	/// The world's temporal AA is TAA or FSR 2 from the settings, whatever the root does under a
+	/// load cover, and never on the mobile renderer.
+	/// </summary>
+	[TestCase]
+	public void TemporalInWorldReadsTheSettingsNotTheCover()
+	{
+		AssertThat(Settings().TemporalInWorld(isMobileRenderer: false)).IsFalse();
+		AssertThat(Settings(("taa", "true")).TemporalInWorld(isMobileRenderer: false)).IsTrue();
+		AssertThat(Settings(("render_scaler", "\"fsr2\"")).TemporalInWorld(isMobileRenderer: false)).IsTrue();
+		AssertThat(Settings(("taa", "true")).TemporalInWorld(isMobileRenderer: true)).IsFalse();
+		AssertThat(Settings(("msaa", "4")).MsaaInWorld).IsEqual(Godot.Viewport.Msaa.Msaa4X);
+	}
+
+	/// <summary>
+	/// The Fable 2 warm-up draws the composed water, sky and tree-card builds the game draws, and
+	/// its viewport takes the world's AA so the multisampled and motion-vector pipelines warm.
+	/// </summary>
+	[TestCase]
+	public void WarmUpCoversTheComposedBuildsAndTheWorldsAa()
+	{
+		string warm = Source("Godot", "src", "Engine", "material", "Engine_ShaderWarmup.cs");
+		foreach (string build in new[] { "\"water (composed)\"", "\"sky (composed)\"", "\"tree cards (composed)\"", "\"clouds (FABLE_CLOUDS_LOW)\"" })
+		{
+			AssertThat(warm).Contains(build);
+		}
+
+		AssertThat(warm).Contains("MirrorWorldAntiAliasing(_viewport);");
+		AssertThat(warm).Contains("view.UseTaa = settings.TemporalInWorld(mobile);");
+	}
 }

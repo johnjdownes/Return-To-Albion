@@ -1128,7 +1128,9 @@ public partial class GameWindow : Node
 		view.MeshLodThreshold = lodThreshold;
 		view.ScreenSpaceAA = ssaaMode;
 		view.UseTaa = useTaa;
-		Refii.Models.Engine_TreeMotion.Temporal = useTaa || scalingMode == Viewport.Scaling3DModeEnum.Fsr2;
+		// The world's AA, not the root's of this moment: a load cover turns AA off, and the trees
+		// built under it are the ones the world draws.
+		Refii.Models.Engine_TreeMotion.Temporal = settings.TemporalInWorld(Refii.Core.Engine_Platform.IsMobileRenderer);
 		view.TextureMipmapBias = GameWindowSettings.ResolveTextureMipmapBias(
 			settings.MipmapBias, scaling3D, scalingMode, useTaa);
 		if (actualWindowSize.X > 0 && actualWindowSize.Y > 0)

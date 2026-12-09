@@ -484,6 +484,20 @@ public partial class Engine_ShaderWarmup : Node
 			_built.Add(("spell recipe embers", Refii.Fx.Engine_FxEmbers.ProcessShaderForWarmup));
 			_built.Add(("magic circle motes", Refii.Fx.Engine_RemasterMagicCircle.MoteRenderShaderForWarmup));
 			_built.Add(("magic circle mote process", Refii.Fx.Engine_RemasterMagicCircle.MoteProcessShaderForWarmup));
+
+			// The surfaces the game draws from code-composed builds, not the files the scan warms:
+			// the water and sky as their `*_zenith_once` / `sky_dome_globals` builds, the Ultra Low
+			// clouds, and the tree cards with this process's defines. Each is the cached Shader (or
+			// the same code) the level will use, so the first region does not compile them.
+			_built.Add(("water (composed)", () =>
+				Refii.Level.Engine_WaterZenith.Load(Refii.Level.Engine_WaterMaterial.ShaderPath)));
+			_built.Add(("sky (composed)", () =>
+				Refii.Level.Engine_SkyGlobals.Load(Refii.Level.Engine_SkyEnvironment.ShaderPath)));
+			if (Engine_ShaderVariant.UltraLow)
+			{
+				_built.Add(("clouds (FABLE_CLOUDS_LOW)", () => Refii.Level.Engine_Clouds.LoadShader(lowQuality: true)));
+			}
+			_built.Add(("tree cards (composed)", Refii.Level.Engine_TreeCards.CardShaderForWarmup));
 		}
 		_built.Add(("UI glint quad", Refii.Ui.Engine_UiParticles.WarmQuadShader));
 	}
@@ -821,6 +835,27 @@ public partial class Engine_ShaderWarmup : Node
 		}
 	}
 
+	/// <summary>
+	/// The warm viewport draws with the world's MSAA and temporal AA (the settings', not the
+	/// root's: the root runs without AA under the boot cover), so the pipelines it compiles are
+	/// the multisampled and motion-vector ones the game draws with, not plain ones it never uses.
+	/// FSR 2 needs the same motion vectors as TAA. Fable 2 only
+	/// (<see cref="Refii.Core.Engine_TitleGame.WarmsEffectPipelines"/>); elsewhere the warm
+	/// viewport stays plain.
+	/// </summary>
+	private static void MirrorWorldAntiAliasing(SubViewport view)
+	{
+		if (!Refii.Core.Engine_TitleGame.Active.WarmsEffectPipelines)
+		{
+			return;
+		}
+
+		Refii.Game.GameWindowSettings settings = Refii.Game.GameWindowSettings.Load();
+		bool mobile = Refii.Core.Engine_Platform.IsMobileRenderer;
+		view.Msaa3D = settings.MsaaInWorld;
+		view.UseTaa = settings.TemporalInWorld(mobile);
+	}
+
 	private void BuildViewport()
 	{
 		// Its own world so nothing leaks into the game's; UpdateAlways so it renders during
@@ -833,6 +868,7 @@ public partial class Engine_ShaderWarmup : Node
 			RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
 		};
 		AddChild(_viewport);
+		MirrorWorldAntiAliasing(_viewport);
 
 		_spatialRoot = new Node3D();
 		_viewport.AddChild(_spatialRoot);

@@ -572,6 +572,25 @@ public partial class Engine_TreeCards : Node
         }
     }
 
+    /// <summary>tree_cards.gdshader's code with this process's defines, as <see cref="CardMaterial"/> builds it.</summary>
+    private static string CardCode(string file)
+    {
+        string code = file;
+        foreach (string define in CardDefines(Engine_AtmosphereExtinctionLut.FogOn, Chosen.Value.Debug.OpaqueCut))
+        {
+            code = Refii.Fx.Engine_FxDepthReads.Compose(code, define);
+        }
+
+        return code;
+    }
+
+    /// <summary>
+    /// The card shader with the very code the cards will draw with, for the boot warm-up
+    /// (Engine_ShaderWarmup): null while the cards are off. Main thread.
+    /// </summary>
+    internal static Shader? CardShaderForWarmup() =>
+        On && GD.Load<Shader>(ShaderPath) is { } file ? new Shader { Code = CardCode(file.Code) } : null;
+
     /// <summary>The card material: tree_cards.gdshader with FABLE_LITE and this process's fog defines.</summary>
     private ShaderMaterial? CardMaterial()
     {
@@ -581,13 +600,7 @@ public partial class Engine_TreeCards : Node
             return null;
         }
 
-        string code = file.Code;
-        foreach (string define in CardDefines(Engine_AtmosphereExtinctionLut.FogOn, Chosen.Value.Debug.OpaqueCut))
-        {
-            code = Refii.Fx.Engine_FxDepthReads.Compose(code, define);
-        }
-
-        var material = new ShaderMaterial { Shader = new Shader { Code = code } };
+        var material = new ShaderMaterial { Shader = new Shader { Code = CardCode(file.Code) } };
         // The cards are a cut-out draw: on Forward+ use CutoutRenderPriority so depth_prepass_alpha
         // sits behind solid opaque geometry; on Mobile honour android_discard_draw_priority.
         if (string.Equals(RenderingServer.GetCurrentRenderingMethod(), "forward_plus", StringComparison.Ordinal))

@@ -159,6 +159,23 @@ public readonly partial struct GameWindowSettings
 
 	/// <summary>Loads the conventional runtime configuration using the shared path and read cache.</summary>
 	/// <returns>The configured settings, or the existing no-file defaults.</returns>
+	/// <summary>
+	/// Whether the world resolves through temporal reconstruction (TAA or FSR 2) once it is in
+	/// play, whatever the root does under a load cover (<see cref="ResolveRoot3DQuality(Vector2I, bool, bool)"/>
+	/// turns AA off while no world is active). Pure.
+	/// </summary>
+	public bool TemporalInWorld(bool isMobileRenderer) =>
+		!isMobileRenderer && (Taa || string.Equals(Scaler, "fsr2", System.StringComparison.Ordinal));
+
+	/// <summary>The MSAA the world draws with once it is in play. Pure.</summary>
+	public Viewport.Msaa MsaaInWorld => Msaa switch
+	{
+		>= 8 => Viewport.Msaa.Msaa8X,
+		>= 4 => Viewport.Msaa.Msaa4X,
+		>= 2 => Viewport.Msaa.Msaa2X,
+		_ => Viewport.Msaa.Disabled,
+	};
+
 	public static GameWindowSettings Load()
 	{
 		string path = Engine_RefiiConfig.ResolvePath();
@@ -351,13 +368,7 @@ public readonly partial struct GameWindowSettings
 				false);
 		}
 
-		Viewport.Msaa msaaMode = Msaa switch
-		{
-			>= 8 => Viewport.Msaa.Msaa8X,
-			>= 4 => Viewport.Msaa.Msaa4X,
-			>= 2 => Viewport.Msaa.Msaa2X,
-			_ => Viewport.Msaa.Disabled,
-		};
+		Viewport.Msaa msaaMode = MsaaInWorld;
 
 		Viewport.Scaling3DModeEnum scalingMode = Scaler switch
 		{
