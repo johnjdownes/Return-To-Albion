@@ -167,3 +167,44 @@ Refii treats the statically recompiled Xbox 360 guest strictly as an **authorita
    - *Refer to the `refii-host-ownership` skill (`.agent/skills/refii-host-ownership/SKILL.md`) before adding or modifying any bridge poll, FX attachment, static-world promotion, or HUD/UI data source.*
 
 
+
+---
+
+## 9. Working Rules: Titles, WIP Features, Settings, Tests & Builds
+
+These rules came out of the audit-cleanup work (December 2026) and stay in force for all later work.
+
+1. **Shared Code Applies to Every Title and Platform**:
+   - If a change is in code that Fable 3 or Android also use, make it for every title and platform: no title switch, no per-title variant. Title-only behaviour belongs in that title's own class under `Godot/src/Titles/<Title>/`.
+   - `TitleBoundaryTests` forbids `Refii.Titles.*` references from shared code.
+2. **WIP Features**:
+   - Never delete or retire a WIP feature without the user's explicit approval, even when it looks dead.
+3. **Godot `.uid` Sidecars**:
+   - Commit every new `.cs` file with its `.cs.uid` sidecar. The format is `uid://` followed by base-34 characters from `abcdefghijklmnopqrstuvwxy012345678`.
+4. **New Settings**:
+   - Each one needs a `RuntimeCVarDefinition` and a `SettingMetadata` entry with a precise description.
+   - If it is shown in game, it also needs text in all 13 languages via `Engine_OwnWords`.
+5. **Menu Records**:
+   - If records in `Fable2UiTemplates.cs` change, regenerate `Engine_UiGameTemplates.cs`: run `ModUiDispatchTests.TheGamesTemplatesFileComposesToTheAuthoredRecords` with `REFII_WRITE_GAME_TEMPLATES=<path>`, then paste the output in.
+6. **Static Initializers**:
+   - A static initializer that calls Godot natives crashes the test host; wrap it in `Lazy<>`.
+7. **Tests: Never Skip, Disable or Quarantine One**:
+   - Fix the code or the test. A test that fails for an environmental reason stays enabled.
+   - Known environmental failures (do not "fix" them by skipping):
+     - `AndroidLogBundleTests.TestAnUnreadableSaveFileFailsTheExportAndLeavesNothing` always fails when run as root.
+     - `HudMeterInterpolationTests.PolledMeterGlidesAcross15HzIntervalWithoutFreezing` is wall-clock flaky.
+     - The Lua-compile suites (`CoopLuaSaveSafeTests`, `Fable3SaveCompatLuaTests`) need `refii-luac32` under `out/build/*/tools/`. Without a CMake build, compile it directly:
+       `clang++ -std=c++23 -O2 -w -I Fable2/src/lua/src/tools/luadec -I Fable2/src/lua/thirdparty/lua512/src Fable2/src/lua/src/tools/luadec/{luac32_main,luadec_chunk,luadec,luadec_oracle}.cpp -o out/build/local/tools/refii-luac32`
+     - `RuntimeCVarOwnerTests.ANativeCVarIsOwnedWhereItIsDefined` reports "only N native definitions found" when the `rexglue-net/rexglue-sdk` submodule is not checked out. Run `git submodule update --init rexglue-net/rexglue-sdk`.
+8. **Running C# Tests**:
+   - Run one suite per filter:
+     ```bash
+     REFII_FORCE_TESTS=1 dotnet test Godot/tests/Refii.Tests/Refii.Tests.csproj -nologo -v:minimal -p:TreatWarningsAsErrors=false --filter "FullyQualifiedName~.<Suite>."
+     ```
+     Broad filters match nothing without a Godot binary in `tools/godot`.
+   - `[RequireGodotRuntime]` suites need a Godot 4.7 .NET binary: set `GODOT_BIN` and `REFII_NO_BUILD_CACHE=1`.
+   - `res://debug/shader_check.tscn` runs under xvfb with lavapipe (`VK_ICD_FILENAMES` pointing at the lavapipe ICD); `res://debug/anim_timing_lab.tscn` runs headless.
+   - To compile with warnings as errors, run `dotnet build Godot/refii-launcher.csproj -warnaserror`. Its post-build test gate fails on the known failures above, so treat 0 warnings as the compile pass.
+9. **C++ Builds and Tests**:
+   - Configure with `-DREFII_PACKAGE=OFF`.
+   - The runtime test (`refii_p0_runtime_test`) needs the rexglue build. Without it, compile the test functions standalone with the source under test (for example `audio_state.cpp` or `mod_bus.cpp`) and a stub `rex/logging.h` that defines `REXLOG_*` as no-ops. Check that a new test fails against the old code.
