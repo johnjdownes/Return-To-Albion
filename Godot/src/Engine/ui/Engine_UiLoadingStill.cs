@@ -42,18 +42,20 @@ public static class Engine_UiLoadingStill
 	{
 		Drop();
 		int asked = _asked;
-		Taking = true;
-		foreach (CanvasLayer? layer in layers)
-		{
-			if (layer is not null && GodotObject.IsInstanceValid(layer) && layer.Visible)
-			{
-				layer.Visible = false;
-				Hidden.Add(layer);
-			}
-		}
-
+		// Inside the try: a layers sequence that throws part-way, or an owner already freed, must still
+		// bring back what was hidden and clear Taking, not leave the UI invisible for good.
 		try
 		{
+			Taking = true;
+			foreach (CanvasLayer? layer in layers)
+			{
+				if (layer is not null && GodotObject.IsInstanceValid(layer) && layer.Visible)
+				{
+					layer.Visible = false;
+					Hidden.Add(layer);
+				}
+			}
+
 			await owner.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
 			if (!Lands(asked, _asked))
 			{

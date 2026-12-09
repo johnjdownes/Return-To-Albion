@@ -623,18 +623,23 @@ bool Answer(PPCContext& ctx, uint8_t* base, const std::vector<std::string>& w, c
       if (!plausible(item)) {
         continue;
       }
-      ++count;
       // u: the item's own UsableFromInventory test, what Refii.inventory's `usable` answers.
-      const int wrote = std::snprintf(list + at, sizeof(list) - static_cast<size_t>(at), ",d%d='0x%08x',n%d=%d,c%d=%d,v%d=%d,u%d=%d", count,
-                          LoadU32(base, item + 0x04u), count, static_cast<int32_t>(LoadU32(base, item + 0x0Cu)), count,
-                          static_cast<int32_t>(LoadU32(base, item + 0x10u)), count,
-                          refii::mods::LoadU8(base, item + 0x14u) != 0u ? 1 : 0, count,
+      const int k = count + 1;
+      const size_t room = sizeof(list) - static_cast<size_t>(at);
+      const int wrote = std::snprintf(list + at, room, ",d%d='0x%08x',n%d=%d,c%d=%d,v%d=%d,u%d=%d", k,
+                          LoadU32(base, item + 0x04u), k, static_cast<int32_t>(LoadU32(base, item + 0x0Cu)), k,
+                          static_cast<int32_t>(LoadU32(base, item + 0x10u)), k,
+                          refii::mods::LoadU8(base, item + 0x14u) != 0u ? 1 : 0, k,
                           refii_mod_inventory_usable(&ctx, base, hero, total) != 0 ? 1 : 0);
-      if (wrote <= 0) {
-        break;
+      if (wrote <= 0 || static_cast<size_t>(wrote) >= room) {
+        // An entry that did not fit whole is taken back and asked for again from here. The walk
+        // goes on, so `total` still counts every stack rather than stopping at this one.
+        list[at] = '\0';
+        next = total;
+        continue;
       }
-      const int avail = static_cast<int>(sizeof(list) - 1u - static_cast<size_t>(at));
-      at += wrote < avail ? wrote : avail;
+      count = k;
+      at += wrote;
     }
     std::snprintf(fields, sizeof(fields), "total=%d,offset=%d,next=%d,count=%d%s", total, offset, next >= 0 ? next : total,
                   count, list);
@@ -649,16 +654,15 @@ bool Answer(PPCContext& ctx, uint8_t* base, const std::vector<std::string>& w, c
     char list[1700] = {0};
     int at = 0;
     for (int32_t i = 0; ok && i < 60 && refii_mod_expression(base, player, i, &record, &uses) != 0; ++i) {
-      const int wrote = std::snprintf(list + at, sizeof(list) - static_cast<size_t>(at), ",e%d='0x%08x',u%d=%d", i + 1, record, i + 1, uses);
+      const size_t room = sizeof(list) - static_cast<size_t>(at);
+      const int wrote = std::snprintf(list + at, room, ",e%d='0x%08x',u%d=%d", i + 1, record, i + 1, uses);
+      if (wrote <= 0 || static_cast<size_t>(wrote) >= room) {
+        // Counted only once written whole, so `count` never names an entry the reply cut off.
+        list[at] = '\0';
+        break;
+      }
       ++count;
-      if (wrote <= 0) {
-        break;
-      }
-      const int avail = static_cast<int>(sizeof(list) - 1u - static_cast<size_t>(at));
-      at += wrote < avail ? wrote : avail;
-      if (static_cast<size_t>(at) >= sizeof(list) - 32) {
-        break;
-      }
+      at += wrote;
     }
     std::snprintf(fields, sizeof(fields), "count=%d%s", count, list);
   } else if (what == "spells_known") {

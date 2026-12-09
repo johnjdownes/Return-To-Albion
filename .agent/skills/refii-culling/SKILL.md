@@ -70,7 +70,7 @@ Rules enforced by these helpers:
 3. **Indoor Sun-Shadow Exclusion Preserves Indoor Lamp Shadows**:
    - When an indoor NPC or prop is *visible* (`VisibleNear` / `VisibleFar`), directional sun/moon shadow casting may be suppressed via `EvaluateSunShadowVisibility` (because sun rays cannot reach the enclosed interior).
    - **Never** globally toggle `CastShadow = Off` or hide `ShadowProxy.Visible` for *visible* indoor entities unless the entity itself is culled (`Occluded` / `FrustumCulled`), or indoor omni/spot lamp shadows will vanish.
-   - Always call `Engine_ShadowSkeletons.SetOracleShadowSuppressed(...)` rather than poking `ShadowProxy.Visible` directly so `EndWalk()` cannot re-enable culled shadow proxies on the next frame.
+   - Always go through `GameEntities.SetOracleCullState(...)`, which calls `Engine_ShadowSkeletons.SetOracleCullVisibility(body, shadowSuppressed, bodyMeshOracleCulled)`, rather than poking `ShadowProxy.Visible` directly, so `EndWalk()` cannot re-enable culled shadow proxies on the next frame.
 
 ---
 

@@ -190,12 +190,21 @@ extern "C" int32_t refii_mod_bus_run(int32_t kind, const char* fields, size_t le
   const size_t handler_count = overflow_handlers.empty() ? stack_count : overflow_handlers.size();
   size_t written = 0;
   for (size_t i = 0; i < handler_count; ++i) {
-    char answer[512];
-    const int32_t n = handlers[i].fn(kind, fields, length, answer, sizeof(answer) - 1u, handlers[i].user);
+    // Zeroed so a handler that reports more than it wrote never lends `out` stack garbage.
+    char answer[512] = {};
+    constexpr size_t kAnswerCap = sizeof(answer) - 1u;
+    const int32_t n = handlers[i].fn(kind, fields, length, answer, kAnswerCap, handlers[i].user);
     if (n <= 0) {
       continue;
     }
-    const size_t len = static_cast<size_t>(std::min<int32_t>(n, static_cast<int32_t>(sizeof(answer)) - 1));
+    // A count at or past the capacity is a truncated answer (snprintf's convention): its text is
+    // what precedes the terminator the handler wrote, not `kAnswerCap` bytes that would carry the
+    // '\0' into `out`.
+    const size_t len = static_cast<size_t>(n) < kAnswerCap ? static_cast<size_t>(n)
+                                                           : strnlen(answer, kAnswerCap);
+    if (len == 0) {
+      continue;
+    }
     if (written > 0) {
       if (written + 2 >= capacity) {
         break;

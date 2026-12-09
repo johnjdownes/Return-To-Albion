@@ -148,7 +148,7 @@ All visibility, occlusion, distance, LOD/simulation-gating, and directional shad
    - **No CPU or Embree Occlusion Fallbacks**: CPU Embree occlusion is permanently retired across all platforms (desktop and mobile). Never reintroduce CPU visibility raycasts.
    - **No Blanket Indoor Light Bans**: Keep indoor omni/spot lamp shadows enabled on visible (`VisibleNear` / `VisibleFar`) indoor entities; only suppress directional sun/moon casting via `EvaluateSunShadowVisibility*`.
 3. **Unified Directional Sun/Moon Shadows & Freeze View Contracts**:
-   - Route directional sun/moon shadow culling exclusively through `Engine_VisibilityOracle.EvaluateSunShadowVisibilityForBounds` / `EvaluateSunShadowVisibility` (`IsSunSweptPrismInFrustum` with per-item scaled extent) and sync NPC shadow proxies through `Engine_ShadowSkeletons.SetOracleShadowSuppressed`.
+   - Route directional sun/moon shadow culling exclusively through `Engine_VisibilityOracle.EvaluateSunShadowVisibilityForBounds` / `EvaluateSunShadowVisibility` (`IsSunSweptPrismInFrustum` with per-item scaled extent) and sync NPC shadow proxies through `Engine_ShadowSkeletons.SetOracleCullVisibility(body, shadowSuppressed, bodyMeshOracleCulled)` (called from `GameEntities.SetOracleCullState`).
    - Always resolve the gameplay/frozen camera via `Engine_Views.Primary(GetViewport())` (never `GetViewport().GetCamera3D()`), and respect `Engine_CullingAudit.FreezeFreeCamActive` / `IsNodeFrozenHidden` guards when updating entity appearances, animations, cloth, or FX.
    - *Refer to the `refii-culling` skill (`.agent/skills/refii-culling/SKILL.md`) before adding or modifying any culling, shadow, FX, cloth, volumetric, or Free-Cam code.*
 

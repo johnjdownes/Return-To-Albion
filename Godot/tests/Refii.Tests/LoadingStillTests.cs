@@ -1,3 +1,4 @@
+using System;
 using GdUnit4;
 using Refii.Ui;
 using static GdUnit4.Assertions;
@@ -43,5 +44,12 @@ public sealed class LoadingStillTests
 		AssertThat(source).Contains("catch (Exception ex)");
 		AssertThat(source).Contains("finally");
 		AssertThat(source).Contains("ShowHidden();");
+
+		// The hiding itself is inside the try, so a throw while hiding still brings the layers back.
+		int take = source.IndexOf("public static async void Take(", StringComparison.Ordinal);
+		int tryAt = source.IndexOf("try", take, StringComparison.Ordinal);
+		AssertThat(take).IsGreater(0);
+		AssertThat(source.IndexOf("Taking = true;", take, StringComparison.Ordinal)).IsGreater(tryAt);
+		AssertThat(source.IndexOf("layer.Visible = false;", take, StringComparison.Ordinal)).IsGreater(tryAt);
 	}
 }

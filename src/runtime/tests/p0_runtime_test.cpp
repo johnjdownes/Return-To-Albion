@@ -1703,6 +1703,23 @@ void TestStep5AudioCreditDetachWaitsForInFlightCredit() {
   refii::vfs::SetHostAudioConsumerAttached(false);
 }
 
+// A handler that truncates its answer and reports the length it wanted (snprintf's convention)
+// must not lend the bus its terminating '\0'.
+void TestModBusTruncatedAnswerDropsTerminator() {
+  const auto long_answer = +[](int32_t, const char*, size_t, char* out, size_t capacity, void*) -> int32_t {
+    std::string wanted(600, 'x');
+    return static_cast<int32_t>(std::snprintf(out, capacity, "%s", wanted.c_str()));
+  };
+  refii_mod_bus_name("trunc_bus", 60);
+  refii_mod_bus_subscribe("trunc_bus", long_answer, nullptr, 0);
+  char out[1024];
+  const int32_t n = refii_mod_bus_run(60, "", 0u, out, sizeof(out));
+  Require(n == 510, "a truncated 511-capacity answer is its 510 written characters");
+  Require(std::memchr(out, '\0', static_cast<size_t>(n)) == nullptr,
+          "no terminator inside the merged answer");
+  Require(out[n] == '\0', "merged answer is terminated");
+}
+
 // Replacing the sink with another function on the same context must also wait for a credit
 // already taken with the old function, and a credit that throws must still release the count
 // so a later detach does not wait forever.
@@ -1802,5 +1819,6 @@ int main() {
   TestStep3BugFixes();
   TestStep5AudioCreditDetachWaitsForInFlightCredit();
   TestAudioSinkReplaceWaitsAndThrowingCreditReleases();
+  TestModBusTruncatedAnswerDropsTerminator();
   return 0;
 }
