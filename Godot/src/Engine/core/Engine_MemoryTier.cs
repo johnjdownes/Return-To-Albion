@@ -134,13 +134,33 @@ public static class Engine_MemoryTier
     public static long ReadTotalMemoryBytes()
     {
         long kb = ReadProcMeminfoKilobytes("MemTotal:");
-        if (kb > 0)
+        return TotalMemoryBytes(kb > 0 ? kb * 1024L : -1, GC.GetGCMemoryInfo().TotalAvailableMemoryBytes, IsDesktopLinux);
+    }
+
+    /// <summary>
+    /// Desktop Linux, where the game can run in a container or a Flatpak/systemd scope with a memory
+    /// limit. /proc/meminfo there reports the whole machine; the GC reads the cgroup's limit.
+    /// </summary>
+    private static bool IsDesktopLinux => OperatingSystem.IsLinux() && !OperatingSystem.IsAndroid();
+
+    /// <summary>
+    /// The memory the game may use, from /proc/meminfo's total and the GC's: on desktop Linux the
+    /// smaller of the two, so a cgroup limit below the machine's RAM sets the tier; elsewhere
+    /// /proc/meminfo when it reads, else the GC's. Either one at zero or below counts as unread.
+    /// </summary>
+    public static long TotalMemoryBytes(long procMeminfoBytes, long gcTotalBytes, bool desktopLinux)
+    {
+        if (procMeminfoBytes > 0 && gcTotalBytes > 0 && desktopLinux)
         {
-            return kb * 1024L;
+            return Math.Min(procMeminfoBytes, gcTotalBytes);
         }
 
-        long bytes = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
-        return bytes > 0 ? bytes : 0;
+        if (procMeminfoBytes > 0)
+        {
+            return procMeminfoBytes;
+        }
+
+        return gcTotalBytes > 0 ? gcTotalBytes : 0;
     }
 
     /// <summary>Whether detected system memory falls in <see cref="MemoryTier.Low"/>; unreadable counts as false.</summary>
@@ -345,11 +365,12 @@ public static class Engine_MemoryTier
 
     private static long ReadHeadroomBytes()
     {
+        long proc = -1;
         try
         {
             if (File.Exists("/proc/meminfo"))
             {
-                return HeadroomBytes(File.ReadAllText("/proc/meminfo"));
+                proc = HeadroomBytes(File.ReadAllText("/proc/meminfo"));
             }
         }
         catch (Exception)
@@ -357,9 +378,25 @@ public static class Engine_MemoryTier
         }
 
         GCMemoryInfo info = GC.GetGCMemoryInfo();
-        return info.TotalAvailableMemoryBytes > 0
+        long gc = info.TotalAvailableMemoryBytes > 0
             ? Math.Max(0L, info.TotalAvailableMemoryBytes - info.MemoryLoadBytes)
             : -1;
+        return CombinedHeadroomBytes(proc, gc, IsDesktopLinux);
+    }
+
+    /// <summary>
+    /// Headroom from /proc/meminfo and from the GC, either -1 when unread. On desktop Linux the
+    /// smaller, for the cgroup reason <see cref="TotalMemoryBytes"/> gives; elsewhere
+    /// /proc/meminfo's when it reads.
+    /// </summary>
+    public static long CombinedHeadroomBytes(long procHeadroom, long gcHeadroom, bool desktopLinux)
+    {
+        if (procHeadroom >= 0 && gcHeadroom >= 0 && desktopLinux)
+        {
+            return Math.Min(procHeadroom, gcHeadroom);
+        }
+
+        return procHeadroom >= 0 ? procHeadroom : gcHeadroom;
     }
 
     /// <summary>Reads a single kilobyte field (for example <c>MemTotal:</c> or <c>MemAvailable:</c>) from <c>/proc/meminfo</c>, or <c>-1</c> when unavailable.</summary>

@@ -724,13 +724,32 @@ public partial class ModdingPanel : VBoxContainer
 		_ = System.Threading.Tasks.Task.Run(async () =>
 		{
 			(bool ok, string error) = await Refii.Launcher.Core.BackgroundWork.Guarded(
-				() => EditorInstall.RunAsync(status => CallDeferred(nameof(ReportEditor), status, false)),
+				() => EditorInstall.RunAsync(status => PostEditorReport(status, false)),
 				exception => (false, "The editor could not be prepared: " + exception.Message));
-			CallDeferred(
-				nameof(ReportEditor),
-				ok ? "The editor is installed. Press Open Editor to start it." : error,
-				true);
+			PostEditorReport(ok ? "The editor is installed. Press Open Editor to start it." : error, true);
 		});
+	}
+
+	/// <summary>
+	/// From the install worker. The panel can be freed while the install runs (the launcher closed,
+	/// or the title switched), and CallDeferred on a freed object throws on the worker instead of
+	/// doing nothing, so a report with no panel to show it is dropped.
+	/// </summary>
+	private void PostEditorReport(string message, bool finished)
+	{
+		if (!IsInstanceValid(this))
+		{
+			return;
+		}
+
+		try
+		{
+			CallDeferred(nameof(ReportEditor), message, finished);
+		}
+		catch (ObjectDisposedException)
+		{
+			// Freed between the check and the call.
+		}
 	}
 
 	private void ReportEditor(string message, bool finished)
