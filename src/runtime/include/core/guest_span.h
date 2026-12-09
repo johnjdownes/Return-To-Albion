@@ -23,10 +23,21 @@ namespace refii::hostcore {
 
 constexpr uint32_t kGuestSpanPage = 0x1000u;
 
-/// `copy(address, out, size)` once per 4 KiB page the range touches, in order.
+/// Whether `size` bytes at `address` lie inside the 4 GiB guest address space, with no wrap.
+inline bool GuestRangeFits(uint32_t address, std::size_t size) {
+    return static_cast<uint64_t>(size) <= 0x100000000ull - static_cast<uint64_t>(address);
+}
+
+/// `copy(address, out, size)` once per 4 KiB page the range touches, in order. Bytes past the end
+/// of the guest's 4 GiB are zeroed, as an unreadable page's are, never read from its start.
 template <typename Copy>
 void ForEachGuestPage(uint32_t address, void* out, std::size_t size, Copy&& copy) {
     auto* bytes = static_cast<uint8_t*>(out);
+    if (!GuestRangeFits(address, size)) {
+        const std::size_t fits = static_cast<std::size_t>(0x100000000ull - static_cast<uint64_t>(address));
+        std::memset(bytes + fits, 0, size - fits);
+        size = fits;
+    }
     while (size != 0u) {
         const std::size_t room = kGuestSpanPage - (address & (kGuestSpanPage - 1u));
         const std::size_t chunk = size < room ? size : room;

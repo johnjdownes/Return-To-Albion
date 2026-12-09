@@ -376,8 +376,17 @@ bool CopyGuest(const uint8_t* base, uint32_t address, void* out, std::size_t siz
     if (size == 0u) {
         return true;
     }
+    if (out == nullptr) {
+        return false;
+    }
     if (base == nullptr) {
         std::memset(out, 0, size);
+        return false;
+    }
+    // Past the guest's 4 GiB the host pointer runs off the reservation: refused, never read.
+    if (!GuestRangeFits(address, size)) {
+        std::memset(out, 0, size);
+        ReportUnreadableGuestRead(address, size);
         return false;
     }
 
@@ -472,7 +481,11 @@ bool StoreGuest(uint8_t* base, uint32_t address, const void* value, std::size_t 
     if (size == 0u) {
         return true;
     }
-    if (base == nullptr) {
+    if (base == nullptr || value == nullptr) {
+        return false;
+    }
+    if (!GuestRangeFits(address, size)) {
+        ReportUnreadableGuestRead(address, size);
         return false;
     }
 

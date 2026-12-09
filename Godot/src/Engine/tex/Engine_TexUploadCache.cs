@@ -547,7 +547,17 @@ public static class Engine_TexUploadCache
 			}
 
 			var image = new Image();
-			image.SetData(header.Width, header.Height, header.Mipmaps, (Image.Format)header.Format, form);
+			try
+			{
+				image.SetData(header.Width, header.Height, header.Mipmaps, (Image.Format)header.Format, form);
+			}
+			catch
+			{
+				// A record SetData refuses (a size its format cannot hold): the image is ours to free.
+				image.Dispose();
+				throw;
+			}
+
 			if (image.IsEmpty())
 			{
 				image.Dispose();
