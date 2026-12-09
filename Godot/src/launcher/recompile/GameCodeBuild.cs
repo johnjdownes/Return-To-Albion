@@ -279,7 +279,8 @@ public static class GameCodeBuild
 		set
 		{
 			Ini.SetBool(UseAllCoresKey, value, SettingsSection);
-			Ini.Save();
+			// Save warns with the path and reason; a lost preference is not worth interrupting for.
+			_ = Ini.Save();
 		}
 	}
 

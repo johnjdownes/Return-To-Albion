@@ -289,7 +289,8 @@ public static class NativeFilePicker
 		}
 
 		Ini.SetString(iniKey, NormalizeDirectoryPath(dir), PathsIniSection);
-		Ini.Save();
+		// Save warns with the path and reason; a lost preference is not worth interrupting for.
+		_ = Ini.Save();
 	}
 
 	public static bool TryAcquireSingleFlight() =>

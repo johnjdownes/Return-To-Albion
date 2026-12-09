@@ -8,6 +8,31 @@ namespace Refii.Launcher.Core;
 
 public static class RuntimeConfig
 {
+    /// <summary>
+    /// The file's lines, read while another process may hold it open for writing or be replacing
+    /// it. File.ReadLines shares read access only, which on Windows fails while the game or
+    /// another launcher has the file open to write.
+    /// </summary>
+    private static IEnumerable<string> ReadLinesShared(string path)
+    {
+        using var stream = new FileStream(
+            path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream, detectEncodingFromByteOrderMarks: true);
+        while (reader.ReadLine() is { } line)
+        {
+            yield return line;
+        }
+    }
+
+    /// <summary>The whole file, as <see cref="ReadLinesShared"/> opens it, line endings kept.</summary>
+    private static string ReadAllTextShared(string path)
+    {
+        using var stream = new FileStream(
+            path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream, detectEncodingFromByteOrderMarks: true);
+        return reader.ReadToEnd();
+    }
+
     public static SortedDictionary<string, string> ReadValues(string configPath)
     {
         var values = new SortedDictionary<string, string>(StringComparer.Ordinal);
@@ -17,7 +42,7 @@ public static class RuntimeConfig
         }
 
         string section = string.Empty;
-        foreach (string rawLine in File.ReadLines(configPath))
+        foreach (string rawLine in ReadLinesShared(configPath))
         {
             string line = StripTomlComment(rawLine).Trim();
             if (line.Length == 0)
@@ -179,7 +204,7 @@ public static class RuntimeConfig
                 return true;
             }
 
-            string before = File.ReadAllText(configPath);
+            string before = ReadAllTextShared(configPath);
             string after = EditText(before, changing, removing, title);
             if (after != before)
             {

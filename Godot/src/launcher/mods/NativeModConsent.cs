@@ -29,10 +29,15 @@ public static class NativeModConsent
 		string.Equals(Ini.GetString(sources.ModName, string.Empty, Section),
 			sources.ContentHash, StringComparison.OrdinalIgnoreCase);
 
-	public static void Grant(ModNativeSources sources)
+	/// <summary>
+	/// Records consent to <paramref name="sources"/>. False, with the reason in
+	/// <see cref="Ini.LastSaveError"/>, when the launcher's settings file could not be written: the
+	/// consent then holds only until the launcher closes, and the next launch asks again.
+	/// </summary>
+	public static bool Grant(ModNativeSources sources)
 	{
 		Ini.SetString(sources.ModName, sources.ContentHash, Section);
-		Ini.Save();
+		return Ini.Save();
 	}
 
 	/// <summary>Refii's own hooks, by function, read from the staged sources the build compiles.</summary>

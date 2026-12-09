@@ -1199,8 +1199,15 @@ public partial class ModdingPanel : VBoxContainer
 		};
 		dialog.Confirmed += () =>
 		{
-			NativeModConsent.Grant(native);
+			bool saved = NativeModConsent.Grant(native);
 			onGranted();
+			if (!saved && IsInstanceValid(this))
+			{
+				// After onGranted, whose own refresh would otherwise replace this line.
+				_statusMessage = $"'{native.ModName}' is enabled for now, but the consent could not be saved " +
+					$"({Ini.LastSaveError}); the launcher will ask again next time it starts.";
+				RefreshState();
+			}
 		};
 		dialog.VisibilityChanged += () =>
 		{

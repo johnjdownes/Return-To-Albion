@@ -1495,7 +1495,7 @@ public partial class LauncherApp : Control
 
 		Refii.Core.Engine_Title.Active = title;
 		Ini.SetString(ActiveTitleKey, title.Key, TitleSection);
-		Ini.Save();
+		SaveOrLog("the selected game");
 
 		Installer.InvalidateReinstallStepStatus();
 		Recompile.GameCodeBuild.InvalidateStatus();
@@ -1676,8 +1676,10 @@ public partial class LauncherApp : Control
 
 				string withSeparator = path.EndsWith('/') || path.EndsWith('\\') ? path : path + "/";
 				Ini.SetString("GamePath", withSeparator, "Game");
-				Ini.Save();
-				Log("Install path set to: " + withSeparator);
+				Log(Ini.Save()
+					? "Install path set to: " + withSeparator
+					: "Install path set to: " + withSeparator + " for this session only; it could not be saved (" +
+						Ini.LastSaveError + ").");
 				RefreshState();
 			});
 	}
@@ -2360,11 +2362,20 @@ public partial class LauncherApp : Control
 		}
 	}
 
+	/// <summary>Saves the launcher's settings, saying in the log what could not be kept when they cannot be.</summary>
+	private void SaveOrLog(string what)
+	{
+		if (!Ini.Save())
+		{
+			Log("Could not save " + what + " (" + Ini.LastSaveError + "); it holds until the launcher closes.");
+		}
+	}
+
 	private void RememberActiveAndScopedTitle(Refii.Core.Engine_Title title)
 	{
 		Refii.Core.Engine_Title.Active = title;
 		Ini.SetString(ActiveTitleKey, title.Key, TitleSection);
-		Ini.Save();
+		SaveOrLog("the selected game");
 		SetSelectedManageTitle(title);
 	}
 

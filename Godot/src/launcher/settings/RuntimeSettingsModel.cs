@@ -40,7 +40,8 @@ public sealed class RuntimeSettingsModel
         set
         {
             Ini.SetBool(ShowAdvancedKey, value, PanelSection);
-            Ini.Save();
+            // Save warns with the path and reason; a lost preference is not worth interrupting for.
+            _ = Ini.Save();
         }
     }
 
@@ -55,7 +56,8 @@ public sealed class RuntimeSettingsModel
         set
         {
             Ini.SetBool(ShowDeveloperKey, value, PanelSection);
-            Ini.Save();
+            // Save warns with the path and reason; a lost preference is not worth interrupting for.
+            _ = Ini.Save();
         }
     }
 
@@ -68,7 +70,8 @@ public sealed class RuntimeSettingsModel
         set
         {
             Ini.SetString(ActiveTabKey, value.ToString(), PanelSection);
-            Ini.Save();
+            // Save warns with the path and reason; a lost preference is not worth interrupting for.
+            _ = Ini.Save();
         }
     }
 

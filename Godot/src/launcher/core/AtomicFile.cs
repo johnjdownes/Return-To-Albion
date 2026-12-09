@@ -33,12 +33,17 @@ public static class AtomicFile
 			Directory.CreateDirectory(directory);
 		}
 
-		// Beside the target, so the rename stays on one volume and is a rename, not a copy.
-		string temporary = path + "." + Guid.NewGuid().ToString("N")[..8] + TemporarySuffix;
+		// Beside the target, so the rename stays on one volume and is a rename, not a copy. The
+		// whole GUID: two writers of one file must never pick the same temporary name.
+		string temporary = path + "." + Guid.NewGuid().ToString("N") + TemporarySuffix;
+		// Only a file this call made is this call's to delete. If CreateNew collided, the file
+		// there belongs to another writer still filling it.
+		bool created = false;
 		try
 		{
 			using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
 			{
+				created = true;
 				fill(stream);
 				stream.Flush(flushToDisk: true);
 			}
@@ -47,12 +52,15 @@ public static class AtomicFile
 		}
 		catch
 		{
-			try
+			if (created)
 			{
-				File.Delete(temporary);
-			}
-			catch (Exception)
-			{
+				try
+				{
+					File.Delete(temporary);
+				}
+				catch (Exception)
+				{
+				}
 			}
 
 			throw;

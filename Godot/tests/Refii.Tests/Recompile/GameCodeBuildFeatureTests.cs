@@ -234,7 +234,7 @@ public sealed class GameCodeBuildFeatureTests
 
         ModNativeSources? modNative = ModNative.Read(new ModInstall { Name = "souls", PackagePath = packagePath });
         AssertThat(modNative).IsNotNull();
-        NativeModConsent.Grant(modNative!);
+        AssertThat(NativeModConsent.Grant(modNative!)).OverrideFailureMessage(NonEmpty(Ini.LastSaveError)).IsTrue();
         File.WriteAllText(Path.Combine(fixture.Fable2ModsRoot, ModLoadOrder.Filename), "enabled = [\"souls\"]\n");
 
         GameCodeBuild.InvalidateStatus();

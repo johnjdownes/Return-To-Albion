@@ -57,7 +57,8 @@ public static class ReleaseUpdates
 		set
 		{
 			Ini.SetString("Channel", value == UpdateChannel.Nightly ? "nightly" : "release", Section);
-			Ini.Save();
+			// Save warns with the path and reason; a lost preference is not worth interrupting for.
+			_ = Ini.Save();
 		}
 	}
 
@@ -68,7 +69,8 @@ public static class ReleaseUpdates
 		set
 		{
 			Ini.SetString("Installed", value, Section);
-			Ini.Save();
+			// Save warns with the path and reason; a lost preference is not worth interrupting for.
+			_ = Ini.Save();
 		}
 	}
 
