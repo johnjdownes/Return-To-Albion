@@ -752,9 +752,7 @@ public partial class Engine_PostFxEffect
 
         // The projection's centre shift (TAA/FSR 2 jitter, any off-axis frustum), in NDC: the
         // depth the rays stop at was drawn through it, so the rays are cast through it too.
-        _shaftCentre = Refii.Core.Engine_TitleGame.Active.PostFxFollowsProjectionJitter
-            ? ShaftCentre(projection)
-            : Vector2.Zero;
+        _shaftCentre = ShaftCentre(projection);
 
         RenderingDevice rd = _rd!;
         shadowAtlas = Engine_LevelShadowMaps.ActiveAtlasRdRid;

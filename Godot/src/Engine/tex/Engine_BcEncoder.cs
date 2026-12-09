@@ -42,9 +42,8 @@ internal static class Engine_BcEncoder
     /// <summary>Encodes one level into <paramref name="output"/> at <paramref name="offset"/>.</summary>
     /// <remarks>
     /// Reads a span so a mip chain is encoded level by level without copying each level out.
-    /// <paramref name="refined"/> asks for <see cref="Bc1BlockRefined"/> on colour blocks; it is
-    /// honoured only where the title allows it (<see cref="Refined"/>). Only work whose result is
-    /// kept on disk asks: the refined fit costs several times the bounds fit, and the hero
+    /// <paramref name="refined"/> asks for <see cref="Bc1BlockRefined"/> on colour blocks. Only work
+    /// whose result is kept on disk asks: the refined fit costs several times the bounds fit, and the hero
     /// composite and terrain arrays re-encode during play.
     /// </remarks>
     internal static bool EncodeInto(
@@ -64,7 +63,6 @@ internal static class Engine_BcEncoder
         Span<byte> texels = stackalloc byte[16 * 4];
         Span<byte> target = output.AsSpan(offset);
         int cursor = 0;
-        refined = refined && Refined;
 
         for (int by = 0; by < blocksH; ++by)
         {
@@ -127,14 +125,6 @@ internal static class Engine_BcEncoder
             }
         }
     }
-
-    /// <summary>
-    /// Whether colour blocks take <see cref="Bc1BlockRefined"/>: the active title's
-    /// <see cref="Engine_TitleGame.RefinedBlockEncoding"/>, unless a test or tool sets it.
-    /// </summary>
-    internal static bool? RefinedOverride { get; set; }
-
-    private static bool Refined => RefinedOverride ?? Engine_TitleGame.Active.RefinedBlockEncoding;
 
     private static ulong Bc1Block(ReadOnlySpan<byte> texels, bool refined) =>
         refined ? Bc1BlockRefined(texels) : Bc1BlockBounds(texels);

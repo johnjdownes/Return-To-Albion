@@ -3154,7 +3154,7 @@ public static class Engine_TexLibrary
 		// The compression IS part of the identity. Two callers can hand over the same bytes and the
 		// same semantic and want different artefacts back, and a cache that answered a CPU sampler
 		// with a block-compressed surface would be serving the wrong one with no way to tell.
-		bool wrap = WrapsForUpscale(semantic) && Refii.Core.Engine_TitleGame.Active.WrapAwareUpscale;
+		bool wrap = WrapsForUpscale(semantic);
 		string backendId = (compress ? backend.Id : backend.Id + "-raw") + (wrap ? "-wrap" : string.Empty);
 		string key = Engine_TexCache.Key(source, semantic, backendId, scale);
 		string? derivedKey = compress

@@ -33,9 +33,8 @@ public static class GraphicsPresets
     public const string LegacyDesktopRevisionKey = "performance_preset_revision";
 
     /// <summary>
-    /// Current unified revision (above legacy desktop rev 6 and legacy Android rev 21). 32: the
-    /// active title's desktop overlay (<see cref="Refii.Core.Engine_TitleGame.GraphicsPresetOverrides"/>;
-    /// Fable 2's temporal AA in High and Ultra) reaches saved named presets.
+    /// Current unified revision (above legacy desktop rev 6 and legacy Android rev 21). 32: temporal
+    /// AA in desktop High and Ultra, and `ssao_quality` in every desktop preset, reach saved named presets.
     /// </summary>
     public const int Revision = 32;
 
@@ -164,6 +163,9 @@ public static class GraphicsPresets
             ["render_scale_percent"] = "100",
             ["hdr_2d"] = "true",
             ["screen_space_aa"] = "fxaa",
+            // Every preset states `taa` and `ssao_quality`, so switching presets always sets them.
+            ["taa"] = "false",
+            ["ssao_quality"] = "auto",
             [Refii.Fx.Engine_FxDepthReads.HardAllKey] = "false",
             ["sdfgi_enabled"] = "false",
             ["gi_half_resolution"] = "true",
@@ -322,7 +324,11 @@ public static class GraphicsPresets
     private static readonly IReadOnlyDictionary<string, string> ForwardHigh =
         WithOverrides(ForwardBalanced, new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            ["screen_space_aa"] = "smaa",
+            // Temporal AA at native resolution (about a third of a millisecond at 4K) resolves the
+            // sub-pixel shimmer SMAA leaves (foliage, thin geometry, wet highlights); SMAA goes, as
+            // the temporal resolve covers it. FSR 2 stays opt-in on every preset.
+            ["screen_space_aa"] = "off",
+            ["taa"] = "true",
             ["sdfgi_enabled"] = "true",
             ["water_quality"] = "high",
             ["sun_shadow_map"] = "4096",
@@ -360,6 +366,9 @@ public static class GraphicsPresets
             ["placed_light_range"] = "85.0",
             ["placed_shadow_range"] = "70.0",
             ["terrain_ao_resolution"] = "8192",
+            // The 8192 ground AO bake would put GTAO at full resolution (Auto): 40 taps a pixel at
+            // 4K. High keeps Full's rays at half resolution, about a quarter of the cost.
+            ["ssao_quality"] = "high",
             ["static_shadow_resolution"] = "4096",
             ["anisotropic_filtering"] = "16",
             ["mesh_lod_pixels"] = "0.75",
@@ -564,11 +573,6 @@ public static class GraphicsPresets
     public static string Summary(string? preset, SettingCapabilities capabilities)
     {
         bool mobile = IsMobileProfile(capabilities);
-        if (!mobile && Refii.Core.Engine_TitleGame.Active.GraphicsPresetSummary(Canonical(preset)) is { } titled)
-        {
-            return titled;
-        }
-
         return Canonical(preset) switch
         {
             UltraLow when mobile => "40% resolution, Ultra Low shaders (unshaded leaves & cut-outs, vertex-lit props, flat bumps), 4 lamps & tree billboards for maximum FPS.",
@@ -578,9 +582,9 @@ public static class GraphicsPresets
             Balanced when mobile => "50% resolution, Lite shaders, 2048 sun shadows where cast, 16 lamps, 75% foliage & tree billboards.",
             Balanced => "Native 100%, Full shaders, volumetric fog, 2048 sun shadows & 2 cubemap lamp shadows — crisp 60 FPS target.",
             High when mobile => "67% resolution, 120 m 3-cascade-grade sun shadows, 32 lamps, full foliage, terrain bumps & distant billboards.",
-            High => "Native 100%, SMAA, real-time SDFGI global illumination, 4096 sun & 4 cubemap lamp shadows — recommended for discrete GPUs.",
+            High => "Native 100%, TAA, real-time SDFGI global illumination, 4096 sun & 4 cubemap lamp shadows — recommended for discrete GPUs.",
             Ultra when mobile => "85% resolution, Full shaders, HDR 2D color, High water, 200 m 4096 sun shadows & real distant trees.",
-            Ultra => "Native 100%, full-res SDFGI, 8192 4-cascade sun shadows, 8 cubemap lamp shadows & extended draw reach.",
+            Ultra => "Native 100%, TAA, full-res SDFGI, 8192 4-cascade sun shadows, 8 cubemap lamp shadows & extended draw reach.",
             _ => "One or more graphics or display scaling settings have been customized individually.",
         };
     }
@@ -613,7 +617,7 @@ public static class GraphicsPresets
             };
         }
 
-        IReadOnlyDictionary<string, string>? shared = canonical switch
+        return canonical switch
         {
             UltraLow => ForwardUltraLow,
             Low => ForwardLow,
@@ -622,46 +626,6 @@ public static class GraphicsPresets
             Ultra => ForwardUltra,
             _ => null,
         };
-        return shared is null ? null : WithTitleOverlay(shared, canonical);
-    }
-
-    private static readonly Dictionary<(Refii.Core.Engine_TitleGame Title, string Preset), IReadOnlyDictionary<string, string>> TitleOverlays = new();
-
-    /// <summary>
-    /// The shared desktop preset with the active title's overlay
-    /// (<see cref="Refii.Core.Engine_TitleGame.GraphicsPresetOverrides"/>) set over it; the shared
-    /// dictionary itself where the title sets nothing. Unknown setting keys throw.
-    /// </summary>
-    private static IReadOnlyDictionary<string, string> WithTitleOverlay(IReadOnlyDictionary<string, string> shared, string canonical)
-    {
-        Refii.Core.Engine_TitleGame title = Refii.Core.Engine_TitleGame.Active;
-        lock (TitleOverlays)
-        {
-            if (TitleOverlays.TryGetValue((title, canonical), out IReadOnlyDictionary<string, string>? cached))
-            {
-                return cached;
-            }
-
-            IReadOnlyDictionary<string, string> result = shared;
-            if (title.GraphicsPresetOverrides(canonical) is { Count: > 0 } overlay)
-            {
-                var merged = new Dictionary<string, string>(shared, StringComparer.Ordinal);
-                foreach ((string key, string value) in overlay)
-                {
-                    if (!RuntimeCVarSet.TryGet(key, out _))
-                    {
-                        throw new InvalidOperationException($"Unknown title preset key '{key}'.");
-                    }
-
-                    merged[key] = value;
-                }
-
-                result = merged;
-            }
-
-            TitleOverlays[(title, canonical)] = result;
-            return result;
-        }
     }
 
     /// <summary>Settings written when applying <paramref name="preset"/> over <paramref name="values"/>; null for Custom/unknown.</summary>

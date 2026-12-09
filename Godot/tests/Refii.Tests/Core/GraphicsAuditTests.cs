@@ -113,6 +113,8 @@ public class GraphicsAuditTests
 		AssertThat(Refii.Lighting.Engine_PostFxEffect.ShaftCentre(projection).X).IsEqual(0f);
 		AssertThat(Source("Godot", "src", "Engine", "Lighting", "fable_postfx_volumetric_shafts.glsl"))
 			.Contains("((2.0 * uv.x - 1.0) + push.centre_x) / px");
+		AssertThat(Source("Godot", "src", "Engine", "Lighting", "Engine_PostFxEffect.Layers.cs"))
+			.Contains("_shaftCentre = ShaftCentre(projection);");
 	}
 
 	// ---------------------------------------------------------------- warm-up and in-world AA
@@ -143,8 +145,8 @@ public class GraphicsAuditTests
 	}
 
 	/// <summary>
-	/// The Fable 2 warm-up draws the composed water, sky and tree-card builds the game draws, and
-	/// its viewport takes the world's AA so the multisampled and motion-vector pipelines warm.
+	/// The warm-up draws the composed water, sky and tree-card builds the game draws, for every
+	/// title, and its viewport takes the world's AA so the multisampled and motion-vector pipelines warm.
 	/// </summary>
 	[TestCase]
 	public void WarmUpCoversTheComposedBuildsAndTheWorldsAa()
@@ -157,51 +159,39 @@ public class GraphicsAuditTests
 
 		AssertThat(warm).Contains("MirrorWorldAntiAliasing(_viewport);");
 		AssertThat(warm).Contains("view.UseTaa = settings.TemporalInWorld(mobile);");
+		int call = warm.IndexOf("AddComposedSurfaceShaders();", StringComparison.Ordinal);
+		AssertThat(call).IsGreater(warm.IndexOf("AddBuiltEffectShaders();", StringComparison.Ordinal));
+		AssertThat(warm.Substring(call - 200, 200)).Contains("}");
 	}
 
-	// ---------------------------------------------------------------- Fable 2 temporal AA presets
+	// ---------------------------------------------------------------- temporal AA presets
 
 	private static System.Collections.Generic.IReadOnlyDictionary<string, string> Desktop(string preset) =>
 		Refii.Launcher.Core.GraphicsPresets.Values(preset, Refii.Launcher.Core.SettingMetadata.DesktopForwardPlus)!;
 
 	/// <summary>
-	/// Fable 2's desktop High and Ultra resolve with TAA at native resolution, SMAA off in both, and
-	/// FSR 2 stays opt-in; every preset states `taa`, so switching presets always sets it.
+	/// Desktop High and Ultra resolve with TAA at native resolution, SMAA off in both, and FSR 2
+	/// stays opt-in; every desktop preset states `taa`, so switching presets always sets it. The
+	/// presets are shared: every title gets the same values.
 	/// </summary>
 	[TestCase]
-	public void Fable2HighAndUltraUseTemporalAa()
+	public void HighAndUltraUseTemporalAa()
 	{
-		Refii.Core.Engine_Title previous = Refii.Core.Engine_Title.Active;
-		Refii.Core.Engine_Title.Active = Refii.Core.Engine_Title.Fable2;
-		try
+		AssertThat(Desktop("high")["taa"]).IsEqual("true");
+		AssertThat(Desktop("high")["screen_space_aa"]).IsEqual("off");
+		AssertThat(Desktop("ultra")["taa"]).IsEqual("true");
+		AssertThat(Desktop("ultra")["screen_space_aa"]).IsEqual("off");
+		AssertThat(Desktop("ultra")["render_scaler"]).IsEqual("bilinear");
+		foreach (string preset in Refii.Launcher.Core.GraphicsPresets.Order)
 		{
-			AssertThat(Desktop("high")["taa"]).IsEqual("true");
-			AssertThat(Desktop("high")["screen_space_aa"]).IsEqual("off");
-			AssertThat(Desktop("ultra")["taa"]).IsEqual("true");
-			AssertThat(Desktop("ultra")["screen_space_aa"]).IsEqual("off");
-			AssertThat(Desktop("ultra")["render_scaler"]).IsEqual("bilinear");
-			foreach (string preset in Refii.Launcher.Core.GraphicsPresets.Order)
-			{
-				AssertThat(Desktop(preset).ContainsKey("taa")).IsTrue();
-			}
-
-			AssertThat(Desktop("balanced")["screen_space_aa"]).IsEqual("fxaa");
-			AssertThat(Refii.Launcher.Core.GraphicsPresets.Summary("high", Refii.Launcher.Core.SettingMetadata.DesktopForwardPlus)).Contains("TAA");
+			AssertThat(Desktop(preset).ContainsKey("taa")).IsTrue();
+			AssertThat(Desktop(preset).ContainsKey("ssao_quality")).IsTrue();
 		}
-		finally
-		{
-			Refii.Core.Engine_Title.Active = previous;
-		}
-	}
 
-	/// <summary>The shared presets are untouched: a title without an overlay keeps SMAA in High.</summary>
-	[TestCase]
-	public void TitlesWithoutAnOverlayKeepTheSharedPresets()
-	{
-		AssertThat(Source("Godot", "src", "Engine", "core", "Engine_TitleGame.cs"))
-			.Contains("GraphicsPresetOverrides(string preset) => null;");
-		AssertThat(Source("Godot", "src", "launcher", "settings", "GraphicsPresets.cs"))
-			.Contains("[\"screen_space_aa\"] = \"smaa\",");
+		AssertThat(Desktop("balanced")["taa"]).IsEqual("false");
+		AssertThat(Desktop("balanced")["screen_space_aa"]).IsEqual("fxaa");
+		AssertThat(Refii.Launcher.Core.GraphicsPresets.Summary("high", Refii.Launcher.Core.SettingMetadata.DesktopForwardPlus)).Contains("TAA");
+		AssertThat(Source("Godot", "src", "Engine", "core", "Engine_TitleGame.cs")).NotContains("GraphicsPresetOverrides");
 	}
 
 	// ---------------------------------------------------------------- GTAO quality
@@ -229,21 +219,12 @@ public class GraphicsAuditTests
 		AssertThat(Refii.Lighting.Engine_ScreenSpaceAoEffect.CanonicalQuality("bogus")).IsEqual("auto");
 	}
 
-	/// <summary>Fable 2's Ultra traces GTAO at High; the others keep Auto, as do other titles.</summary>
+	/// <summary>Desktop Ultra traces GTAO at High; the other desktop presets keep Auto.</summary>
 	[TestCase]
-	public void Fable2UltraTracesGtaoAtHigh()
+	public void UltraTracesGtaoAtHigh()
 	{
-		Refii.Core.Engine_Title previous = Refii.Core.Engine_Title.Active;
-		Refii.Core.Engine_Title.Active = Refii.Core.Engine_Title.Fable2;
-		try
-		{
-			AssertThat(Desktop("ultra")["ssao_quality"]).IsEqual("high");
-			AssertThat(Desktop("high")["ssao_quality"]).IsEqual("auto");
-		}
-		finally
-		{
-			Refii.Core.Engine_Title.Active = previous;
-		}
+		AssertThat(Desktop("ultra")["ssao_quality"]).IsEqual("high");
+		AssertThat(Desktop("high")["ssao_quality"]).IsEqual("auto");
 	}
 
 	// ---------------------------------------------------------------- BC1 endpoints
@@ -311,19 +292,17 @@ public class GraphicsAuditTests
 		}
 	}
 
-	/// <summary>Eight texels of border, less on a tiny surface, none under 4; only repeating world surfaces, only where the title asks.</summary>
+	/// <summary>Eight texels of border, less on a tiny surface, none under 4; only repeating world surfaces.</summary>
 	[TestCase]
-	public void WrapPadAndSemanticsAndCapability()
+	public void WrapPadAndSemantics()
 	{
 		AssertThat(Refii.Textures.Engine_TexLibrary.WrapPad(512, 256)).IsEqual(8);
 		AssertThat(Refii.Textures.Engine_TexLibrary.WrapPad(8, 64)).IsEqual(4);
 		AssertThat(Refii.Textures.Engine_TexLibrary.WrapPad(3, 64)).IsEqual(0);
 		AssertThat(Refii.Textures.Engine_TexLibrary.WrapsForUpscale(Refii.Textures.TexSemantic.Albedo)).IsTrue();
 		AssertThat(Refii.Textures.Engine_TexLibrary.WrapsForUpscale(Refii.Textures.TexSemantic.Normal)).IsTrue();
-		AssertThat(Source("Godot", "src", "Titles", "Fable2", "Fable2Title.cs"))
-			.Contains("public override bool WrapAwareUpscale => true;");
-		AssertThat(Source("Godot", "src", "Engine", "core", "Engine_TitleGame.cs"))
-			.Contains("public virtual bool WrapAwareUpscale => false;");
+		AssertThat(Refii.Textures.Engine_TexLibrary.WrapsForUpscale(Refii.Textures.TexSemantic.Ui)).IsFalse();
+		AssertThat(Source("Godot", "src", "Engine", "tex", "Engine_TexLibrary.cs")).Contains("bool wrap = WrapsForUpscale(semantic);");
 	}
 
 	/// <summary>The refined colour fit is asked for only by the cached upscale output, never by play-time encodes.</summary>
@@ -338,5 +317,21 @@ public class GraphicsAuditTests
 			string path = Directory.GetFiles(Path.Combine(RepoSourceHelper.RepoRoot, "Godot", "src"), file, SearchOption.AllDirectories)[0];
 			AssertThat(File.ReadAllText(path)).NotContains("refined");
 		}
+	}
+
+	// ---------------------------------------------------------------- anisotropic world samplers
+
+	/// <summary>Foam, canopy, tree cards and fur read at grazing angles, so they sample anisotropically.</summary>
+	[TestCase]
+	public void GrazingSurfacesSampleAnisotropically()
+	{
+		AssertThat(Source("Godot", "src", "Engine", "level", "water", "water.gdshader"))
+			.Contains("foam_tex : hint_default_black, filter_linear_mipmap_anisotropic");
+		AssertThat(Source("Godot", "src", "Engine", "material", "families", "tree_canopy.gdshader"))
+			.Contains("albedo_tex : source_color, filter_linear_mipmap_anisotropic");
+		AssertThat(Source("Godot", "src", "Engine", "material", "tree_cards.gdshader"))
+			.Contains("tree_atlas : hint_default_transparent, filter_linear_mipmap_anisotropic");
+		AssertThat(Source("Godot", "src", "Engine", "material", "fur_shell.gdshaderinc"))
+			.Contains("fur_slices : hint_default_white, filter_linear_mipmap_anisotropic");
 	}
 }

@@ -14,7 +14,7 @@ uniform sampler2D orm_tex : hint_default_white, filter_linear_mipmap_anisotropic
 uniform bool has_normal = false;
 uniform bool has_orm = false;
 uniform bool is_pbr = false;
-uniform sampler2DArray fur_slices : hint_default_white, filter_linear_mipmap, repeat_enable;
+uniform sampler2DArray fur_slices : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform int fur_layer = 1;
 uniform float fur_occlusion = 0.0;
 #ifndef FUR_SHELL_DEPTH

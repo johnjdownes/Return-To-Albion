@@ -17,7 +17,7 @@ render_mode depth_prepass_alpha;
 #include "res://src/Engine/level/environment/fable_atmosphere.gdshaderinc"
 
 /// The capture atlas with its mips: unexposed linear colour, alpha 1 where a model stood.
-uniform sampler2D tree_atlas : hint_default_transparent, filter_linear_mipmap, repeat_disable;
+uniform sampler2D tree_atlas : hint_default_transparent, filter_linear_mipmap_anisotropic, repeat_disable;
 /// (columns, rows) of cells in the atlas.
 uniform vec2 atlas_cells = vec2(8.0, 1.0);
 

@@ -97,39 +97,6 @@ public abstract class Engine_TitleGame
 	public virtual bool SpecularAntiAliasing => false;
 
 	/// <summary>
-	/// The volumetric shafts cast their rays through the projection's centre shift (TAA/FSR 2
-	/// jitter), so they meet the jittered depth they stop at. Fable 2's chain was checked;
-	/// elsewhere the rays go through the frustum's centre as before.
-	/// </summary>
-	public virtual bool PostFxFollowsProjectionJitter => false;
-
-	/// <summary>
-	/// Desktop graphics preset values this title sets over the shared presets (GraphicsPresets), for
-	/// the canonical preset name; null keeps the shared preset. Keys must be known settings; a key
-	/// the shared preset lacks joins the preset's members.
-	/// </summary>
-	public virtual System.Collections.Generic.IReadOnlyDictionary<string, string>? GraphicsPresetOverrides(string preset) => null;
-
-	/// <summary>The one-line summary of a desktop preset this title overrides; null keeps the shared one.</summary>
-	public virtual string? GraphicsPresetSummary(string preset) => null;
-
-	/// <summary>
-	/// BC1 colour blocks the game encodes (modernised and upscaled textures) take their endpoints
-	/// from the colours' principal axis with a least-squares fit, keeping whichever block decodes
-	/// closer (Engine_BcEncoder.Bc1BlockRefined), so gradients stop banding. Fable 2's caches were
-	/// checked; elsewhere blocks keep the bounding-box endpoints.
-	/// </summary>
-	public virtual bool RefinedBlockEncoding => false;
-
-	/// <summary>
-	/// A repeating world texture is upscaled with its opposite edges wrapped around it, then cropped,
-	/// so the filter or model sees real neighbours and leaves no seam at each repeat
-	/// (Engine_TexLibrary.WrapPadded); its cache entries are keyed apart. Fable 2's were checked;
-	/// elsewhere the backend sees the bare surface and clamps at its edges.
-	/// </summary>
-	public virtual bool WrapAwareUpscale => false;
-
-	/// <summary>
 	/// The guest's own stick deadzones (left, right, of 32767), which the player's deadzone and camera
 	/// curve are shaped onto (<see cref="Engine_StickShaping"/>); null where they were not read, and
 	/// the sticks then reach the guest as the pad reports them.
