@@ -750,6 +750,12 @@ public partial class Engine_PostFxEffect
             return false;
         }
 
+        // The projection's centre shift (TAA/FSR 2 jitter, any off-axis frustum), in NDC: the
+        // depth the rays stop at was drawn through it, so the rays are cast through it too.
+        _shaftCentre = Refii.Core.Engine_TitleGame.Active.PostFxFollowsProjectionJitter
+            ? ShaftCentre(projection)
+            : Vector2.Zero;
+
         RenderingDevice rd = _rd!;
         shadowAtlas = Engine_LevelShadowMaps.ActiveAtlasRdRid;
         int atlasRes = Engine_LevelShadowMaps.ActiveAtlasSize;
@@ -882,7 +888,9 @@ public partial class Engine_PostFxEffect
         BitConverter.TryWriteBytes(pushShaft.Slice(24, 4), capsuleCount);
         BitConverter.TryWriteBytes(pushShaft.Slice(28, 4), (int)(_frameIndex & 0x7FFFFFFF));
         BitConverter.TryWriteBytes(pushShaft.Slice(32, 4), Engine_PostFxParams.VolumetricShaftScale);
-        BitConverter.TryWriteBytes(pushShaft.Slice(36, 4), 0.0f);
+        BitConverter.TryWriteBytes(pushShaft.Slice(36, 4), _shaftCentre.X);
+        BitConverter.TryWriteBytes(pushShaft.Slice(40, 4), _shaftCentre.Y);
+        BitConverter.TryWriteBytes(pushShaft.Slice(44, 4), 0.0f);
 
         Dispatch(
             _volShaftsPipeline,

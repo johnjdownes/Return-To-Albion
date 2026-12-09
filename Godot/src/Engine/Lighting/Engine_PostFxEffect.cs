@@ -368,7 +368,18 @@ public partial class Engine_PostFxEffect : CompositorEffect
 
     private readonly byte[] _pushHalo = new byte[48];
 
-    private readonly byte[] _pushShafts = new byte[40];
+    private readonly byte[] _pushShafts = new byte[48];
+
+    /// <summary>This frame's projection centre shift for the shaft rays (<see cref="ShaftCentre"/>).</summary>
+    private Vector2 _shaftCentre;
+
+    /// <summary>
+    /// A projection's centre shift in NDC: a view ray through NDC (x, y) is
+    /// ((x + Z.X) / X.X, (y + Z.Y) / Y.Y, -1). Zero for a centred frustum; TAA and FSR 2 put their
+    /// sub-pixel jitter here. Pure.
+    /// </summary>
+    internal static Vector2 ShaftCentre(in Projection projection) =>
+        new(float.IsFinite(projection.Z.X) ? projection.Z.X : 0f, float.IsFinite(projection.Z.Y) ? projection.Z.Y : 0f);
 
     private readonly byte[] _pushShaftUpsample = new byte[48];
 

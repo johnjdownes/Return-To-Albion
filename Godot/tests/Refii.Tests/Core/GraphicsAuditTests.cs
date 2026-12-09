@@ -97,4 +97,21 @@ public class GraphicsAuditTests
 			AssertThat(code.Substring(gate, 400)).Contains("fable_specular_aa_power(");
 		}
 	}
+
+	// ---------------------------------------------------------------- shaft rays and jitter
+
+	/// <summary>The shaft rays' centre shift is the projection's Z column, and zero when it is not finite.</summary>
+	[TestCase]
+	public void ShaftCentreIsTheProjectionsCentreShift()
+	{
+		var projection = Godot.Projection.CreatePerspective(60f, 16f / 9f, 0.1f, 500f, false);
+		AssertThat(Refii.Lighting.Engine_PostFxEffect.ShaftCentre(projection)).IsEqual(Godot.Vector2.Zero);
+		projection.Z.X = 0.0012f;
+		projection.Z.Y = -0.0007f;
+		AssertThat(Refii.Lighting.Engine_PostFxEffect.ShaftCentre(projection)).IsEqual(new Godot.Vector2(0.0012f, -0.0007f));
+		projection.Z.X = float.NaN;
+		AssertThat(Refii.Lighting.Engine_PostFxEffect.ShaftCentre(projection).X).IsEqual(0f);
+		AssertThat(Source("Godot", "src", "Engine", "Lighting", "fable_postfx_volumetric_shafts.glsl"))
+			.Contains("((2.0 * uv.x - 1.0) + push.centre_x) / px");
+	}
 }

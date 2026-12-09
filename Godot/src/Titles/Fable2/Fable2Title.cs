@@ -21,6 +21,7 @@ public sealed class Fable2Title : Engine_TitleGame
 	public override bool WarmsEffectPipelines => true;
 	public override bool TreeSwayMotionVectors => true;
 	public override bool SpecularAntiAliasing => true;
+	public override bool PostFxFollowsProjectionJitter => true;
 
 	/// <summary>XInput's 7849 and 8689, which Fable 2's guest applies (Engine_StickShaping).</summary>
 	public override (int Left, int Right)? GuestStickDeadzones =>

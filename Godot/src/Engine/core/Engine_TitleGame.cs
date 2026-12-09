@@ -97,6 +97,13 @@ public abstract class Engine_TitleGame
 	public virtual bool SpecularAntiAliasing => false;
 
 	/// <summary>
+	/// The volumetric shafts cast their rays through the projection's centre shift (TAA/FSR 2
+	/// jitter), so they meet the jittered depth they stop at. Fable 2's chain was checked;
+	/// elsewhere the rays go through the frustum's centre as before.
+	/// </summary>
+	public virtual bool PostFxFollowsProjectionJitter => false;
+
+	/// <summary>
 	/// The guest's own stick deadzones (left, right, of 32767), which the player's deadzone and camera
 	/// curve are shaped onto (<see cref="Engine_StickShaping"/>); null where they were not read, and
 	/// the sticks then reach the guest as the pad reports them.

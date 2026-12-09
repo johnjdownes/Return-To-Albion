@@ -6,7 +6,7 @@
 // Evaluates dynamic omni/spot/synthetic-flame volumetric scattering at half resolution with:
 //   1. Conservative 2x2 hardware depth stopping (`t_scene`) so solid walls never bleed indoor light.
 //   2. 8x8 workgroup tile light culling (instant early-out when 0 lights intersect the tile).
-//   3. Unified 16-step IGN-jittered raymarch across the union light chord [t_enter, t_exit].
+//   3. Unified RAY_STEPS-step (8) IGN-jittered raymarch across the union light chord [t_enter, t_exit].
 //   4. Hybrid occlusion: 512x512 octahedral static shadow atlas (`fable_static_shadow_atlas`
 //      Texture2DArray) * analytic moving character capsules (`V = V_static * V_dynamic`).
 //   5. Exact `Engine_ModernMist` 2-octave procedural gradient noise inside ground mist volumes.
@@ -33,6 +33,9 @@ layout(push_constant, std430) uniform Push {
 	int capsule_count;
 	int frame_index;
 	float shaft_scale;
+	// The projection's centre shift in NDC (Engine_PostFxEffect.ShaftCentre): TAA/FSR 2 jitter.
+	float centre_x;
+	float centre_y;
 	float pad0;
 } push;
 
@@ -259,8 +262,8 @@ void main() {
 	float py = max(cam_right_py.w, 1e-5);
 
 	vec2 uv = (vec2(min(coord, push.half_size - ivec2(1))) + 0.5) / vec2(push.half_size);
-	float ndc_x = (2.0 * uv.x - 1.0) / px;
-	float ndc_y = (1.0 - 2.0 * uv.y) / py;
+	float ndc_x = ((2.0 * uv.x - 1.0) + push.centre_x) / px;
+	float ndc_y = ((1.0 - 2.0 * uv.y) + push.centre_y) / py;
 	vec3 ray_unnorm = cam_fwd + ndc_x * cam_right + ndc_y * cam_up;
 	float ray_len = length(ray_unnorm);
 	vec3 ray_dir = ray_unnorm / max(ray_len, 1e-6);
@@ -293,8 +296,8 @@ void main() {
 	vec2 tile_center_uv = (vec2(gl_WorkGroupID.xy * 8u + 4u)) / vec2(push.half_size);
 	vec2 tile_half_uv = vec2(4.5) / vec2(push.half_size);
 	vec3 tile_unnorm = cam_fwd
-		+ ((2.0 * tile_center_uv.x - 1.0) / px) * cam_right
-		+ ((1.0 - 2.0 * tile_center_uv.y) / py) * cam_up;
+		+ (((2.0 * tile_center_uv.x - 1.0) + push.centre_x) / px) * cam_right
+		+ (((1.0 - 2.0 * tile_center_uv.y) + push.centre_y) / py) * cam_up;
 	vec3 tile_dir = normalize(tile_unnorm);
 	float tile_tan = length(vec2(2.0 * tile_half_uv.x / px, 2.0 * tile_half_uv.y / py));
 
