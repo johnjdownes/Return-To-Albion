@@ -37,9 +37,17 @@ public sealed class Engine_UiNavigationClock
 	public double SubsequentInterval { get; set; } =
 		Engine_UiGuiConstants.SubsequentNavigateInterval;
 
-	/// <summary>Advances the clock. Clamped, per `INPUT_INTERVAL_CLAMP`.</summary>
+	/// <summary>
+	/// Advances the clock. Clamped, per `INPUT_INTERVAL_CLAMP`. A negative or non-finite delta
+	/// counts as no time: one NaN would otherwise stick and freeze the held repeat for good.
+	/// </summary>
 	public void Tick(double delta)
 	{
+		if (!(delta > 0.0) || double.IsInfinity(delta))
+		{
+			return;
+		}
+
 		_sinceLastNavigate = System.Math.Min(
 			_sinceLastNavigate + delta, Engine_UiGuiConstants.InputIntervalClamp);
 	}

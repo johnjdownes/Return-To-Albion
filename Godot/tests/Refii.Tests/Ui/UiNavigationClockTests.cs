@@ -88,6 +88,19 @@ public class UiNavigationClockTests
 	}
 
 	[TestCase]
+	public void ABadFrameDeltaCountsAsNoTimeAndTheRepeatCarriesOn()
+	{
+		foreach (double bad in new[] { double.NaN, -1.0, double.PositiveInfinity })
+		{
+			var clock = new Engine_UiNavigationClock();
+			AssertThat(clock.Steps(1, 1.0 / 60.0)).IsEqual(1);
+			AssertThat(clock.Steps(1, bad)).IsEqual(0);
+			List<double> after = HeldSteps(60.0, 2.0, clock);
+			AssertThat(after.Count).IsGreater(2);
+		}
+	}
+
+	[TestCase]
 	public void AReleaseMakesTheNextTapInstant()
 	{
 		var clock = new Engine_UiNavigationClock();
