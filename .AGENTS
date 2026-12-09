@@ -209,3 +209,6 @@ These rules came out of the audit-cleanup work (December 2026) and stay in force
 9. **C++ Builds and Tests**:
    - Configure with `-DREFII_PACKAGE=OFF`.
    - The runtime test (`refii_p0_runtime_test`) needs the rexglue build. Without it, compile the test functions standalone with the source under test (for example `audio_state.cpp` or `mod_bus.cpp`) and a stub `rex/logging.h` that defines `REXLOG_*` as no-ops. Check that a new test fails against the old code.
+10. **Reporting to the User (user, 9 Dec 2026)**:
+    - Keep updates short and high level, written for someone who does not know the project: what was done, what it means, what it affects, and any decisions needed, each with a recommended option.
+    - Leave out file lists, test counts and commit detail unless the user asks; that detail belongs on the tracker.
