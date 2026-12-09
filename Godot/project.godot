@@ -317,6 +317,10 @@ fable_tree_clock_rate={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 3600)
 }
+fable_specular_aa={
+"type": "float",
+"value": 0.0
+}
 fable_tree_sway_far={
 "type": "float",
 "value": 0.0

@@ -67,4 +67,34 @@ public class GraphicsAuditTests
 		AssertThat(Source("Godot", "src", "Titles", "Fable2", "Fable2Title.cs"))
 			.Contains("public override bool TreeSwayMotionVectors => true;");
 	}
+
+	// ---------------------------------------------------------------- specular anti-aliasing
+
+	/// <summary>
+	/// Specular AA is Fable 2's: off by default, so other titles' lobes are the guest's, and each
+	/// of the three lobes takes the normal's derivatives outside the branch (D3D12 safety).
+	/// </summary>
+	[TestCase]
+	public void SpecularAaIsAFable2CapabilityAndItsDerivativesAreUnbranched()
+	{
+		AssertThat(Source("Godot", "src", "Engine", "core", "Engine_TitleGame.cs"))
+			.Contains("public virtual bool SpecularAntiAliasing => false;");
+		AssertThat(Source("Godot", "src", "Titles", "Fable2", "Fable2Title.cs"))
+			.Contains("public override bool SpecularAntiAliasing => true;");
+		AssertThat(Source("Godot", "project.godot").ReplaceLineEndings("\n")).Contains("fable_specular_aa={\n\"type\": \"float\",\n\"value\": 0.0\n}");
+		foreach (string[] file in new[]
+		{
+			new[] { "Godot", "src", "Engine", "material", "standard_material_body.gdshaderinc" },
+			new[] { "Godot", "src", "Engine", "material", "standard_material_phong.gdshader" },
+			new[] { "Godot", "src", "Engine", "level", "terrain", "terrain_splat_body.gdshaderinc" },
+		})
+		{
+			string code = Source(file);
+			int dx = code.IndexOf("vec3 spec_aa_dx = dFdx(", StringComparison.Ordinal);
+			int gate = code.IndexOf("if (fable_specular_aa > 0.5", StringComparison.Ordinal);
+			AssertThat(dx).IsGreater(0);
+			AssertThat(gate).IsGreater(dx);
+			AssertThat(code.Substring(gate, 400)).Contains("fable_specular_aa_power(");
+		}
+	}
 }

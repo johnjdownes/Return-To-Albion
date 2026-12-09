@@ -166,6 +166,16 @@ void fragment() {
     vec4 spec = has_specular ? textureGrad(specular_tex, UV, base_uv_dx, base_uv_dy) : vec4(0.0);
     v_specular = spec.rgb * spec.rgb;
     v_specular_power = mix(spec_power_min, spec_power_max, spec.a);
+#ifndef FABLE_LITE
+    // Specular AA (fable_lighting.gdshaderinc), derivatives outside the branch.
+    vec3 spec_aa_dx = dFdx(mapped_view);
+    vec3 spec_aa_dy = dFdy(mapped_view);
+    if (fable_specular_aa > 0.5) {
+        vec2 spec_aa = fable_specular_aa_power(v_specular_power, spec_aa_dx, spec_aa_dy);
+        v_specular_power = spec_aa.x;
+        v_specular *= spec_aa.y;
+    }
+#endif
 
     vec3 world_normal = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
     vec3 bake = fable_bake(world_normal, COLOR, UV2);

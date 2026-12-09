@@ -816,6 +816,18 @@ void fragment() {
 #endif
     }
 #endif
+#ifndef FABLE_LITE
+    // Specular AA (fable_specular_aa_power), after every term that sets the exponent (the map,
+    // PBR roughness, wetness). The derivatives stay outside the branch: a dFdx under a runtime
+    // condition is what D3D12 drivers mis-compile (see standard_material_phong.gdshader).
+    vec3 spec_aa_dx = dFdx(mapped_view);
+    vec3 spec_aa_dy = dFdy(mapped_view);
+    if (fable_specular_aa > 0.5) {
+        vec2 spec_aa = fable_specular_aa_power(v_specular_power, spec_aa_dx, spec_aa_dy);
+        v_specular_power = spec_aa.x;
+        v_specular *= spec_aa.y;
+    }
+#endif
     FABLE_LITE_MP vec3 darken = vec3(1.0);
     if (!FABLE_GRASS && (!FABLE_FOLIAGE || FABLE_HAS_NORMAL)) {
         darken = fable_lean_darken(NORMAL, mapped_view, INV_VIEW_MATRIX);

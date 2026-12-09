@@ -1114,6 +1114,27 @@ float fable_specular_ambient_weight(bool directional, float specular_amount, vec
 #endif
 }
 
+#ifndef FABLE_LITE
+/// 1 where the title asks for specular anti-aliasing (Engine_SpecularAa: Fable 2 desktop), else 0.
+global uniform float fable_specular_aa = 0.0;
+
+/// SPECULAR ANTI-ALIASING for the guest's Phong lobe pow(R.V, n) (Kaplanyan & Hoffman 2016,
+/// "Stable Specular Highlights"). A tight lobe on a normal that turns within a pixel lights one
+/// pixel and not the next, so it crawls at 4K and under temporal AA. The normal's change across
+/// the pixel (`ddx`, `ddy`: screen derivatives of the shading normal, taken by the caller outside
+/// any branch) is a variance added to the lobe's roughness, clamped as the paper does.
+/// Phong's exponent n is Blinn's 4n, and Beckmann's alpha^2 is 2 / (n_blinn + 2), so
+/// alpha^2 = 1 / (2n + 1). Returns (new exponent, energy scale): the lobe widens and its peak
+/// drops by the normalisation ratio, so the highlight's total is kept and nothing brightens.
+vec2 fable_specular_aa_power(float power, vec3 ddx, vec3 ddy) {
+	float n = max(power, 1.0);
+	float kernel = min(2.0 * 0.25 * (dot(ddx, ddx) + dot(ddy, ddy)), 0.18);
+	float alpha2 = min((1.0 / ((2.0 * n) + 1.0)) + kernel, 1.0);
+	float widened = max(((1.0 / alpha2) - 1.0) * 0.5, 1.0);
+	return vec2(widened, (widened + 2.0) / (n + 2.0));
+}
+#endif
+
 vec3 fable_specular(
 		vec3 normal,
 		vec3 light,
