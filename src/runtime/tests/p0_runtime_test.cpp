@@ -12,6 +12,7 @@
 #include <cstring>
 #include <iterator>
 #include <limits>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -1702,6 +1703,74 @@ void TestStep5AudioCreditDetachWaitsForInFlightCredit() {
   refii::vfs::SetHostAudioConsumerAttached(false);
 }
 
+// Replacing the sink with another function on the same context must also wait for a credit
+// already taken with the old function, and a credit that throws must still release the count
+// so a later detach does not wait forever.
+void TestAudioSinkReplaceWaitsAndThrowingCreditReleases() {
+  struct CreditProbe {
+    std::atomic<bool> in_credit{false};
+    std::atomic<bool> replaced{false};
+    std::atomic<uint32_t> late_credits{0u};
+  };
+  static CreditProbe probe;
+  const auto slow_credit = +[](void* ctx, uint32_t) {
+    auto* p = static_cast<CreditProbe*>(ctx);
+    p->in_credit.store(true, std::memory_order_release);
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    if (p->replaced.load(std::memory_order_acquire)) {
+      p->late_credits.fetch_add(1u, std::memory_order_relaxed);
+    }
+  };
+  const auto other_credit = +[](void*, uint32_t) {};
+  const auto throwing_credit = +[](void*, uint32_t) { throw std::runtime_error("driver"); };
+
+  refii::vfs::SetHostAudioCreditSink(nullptr, nullptr);
+  refii::vfs::SetHostAudioConsumerAttached(false);
+  Require(refii::vfs::SetHostAudioCreditSink(slow_credit, &probe), "probe takes the credit sink");
+  refii::vfs::SetHostAudioConsumerAttached(true);
+
+  std::vector<float> frame(refii::vfs::kGuestAudioFloatsPerFrame, 0.0f);
+  std::vector<float> out(refii::vfs::kGuestAudioFloatsPerFrame, 0.0f);
+  Require(refii::vfs::PushHostAudioFrame(frame.data(), 0u), "push frame for in-flight credit");
+  std::thread consumer([&] { refii::vfs::PopHostAudioFrames(out.data(), 1u); });
+  while (!probe.in_credit.load(std::memory_order_acquire)) {
+    std::this_thread::yield();
+  }
+  Require(refii::vfs::SetHostAudioCreditSink(other_credit, &probe),
+          "same context may replace its own sink");
+  probe.replaced.store(true, std::memory_order_release);
+  consumer.join();
+  Require(probe.late_credits.load(std::memory_order_relaxed) == 0u,
+          "no old-function credit runs after the sink was replaced");
+
+  Require(refii::vfs::SetHostAudioCreditSink(throwing_credit, &probe),
+          "same context swaps to the throwing sink");
+  Require(refii::vfs::PushHostAudioFrame(frame.data(), 0u), "push frame for throwing credit");
+  bool threw = false;
+  try {
+    refii::vfs::PopHostAudioFrames(out.data(), 1u);
+  } catch (const std::runtime_error&) {
+    threw = true;
+  }
+  Require(threw, "the throwing credit propagates");
+
+  std::atomic<bool> detached{false};
+  std::thread detach([&] {
+    refii::vfs::SetHostAudioCreditSink(nullptr, nullptr);
+    detached.store(true, std::memory_order_release);
+  });
+  for (int i = 0; i < 200 && !detached.load(std::memory_order_acquire); ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  const bool released = detached.load(std::memory_order_acquire);
+  if (!released) {
+    std::fprintf(stderr, "FAIL: detach still waiting after a throwing credit\n");
+    std::_Exit(1);
+  }
+  detach.join();
+  refii::vfs::SetHostAudioConsumerAttached(false);
+}
+
 int main() {
   TestRendererMode();
   TestStatedLightingWorld();
@@ -1732,5 +1801,6 @@ int main() {
   TestFxSplinesMultiEmitter324AndReconcileZombies();
   TestStep3BugFixes();
   TestStep5AudioCreditDetachWaitsForInFlightCredit();
+  TestAudioSinkReplaceWaitsAndThrowingCreditReleases();
   return 0;
 }

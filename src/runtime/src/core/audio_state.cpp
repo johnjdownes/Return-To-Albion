@@ -71,12 +71,19 @@ HostAudioRing& Ring() {
 /// Runs a credit captured under the ring lock, where `crediting` was counted, then lets a
 /// detach waiting on it go. Outside the lock: the driver's release path is the guest's audio
 /// worker wake-up, and holding the ring lock across it invites a stall.
+/// The count is released by a guard, so a driver that throws out of its credit still lets a
+/// waiting detach go instead of wedging it forever.
 void RunCredit(HostAudioRing& ring, HostAudioCreditFn fn, void* context, uint32_t frames) {
+    struct Release {
+        HostAudioRing& ring;
+        ~Release() {
+            std::lock_guard guard(ring.mutex);
+            if (--ring.crediting == 0) {
+                ring.credits_done.notify_all();
+            }
+        }
+    } release{ring};
     fn(context, frames);
-    std::lock_guard guard(ring.mutex);
-    if (--ring.crediting == 0) {
-        ring.credits_done.notify_all();
-    }
 }
 
 std::atomic<bool> g_host_audio_driver_installed{false};
@@ -151,6 +158,11 @@ bool SetHostAudioCreditSink(HostAudioCreditFn fn, void* context) {
         return false;
     }
 
+    // A credit taken before this call runs the old function with the old context, so any
+    // change of sink, not only a detach, waits for those to finish before returning.
+    const bool sink_changed =
+        ring.credit_fn != nullptr && (ring.credit_fn != fn || ring.credit_context != context);
+
     ring.credit_fn = fn;
     ring.credit_context = context;
 
@@ -161,9 +173,12 @@ bool SetHostAudioCreditSink(HostAudioCreditFn fn, void* context) {
         ring.write_at = 0;
         ring.count = 0;
         ring.space_available.notify_all();
+    }
 
+    if (sink_changed) {
         // A credit already taken may still be running on the consumer's thread with the old
-        // context. Its owner frees the driver as soon as this returns, so wait it out.
+        // function or context. Its owner frees the driver as soon as this returns, so wait
+        // it out.
         ring.credits_done.wait(guard, [&ring] { return ring.crediting == 0; });
     }
 
@@ -283,14 +298,20 @@ void SetHostAudioDriverInstalled(bool installed) {
 }
 
 void SetHostAudioConsumerAttached(bool attached) {
-    g_host_audio_consumer_attached.store(attached, std::memory_order_release);
-    if (!attached) {
+    auto& ring = Ring();
+    if (attached) {
+        // Under the ring lock, like the detach below, so a producer reading the flag in its
+        // wait predicate never sees it change between its check and its wait.
+        std::lock_guard guard(ring.mutex);
+        g_host_audio_consumer_attached.store(true, std::memory_order_release);
+        ring.space_available.notify_all();
+    } else {
         HostAudioCreditFn credit_fn = nullptr;
         void* credit_context = nullptr;
         uint32_t dropped = 0;
         {
-            auto& ring = Ring();
             std::lock_guard guard(ring.mutex);
+            g_host_audio_consumer_attached.store(false, std::memory_order_release);
             dropped = ring.count;
             credit_fn = dropped != 0 ? ring.credit_fn : nullptr;
             credit_context = ring.credit_context;
@@ -303,7 +324,7 @@ void SetHostAudioConsumerAttached(bool attached) {
             ring.space_available.notify_all();
         }
         if (credit_fn != nullptr) {
-            RunCredit(Ring(), credit_fn, credit_context, dropped);
+            RunCredit(ring, credit_fn, credit_context, dropped);
         }
     }
 }
