@@ -19,8 +19,6 @@ public sealed class Fable2Title : Engine_TitleGame
 	public override bool FiltersSaveRecords => true;
 	public override bool KeepsDecalTexturesAcrossRegions => true;
 	public override bool WarmsEffectPipelines => true;
-	public override bool TreeSwayMotionVectors => true;
-	public override bool SpecularAntiAliasing => true;
 
 	/// <summary>The pub games' code-built SWF colour-transform shader (SwfSceneClip).</summary>
 	public override System.Collections.Generic.IReadOnlyList<(string Name, System.Func<Godot.Shader?> Make)> BuiltShadersForWarmup { get; } =

@@ -319,7 +319,7 @@ fable_tree_clock_rate={
 }
 fable_specular_aa={
 "type": "float",
-"value": 0.0
+"value": 1.0
 }
 fable_tree_sway_far={
 "type": "float",

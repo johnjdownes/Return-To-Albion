@@ -58,30 +58,37 @@ public class GraphicsAuditTests
 		AssertThat(Source("Godot", "project.godot")).Contains("fable_tree_clock_rate=");
 	}
 
-	/// <summary>The motion build is Fable 2's alone; every other title keeps the static clock.</summary>
+	/// <summary>
+	/// The motion build is every title's (Step 8 item 1, opened to every title in 9B-1a): no title
+	/// capability gates it, only temporal AA and the renderer.
+	/// </summary>
 	[TestCase]
-	public void TreeMotionIsAFable2Capability()
+	public void TreeMotionIsEveryTitlesWithNoTitleSwitch()
 	{
-		AssertThat(Source("Godot", "src", "Engine", "core", "Engine_TitleGame.cs"))
-			.Contains("public virtual bool TreeSwayMotionVectors => false;");
-		AssertThat(Source("Godot", "src", "Titles", "Fable2", "Fable2Title.cs"))
-			.Contains("public override bool TreeSwayMotionVectors => true;");
+		AssertThat(Source("Godot", "src", "Engine", "core", "Engine_TitleGame.cs")).NotContains("TreeSwayMotionVectors");
+		AssertThat(Source("Godot", "src", "Titles", "Fable2", "Fable2Title.cs")).NotContains("TreeSwayMotionVectors");
+		string motion = Source("Godot", "src", "Engine", "material", "Engine_TreeMotion.cs");
+		int enabled = motion.IndexOf("public static bool Enabled =>", StringComparison.Ordinal);
+		AssertThat(enabled).IsGreater(0);
+		string rule = motion.Substring(enabled, motion.IndexOf(';', enabled) - enabled);
+		AssertThat(rule).Contains("Temporal");
+		AssertThat(rule).NotContains("Engine_TitleGame");
 	}
 
 	// ---------------------------------------------------------------- specular anti-aliasing
 
 	/// <summary>
-	/// Specular AA is Fable 2's: off by default, so other titles' lobes are the guest's, and each
-	/// of the three lobes takes the normal's derivatives outside the branch (D3D12 safety).
+	/// Specular AA is every title's (Step 8 item 2, opened to every title in 9B-1a): on in
+	/// project.godot, with no title capability or per-title override, and each of the three lobes
+	/// takes the normal's derivatives outside the branch (D3D12 safety).
 	/// </summary>
 	[TestCase]
-	public void SpecularAaIsAFable2CapabilityAndItsDerivativesAreUnbranched()
+	public void SpecularAaIsEveryTitlesAndItsDerivativesAreUnbranched()
 	{
-		AssertThat(Source("Godot", "src", "Engine", "core", "Engine_TitleGame.cs"))
-			.Contains("public virtual bool SpecularAntiAliasing => false;");
-		AssertThat(Source("Godot", "src", "Titles", "Fable2", "Fable2Title.cs"))
-			.Contains("public override bool SpecularAntiAliasing => true;");
-		AssertThat(Source("Godot", "project.godot").ReplaceLineEndings("\n")).Contains("fable_specular_aa={\n\"type\": \"float\",\n\"value\": 0.0\n}");
+		AssertThat(Source("Godot", "src", "Engine", "core", "Engine_TitleGame.cs")).NotContains("SpecularAntiAliasing");
+		AssertThat(Source("Godot", "src", "Titles", "Fable2", "Fable2Title.cs")).NotContains("SpecularAntiAliasing");
+		AssertThat(Source("Godot", "src", "game", "GameWindow.cs")).NotContains("\"fable_specular_aa\"");
+		AssertThat(Source("Godot", "project.godot").ReplaceLineEndings("\n")).Contains("fable_specular_aa={\n\"type\": \"float\",\n\"value\": 1.0\n}");
 		foreach (string[] file in new[]
 		{
 			new[] { "Godot", "src", "Engine", "material", "standard_material_body.gdshaderinc" },

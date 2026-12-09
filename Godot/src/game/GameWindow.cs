@@ -189,9 +189,6 @@ public partial class GameWindow : Node
 		// the world is DRAWN and nothing about how often it is simulated.
 		SetMaxFps(settings.MaxFps);
 		Refii.Level.Engine_TreeSwayFar.Apply();
-		// Specular AA on the modern surfaces, where the title asks for it (fable_specular_aa_power).
-		RenderingServer.GlobalShaderParameterSet("fable_specular_aa",
-			Refii.Core.Engine_TitleGame.Active.SpecularAntiAliasing ? 1f : 0f);
 
 		// 3D SCALING LEAVES THE UI ALONE. Godot renders the 3D world at this fraction and
 		// upscales it into a full-resolution frame, so the HUD, the books and every glyph stay

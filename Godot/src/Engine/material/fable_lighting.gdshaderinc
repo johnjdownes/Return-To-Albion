@@ -1115,8 +1115,9 @@ float fable_specular_ambient_weight(bool directional, float specular_amount, vec
 }
 
 #ifndef FABLE_LITE
-/// 1 where the title asks for specular anti-aliasing (Engine_SpecularAa: Fable 2 desktop), else 0.
-global uniform float fable_specular_aa = 0.0;
+/// 1 for specular anti-aliasing on the modern surfaces, in every title (Step 8 item 2, opened to
+/// every title in 9B-1a; project.godot sets 1). 0 gives the guest's own lobe.
+global uniform float fable_specular_aa = 1.0;
 
 /// SPECULAR ANTI-ALIASING for the guest's Phong lobe pow(R.V, n) (Kaplanyan & Hoffman 2016,
 /// "Stable Specular Highlights"). A tight lobe on a normal that turns within a pixel lights one

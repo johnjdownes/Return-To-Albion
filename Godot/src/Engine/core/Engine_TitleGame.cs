@@ -91,20 +91,6 @@ public abstract class Engine_TitleGame
 		Array.Empty<(string, Func<Godot.Shader?>)>();
 
 	/// <summary>
-	/// Under temporal AA (TAA or FSR 2) trees take the tree build that reports its sway as motion
-	/// (Engine_TreeMotion), so temporal AA does not smear swaying leaves. Fable 2's trees were
-	/// checked; elsewhere trees keep the static-clock build.
-	/// </summary>
-	public virtual bool TreeSwayMotionVectors => false;
-
-	/// <summary>
-	/// The modern surfaces widen the guest's Phong lobe by the normal's change across the pixel
-	/// (fable_specular_aa_power), so tight and wet highlights stop crawling at 4K. Energy is kept,
-	/// so a still frame reads the same. Fable 2's surfaces were checked; elsewhere the lobe is the guest's.
-	/// </summary>
-	public virtual bool SpecularAntiAliasing => false;
-
-	/// <summary>
 	/// The guest's own stick deadzones (left, right, of 32767), which the player's deadzone and camera
 	/// curve are shaped onto (<see cref="Engine_StickShaping"/>); null where they were not read, and
 	/// the sticks then reach the guest as the pad reports them.

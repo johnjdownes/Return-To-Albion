@@ -13,8 +13,7 @@ namespace Refii.Models;
 /// redrawn every frame. A global has one value for both runs, so a swaying tree reports no motion
 /// and temporal AA smears its leaves.
 ///
-/// While temporal AA is on and the title asks for it (<see cref="Refii.Core.Engine_TitleGame.TreeSwayMotionVectors"/>),
-/// trees take <see cref="Engine_ShaderFamily.StandardTreeMotionPath"/>. That build reads TIME and
+/// While temporal AA is on, in every title (Step 8 item 1, opened to every title in 9B-1a), trees take <see cref="Engine_ShaderFamily.StandardTreeMotionPath"/>. That build reads TIME and
 /// winds the clock back by <c>fable_tree_clock_rate</c> times TIME's distance from this frame's TIME,
 /// which gives each run its own frame's sway. The renderer's TIME is not readable from C#, so this
 /// class mirrors it: Godot adds the frame's scaled step to TIME once per drawn frame, and
@@ -44,8 +43,7 @@ public static class Engine_TreeMotion
 	/// <summary>Whether trees built now take the motion-vector build.</summary>
 	public static bool Enabled =>
 		Temporal &&
-		!Refii.Core.Engine_Platform.IsMobileRenderer &&
-		Refii.Core.Engine_TitleGame.Active.TreeSwayMotionVectors;
+		!Refii.Core.Engine_Platform.IsMobileRenderer;
 
 	/// <summary>Hooks the frame signals once. Main thread, once the scene tree exists.</summary>
 	public static void Hook()
