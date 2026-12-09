@@ -432,7 +432,14 @@ public static class Engine_TexOrm
 	/// wrong answer for a reason nobody wrote down is worse than no cache.
 	/// </remarks>
 	public static string CacheId(float powerMin, float powerMax) =>
-		$"orm-v5-{powerMin:R}-{powerMax:R}";
+		$"orm-v5{(UsesBc7 ? "-bc7" : string.Empty)}-{powerMin:R}-{powerMax:R}";
+
+	/// <summary>
+	/// Packed ORM maps that carry height (BC3 until now) are stored as BC7: the same size, and the
+	/// four unrelated channels no longer bleed into each other. Not on Android, whose GPUs do not
+	/// decode BPTC; ORM maps without height stay BC1, since BC7 would double them.
+	/// </summary>
+	public static bool UsesBc7 => !Refii.Core.Engine_Platform.IsMobileOs;
 
 	/// <summary>
 	/// Toksvig: widens each mip level's roughness (G) by how far the normal map's normals spread

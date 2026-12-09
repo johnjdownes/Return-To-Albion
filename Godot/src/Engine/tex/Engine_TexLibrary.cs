@@ -2122,7 +2122,7 @@ public static class Engine_TexLibrary
 					HalvePackedOrm(packed);
 					packed.GenerateMipmaps();
 					Engine_TexOrm.ApplyToksvig(packed, norm);
-					CompressOrReport(packed, isNormalMap: false, "orm");
+					CompressOrReport(packed, isNormalMap: false, "orm", bc7: Engine_TexOrm.UsesBc7);
 					byte[] bytes;
 					using (var raw = new Engine_ImageBytes(packed))
 					{
@@ -2453,7 +2453,7 @@ public static class Engine_TexLibrary
 		HalvePackedOrm(packed);
 		packed.GenerateMipmaps();
 		Engine_TexOrm.ApplyToksvig(packed, norm);
-		CompressOrReport(packed, isNormalMap: false, "orm");
+		CompressOrReport(packed, isNormalMap: false, "orm", bc7: Engine_TexOrm.UsesBc7);
 		hasHeight = packedHeight;
 		return packed.IsEmpty() ? null : Engine_TextureUpload.CreateTexture(packed);
 	}
@@ -2697,7 +2697,7 @@ public static class Engine_TexLibrary
 		HalvePackedOrm(packed);
 		packed.GenerateMipmaps();
 		Engine_TexOrm.ApplyToksvig(packed, normal);
-		CompressOrReport(packed, isNormalMap: false, "orm");
+		CompressOrReport(packed, isNormalMap: false, "orm", bc7: Engine_TexOrm.UsesBc7);
 
 		// The alpha carries the derived height WHEN ONE WAS ACTUALLY SOLVED — `withHeight` is the
 		// request, `packedHeight` the outcome, and storing the request lied whenever TrySolve
@@ -2722,9 +2722,9 @@ public static class Engine_TexLibrary
 	/// ConverterVersion. One encoder everywhere is the same rule BuildOrmImage already follows
 	/// for the prebuild and the live path.
 	/// </remarks>
-	private static void CompressOrReport(Image image, bool isNormalMap, string what, bool refined = false)
+	private static void CompressOrReport(Image image, bool isNormalMap, string what, bool refined = false, bool bc7 = false)
 	{
-		if (Engine_TexImage.CompressBlocks(image, isNormalMap, refined: refined))
+		if (Engine_TexImage.CompressBlocks(image, isNormalMap, refined: refined, bc7: bc7))
 		{
 			return;
 		}

@@ -54,8 +54,13 @@ public static class Engine_TexImage
 	/// Asks for the refined colour-block fit (<see cref="Engine_BcEncoder.EncodeInto"/>). Only
 	/// results that are cached on disk ask, so play-time encodes keep the fast fit.
 	/// </param>
+	/// <param name="bc7">
+	/// Where the content would be BC3, encodes BC7 (Engine_Bc7Encoder) instead: the same 16 bytes a
+	/// block without BC3's bleed between colour channels. Only cached results ask, and only where
+	/// the GPU decodes BPTC (<see cref="Engine_TexOrm.UsesBc7"/>).
+	/// </param>
 	public static bool CompressBlocks(
-		Image image, bool isNormalMap, TexSurfaceFormat? force = null, bool refined = false)
+		Image image, bool isNormalMap, TexSurfaceFormat? force = null, bool refined = false, bool bc7 = false)
 	{
 		if (image.GetWidth() < 1 || image.GetHeight() < 1)
 		{
@@ -67,6 +72,8 @@ public static class Engine_TexImage
 			: image.DetectAlpha() == Image.AlphaMode.None
 				? TexSurfaceFormat.Bc1
 				: TexSurfaceFormat.Bc3);
+		bool useBc7 = bc7 && force is null && target == TexSurfaceFormat.Bc3;
+		Image.Format godotFormat = useBc7 ? Image.Format.BptcRgba : ToGodotFormat(target);
 
 		// The encoder reads four bytes a texel and nothing else.
 		if (image.GetFormat() != Image.Format.Rgba8)
@@ -116,9 +123,11 @@ public static class Engine_TexImage
 				}
 
 				int blockBytes = Engine_BcEncoder.EncodedBytes(levelWidth, levelHeight, target);
-				if (blockBytes != BlockBytesFor(levelWidth, levelHeight, target) ||
-					!Engine_BcEncoder.EncodeInto(
-						source.Slice(offset, levelBytes), levelWidth, levelHeight, target, packed, cursor, refined))
+				bool encoded = useBc7
+					? Engine_Bc7Encoder.EncodeInto(source.Slice(offset, levelBytes), levelWidth, levelHeight, packed, cursor)
+					: Engine_BcEncoder.EncodeInto(
+						source.Slice(offset, levelBytes), levelWidth, levelHeight, target, packed, cursor, refined);
+				if (blockBytes != BlockBytesFor(levelWidth, levelHeight, target) || !encoded)
 				{
 					return false;
 				}
@@ -127,14 +136,14 @@ public static class Engine_TexImage
 				cursor += blockBytes;
 			}
 
-			image.SetData(width, height, mipmaps, ToGodotFormat(target), new ReadOnlySpan<byte>(packed, 0, total));
+			image.SetData(width, height, mipmaps, godotFormat, new ReadOnlySpan<byte>(packed, 0, total));
 		}
 		finally
 		{
 			System.Buffers.ArrayPool<byte>.Shared.Return(packed);
 		}
 
-		return image.GetFormat() == ToGodotFormat(target);
+		return image.GetFormat() == godotFormat;
 	}
 
 	public static int FullChainLength(int width, int height)

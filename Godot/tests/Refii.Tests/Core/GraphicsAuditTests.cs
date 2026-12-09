@@ -363,7 +363,7 @@ public class GraphicsAuditTests
 		AssertThat((int)chain[1]).IsGreater(40);
 		AssertThat((int)chain[17]).IsGreater(40);
 		AssertThat((int)chain[0]).IsEqual(0);
-		AssertThat(Source("Godot", "src", "Engine", "tex", "Engine_TexOrm.cs")).Contains("orm-v5-");
+		AssertThat(Source("Godot", "src", "Engine", "tex", "Engine_TexOrm.cs")).Contains("$\"orm-v5{");
 		AssertThat(System.Text.RegularExpressions.Regex.Matches(
 			Source("Godot", "src", "Engine", "tex", "Engine_TexLibrary.cs"), "Engine_TexOrm.ApplyToksvig").Count).IsEqual(3);
 	}
@@ -412,5 +412,91 @@ public class GraphicsAuditTests
 	{
 		AssertThat(Source("Godot", "src", "Engine", "tex", "Engine_TexRealEsrgan.cs"))
 			.Contains("public string Id => _id + \"-r\" + CodeRevision;");
+	}
+
+	// ---------------------------------------------------------------- BC7 for ORM maps
+
+	/// <summary>A flat block survives BC7 within a step, in every channel.</summary>
+	[TestCase]
+	public void Bc7FlatBlockRoundTrips()
+	{
+		var texels = new byte[64];
+		for (int i = 0; i < 16; ++i)
+		{
+			texels[i * 4] = 201;
+			texels[(i * 4) + 1] = 37;
+			texels[(i * 4) + 2] = 0;
+			texels[(i * 4) + 3] = 128;
+		}
+
+		var block = new byte[16];
+		var decoded = new byte[64];
+		Refii.Textures.Engine_Bc7Encoder.EncodeBlock(texels, block);
+		AssertThat(Refii.Textures.Engine_Bc7Encoder.TryDecodeBlock(block, decoded)).IsTrue();
+		for (int i = 0; i < 64; ++i)
+		{
+			AssertThat(Math.Abs(decoded[i] - texels[i])).IsLessEqual(1);
+		}
+	}
+
+	/// <summary>
+	/// On ORM-like blocks (four unrelated channels, each with its own gradient and noise) BC7's
+	/// whole-block error is below the error BC3's colour block alone makes on R, G and B.
+	/// </summary>
+	[TestCase]
+	public void Bc7BeatsBc3OnUnrelatedChannels()
+	{
+		var random = new Random(23);
+		long bc7Total = 0, bc3ColourTotal = 0;
+		var texels = new byte[64];
+		var block = new byte[16];
+		var decoded = new byte[64];
+		for (int run = 0; run < 300; ++run)
+		{
+			var start = new int[4];
+			var slope = new int[4];
+			for (int c = 0; c < 4; ++c)
+			{
+				start[c] = random.Next(0, 256);
+				slope[c] = random.Next(-24, 25);
+			}
+
+			for (int i = 0; i < 16; ++i)
+			{
+				int axis = (run % 3 == 0) ? i % 4 : i / 4;
+				for (int c = 0; c < 4; ++c)
+				{
+					int along = c % 2 == 0 ? axis : 3 - axis;
+					texels[(i * 4) + c] = (byte)Math.Clamp(start[c] + (slope[c] * along) + random.Next(-3, 4), 0, 255);
+				}
+			}
+
+			Refii.Textures.Engine_Bc7Encoder.EncodeBlock(texels, block);
+			AssertThat(Refii.Textures.Engine_Bc7Encoder.TryDecodeBlock(block, decoded)).IsTrue();
+			for (int i = 0; i < 64; ++i)
+			{
+				int d = decoded[i] - texels[i];
+				bc7Total += d * d;
+			}
+
+			bc3ColourTotal += Refii.Textures.Engine_BcEncoder.Bc1Error(
+				texels, Refii.Textures.Engine_BcEncoder.Bc1BlockRefined(texels));
+		}
+
+		AssertThat(bc7Total).IsLess(bc3ColourTotal);
+	}
+
+	/// <summary>ORM maps with height go BC7 off Android, and the ORM cache keys the choice.</summary>
+	[TestCase]
+	public void OrmUsesBc7WhereTheGpuDecodesIt()
+	{
+		string library = Source("Godot", "src", "Engine", "tex", "Engine_TexLibrary.cs");
+		AssertThat(System.Text.RegularExpressions.Regex.Matches(
+			library, "\"orm\", bc7: Engine_TexOrm.UsesBc7").Count).IsEqual(3);
+		string orm = Source("Godot", "src", "Engine", "tex", "Engine_TexOrm.cs");
+		AssertThat(orm).Contains("UsesBc7 ? \"-bc7\"");
+		AssertThat(orm).Contains("public static bool UsesBc7 => !Refii.Core.Engine_Platform.IsMobileOs;");
+		AssertThat(Source("Godot", "src", "Engine", "tex", "Engine_TexImage.cs"))
+			.Contains("bool useBc7 = bc7 && force is null && target == TexSurfaceFormat.Bc3;");
 	}
 }
