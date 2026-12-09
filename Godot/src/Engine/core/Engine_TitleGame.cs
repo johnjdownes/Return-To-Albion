@@ -83,6 +83,14 @@ public abstract class Engine_TitleGame
 	public virtual bool WarmsEffectPipelines => false;
 
 	/// <summary>
+	/// Shaders this title's own code builds (not files under the shader root), for the boot warm-up
+	/// to compile before play: a name for the log and the call that returns the very Shader object
+	/// the title draws with. Empty by default.
+	/// </summary>
+	public virtual IReadOnlyList<(string Name, Func<Godot.Shader?> Make)> BuiltShadersForWarmup { get; } =
+		Array.Empty<(string, Func<Godot.Shader?>)>();
+
+	/// <summary>
 	/// Under temporal AA (TAA or FSR 2) trees take the tree build that reports its sway as motion
 	/// (Engine_TreeMotion), so temporal AA does not smear swaying leaves. Fable 2's trees were
 	/// checked; elsewhere trees keep the static-clock build.

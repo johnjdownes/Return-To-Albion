@@ -150,6 +150,9 @@ public static class Engine_HiddenClusters
 	public static UInt128 ClusterMask(MeshInstance3D node) =>
 		_collapsedSurfaces.TryGetValue(node, out SurfaceState? state) ? MaskOf(state) : UInt128.Zero;
 
+	/// <summary>The collapsing shader hidden clusters draw with, for the boot warm-up.</summary>
+	internal static Shader? CollapsedShaderForWarmup() => Collapsed.Shader;
+
 	private static ShaderMaterial Collapsed => _collapsed ??= new ShaderMaterial
 	{
 		Shader = new Shader

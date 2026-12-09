@@ -28,7 +28,7 @@ public partial class Engine_ScreenSpaceAoEffect : CompositorEffect
 	public const string GlobalTextureSecondName = "fable_ssao_tex_second";
 	public const string GlobalValidName = "fable_ssao_valid";
 
-	private const int TraceParamsBytes = 2 * 16 * 4 + 4 * 16; // 2 mat4 + 4 vec4 = 192 bytes
+	private const int TraceParamsBytes = 2 * 16 * 4 + 5 * 16; // 2 mat4 + 5 vec4 = 208 bytes
 	private const int BlurParamsBytes = 1 * 16 * 4 + 2 * 16;  // 1 mat4 + 2 vec4 = 96 bytes
 
 	private static bool _globalsRegistered;
@@ -485,6 +485,12 @@ public partial class Engine_ScreenSpaceAoEffect : CompositorEffect
 
 		Projection proj = EnsureReversedZeroToOne(scene.GetCamProjection());
 		Projection invProj = proj.Inverse();
+		if (!HasSeparableInverse(in invProj))
+		{
+			// An oblique or skewed projection: the trace's reconstruction assumes the usual shape.
+			SetInactive();
+			return;
+		}
 
 		int tAt = 0;
 		WriteProjection(_traceFloats, ref tAt, in invProj);
@@ -493,6 +499,8 @@ public partial class Engine_ScreenSpaceAoEffect : CompositorEffect
 		WriteVec4(_traceFloats, ref tAt, 1.0f / traceSize.X, 1.0f / traceSize.Y, 1.0f / fullSize.X, 1.0f / fullSize.Y);
 		WriteVec4(_traceFloats, ref tAt, 0.24f, 0.95f, 55.0f, 85.0f);
 		WriteVec4(_traceFloats, ref tAt, numDirs, numSteps, 0.035f, 1.15f);
+		Vector2 turn = NoiseRotation(Refii.Models.Engine_TreeMotion.Temporal, _traceFrame++);
+		WriteVec4(_traceFloats, ref tAt, turn.X, turn.Y, 0f, 0f);
 		Buffer.BlockCopy(_traceFloats, 0, _traceBytes, 0, TraceParamsBytes);
 		if (!_traceParamsUploaded || !_traceBytes.AsSpan().SequenceEqual(_lastTraceBytes))
 		{
@@ -693,5 +701,40 @@ public partial class Engine_ScreenSpaceAoEffect : CompositorEffect
 		_traceParamsUploaded = false;
 		_blurParamsUploaded = false;
 		_rd = null;
+	}
+
+	private uint _traceFrame;
+
+	/// <summary>
+	/// The turn of the trace's noise this frame: none without temporal AA, where a moving pattern
+	/// would flicker; under TAA or FSR 2 an R2 sequence over 16 frames, which the resolve averages
+	/// into more directions and steps than one frame traces. Pure.
+	/// </summary>
+	internal static Vector2 NoiseRotation(bool temporal, uint frame)
+	{
+		if (!temporal)
+		{
+			return Vector2.Zero;
+		}
+
+		uint n = frame & 15u;
+		const float A1 = 0.7548776662f;
+		const float A2 = 0.5698402910f;
+		return new Vector2((n * A1) % 1f, (n * A2) % 1f);
+	}
+
+	/// <summary>
+	/// Whether <paramref name="inverse"/> has the shape the trace's reconstruction relies on: view x
+	/// from ndc x and depth, y from ndc y and depth, z and w from depth alone. True for perspective,
+	/// off-axis or jittered frusta and orthographic cameras; false for an oblique or skewed one. Pure.
+	/// </summary>
+	internal static bool HasSeparableInverse(in Projection inverse)
+	{
+		const float Eps = 1e-5f;
+		float scale = Math.Max(1f, Math.Max(Math.Abs(inverse.X.X), Math.Abs(inverse.Y.Y)));
+		bool Zero(float v) => Math.Abs(v) <= Eps * scale;
+		return Zero(inverse.Y.X) && Zero(inverse.X.Y) &&
+			Zero(inverse.X.Z) && Zero(inverse.Y.Z) &&
+			Zero(inverse.X.W) && Zero(inverse.Y.W);
 	}
 }

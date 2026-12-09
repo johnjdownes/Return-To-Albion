@@ -166,7 +166,14 @@ public sealed class Engine_TexRealEsrgan : ITexUpscaler, IDisposable
 	/// the output and only the native side knows which it loaded. A stale id would serve the
 	/// previous model's output out of the cache forever.
 	/// </remarks>
-	public string Id => _id;
+	public string Id => _id + "-r" + CodeRevision;
+
+	/// <summary>
+	/// The managed and native code around the model (tiling, overlap, padding, resampling): bump it
+	/// when a change there alters the output, so the cache does not serve the old result. The
+	/// native id covers only the weights.
+	/// </summary>
+	internal const int CodeRevision = 1;
 
 	public bool TryUpscale(Image source, TexFilterClass filter, int scale, out Image? result)
 	{

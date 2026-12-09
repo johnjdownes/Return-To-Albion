@@ -18,14 +18,25 @@ layout(set = 0, binding = 2, std140) uniform Params {
 	vec4 inv_sizes;   // (1/trace_w, 1/trace_h, 1/depth_w, 1/depth_h)
 	vec4 radii;       // (r_tight, r_macro, fade_start, fade_end)
 	vec4 tuning;      // (num_dirs, num_steps, slope_bias, intensity)
+	vec4 frame;       // (direction rotation, step rotation, 0, 0): 0 unless temporal AA averages frames
 } params;
 
 const float PI = 3.14159265359;
 
+// The inverse of every projection a camera builds (perspective, off-axis or jittered frustum,
+// orthographic, with the reversed 0..1 depth remap) has only these terms: view x from ndc x and
+// depth, y from ndc y and depth, z and w from depth alone. Eight multiply-adds instead of the
+// sixteen of a full mat4 product, on the ~50 reconstructions a pixel does; exactly the same result.
+// Engine_ScreenSpaceAoEffect.HasSeparableInverse checks the shape and the effect stays off for a
+// projection without it.
 vec3 reconstruct_view_pos(ivec2 depth_px, float raw_depth) {
-	vec2 uv = (vec2(depth_px) + 0.5) * params.inv_sizes.zw;
-	vec4 clip = vec4(uv * 2.0 - 1.0, raw_depth, 1.0);
-	vec4 view = params.inv_projection * clip;
+	vec2 ndc = (vec2(depth_px) + 0.5) * params.inv_sizes.zw * 2.0 - 1.0;
+	mat4 inv = params.inv_projection;
+	vec4 view = vec4(
+		inv[0].x * ndc.x + inv[2].x * raw_depth + inv[3].x,
+		inv[1].y * ndc.y + inv[2].y * raw_depth + inv[3].y,
+		inv[2].z * raw_depth + inv[3].z,
+		inv[2].w * raw_depth + inv[3].w);
 	float safe_w = abs(view.w) > 1e-6 ? view.w : (view.w >= 0.0 ? 1e-6 : -1e-6);
 	return view.xyz / safe_w;
 }
@@ -36,7 +47,9 @@ vec2 project_view_to_uv(vec3 view_pos) {
 	return (clip.xy / safe_w) * 0.5 + 0.5;
 }
 
-// Deterministic 4x4 Bayer + interleaved gradient hash so the 5x5 bilateral filter resolves cleanly with zero temporal ghosting.
+// 4x4 Bayer + interleaved gradient hash, so the bilateral filter (5x5 at full resolution, 3x3 when it
+// upsamples a half-resolution trace) resolves it. Still from frame to frame unless temporal AA is on:
+// then params.frame turns the pattern each frame and the resolve averages the turns.
 vec2 spatial_noise(ivec2 px) {
 	int bx = px.x & 3;
 	int by = px.y & 3;
@@ -188,7 +201,7 @@ void main() {
 	int num_dirs = clamp(int(params.tuning.x + 0.5), 2, 4);
 	int num_steps = clamp(int(params.tuning.y + 0.5), 3, 6);
 	float slope_bias = params.tuning.z + min(0.04, lin_z * 0.0008);
-	vec2 noise = spatial_noise(tp);
+	vec2 noise = fract(spatial_noise(tp) + params.frame.xy);
 
 	float sum_tight = 0.0;
 	float sum_macro = 0.0;

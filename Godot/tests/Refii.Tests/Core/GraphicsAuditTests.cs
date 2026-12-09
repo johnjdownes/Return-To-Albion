@@ -334,4 +334,83 @@ public class GraphicsAuditTests
 		AssertThat(Source("Godot", "src", "Engine", "material", "fur_shell.gdshaderinc"))
 			.Contains("fur_slices : hint_default_white, filter_linear_mipmap_anisotropic");
 	}
+
+	// ---------------------------------------------------------------- Toksvig, GTAO trace, warm-up, upscaler id
+
+	/// <summary>Agreeing normals leave roughness alone; spread normals widen it, never narrow it.</summary>
+	[TestCase]
+	public void ToksvigWidensRoughnessWhereNormalsSpread()
+	{
+		AssertThat((int)Refii.Textures.Engine_TexOrm.ToksvigRoughness(60, 1f)).IsEqual(60);
+		AssertThat((int)Refii.Textures.Engine_TexOrm.ToksvigRoughness(60, 0.8f)).IsGreater(60);
+		AssertThat((int)Refii.Textures.Engine_TexOrm.ToksvigRoughness(255, 0.5f)).IsEqual(255);
+
+		// 4x4 normals alternating +-45 degrees in x, a 2x2 ORM with one mip below (1x1).
+		var normals = new byte[4 * 4 * 4];
+		for (int i = 0; i < 16; ++i)
+		{
+			normals[i * 4] = (byte)((i % 2 == 0) ? 218 : 37);
+			normals[(i * 4) + 1] = 128;
+		}
+
+		var chain = new byte[(2 * 2 * 4) + 4];
+		for (int i = 1; i < chain.Length; i += 4)
+		{
+			chain[i] = 40;
+		}
+
+		Refii.Textures.Engine_TexOrm.ToksvigChain(chain, new[] { 0, 16 }, 2, 2, normals, 4, 4);
+		AssertThat((int)chain[1]).IsGreater(40);
+		AssertThat((int)chain[17]).IsGreater(40);
+		AssertThat((int)chain[0]).IsEqual(0);
+		AssertThat(Source("Godot", "src", "Engine", "tex", "Engine_TexOrm.cs")).Contains("orm-v5-");
+		AssertThat(System.Text.RegularExpressions.Regex.Matches(
+			Source("Godot", "src", "Engine", "tex", "Engine_TexLibrary.cs"), "Engine_TexOrm.ApplyToksvig").Count).IsEqual(3);
+	}
+
+	/// <summary>The trace's cheap reconstruction matches the full inverse for the projections cameras build, and refuses others.</summary>
+	[TestCase]
+	public void GtaoReconstructionShapeAndNoiseTurns()
+	{
+		var perspective = Godot.Projection.CreatePerspective(60f, 16f / 9f, 0.05f, 500f, false);
+		perspective.Z.X = 0.0013f;
+		perspective.Z.Y = -0.0009f;
+		AssertThat(Refii.Lighting.Engine_ScreenSpaceAoEffect.HasSeparableInverse(perspective.Inverse())).IsTrue();
+		var ortho = Godot.Projection.CreateOrthogonal(-3f, 4f, -2f, 5f, 0.1f, 100f);
+		AssertThat(Refii.Lighting.Engine_ScreenSpaceAoEffect.HasSeparableInverse(ortho.Inverse())).IsTrue();
+		var skewed = perspective;
+		skewed.Y.X = 0.3f;
+		AssertThat(Refii.Lighting.Engine_ScreenSpaceAoEffect.HasSeparableInverse(skewed.Inverse())).IsFalse();
+
+		AssertThat(Refii.Lighting.Engine_ScreenSpaceAoEffect.NoiseRotation(false, 7)).IsEqual(Godot.Vector2.Zero);
+		AssertThat(Refii.Lighting.Engine_ScreenSpaceAoEffect.NoiseRotation(true, 0)).IsEqual(Godot.Vector2.Zero);
+		AssertThat(Refii.Lighting.Engine_ScreenSpaceAoEffect.NoiseRotation(true, 3)).IsNotEqual(Godot.Vector2.Zero);
+		AssertThat(Refii.Lighting.Engine_ScreenSpaceAoEffect.NoiseRotation(true, 19))
+			.IsEqual(Refii.Lighting.Engine_ScreenSpaceAoEffect.NoiseRotation(true, 3));
+
+		string trace = Source("Godot", "src", "Engine", "Lighting", "fable_ssao_trace.glsl");
+		AssertThat(trace).Contains("vec4 frame;");
+		AssertThat(trace).NotContains("params.inv_projection * clip");
+		AssertThat(trace).NotContains("so the 5x5 bilateral");
+	}
+
+	/// <summary>The warm-up also draws the hidden-cluster collapse, the entity overlays and the title's own built shaders.</summary>
+	[TestCase]
+	public void WarmUpCoversCodeBuiltShaders()
+	{
+		string warm = Source("Godot", "src", "Engine", "material", "Engine_ShaderWarmup.cs");
+		AssertThat(warm).Contains("AddCodeBuiltShaders();");
+		AssertThat(warm).Contains("Engine_HiddenClusters.CollapsedShaderForWarmup");
+		AssertThat(warm).Contains("Engine_EntityAppearance.OverlayShaderForWarmup");
+		AssertThat(warm).Contains("Engine_TitleGame.Active.BuiltShadersForWarmup");
+		AssertThat(Source("Godot", "src", "Titles", "Fable2", "Fable2Title.cs")).Contains("SwfSceneClip.TintShaderForWarmup");
+	}
+
+	/// <summary>The upscaler's cache id carries the managed code's revision beside the weights' hash.</summary>
+	[TestCase]
+	public void UpscalerIdCarriesTheCodeRevision()
+	{
+		AssertThat(Source("Godot", "src", "Engine", "tex", "Engine_TexRealEsrgan.cs"))
+			.Contains("public string Id => _id + \"-r\" + CodeRevision;");
+	}
 }

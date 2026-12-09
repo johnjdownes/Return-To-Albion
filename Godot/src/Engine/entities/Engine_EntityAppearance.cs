@@ -510,6 +510,13 @@ public static class Engine_EntityAppearance
         return shader;
     }
 
+    /// <summary>
+    /// The overlay shaders as the entities draw them (the `world_vertex_coords` builds on the lite
+    /// path), for the boot warm-up: the very Shader objects the cached overlay materials hold.
+    /// </summary>
+    internal static Shader? OverlayShaderForWarmup(int overlay) =>
+        overlay is > 0 and < 4 ? OverlayMaterial(overlay)?.Shader : null;
+
     private static ShaderMaterial? OverlayMaterial(int overlay)
     {
         if (overlay == 0)

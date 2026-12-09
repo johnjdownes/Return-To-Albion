@@ -2121,6 +2121,7 @@ public static class Engine_TexLibrary
 				{
 					HalvePackedOrm(packed);
 					packed.GenerateMipmaps();
+					Engine_TexOrm.ApplyToksvig(packed, norm);
 					CompressOrReport(packed, isNormalMap: false, "orm");
 					byte[] bytes;
 					using (var raw = new Engine_ImageBytes(packed))
@@ -2451,6 +2452,7 @@ public static class Engine_TexLibrary
 
 		HalvePackedOrm(packed);
 		packed.GenerateMipmaps();
+		Engine_TexOrm.ApplyToksvig(packed, norm);
 		CompressOrReport(packed, isNormalMap: false, "orm");
 		hasHeight = packedHeight;
 		return packed.IsEmpty() ? null : Engine_TextureUpload.CreateTexture(packed);
@@ -2694,6 +2696,7 @@ public static class Engine_TexLibrary
 
 		HalvePackedOrm(packed);
 		packed.GenerateMipmaps();
+		Engine_TexOrm.ApplyToksvig(packed, normal);
 		CompressOrReport(packed, isNormalMap: false, "orm");
 
 		// The alpha carries the derived height WHEN ONE WAS ACTUALLY SOLVED — `withHeight` is the

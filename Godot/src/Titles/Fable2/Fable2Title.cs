@@ -22,6 +22,13 @@ public sealed class Fable2Title : Engine_TitleGame
 	public override bool TreeSwayMotionVectors => true;
 	public override bool SpecularAntiAliasing => true;
 
+	/// <summary>The pub games' code-built SWF colour-transform shader (SwfSceneClip).</summary>
+	public override System.Collections.Generic.IReadOnlyList<(string Name, System.Func<Godot.Shader?> Make)> BuiltShadersForWarmup { get; } =
+		new (string, System.Func<Godot.Shader?>)[]
+		{
+			("pub game SWF tint", () => Refii.Titles.Fable2.PubGames.SwfSceneClip.TintShaderForWarmup),
+		};
+
 	/// <summary>XInput's 7849 and 8689, which Fable 2's guest applies (Engine_StickShaping).</summary>
 	public override (int Left, int Right)? GuestStickDeadzones =>
 		(Engine_StickShaping.GuestLeftDeadzone, Engine_StickShaping.GuestRightDeadzone);

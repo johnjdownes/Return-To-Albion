@@ -146,6 +146,7 @@ public partial class Engine_ShaderWarmup : Node
 		}
 
 		AddComposedSurfaceShaders();
+		AddCodeBuiltShaders();
 
 		if (Total == 0)
 		{
@@ -515,6 +516,26 @@ public partial class Engine_ShaderWarmup : Node
 			_built.Add(("clouds (FABLE_CLOUDS_LOW)", () => Refii.Level.Engine_Clouds.LoadShader(lowQuality: true)));
 		}
 		_built.Add(("tree cards (composed)", Refii.Level.Engine_TreeCards.CardShaderForWarmup));
+	}
+
+	/// <summary>
+	/// Shaders built in code that every renderer mode draws: the hidden-cluster collapse, the entity
+	/// fade and saturation overlays (as the cached materials hold them), and whatever the active
+	/// title builds itself (<see cref="Refii.Core.Engine_TitleGame.BuiltShadersForWarmup"/>).
+	/// </summary>
+	private void AddCodeBuiltShaders()
+	{
+		_built.Add(("hidden clusters (collapsed)", Refii.Entities.Engine_HiddenClusters.CollapsedShaderForWarmup));
+		for (int overlay = 1; overlay < 4; ++overlay)
+		{
+			int which = overlay;
+			_built.Add(($"entity overlay {which}", () => Refii.Entities.Engine_EntityAppearance.OverlayShaderForWarmup(which)));
+		}
+
+		foreach ((string name, System.Func<Shader?> make) in Refii.Core.Engine_TitleGame.Active.BuiltShadersForWarmup)
+		{
+			_built.Add((name, make));
+		}
 	}
 
 	/// <summary>
