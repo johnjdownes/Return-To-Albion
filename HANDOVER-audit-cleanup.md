@@ -11,7 +11,7 @@ The branch is `audit-cleanup`. Push with `git push origin audit-cleanup` and nev
   - `Godot/src/Engine/renderer/mobile/`
   - `tools/android/`
   - `rexglue-net/`
-- **Shared code.** If a change would also affect Fable 3, keep Fable 3's behaviour unchanged. Use an `Engine_TitleGame` virtual capability that defaults off and is overridden in `Godot/src/Titles/Fable2/Fable2Title.cs`. `TitleBoundaryTests` forbids `Refii.Titles.*` in shared code.
+- **Shared code (changed during Step 8B).** If a change is in code Fable 3 or Android also use, make it for every title and platform: no title switch, no variant. This replaced the older rule (an `Engine_TitleGame` capability, off by default, on in `Fable2Title.cs`) from Step 8 item 7 on. Items 1 and 2 of Step 8 were done under the old rule and are still Fable 2 only; whether to open them up is an open question. `TitleBoundaryTests` still forbids `Refii.Titles.*` in shared code.
 - **WIP features.** Never delete one without the user's approval.
 - **Tests.**
   - Never skip, disable or quarantine a test.
@@ -100,3 +100,24 @@ Full per-suite sweep, 661 `[TestSuite]` classes, four at a time:
 - `loh_compaction_defer_seconds` now honestly says it has no effect. Removing the setting would need approval.
 - AAA-05 (the Intel Arc LOD strip) stays opt-in only, unchanged. Retest on Arc in 10B.
 - WIP-16 stays unwired.
+
+## Step 8B (branch `ccr-fd2e926e-9lwuks`, from `audit-cleanup` at 693f8ec6)
+
+8B is closed. Each item's status is on the tracker's "Step 8 Graphics Audit" tab. Its last row lists everything left, from Step 8 and from earlier steps.
+
+- **Commits:** 80f10972, 94e9f4ba, 88bd8f7d, ca34103b, 6e08bd10, 19a324de, f61944ad, 8d3c0b34, 217b0111, 0409ae37, 8a90c05d.
+- **Done:** items 1, 2 (with Toksvig), 3, 4, 6, 7, 8, 10, 11, and warm-up W-1 to W-7.
+- **Partly done:**
+  - 15: BC7 is used for packed ORM maps on desktop (`Engine_Bc7Encoder`, modes 5 and 6). Colour maps are not done.
+  - 16: reviewed. The launcher model UI and the `REFII_BUILD_UPSCALER` packaging decision are the user's call.
+- **Deferred** (each needs a GPU, the game, a probe or a check by eye): 5, 9, 12 to 14, 17 to 23, and W-8.
+  - Item 17 (POM) waits for item 5's sign probe (T-39).
+- **Presets:** FSR 2 stays opt-in on every preset, so High and Ultra use TAA. Preset revision is 32.
+- **Godot binary:** Godot 4.7.1 .NET can run in the cloud container.
+  - With `GODOT_BIN` set and `REFII_NO_BUILD_CACHE=1`, the 40 `[RequireGodotRuntime]` suites run: 390 of 390 pass.
+  - `res://debug/shader_check.tscn` runs under xvfb with lavapipe (`VK_ICD_FILENAMES=/opt/lavapipe/lvp_icd.json`): 0 failed.
+  - `anim_timing_lab.tscn` runs headless.
+- **Test gate:** 4,484 of 4,491 pass. The 7 failures are environmental:
+  - `AndroidLogBundleTests` (fails as root)
+  - 5 Lua tests (no `refii-luac32`)
+  - `RuntimeCVarOwnerTests.ANativeCVarIsOwnedWhereItIsDefined`
