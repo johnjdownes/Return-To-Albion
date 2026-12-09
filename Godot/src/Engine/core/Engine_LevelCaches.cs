@@ -109,9 +109,17 @@ public static class Engine_LevelCaches
 			// Keep global spell recipe textures/meshes warm across desktop region swaps so first-cast VFX don't stall.
 			Refii.Fx.Engine_FxRecipePieces.Clear();
 		}
-		// Fable 2 keeps its decal textures for the next region (scorch and blood marks repeat), bounded.
-		Refii.Fx.Engine_ModernDecals.ReleaseRegion(Refii.Fx.Engine_ModernDecalMath.KeepsTexturesAcrossRegions(
-			Engine_TitleGame.Active.KeepsDecalTexturesAcrossRegions, lowRamClear));
+		// Fable 2 keeps its decal textures for the next region (scorch and blood marks repeat), bounded;
+		// every other title, and a low-RAM clear, drops them all as before.
+		if (Refii.Fx.Engine_ModernDecalMath.KeepsTexturesAcrossRegions(
+			Engine_TitleGame.Active.KeepsDecalTexturesAcrossRegions, lowRamClear))
+		{
+			Refii.Fx.Engine_ModernDecals.ReleaseRegion(keep: true);
+		}
+		else
+		{
+			Refii.Fx.Engine_ModernDecals.ClearTextures();
+		}
 		Engine_NodeNames.Clear();
 		Refii.Lighting.Engine_LevelLights.ClearHostRecords();
 		Refii.Models.Engine_ClassicFxBoneRoots.Clear();
