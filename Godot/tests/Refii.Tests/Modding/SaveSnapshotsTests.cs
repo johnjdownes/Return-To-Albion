@@ -173,6 +173,63 @@ public class SaveSnapshotsTests
 		}
 	}
 
+	/// <summary>
+	/// A stage cut off after its hold was whole but before its manifest: the fail-quest save the
+	/// snapshot brought (the folder had none) goes, and is not left behind as the quest's.
+	/// </summary>
+	[TestCase]
+	public void AWholeHoldWithoutItsManifestTakesBackWhatTheSnapshotBrought()
+	{
+		string save = NewSave(out string root);
+		try
+		{
+			File.Delete(Path.Combine(save, "failquestsave.bin"));
+			string held = Path.Combine(SaveSnapshots.SaveFolder(save)!, SaveSnapshots.HeldName);
+			Directory.CreateDirectory(held);
+			foreach (string file in Directory.GetFiles(save))
+			{
+				File.Copy(file, Path.Combine(held, Path.GetFileName(file)));
+			}
+			Write(held, SaveSnapshots.WholeName, "1");
+			Write(save, "mainsave.bin", "snap-main");
+			Write(save, "failquestsave.bin", "snap-main");
+
+			SaveSnapshots.Restore(save);
+			AssertThat(File.Exists(Path.Combine(save, "failquestsave.bin"))).IsFalse();
+			AssertThat(File.Exists(Path.Combine(save, SaveSnapshots.WholeName))).IsFalse();
+			AssertThat(Read(save, "mainsave.bin")).IsEqual("main-1");
+		}
+		finally
+		{
+			Directory.Delete(root, true);
+		}
+	}
+
+	/// <summary>A copy into the folder is whole or absent: a stray one a crash left is thrown away.</summary>
+	[TestCase]
+	public void ADurableCopyReplacesWholeAndAStrayOneIsDiscarded()
+	{
+		string save = NewSave(out string root);
+		try
+		{
+			string source = Path.Combine(root, "source.bin");
+			File.WriteAllText(source, "new-main");
+			SaveSnapshots.CopyDurable(source, Path.Combine(save, "mainsave.bin"));
+			AssertThat(Read(save, "mainsave.bin")).IsEqual("new-main");
+			AssertThat(File.Exists(Path.Combine(save, "mainsave.bin" + SaveSnapshots.CopySuffix))).IsFalse();
+
+			AssertThat(SaveSnapshots.Take(save, Key, DateTime.UtcNow, out string error)).IsTrue();
+			AssertThat(SaveSnapshots.Stage(save, Key, out error)).IsTrue();
+			Write(save, "herosave.bin" + SaveSnapshots.CopySuffix, "cut-short");
+			SaveSnapshots.Restore(save);
+			AssertThat(File.Exists(Path.Combine(save, "herosave.bin" + SaveSnapshots.CopySuffix))).IsFalse();
+		}
+		finally
+		{
+			Directory.Delete(root, true);
+		}
+	}
+
 	[TestCase]
 	public void AHoldACrashLeftHalfCopiedIsDiscardedNotRestored()
 	{

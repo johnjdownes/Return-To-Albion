@@ -44,6 +44,12 @@ public static class SaveSnapshots
 	/// <summary>A snapshot's own file: when it was taken, unix seconds. Never staged.</summary>
 	public const string TakenName = "refii_snapshot.txt";
 
+	/// <summary>
+	/// Written last into the hold's partial copy, before it is renamed into place: a hold with it is
+	/// whole. A hold without it was left by an older build that copied in place, and may be partial.
+	/// </summary>
+	public const string WholeName = "held.whole";
+
 	/// <summary>The hold's record of the staged files: `name, length, write ticks` per line.</summary>
 	public const string ManifestName = "staged.tsv";
 
@@ -126,7 +132,7 @@ public static class SaveSnapshots
 			}
 
 			long seconds = new DateTimeOffset(DateTime.SpecifyKind(now, DateTimeKind.Utc)).ToUnixTimeSeconds();
-			File.WriteAllText(Path.Combine(partial, TakenName), seconds.ToString(CultureInfo.InvariantCulture));
+			WriteDurable(Path.Combine(partial, TakenName), seconds.ToString(CultureInfo.InvariantCulture));
 			if (Directory.Exists(directory))
 			{
 				Directory.Delete(directory, true);
@@ -166,11 +172,14 @@ public static class SaveSnapshots
 			return false;
 		}
 
-		Restore(saveDirectory);
 		string held = Path.Combine(folder, HeldName);
 		string heldPartial = Path.Combine(folder, HeldPartialName);
 		try
 		{
+			// A hold already there goes back first; inside the try, so a folder that cannot be put
+			// back fails the stage instead of escaping it.
+			Restore(saveDirectory);
+
 			// The hold first, whole, before anything in the folder changes. It is copied aside and
 			// renamed into place, so a crash mid-copy leaves a `.held.partial` that Restore throws
 			// away rather than a `.held` whose truncated files Restore would copy over the save.
@@ -185,6 +194,7 @@ public static class SaveSnapshots
 				File.Copy(file, Path.Combine(heldPartial, Path.GetFileName(file)), true);
 			}
 
+			WriteDurable(Path.Combine(heldPartial, WholeName), "1\n");
 			Directory.Move(heldPartial, held);
 
 			var wanted = new HashSet<string>(StringComparer.Ordinal);
@@ -197,11 +207,11 @@ public static class SaveSnapshots
 				}
 
 				wanted.Add(name);
-				File.Copy(file, Path.Combine(saveDirectory, name), true);
+				CopyDurable(file, Path.Combine(saveDirectory, name));
 			}
 
 			wanted.Add(FailQuestSave);
-			File.Copy(Path.Combine(snapshot, MainSave), Path.Combine(saveDirectory, FailQuestSave), true);
+			CopyDurable(Path.Combine(snapshot, MainSave), Path.Combine(saveDirectory, FailQuestSave));
 
 			// A file the snapshot did not have (a player-store blob written since) is the hold's.
 			foreach (string file in Directory.EnumerateFiles(saveDirectory))
@@ -222,14 +232,23 @@ public static class SaveSnapshots
 
 			string manifestPath = Path.Combine(held, ManifestName);
 			string manifestTemp = manifestPath + ".tmp";
-			File.WriteAllLines(manifestTemp, manifest);
+			WriteDurable(manifestTemp, string.Join('\n', manifest) + "\n");
 			File.Move(manifestTemp, manifestPath, overwrite: true);
 			return true;
 		}
 		catch (Exception e) when (e is IOException or UnauthorizedAccessException)
 		{
 			error = e.Message;
-			Restore(saveDirectory);
+			try
+			{
+				Restore(saveDirectory);
+			}
+			catch (Exception back) when (back is IOException or UnauthorizedAccessException)
+			{
+				// The hold stays for the next start (start_game puts it back before the game reads it).
+				error += $"; the save folder could not be put back yet: {back.Message}";
+			}
+
 			return false;
 		}
 	}
@@ -279,10 +298,18 @@ public static class SaveSnapshots
 			}
 		}
 
+		bool whole = staged is not null || File.Exists(Path.Combine(held, WholeName));
 		int restored = 0;
 		foreach (string file in Directory.EnumerateFiles(saveDirectory))
 		{
 			string name = Path.GetFileName(file);
+			if (name.EndsWith(CopySuffix, StringComparison.Ordinal))
+			{
+				// A durable copy a crash cut short: never the game's, never whole.
+				File.Delete(file);
+				continue;
+			}
+
 			var info = new FileInfo(file);
 			bool asStaged = staged is null ||
 				(staged.TryGetValue(name, out var s) && s.Length == info.Length && s.Ticks == info.LastWriteTimeUtc.Ticks);
@@ -294,12 +321,15 @@ public static class SaveSnapshots
 			string original = Path.Combine(held, name);
 			if (File.Exists(original))
 			{
-				File.Copy(original, file, true);
+				CopyDurable(original, file);
 				restored++;
 			}
-			else if (staged is not null)
+			else if (whole)
 			{
-				// Without a manifest the hold may be partial (a crash while it was copied): never delete then.
+				// A whole hold lacks only what the snapshot brought, with or without a manifest: the
+				// fail-quest save staged from the snapshot's main save among them, which must not
+				// outlive the load. An older build's hold (no marker, no manifest) may be partial,
+				// and then nothing is deleted.
 				File.Delete(file);
 				restored++;
 			}
@@ -309,14 +339,43 @@ public static class SaveSnapshots
 		{
 			string name = Path.GetFileName(original);
 			string file = Path.Combine(saveDirectory, name);
-			if (name != ManifestName && name != ManifestName + ".tmp" && !File.Exists(file))
+			if (name != ManifestName && name != ManifestName + ".tmp" && name != WholeName && !File.Exists(file))
 			{
-				File.Copy(original, file);
+				CopyDurable(original, file);
 				restored++;
 			}
 		}
 
 		Directory.Delete(held, true);
 		return restored;
+	}
+
+	/// <summary>The suffix of a copy on its way into place (<see cref="CopyDurable"/>).</summary>
+	public const string CopySuffix = ".refii-copy";
+
+	/// <summary>
+	/// Copies <paramref name="source"/> over <paramref name="destination"/> so the destination is
+	/// always one whole file or the other: into a sibling first, flushed to the disk, then renamed
+	/// over it. A crash leaves the old file and a stray copy <see cref="Restore"/> throws away.
+	/// </summary>
+	public static void CopyDurable(string source, string destination)
+	{
+		string temp = destination + CopySuffix;
+		File.Copy(source, temp, true);
+		using (var stream = new FileStream(temp, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+		{
+			stream.Flush(true);
+		}
+
+		File.Move(temp, destination, overwrite: true);
+	}
+
+	/// <summary>Writes <paramref name="text"/> to <paramref name="path"/> and flushes it to the disk before returning.</summary>
+	public static void WriteDurable(string path, string text)
+	{
+		using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
+		byte[] bytes = System.Text.Encoding.UTF8.GetBytes(text);
+		stream.Write(bytes, 0, bytes.Length);
+		stream.Flush(true);
 	}
 }

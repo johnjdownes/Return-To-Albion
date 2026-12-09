@@ -2316,28 +2316,29 @@ public partial class RefiiHost : Node
 			return false;
 		}
 
-		lock (SnapshotLock)
-		{
-			if (_staged is not null)
-			{
-				return false;
-			}
-		}
-
 		if (CurrentSaveDirectory() is not { } directory)
 		{
 			GD.PushWarning($"[mods] load_snapshot('{key}'): no save started or written yet");
 			return false;
 		}
 
-		if (!SaveSnapshots.Stage(directory, key, out string error))
-		{
-			GD.PushWarning($"[mods] load_snapshot('{key}'): {error}");
-			return false;
-		}
-
+		// THE LOCK SPANS THE STAGE. start_game, on the guest thread, puts back a hold it finds
+		// unless a load is in flight: released between the check and the stage, it could put back
+		// the folder this stage is filling.
+		string error;
 		lock (SnapshotLock)
 		{
+			if (_staged is not null)
+			{
+				return false;
+			}
+
+			if (!SaveSnapshots.Stage(directory, key, out error))
+			{
+				GD.PushWarning($"[mods] load_snapshot('{key}'): {error}");
+				return false;
+			}
+
 			_staged = directory;
 			_stagedAt = Time.GetTicksMsec();
 		}
