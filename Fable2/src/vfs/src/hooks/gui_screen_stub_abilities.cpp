@@ -165,9 +165,11 @@ REX_EXTERN(rex_lhGuiAbilitiesScreen_Update) {
     MakeString(ctx, base, s.frame, row + 12u, s.data + 0x40u, "");
     PPCContext ask = ctx;
     ask.r1.u32 = s.frame;
-    ask.r3.u32 = LoadU32(base, LoadU32(base, Gui(base) + 28u) + 60u);
+    ask.r3.u32 = LoadVia(base, LoadVia(base, Gui(base), 28u), 60u);
     ask.r4.u32 = row;
-    rex_lhGuiMenu_GetHighlightedItemData(ask, base);
+    if (Plausible(ask.r3.u32)) {
+      rex_lhGuiMenu_GetHighlightedItemData(ask, base);
+    }
     const uint32_t type = LoadU32(base, row);
     const uint32_t id = LoadU32(base, row + 4u);
     DropString(ctx, base, s.frame, row + 12u);
@@ -232,7 +234,8 @@ REX_EXTERN(rex_lhGuiAbilitiesScreen_OnMenuEvent) {
   const uint32_t h = ctx.r3.u32;
   const uint32_t type = LoadU32(base, ctx.r4.u32 + 4u);
   Said("abilities (14)", "OnMenuEvent", h, type, LoadU32(base, ctx.r4.u32 + 8u));
-  if (type != 23u || LoadU32(base, LoadU32(base, Gui(base) + 28u) + 44u) != 0u) {
+  const uint32_t menus = LoadVia(base, Gui(base), 28u);
+  if (type != 23u || !Plausible(menus) || LoadU32(base, menus + 44u) != 0u) {
     return;
   }
   const Scratch s = Claim(ctx);

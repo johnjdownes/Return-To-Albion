@@ -694,8 +694,12 @@ public static partial class HostBridge
 
 	private static byte[]? _guiKinds;
 
+	// Per thread, like _hudTextDecoded beside FillHudTexts: these are public reads any thread may
+	// make, and two readers sharing one scratch buffer would clear and fill it under each other.
+	[System.ThreadStatic]
 	private static uint[]? _hudTextHashes;
 
+	[System.ThreadStatic]
 	private static byte[]? _hudTextBytes;
 
 	/// <summary>
@@ -1591,6 +1595,7 @@ public static partial class HostBridge
 		}
 	}
 
+	[System.ThreadStatic]
 	private static uint[]? _hudPulserModes;
 
 	/// <summary>

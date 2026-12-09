@@ -375,7 +375,7 @@ public static class ModSaveGate
 			(string text, storeHeld) = ModSaveFilter.FilterPlayerStore(File.ReadAllText(store), keys);
 			if (storeHeld.Count != 0)
 			{
-				File.WriteAllText(store, text);
+				Refii.Launcher.Core.AtomicFile.WriteAllText(store, text, new System.Text.UTF8Encoding(false));
 			}
 		}
 
@@ -654,7 +654,7 @@ public static class ModSaveGate
 
 		if (storeChanged)
 		{
-			File.WriteAllText(store, storeText);
+			Refii.Launcher.Core.AtomicFile.WriteAllText(store, storeText, new System.Text.UTF8Encoding(false));
 		}
 
 		foreach (string name in restored)

@@ -224,10 +224,13 @@ REX_EXTERN(rex_lhGuiCrimeScreen_OnMenuEvent) {
       PPCContext work = ctx;
       work.r1.u32 = s.frame;
       work.r3.u32 = pos;
-      work.r4.u32 = LoadU32(base, hero + 124u);
-      refii::mods::CallGuest(work, base, LoadU32(base, LoadU32(base, work.r4.u32) + 64u));
+      work.r4.u32 = LoadVia(base, hero, 124u);
+      const uint32_t position_fn = LoadVia(base, LoadVia(base, work.r4.u32, 0u), 64u);
+      if (position_fn != 0u) {
+        refii::mods::CallGuest(work, base, position_fn);
+      }
     }
-    const uint32_t bus = LoadU32(base, LoadU32(base, LoadU32(base, Game(base) + 88u) + 4u) + 16u);
+    const uint32_t bus = LoadVia(base, LoadVia(base, LoadVia(base, Game(base), 88u), 4u), 16u);
     uint32_t sender = Call(ctx, base, s.frame, 0x8229EE78u, {Call(ctx, base, s.frame, 0x821C7CE0u, {g})});
     if (g_crime_arrested == 2u) {
       const uint32_t two = refii_mod_player_hero(base, 2);
@@ -238,7 +241,11 @@ REX_EXTERN(rex_lhGuiCrimeScreen_OnMenuEvent) {
         sender = two;
       }
     }
-    Call(ctx, base, s.frame, 0x82279B80u, {bus, type - 8u, pos, sender, 0u, 0x65u, 0u});
+    if (Plausible(bus)) {
+      Call(ctx, base, s.frame, 0x82279B80u, {bus, type - 8u, pos, sender, 0u, 0x65u, 0u});
+    } else {
+      REXLOG_WARN("Refii crime screen: no message bus (GAME+88 chain is null); the arrest message is not sent");
+    }
   }
   Call(ctx, base, s.frame, 0x8236ED98u, {LoadU32(base, Gui(base) + 28u), 1u});
 }

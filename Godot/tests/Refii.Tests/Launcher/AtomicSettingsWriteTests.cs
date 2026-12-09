@@ -49,6 +49,40 @@ public class AtomicSettingsWriteTests
 	}
 
 	[TestCase]
+	public void AWriteSweepsItsOwnStaleTemporariesAndNoOthers()
+	{
+		string directory = NewDirectory();
+		try
+		{
+			string path = Path.Combine(directory, "save.bin");
+			string guid() => Guid.NewGuid().ToString("N");
+			string staleOwn = path + "." + guid() + AtomicFile.TemporarySuffix;
+			string freshOwn = path + "." + guid() + AtomicFile.TemporarySuffix;
+			string staleOther = Path.Combine(directory, "other.bin." + guid() + AtomicFile.TemporarySuffix);
+			foreach (string file in new[] { staleOwn, freshOwn, staleOther })
+			{
+				File.WriteAllText(file, "partial");
+			}
+
+			DateTime old = DateTime.UtcNow - AtomicFile.StaleAfter - TimeSpan.FromMinutes(1);
+			File.SetLastWriteTimeUtc(staleOwn, old);
+			File.SetLastWriteTimeUtc(staleOther, old);
+
+			AtomicFile.WriteAllBytes(path, new byte[] { 1, 2, 3 });
+
+			// A crashed write of this file is gone; one possibly still in flight, and another file's, stay.
+			AssertThat(File.Exists(staleOwn)).IsFalse();
+			AssertThat(File.Exists(freshOwn)).IsTrue();
+			AssertThat(File.Exists(staleOther)).IsTrue();
+			AssertThat(File.ReadAllBytes(path)).IsEqual(new byte[] { 1, 2, 3 });
+		}
+		finally
+		{
+			Directory.Delete(directory, true);
+		}
+	}
+
+	[TestCase]
 	public void AWriteThatCannotLandThrowsAndLeavesNoTemporary()
 	{
 		string directory = NewDirectory();

@@ -198,7 +198,8 @@ public sealed class ModLoadOrder
 				}
 			}
 
-			File.WriteAllText(Path.Combine(modsRoot, Filename), text.ToString());
+			Refii.Launcher.Core.AtomicFile.WriteAllText(
+				Path.Combine(modsRoot, Filename), text.ToString(), new System.Text.UTF8Encoding(false));
 
 			string legacy = Path.Combine(modsRoot, LegacyFilename);
 			if (File.Exists(legacy))

@@ -21,6 +21,10 @@ struct Scratch {
 
 bool Plausible(uint32_t at);
 
+/// `*(pointer + offset)` when `pointer` is a plausible guest address, else 0: one link of a pointer
+/// chain that a torn-down or not-yet-built object leaves null, read without touching guest page 0.
+uint32_t LoadVia(uint8_t* base, uint32_t pointer, uint32_t offset);
+
 uint8_t Load8(uint8_t* base, uint32_t at);
 
 /// `G = *(0x83496B08)` (disc 0x834968A4).

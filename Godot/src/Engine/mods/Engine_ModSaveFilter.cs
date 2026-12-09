@@ -447,14 +447,7 @@ public static class ModSaveFilter
 		return null;
 	}
 
-	public static uint Fnv1(string text)
-	{
-		uint hash = 0x811C9DC5u;
-		foreach (byte b in Encoding.ASCII.GetBytes(text))
-		{
-			hash = unchecked(hash * 0x01000193u) ^ b;
-		}
-
-		return hash;
-	}
+	/// <summary>The component name hash, <see cref="Refii.Core.Engine_GameHash.Fnv1(System.ReadOnlySpan{char})"/>: one FNV-1, no allocation.</summary>
+	public static uint Fnv1(string text) =>
+		Refii.Core.Engine_GameHash.Fnv1(text.AsSpan());
 }
