@@ -18,7 +18,7 @@ The branch is `audit-cleanup`. Push with `git push origin audit-cleanup` and nev
   - Two failures are known and must not be "fixed" by skipping:
     - `AndroidLogBundleTests.TestAnUnreadableSaveFileFailsTheExportAndLeavesNothing` always fails when run as root.
     - `HudMeterInterpolationTests.PolledMeterGlidesAcross15HzIntervalWithoutFreezing` is wall-clock flaky.
-    - `Fable3SaveCompatLuaTests.TheSaveChunksCompile` fails in a container without the `refii-luac32` tool built.
+    - Lua-compile suites (`CoopLuaSaveSafeTests`, `Fable3SaveCompatLuaTests`) need `refii-luac32` under `out/build/*/tools/`. Without a CMake build, compile it directly: `clang++ -std=c++23 -O2 -w -I Fable2/src/lua/src/tools/luadec -I Fable2/src/lua/thirdparty/lua512/src Fable2/src/lua/src/tools/luadec/{luac32_main,luadec_chunk,luadec,luadec_oracle}.cpp -o out/build/local/tools/refii-luac32`.
 - **Godot `.uid` sidecars.** Commit every new `.cs` file with its sidecar. The format is `uid://` followed by base-34 characters from `abcdefghijklmnopqrstuvwxy012345678`. A generator script is in the transcript; it is a few lines of Python.
 - **New settings.** Each one needs a `RuntimeCVarDefinition` and a `SettingMetadata` entry with a precise description. If it is shown in game, it also needs text in all 13 languages via `Engine_OwnWords`.
 - **Menu records.** If records in `Fable2UiTemplates.cs` change, regenerate `Engine_UiGameTemplates.cs`. Run `ModUiDispatchTests.TheGamesTemplatesFileComposesToTheAuthoredRecords` with `REFII_WRITE_GAME_TEMPLATES=<path>`, then paste the output in.
@@ -56,6 +56,16 @@ Every item from the user's list is fixed, committed and pushed on `audit-cleanup
 | a59474f7 | S5-06 Modding panel editor reports only while the panel is valid. S3-30 memory tier and headroom take min(/proc/meminfo, GC) on desktop Linux. |
 | 2cfda04e | `mod_bus.cpp` truncated answers drop the `'\0'` (runtime test). `mod_commands.cpp` inventory keeps counting `total` and pages a cut entry; expressions counts only whole entries. `Engine_UiLoadingStill` hides layers inside the try. `.AGENTS` and the culling skill name `SetOracleCullVisibility`. |
 | 757f1505 | Siblings: `LoadVia` on all 14 nested GUI stub chains; `[ThreadStatic]` HUD scratch; FNV-1 copies use `Engine_GameHash.Fnv1`; the five save/mod writers go through `AtomicFile`, which now sweeps its target's temporaries older than 10 minutes. |
+
+| 50597b99 | Level caches call `Engine_ModernDecals.ClearTextures()` explicitly when decal textures are not kept (found by the full sweep; behaviour unchanged). |
+
+### Test state at handover
+
+Full per-suite sweep, 661 `[TestSuite]` classes, four at a time:
+- 614 pass.
+- 4 failed; none is open: the root-user `AndroidLogBundleTests` case, the flaky `HudMeterInterpolationTests` case, `CoopLuaSaveSafeTests` (no `refii-luac32`, passes once built), and `P5CacheLeaksAndModeBoundaryTests` (fixed in 50597b99, passes).
+- 40 suites match no tests because they hold `[RequireGodotRuntime]` cases and there is no Godot binary here. Among them `TexUploadCacheTests` (item 13) and `MemoryHygieneTests`: run them where Godot is installed.
+- 3 entries are helper classes (`Base`, `Derived`, `Holder` in `Engine_JsonTests.cs`), not suites.
 
 ### Stage 6 details worth knowing
 
