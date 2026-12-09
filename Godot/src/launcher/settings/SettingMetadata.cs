@@ -23,6 +23,9 @@ public enum SettingsTab
     /// <summary>Interactive click-to-bind keyboard &amp; mouse actions plus mod input bindings.</summary>
     Keybindings,
 
+    /// <summary>Colour-blind correction, fewer screen flashes, hold-to-toggle, and subtitle style.</summary>
+    Accessibility,
+
     /// <summary>Developer overlays, GPU/Tracy/RenderDoc profilers, engine streaming, and VFS diagnostics.</summary>
     Developer,
 }
@@ -77,6 +80,17 @@ public static partial class SettingMetadata
     /// <summary>Advanced section grouping shader, mobile, and performance tuning switches.</summary>
     public const string PerformanceTuningSection = "Performance & Shader Tuning";
 
+    /// <summary>Display tab section for the HUD's size and safe zone.</summary>
+    public const string InterfaceSection = "Interface";
+
+    /// <summary>Gameplay tab section for the player's field of view, camera distance and shake.</summary>
+    public const string CameraComfortSection = "Camera Comfort";
+
+    /// <summary>Accessibility tab sections.</summary>
+    public const string VisionSection = "Vision";
+    public const string SubtitlesSection = "Subtitles";
+    public const string HoldToToggleSection = "Hold to Toggle";
+
     /// <summary>Desktop Forward+ capability set.</summary>
     public const SettingCapabilities DesktopForwardPlus =
         SettingCapabilities.DesktopWindow | SettingCapabilities.ForwardPlus;
@@ -127,6 +141,7 @@ public static partial class SettingMetadata
         SettingsTab.Gameplay => "Gameplay",
         SettingsTab.Controls => "Controls",
         SettingsTab.Keybindings => "Keys",
+        SettingsTab.Accessibility => "Access",
         SettingsTab.Developer => "Debug",
         _ => tab.ToString(),
     };
@@ -139,6 +154,7 @@ public static partial class SettingMetadata
         SettingsTab.Gameplay => "Gameplay",
         SettingsTab.Controls => "Controls",
         SettingsTab.Keybindings => "Keybindings",
+        SettingsTab.Accessibility => "Accessibility",
         SettingsTab.Developer => "Debug & Profiling",
         _ => tab.ToString(),
     };
@@ -1346,6 +1362,68 @@ public static partial class SettingMetadata
             ["rexnet_bootstrap"] = new(
                 SettingsTab.Gameplay, "Advanced Gameplay & Network", SettingTier.Advanced, "RexNet DHT Bootstrap Nodes",
                 Order: 530),
+
+            // ==================== INTERFACE (DISPLAY TAB) ====================
+            [Refii.Core.Engine_Accessibility.HudScaleKey] = new(
+                SettingsTab.Display, InterfaceSection, SettingTier.Essential, "HUD Size",
+                "Makes the HUD larger or smaller; each piece stays at its edge of the screen.",
+                new NumericRange(Refii.Core.Engine_Accessibility.MinHudScale, Refii.Core.Engine_Accessibility.MaxHudScale, 5, "%"), Order: 10),
+            [Refii.Core.Engine_Accessibility.HudSafeZoneKey] = new(
+                SettingsTab.Display, InterfaceSection, SettingTier.Essential, "HUD Safe Zone",
+                "Pulls the HUD in from the screen edges, for a TV that crops its picture.",
+                new NumericRange(Refii.Core.Engine_Accessibility.MinSafeZone, Refii.Core.Engine_Accessibility.MaxSafeZone, 1, "%"), Order: 20),
+
+            // ==================== CAMERA COMFORT (GAMEPLAY TAB) ====================
+            [Refii.Camera.Engine_CameraComfort.FovKey] = new(
+                SettingsTab.Gameplay, CameraComfortSection, SettingTier.Essential, "Field of View",
+                "Widens or narrows the view in play, in degrees. Cutscenes keep their own framing.",
+                new NumericRange(Refii.Camera.Engine_CameraComfort.MinFov, Refii.Camera.Engine_CameraComfort.MaxFov, 1, "°"), Order: 10),
+            [Refii.Camera.Engine_CameraComfort.DistanceKey] = new(
+                SettingsTab.Gameplay, CameraComfortSection, SettingTier.Essential, "Camera Distance",
+                "Pulls the camera back or brings it closer, in metres. Indoors it does not pull back.",
+                new NumericRange(Refii.Camera.Engine_CameraComfort.MinDistance, Refii.Camera.Engine_CameraComfort.MaxDistance, 0.25, " m"), Order: 20),
+            [Refii.Camera.Engine_CameraComfort.ShakeKey] = new(
+                SettingsTab.Gameplay, CameraComfortSection, SettingTier.Essential, "Camera Shake",
+                "How much of the game's camera shake you see; 0% removes it.",
+                new NumericRange(0, 100, 5, "%"), Order: 30),
+
+            // ==================== ACCESSIBILITY TAB ====================
+            [Refii.Core.Engine_Accessibility.ColorblindModeKey] = new(
+                SettingsTab.Accessibility, VisionSection, SettingTier.Essential, "Colour-Blind Correction",
+                "Shifts colours so those your eyes confuse are easier to tell apart. Applies to the whole screen.",
+                Order: 10),
+            [Refii.Core.Engine_Accessibility.ColorblindStrengthKey] = new(
+                SettingsTab.Accessibility, VisionSection, SettingTier.Essential, "Correction Strength",
+                "How strongly colours are shifted.",
+                new NumericRange(0, 100, 5, "%"), Order: 20, ContextualParentKey: Refii.Core.Engine_Accessibility.ColorblindModeKey),
+            [Refii.Core.Engine_Accessibility.ReduceFlashesKey] = new(
+                SettingsTab.Accessibility, VisionSection, SettingTier.Essential, "Fewer Screen Flashes",
+                "Turns off the drunk screen warp and dims lightning flashes.",
+                Order: 30),
+            [Refii.Core.Engine_Accessibility.SubtitleSizeKey] = new(
+                SettingsTab.Accessibility, SubtitlesSection, SettingTier.Essential, "Subtitle Size",
+                "How large subtitles are drawn. Turn subtitles on in the game's own options.",
+                Order: 10),
+            [Refii.Core.Engine_Accessibility.SubtitleBackdropKey] = new(
+                SettingsTab.Accessibility, SubtitlesSection, SettingTier.Essential, "Subtitle Background",
+                "The box behind subtitles: none, see-through, or nearly solid.",
+                Order: 20),
+            [Refii.Core.Engine_Accessibility.HoldToggleSprintKey] = new(
+                SettingsTab.Accessibility, HoldToToggleSection, SettingTier.Essential, "Toggle Sprint",
+                "Press the sprint key once to start running and again to stop, instead of holding it. Keyboard only.",
+                Order: 10),
+            [Refii.Core.Engine_Accessibility.HoldToggleLockOnKey] = new(
+                SettingsTab.Accessibility, HoldToToggleSection, SettingTier.Essential, "Toggle Target Lock",
+                "Press once to lock on to a target and again to let go, instead of holding it.",
+                Order: 20),
+            [Refii.Core.Engine_Accessibility.HoldToggleAimKey] = new(
+                SettingsTab.Accessibility, HoldToToggleSection, SettingTier.Essential, "Toggle Aim View",
+                "Press once for the first-person aim view and again to leave it, instead of holding it.",
+                Order: 30),
+            [Refii.Core.Engine_Accessibility.HoldToggleWheelsKey] = new(
+                SettingsTab.Accessibility, HoldToToggleSection, SettingTier.Essential, "Toggle Wheels",
+                "Press once to open the expression wheel or spell menu and again to close it, instead of holding it.",
+                Order: 40),
 
             // ==================== CONTROLS TAB ====================
             ["mouse_sensitivity"] = new(

@@ -288,6 +288,12 @@ public partial class Engine_ClassicDisplacement : Node
 
         uint got = Refii.Host.HostBridge.GetDisplacementQuads(_quads);
         int count = got >= 1 ? System.Math.Min((int)_quads[0], MaxQuads) : 0;
+        // The quads are the drunk screen warp: fewer screen flashes (reduce_screen_flashes) drops it.
+        if (!Refii.Core.Engine_Accessibility.DrunkWarp)
+        {
+            count = 0;
+        }
+
         if (count > 0 && !EnsureQuad())
         {
             count = 0;

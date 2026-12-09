@@ -758,8 +758,9 @@ public partial class GameInput
 		PostHostActions(mayRun: true);
 		foreach (KeyAction action in KeyActions)
 		{
+			// Through the player's hold-to-toggle latch where the action has one (GameHoldToggle).
 			if (action.Press is KeyPress.HostAction or KeyPress.None or KeyPress.PhotoMode or KeyPress.MeleeMode or KeyPress.RangedMode or
-				KeyPress.MagicMode || !Down(action.Name))
+				KeyPress.MagicMode || !GameHoldToggle.KeyHeld(action.Name, Down(action.Name), Playing))
 			{
 				continue;
 			}

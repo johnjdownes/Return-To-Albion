@@ -830,6 +830,11 @@ public partial class GameInput : Node
 
 	private static readonly PadState[] _seen = new PadState[MaxControllers];
 
+	/// <summary>A controller through the player's hold-to-toggle latches (<see cref="GameHoldToggle"/>).</summary>
+	private static void HoldToggles(int joypad, ref PadState device) =>
+		GameHoldToggle.Apply(joypad, ref device.Buttons, ref device.LeftTrigger, ref device.RightTrigger,
+			Refii.Core.Engine_Accessibility.Current.Toggles, Playing, LeftShoulder, Back);
+
 	/// <summary>One pad's raw state, before the menu masks.</summary>
 	public struct PadState
 	{
@@ -941,6 +946,7 @@ public partial class GameInput : Node
 			var device = new PadState();
 			device.Merge(joypad, PhysicalButtons(joypad));
 			person = !scripted && device.Active;
+			HoldToggles(joypad, ref device);
 			state.Fold(device);
 		}
 
@@ -1066,6 +1072,7 @@ public partial class GameInput : Node
 				var device = new PadState();
 				device.Merge(joypad, PhysicalButtons(joypad));
 				person |= !scripted && device.Active;
+				HoldToggles(joypad, ref device);
 				state.Fold(device);
 			}
 		}

@@ -443,6 +443,17 @@ public static class Fable2UiTemplates
 						Counted = false,
 						Command = Engine_UiControllerSticksOptions.OpenCommand,
 					},
+
+					// Camera comfort (Engine_UiCameraOptions): field of view, distance and shake.
+					new Engine_UiMenuEntry
+					{
+						Name = "Camera",
+						Tag = "REFII_CAMERA",
+						Icon = controls.Icon,
+						HostOnly = true,
+						Counted = false,
+						Command = Engine_UiCameraOptions.OpenCommand,
+					},
 					new Engine_UiMenuEntry
 					{
 						Name = Engine_UiControlsPage.PageName,
@@ -454,6 +465,19 @@ public static class Fable2UiTemplates
 					},
 				},
 			};
+
+			// ACCESSIBILITY (Engine_UiAccessibilityOptions): HUD size and safe zone, colour-blind
+			// correction, fewer flashes, subtitle size and background, and hold-to-toggle. Its own
+			// row after Controls, so it is found without opening a fold.
+			options.Entries.Insert(controlsIndex + 1, new Engine_UiMenuEntry
+			{
+				Name = "Accessibility",
+				Tag = "REFII_ACCESSIBILITY",
+				Icon = controls.Icon,
+				HostOnly = true,
+				Counted = false,
+				Command = Engine_UiAccessibilityOptions.OpenCommand,
+			});
 		}
 
 		// THE FOUR GUEST PAGES open as Godot's page level: the ported options handler takes no page

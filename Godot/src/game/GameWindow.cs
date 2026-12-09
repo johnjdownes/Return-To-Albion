@@ -214,6 +214,9 @@ public partial class GameWindow : Node
 		};
 		Engine_RefiiConfig.OnConfigChanged += _onConfigChanged;
 
+		// The colour-blind correction stands over the whole window, hidden while it is off.
+		Refii.Ui.Engine_ColorblindFilter.Ensure();
+
 		// Godot renders this window; the guest never draws into it.
 		IGamePlatformHost? platform = PlatformHost;
 		bool useStartup = platform?.UseStartupOverlay == true;

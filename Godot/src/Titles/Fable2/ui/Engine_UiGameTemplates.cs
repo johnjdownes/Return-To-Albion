@@ -123,6 +123,14 @@ public static class Engine_UiGameTemplates
               "counted": false
             },
             {
+              "name": "Camera",
+              "tag": "REFII_CAMERA",
+              "command": "options:camera",
+              "hostOnly": true,
+              "icon": "Art\\GUI\\WheelIcons\\Abilities\\icon_logbook.tga",
+              "counted": false
+            },
+            {
               "name": "ControllerAndKeyboard",
               "tag": "REFII_CONTROLS_TITLE",
               "command": "options:input",
@@ -131,6 +139,14 @@ public static class Engine_UiGameTemplates
               "counted": false
             }
           ]
+        },
+        {
+          "name": "Accessibility",
+          "tag": "REFII_ACCESSIBILITY",
+          "command": "options:accessibility",
+          "hostOnly": true,
+          "icon": "Art\\GUI\\WheelIcons\\Abilities\\icon_logbook.tga",
+          "counted": false
         },
         {
           "name": "Audio",

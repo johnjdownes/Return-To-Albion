@@ -326,6 +326,8 @@ public partial class GameSplitView : CanvasLayer
 		float[]? offset = _offsetTwoCached;
 		pose = Refii.Camera.Engine_CameraViews.Offset(drawn, offset);
 		horizontalDegrees = Refii.Camera.Engine_CameraViews.OffsetFov(drawnFov, offset);
+		(pose, horizontalDegrees) = Refii.Camera.Engine_CameraComfort.ForPlayer(2, pose, horizontalDegrees,
+			GameWorld.ComfortSituation(2, aiming: false));
 		return true;
 	}
 

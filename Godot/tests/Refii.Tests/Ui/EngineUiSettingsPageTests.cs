@@ -36,6 +36,10 @@ public class EngineUiSettingsPageTests
 
 	private static IEnumerable<RowSpec> BothPages() => Engine_UiDisplayOptions.PageRows().Concat(Engine_UiGraphicsOptions.PageRows());
 
+	/// <summary>Every page built on the shared settings page: Display, Graphics, Camera, Accessibility.</summary>
+	private static IEnumerable<RowSpec> AllPages() => BothPages()
+		.Concat(Engine_UiCameraOptions.PageRows()).Concat(Engine_UiAccessibilityOptions.PageRows());
+
 	[TestCase]
 	public void APresetSetsItsMembersAndAChangedMemberMakesItCustom()
 	{
@@ -147,6 +151,21 @@ public class EngineUiSettingsPageTests
 		[Refii.Game.GameFpsCounter.Key] = ("src/game/GameFpsCounter.cs", new[] { "OnConfigChanged" }),
 		[Refii.Game.GamePerfOverlay.ModeKey] = ("src/game/GamePerfOverlay.cs", new[] { "OnConfigChanged", "ModeKey or CornerKey" }),
 		[Refii.Game.GamePerfOverlay.CornerKey] = ("src/game/GamePerfOverlay.cs", new[] { "OnConfigChanged", "ModeKey or CornerKey" }),
+		// The camera comfort and accessibility rows (9B-2a): each reader re-reads on its key.
+		[Refii.Camera.Engine_CameraComfort.FovKey] = ("src/Engine/camera/Engine_CameraComfort.cs", new[] { "OnConfigChanged", "FovKey" }),
+		[Refii.Camera.Engine_CameraComfort.DistanceKey] = ("src/Engine/camera/Engine_CameraComfort.cs", new[] { "OnConfigChanged", "DistanceKey" }),
+		[Refii.Camera.Engine_CameraComfort.ShakeKey] = ("src/Engine/camera/Engine_CameraComfort.cs", new[] { "OnConfigChanged", "ShakeKey" }),
+		[Refii.Core.Engine_Accessibility.HudScaleKey] = ("src/Engine/core/Engine_Accessibility.cs", new[] { "OnConfigChanged", "HudScaleKey, HudSafeZoneKey" }),
+		[Refii.Core.Engine_Accessibility.HudSafeZoneKey] = ("src/Engine/core/Engine_Accessibility.cs", new[] { "OnConfigChanged", "HudScaleKey, HudSafeZoneKey" }),
+		[Refii.Core.Engine_Accessibility.ColorblindModeKey] = ("src/Engine/ui/Engine_ColorblindFilter.cs", new[] { "Engine_Accessibility.Generation" }),
+		[Refii.Core.Engine_Accessibility.ColorblindStrengthKey] = ("src/Engine/ui/Engine_ColorblindFilter.cs", new[] { "Engine_Accessibility.Generation" }),
+		[Refii.Core.Engine_Accessibility.ReduceFlashesKey] = ("src/Engine/core/Engine_Accessibility.cs", new[] { "OnConfigChanged", "ReduceFlashesKey," }),
+		[Refii.Core.Engine_Accessibility.SubtitleSizeKey] = ("src/Engine/core/Engine_Accessibility.cs", new[] { "OnConfigChanged", "SubtitleSizeKey, SubtitleBackdropKey" }),
+		[Refii.Core.Engine_Accessibility.SubtitleBackdropKey] = ("src/Engine/core/Engine_Accessibility.cs", new[] { "OnConfigChanged", "SubtitleSizeKey, SubtitleBackdropKey" }),
+		[Refii.Core.Engine_Accessibility.HoldToggleSprintKey] = ("src/Engine/core/Engine_Accessibility.cs", new[] { "OnConfigChanged", "HoldToggleSprintKey," }),
+		[Refii.Core.Engine_Accessibility.HoldToggleLockOnKey] = ("src/Engine/core/Engine_Accessibility.cs", new[] { "OnConfigChanged", "HoldToggleLockOnKey," }),
+		[Refii.Core.Engine_Accessibility.HoldToggleAimKey] = ("src/Engine/core/Engine_Accessibility.cs", new[] { "OnConfigChanged", "HoldToggleAimKey," }),
+		[Refii.Core.Engine_Accessibility.HoldToggleWheelsKey] = ("src/Engine/core/Engine_Accessibility.cs", new[] { "OnConfigChanged", "HoldToggleWheelsKey," }),
 		// The aspect only narrows the resolution list; the resolution it leads to is the window's.
 		["display_aspect"] = ("src/Engine/ui/Engine_UiDisplayOptions.cs", new[] { "\"display_aspect\"", "ResolutionChoices" }),
 	};
@@ -154,7 +173,7 @@ public class EngineUiSettingsPageTests
 	[TestCase]
 	public void EveryLiveRowHasAListenerInTheGame()
 	{
-		foreach (Row row in Build(BothPages().ToList(), Defaults()).Where(row => row.Timing == SettingApplyTiming.Live))
+		foreach (Row row in Build(AllPages().ToList(), Defaults()).Where(row => row.Timing == SettingApplyTiming.Live))
 		{
 			string key = row.Spec.Key == "window_mode" ? "fullscreen" : row.Spec.Key;
 			if (Refii.Game.GameWindow.RelevantWindowConfigKeys.Contains(key) ||
@@ -177,7 +196,7 @@ public class EngineUiSettingsPageTests
 	{
 		foreach (string culture in Engine_OwnWords.Cultures)
 		{
-			foreach (RowSpec spec in BothPages())
+			foreach (RowSpec spec in AllPages())
 			{
 				foreach (string key in new[] { spec.LabelKey, spec.DescriptionKey })
 				{
@@ -190,6 +209,7 @@ public class EngineUiSettingsPageTests
 			{
 				"REFII_GRAPHICS", "REFII_SETTINGS", "REFII_SET_NOTE_RESTART", "REFII_SET_NOTE_NEXT_LEVEL",
 				"REFII_SET_KEEP_BODY", "REFII_SET_KEEP", "REFII_SET_REVERT", "REFII_CONTROLS_KEY_PERF_OVERLAY",
+				"REFII_CAMERA", "REFII_ACCESSIBILITY",
 			})
 			{
 				AssertThat(Engine_OwnWords.Shared.Get(key, culture)).OverrideFailureMessage($"{key} {culture}").IsNotNull();
@@ -199,7 +219,7 @@ public class EngineUiSettingsPageTests
 		}
 
 		// Every caption a row can show: a word of ours or a label with no word in it ("4x", "FXAA").
-		foreach (Row row in Build(BothPages().ToList(), Defaults()))
+		foreach (Row row in Build(AllPages().ToList(), Defaults()))
 		{
 			foreach (Choice choice in row.Choices)
 			{
@@ -218,5 +238,19 @@ public class EngineUiSettingsPageTests
 		AssertThat(fable2).Contains("Engine_UiGraphicsOptions.OpenCommand");
 		string hub = File.ReadAllText(Path.Combine(RepoSourceHelper.RepoRoot, "Godot/src/Titles/Fable3/Fable3SettingsHub.cs"));
 		AssertThat(hub).Contains("Engine_UiGraphicsOptions.OpenCommand");
+	}
+
+	/// <summary>The Camera and Accessibility pages (9B-2a) open from Fable 2's Options. Fable 3's
+	/// menu entries are its own title's work and are not added here.</summary>
+	[TestCase]
+	public void TheCameraAndAccessibilityPagesOpenFromFableTwo()
+	{
+		AssertThat(Engine_UiHostOptionsPage.For(Engine_UiCameraOptions.OpenCommand)).IsSame(Engine_UiCameraOptions.Page);
+		AssertThat(Engine_UiHostOptionsPage.For(Engine_UiAccessibilityOptions.OpenCommand)).IsSame(Engine_UiAccessibilityOptions.Page);
+		string fable2 = File.ReadAllText(Path.Combine(RepoSourceHelper.RepoRoot, "Godot/src/Titles/Fable2/ui/Fable2UiTemplates.cs"));
+		AssertThat(fable2).Contains("Engine_UiCameraOptions.OpenCommand");
+		AssertThat(fable2).Contains("Engine_UiAccessibilityOptions.OpenCommand");
+		AssertThat(Engine_UiCameraOptions.PageRows().Count).IsEqual(3);
+		AssertThat(Engine_UiAccessibilityOptions.PageRows().Count).IsEqual(11);
 	}
 }

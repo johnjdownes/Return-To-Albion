@@ -195,11 +195,19 @@ public static class Engine_HudTextBlock
 	/// edge <see cref="SideMargin"/> of the height inside the right edge. Its bottom is <see cref="BottomMargin"/> of the
 	/// height above the bottom edge; it grows up from there whatever else is on the HUD.
 	/// </summary>
-	public static Vector2 Place(Rule rule, Vector2 extent, Vector2 size)
+	public static Vector2 Place(Rule rule, Vector2 extent, Vector2 size) =>
+		Place(rule, extent, size, Refii.Core.Engine_Accessibility.Current.SafeZone);
+
+	/// <summary>
+	/// <see cref="Place"/> inside a safe zone of <paramref name="zone"/> of the view (hud_safe_zone, 1 = the whole
+	/// view): the margins grow by the part of the view left outside it. Pure.
+	/// </summary>
+	public static Vector2 Place(Rule rule, Vector2 extent, Vector2 size, float zone)
 	{
-		float bottom = (-0.5f + BottomMargin) * extent.Y;
+		float inset = (1f - System.Math.Clamp(zone, 0.5f, 1f)) * 0.5f;
+		float bottom = (-0.5f + BottomMargin + inset) * extent.Y;
 		float left = rule.At == Anchor.BottomRight
-			? (0.5f * extent.X) - (SideMargin * extent.Y) - size.X
+			? (0.5f * extent.X) - (SideMargin * extent.Y) - (inset * extent.X) - size.X
 			: -0.5f * size.X;
 		return new Vector2(left, bottom);
 	}
