@@ -56,8 +56,16 @@ Every item from the user's list is fixed, committed and pushed on `audit-cleanup
 | a59474f7 | S5-06 Modding panel editor reports only while the panel is valid. S3-30 memory tier and headroom take min(/proc/meminfo, GC) on desktop Linux. |
 | 2cfda04e | `mod_bus.cpp` truncated answers drop the `'\0'` (runtime test). `mod_commands.cpp` inventory keeps counting `total` and pages a cut entry; expressions counts only whole entries. `Engine_UiLoadingStill` hides layers inside the try. `.AGENTS` and the culling skill name `SetOracleCullVisibility`. |
 | 757f1505 | Siblings: `LoadVia` on all 14 nested GUI stub chains; `[ThreadStatic]` HUD scratch; FNV-1 copies use `Engine_GameHash.Fnv1`; the five save/mod writers go through `AtomicFile`, which now sweeps its target's temporaries older than 10 minutes. |
-
 | 50597b99 | Level caches call `Engine_ModernDecals.ClearTextures()` explicitly when decal textures are not kept (found by the full sweep; behaviour unchanged). |
+| de1c0f76 | S5-05: a failed title-update install deletes each partial file on its own, so one locked file does not stop the cleanup. |
+| ccc80639 | S6-05: `Engine_UiNavigationClock.Tick` ignores negative, NaN and infinite deltas (new test fails on the old code). |
+| ccc4d2e3 | `SwfCacheTests` reads the deflated round trip with `ReadExactly`. |
+
+The last three close follow-ups that the tracker sheet listed as "running in 6C" but that were not on the original list.
+
+### Tracker sheet
+
+The Google tracker has a **Step 6C Bug Fixes** tab (S6C-01 to S6C-28) and a **Manual Test Log** tab (T-01 to T-34: every check that needs the game, hardware, Windows, a Godot binary or the rexglue build). The Execution Checklist marks 6C, 7A and 7B Done. Fill in the test log's Result, Tester and Date as checks are run.
 
 ### Test state at handover
 
