@@ -114,6 +114,14 @@ public abstract class Engine_TitleGame
 	public virtual string? GraphicsPresetSummary(string preset) => null;
 
 	/// <summary>
+	/// BC1 colour blocks the game encodes (modernised and upscaled textures) take their endpoints
+	/// from the colours' principal axis with a least-squares fit, keeping whichever block decodes
+	/// closer (Engine_BcEncoder.Bc1BlockRefined), so gradients stop banding. Fable 2's caches were
+	/// checked; elsewhere blocks keep the bounding-box endpoints.
+	/// </summary>
+	public virtual bool RefinedBlockEncoding => false;
+
+	/// <summary>
 	/// The guest's own stick deadzones (left, right, of 32767), which the player's deadzone and camera
 	/// curve are shaped onto (<see cref="Engine_StickShaping"/>); null where they were not read, and
 	/// the sticks then reach the guest as the pad reports them.

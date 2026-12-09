@@ -245,4 +245,41 @@ public class GraphicsAuditTests
 			Refii.Core.Engine_Title.Active = previous;
 		}
 	}
+
+	// ---------------------------------------------------------------- BC1 endpoints
+
+	/// <summary>
+	/// The refined BC1 block is never worse than the bounding-box block, and on a diagonal gradient
+	/// (the bounding box's worst case) it is clearly better.
+	/// </summary>
+	[TestCase]
+	public void RefinedBc1IsNeverWorseAndBeatsTheBoxOnGradients()
+	{
+		var random = new Random(1234);
+		byte[] texels = new byte[64];
+		long boxTotal = 0, refinedTotal = 0;
+		for (int block = 0; block < 2000; ++block)
+		{
+			bool gradient = block % 2 == 0;
+			for (int i = 0; i < 16; ++i)
+			{
+				double t = i / 15.0;
+				texels[(i * 4) + 0] = gradient ? (byte)(40 + (150 * t)) : (byte)random.Next(256);
+				texels[(i * 4) + 1] = gradient ? (byte)(200 - (120 * t) + random.Next(6)) : (byte)random.Next(256);
+				texels[(i * 4) + 2] = gradient ? (byte)(90 + (30 * t)) : (byte)random.Next(256);
+				texels[(i * 4) + 3] = 255;
+			}
+
+			long box = Refii.Textures.Engine_BcEncoder.Bc1Error(texels, Refii.Textures.Engine_BcEncoder.Bc1BlockBounds(texels));
+			long refined = Refii.Textures.Engine_BcEncoder.Bc1Error(texels, Refii.Textures.Engine_BcEncoder.Bc1BlockRefined(texels));
+			AssertThat(refined).IsLessEqual(box);
+			if (gradient)
+			{
+				boxTotal += box;
+				refinedTotal += refined;
+			}
+		}
+
+		AssertThat(refinedTotal * 10).IsLess(boxTotal * 9);
+	}
 }
