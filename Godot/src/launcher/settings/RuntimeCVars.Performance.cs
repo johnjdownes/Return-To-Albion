@@ -21,7 +21,9 @@ public static partial class RuntimeCVarsGodot
 
         new("prop_draw_distance_scale", DisplayCategory, RuntimeCVarType.Double, "1",
             "How far placed scenery draws, as a multiple of the distance the level data "
-            + "states for each placement. 1 is the 360's own distances."),
+            + "states for each placement. 1 is the 360's own distances. Applies at the next launch "
+            + "(Engine_PropDrawRange reads it once).",
+            ApplyTiming: SettingApplyTiming.NextLaunch),
 
         new("entity_draw_distance_scale", DisplayCategory, RuntimeCVarType.Double, "2",
             "How far characters and the props they carry or trade draw, as a multiple of the "

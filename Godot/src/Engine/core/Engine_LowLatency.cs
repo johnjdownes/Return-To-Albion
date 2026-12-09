@@ -39,6 +39,17 @@ public static class Engine_LowLatency
 		_ => Standard,
 	};
 
+	/// <summary>
+	/// The stored value as a mode <paramref name="mobileOs"/> offers (<see cref="ModesFor"/>): a phone
+	/// has no Ultra, so a saved <c>ultra</c> there reads as <see cref="Low"/>, the nearest it offers.
+	/// A platform rule, the same for every title.
+	/// </summary>
+	public static string Normalize(string? value, bool mobileOs)
+	{
+		string mode = Normalize(value);
+		return mobileOs && mode == Ultra ? Low : mode;
+	}
+
 	/// <summary>The shared playhead's margin cap for <paramref name="mode"/>, or <paramref name="drawLatencyTicks"/> when that is set.</summary>
 	public static double MarginCapTicks(string? mode, double drawLatencyTicks)
 	{
@@ -68,5 +79,5 @@ public static class Engine_LowLatency
 	/// <summary>Whether the game process should run Godot's renderer on its own thread: `render_thread`, unless Ultra.</summary>
 	public static bool SeparateRenderThread(IReadOnlyDictionary<string, string> config) =>
 		Engine_RefiiConfig.Bool(config, "render_thread", true) &&
-		Normalize(Engine_RefiiConfig.String(config, Key, Standard)) != Ultra;
+		Normalize(Engine_RefiiConfig.String(config, Key, Standard), Engine_Platform.IsMobileOs) != Ultra;
 }

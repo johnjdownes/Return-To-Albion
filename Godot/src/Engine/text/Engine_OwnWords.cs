@@ -25,7 +25,7 @@ namespace Refii.Text;
 /// <para>Pure: the culture in force is <see cref="Engine_GameCulture.Current"/> unless one is given, so the
 /// rules are held by tests.</para>
 /// </remarks>
-public static class Engine_OwnWords
+public static partial class Engine_OwnWords
 {
 	/// <summary>The cultures every row states, in this order.</summary>
 	public static readonly IReadOnlyList<string> Cultures = new[]
@@ -146,7 +146,7 @@ public static class Engine_OwnWords
 	}
 
 	/// <summary>The shell's words, both titles.</summary>
-	public static readonly Table Shared = new Table()
+	public static readonly Table Shared = WithSettingsWords(new Table()
 		.Add("REFII_PLAYER_1", "Player 1", "Joueur 1", "Spieler 1", "Giocatore 1", "Jugador 1", "Игрок 1", "Gracz 1",
 			"Hráč 1", "1-es játékos", "プレイヤー 1", "플레이어 1", "玩家 1")
 		.Add("REFII_PLAYER_2", "Player 2", "Joueur 2", "Spieler 2", "Giocatore 2", "Jugador 2", "Игрок 2", "Gracz 2",
@@ -2098,7 +2098,7 @@ public static class Engine_OwnWords
 		.Add("REFII_PHOTO_NOT_SAVED", "Photo could not be saved", "Impossible d'enregistrer la photo",
 			"Foto konnte nicht gespeichert werden", "Impossibile salvare la foto", "No se pudo guardar la foto",
 			"Не удалось сохранить снимок", "Nie udało się zapisać zdjęcia", "Fotografii se nepodařilo uložit",
-			"A fényképet nem sikerült menteni", "写真を保存できませんでした", "사진을 저장할 수 없습니다", "無法儲存相片");
+			"A fényképet nem sikerült menteni", "写真を保存できませんでした", "사진을 저장할 수 없습니다", "無法儲存相片"));
 
 	/// <summary>Fable 2's own words: its PC rows, its co-op notices and mode row, its save limit.</summary>
 	public static readonly Table Fable2 = new Table()

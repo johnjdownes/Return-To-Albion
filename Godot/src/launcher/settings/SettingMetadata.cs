@@ -532,6 +532,7 @@ public static class SettingMetadata
             "first_person" => ("Camera & Interaction", "First-Person View (Hold)", 230),
             "camera_mode" => ("Camera & Interaction", "Toggle Camera Distance", 240),
             "photo_mode" => ("Camera & Interaction", "Photo Mode", 250),
+            "perf_overlay" => ("Camera & Interaction", "Performance Overlay", 252),
             "go_to_partner" => ("Camera & Interaction", "Go to Partner (Co-op)", 255),
 
             "pause" => ("Menus & Item Slots", "Pause / Sanctuary Book", 310),
@@ -1028,9 +1029,17 @@ public static class SettingMetadata
 
             // Display — Advanced
             ["perf_overlay"] = new(
-                SettingsTab.Display, "Advanced Display", SettingTier.Advanced, "Performance Overlay on Startup (F3)",
-                "Shows live FPS, CPU/GPU frame time, draw calls, and VRAM (toggle anytime with F3).",
+                SettingsTab.Display, "Advanced Display", SettingTier.Advanced, "Performance Overlay on Startup (F5)",
+                "Shows live FPS, CPU/GPU frame time, draw calls, and VRAM (toggle anytime with F5).",
                 Order: 510),
+            [Refii.Game.GamePerfOverlay.ModeKey] = new(
+                SettingsTab.Display, "Advanced Display", SettingTier.Advanced, "Performance Overlay Layout",
+                "Compact: one line. Detailed: every reading. Graph: frame time over the last seconds with the 1% and 0.1% lows.",
+                Order: 511),
+            [Refii.Game.GamePerfOverlay.CornerKey] = new(
+                SettingsTab.Display, "Advanced Display", SettingTier.Advanced, "Performance Overlay Corner",
+                "The screen corner the performance overlay stands in.",
+                Order: 512),
             ["rendering_driver"] = new(
                 SettingsTab.Display, "Advanced Display", SettingTier.Advanced, "Graphics API",
                 "Direct3D 12 (required for Windows HDR) or Vulkan. Applies on next launch.",

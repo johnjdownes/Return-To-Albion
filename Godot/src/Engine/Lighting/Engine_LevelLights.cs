@@ -264,7 +264,7 @@ public static partial class Engine_LevelLights
 	/// </summary>
 	private static readonly List<Light3D> FxRegistry = new();
 
-	private static readonly HashSet<string> RelevantConfigKeys = new(StringComparer.OrdinalIgnoreCase)
+	internal static readonly HashSet<string> RelevantConfigKeys = new(StringComparer.OrdinalIgnoreCase)
 	{
 		"graphics_preset",
 		"placed_light_scale",

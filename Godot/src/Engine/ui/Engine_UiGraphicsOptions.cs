@@ -1,0 +1,51 @@
+using System.Collections.Generic;
+
+namespace Refii.Ui;
+
+/// <summary>
+/// THE GRAPHICS ROWS IN GAME (9B-1a AAA-25): the launcher's graphics preset and the settings a
+/// player reaches for most, on <see cref="Engine_UiSettingsPage"/> — the upscaler, its FSR quality
+/// and the 3D render scale, temporal, post-process and multisample anti-aliasing, anisotropic
+/// filtering, screen-space ambient occlusion and its quality, global illumination (SDFGI),
+/// volumetric fog, sun and lamp shadows and how many lamps cast them, water quality, bloom and HDR
+/// output. One page for every title; a row the renderer cannot use (TAA, MSAA, SDFGI on the Mobile
+/// renderer) is not shown. A preset changes its members as the launcher's does, and a changed
+/// member makes the preset Custom. HDR output asks "Keep these changes?" for 15 s. Opened from
+/// Fable 2's Options › Video and Fable 3's Display tab and settings hub.
+/// </summary>
+public sealed class Engine_UiGraphicsOptions : Engine_UiSettingsPage
+{
+	public const string OpenCommand = "options:graphics";
+
+	public static Engine_UiGraphicsOptions Page { get; } = new();
+
+	private Engine_UiGraphicsOptions()
+		: base("Graphics", "REFII_GRAPHICS", PageRows())
+	{
+	}
+
+	private static RowSpec Spec(string key) => new(key, "REFII_SET_" + Token(key), "REFII_SET_" + Token(key) + "_DESC");
+
+	/// <summary>The page's rows, in the order they show.</summary>
+	public static IReadOnlyList<RowSpec> PageRows() => new[]
+	{
+		Spec(Refii.Launcher.Core.GraphicsPresets.Key),
+		Spec("render_scaler"),
+		Spec("fsr_quality"),
+		Spec("render_scale_percent") with { Step = 5 },
+		Spec("taa"),
+		Spec("screen_space_aa"),
+		Spec("msaa"),
+		Spec("anisotropic_filtering"),
+		Spec("screen_space_ao"),
+		Spec(Refii.Lighting.Engine_ScreenSpaceAoEffect.QualityKey),
+		Spec("sdfgi_enabled"),
+		Spec("volumetric_fog"),
+		Spec("sun_shadows"),
+		Spec("placed_light_shadows"),
+		Spec("placed_shadow_limit"),
+		Spec("water_quality"),
+		Spec("bloom_scale") with { Step = 0.25 },
+		Spec("hdr_output") with { Revertable = true },
+	};
+}

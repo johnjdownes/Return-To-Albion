@@ -856,7 +856,7 @@ public partial class GameWindow : Node
 
 	private (bool, Engine_UiModel.FrontEndScreen, uint, bool, uint) _lastFrontEnd;
 
-	private static readonly System.Collections.Generic.HashSet<string> RelevantWindowConfigKeys =
+	internal static readonly System.Collections.Generic.HashSet<string> RelevantWindowConfigKeys =
 		new(System.StringComparer.OrdinalIgnoreCase)
 		{
 			"graphics_preset",

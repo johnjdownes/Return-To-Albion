@@ -161,5 +161,6 @@ public abstract class Engine_UiHostOptionsPage
 		Register(Refii.Mods.ModSettingsUi.OpenCommandPrefix, Refii.Mods.ModSettingsUi.PageFor);
 		Register(Engine_UiControlsPage.OpenCommand, _ => Engine_UiControlsPage.Page);
 		Register(Engine_UiDisplayOptions.OpenCommand, _ => Engine_UiDisplayOptions.Page);
+		Register(Engine_UiGraphicsOptions.OpenCommand, _ => Engine_UiGraphicsOptions.Page);
 	}
 }

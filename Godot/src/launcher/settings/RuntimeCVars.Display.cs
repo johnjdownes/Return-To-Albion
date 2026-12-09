@@ -105,8 +105,20 @@ public static partial class RuntimeCVarsGodot
         new("perf_overlay", DisplayCategory, RuntimeCVarType.Bool, "false",
             "Show the live performance overlay from the start: frame rate, frame time, the "
             + "main thread, the render thread's CPU and GPU time, draw calls, video memory, "
-            + "and Godot's per-pass GPU split when gpu_profile is on. F3 toggles it in game "
-            + "either way. Costs nothing measurable; it redraws its text four times a second."),
+            + "and Godot's per-pass GPU split when gpu_profile is on. F5 (key_perf_overlay) "
+            + "toggles it in game either way. Costs nothing measurable; it redraws its text four "
+            + "times a second."),
+
+        new(Refii.Game.GamePerfOverlay.ModeKey, DisplayCategory, RuntimeCVarType.String, Refii.Game.GamePerfOverlay.Detailed,
+            "What the performance overlay shows. 'compact' is one line: frame rate, frame time "
+            + "and the 1% low. 'detailed' is every reading. 'graph' is the frame time over the "
+            + "last seconds with the average, 1% low and 0.1% low frame rates. Applies at once.",
+            "compact|Compact,detailed|Detailed,graph|Graph"),
+
+        new(Refii.Game.GamePerfOverlay.CornerKey, DisplayCategory, RuntimeCVarType.String, Refii.Game.GamePerfOverlay.TopLeft,
+            "The screen corner the performance overlay stands in, inside the display's safe "
+            + "area. Applies at once.",
+            "top_left|Top Left,top_right|Top Right,bottom_left|Bottom Left,bottom_right|Bottom Right"),
 
         new("renderdoc", DisplayCategory, RuntimeCVarType.Bool, "false",
             "Arm RenderDoc's Vulkan capture layer for the game: F12 or the debug channel's "

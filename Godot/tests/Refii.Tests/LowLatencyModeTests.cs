@@ -105,4 +105,29 @@ public class LowLatencyModeTests
 		AssertThat(low).IsGreater(0.15);
 		AssertThat(ultra).IsLessEqual(0.10 + 1e-9);
 	}
+
+	/// <summary>
+	/// Step 6C: a phone offers no Ultra, on the launcher's list as on the in-game row, and a saved
+	/// Ultra there reads as Low. A platform rule, not a title's.
+	/// </summary>
+	[TestCase]
+	public void APhoneOffersNoUltraAndReadsASavedOneAsLow()
+	{
+		AssertThat(Refii.Launcher.Core.RuntimeCVarSet.TryGet(Engine_LowLatency.Key, out var definition)).IsTrue();
+		var desktop = Refii.Launcher.Core.RuntimeSettingsModel.LowLatencyOptions(definition!, mobileOs: false);
+		var phone = Refii.Launcher.Core.RuntimeSettingsModel.LowLatencyOptions(definition!, mobileOs: true);
+		AssertThat(desktop.ConvertAll(option => option.Value).ToArray()).IsEqual(new[] { "standard", "low", "ultra" });
+		AssertThat(phone.ConvertAll(option => option.Value).ToArray()).IsEqual(new[] { "standard", "low" });
+		AssertThat(phone[1].Label).IsEqual("Low");
+
+		AssertThat(Engine_LowLatency.Normalize("ultra", mobileOs: true)).IsEqual(Engine_LowLatency.Low);
+		AssertThat(Engine_LowLatency.Normalize("ultra", mobileOs: false)).IsEqual(Engine_LowLatency.Ultra);
+		AssertThat(Engine_LowLatency.Normalize("standard", mobileOs: true)).IsEqual(Engine_LowLatency.Standard);
+		AssertThat(Engine_LowLatency.MarginCapTicks(Engine_LowLatency.Normalize("ultra", mobileOs: true), 0.0)).IsEqual(0.20);
+
+		// No title switch in the rule: the source reads the platform, never the title.
+		string source = System.IO.File.ReadAllText(System.IO.Path.Combine(
+			RepoSourceHelper.RepoRoot, "Godot", "src", "Engine", "core", "Engine_LowLatency.cs"));
+		AssertThat(source).NotContains("Engine_Title");
+	}
 }

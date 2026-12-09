@@ -103,6 +103,7 @@ public sealed class RuntimeSettingsModel
             return true;
         }
         if (definition.Name is "renderdoc" or "renderdoc_path" or "gc_heaps" or "perf_overlay"
+            or Refii.Game.GamePerfOverlay.ModeKey or Refii.Game.GamePerfOverlay.CornerKey
             or "gpu_profile" or "render_thread" or "android_render_thread" or "draw_latency_ticks" or "mesh_lod_pixels"
             or "prop_cull_min_pixels" or "prop_fade_fraction" or "texture_mipmap_bias"
             or "cull_back_faces" or "video_skip_after" or "debanding")
@@ -409,6 +410,16 @@ public sealed class RuntimeSettingsModel
             Values["placed_light_range"] = (parsedLr <= 1.1 ? 40.0 : parsedLr >= 1.9 ? 80.0 : 60.0).ToString("0.0", CultureInfo.InvariantCulture);
         }
 
+        // A phone offers no Ultra (Engine_LowLatency.ModesFor): a saved 'ultra' there reads as Low.
+        if (Values.TryGetValue(Refii.Core.Engine_LowLatency.Key, out string? latency))
+        {
+            string offered = Refii.Core.Engine_LowLatency.Normalize(latency, Refii.Core.Engine_Platform.IsMobileOs);
+            if (offered != Refii.Core.Engine_LowLatency.Normalize(latency))
+            {
+                Values[Refii.Core.Engine_LowLatency.Key] = offered;
+            }
+        }
+
         Values["lighting_preset"] = CurrentLightingPreset();
         ReadGraphicsPreset();
         _loadedValues = new SortedDictionary<string, string>(Values, StringComparer.Ordinal);
@@ -641,6 +652,16 @@ public sealed class RuntimeSettingsModel
             else
             {
                 Values[definition.Name] = definition.DefaultValue;
+            }
+        }
+
+        // A phone offers no Ultra (Engine_LowLatency.ModesFor): a saved 'ultra' there reads as Low.
+        if (Values.TryGetValue(Refii.Core.Engine_LowLatency.Key, out string? latency))
+        {
+            string offered = Refii.Core.Engine_LowLatency.Normalize(latency, Refii.Core.Engine_Platform.IsMobileOs);
+            if (offered != Refii.Core.Engine_LowLatency.Normalize(latency))
+            {
+                Values[Refii.Core.Engine_LowLatency.Key] = offered;
             }
         }
 
@@ -982,6 +1003,11 @@ public sealed class RuntimeSettingsModel
             return new List<RuntimeCVarOption> { new("vulkan", "Vulkan") };
         }
 
+        if (definition.Name == Refii.Core.Engine_LowLatency.Key)
+        {
+            return LowLatencyOptions(definition, Refii.Core.Engine_Platform.IsMobileOs);
+        }
+
         if (definition.Name != "display_resolution")
         {
             return ParseAllowedValues(definition.AllowedValues);
@@ -1004,6 +1030,18 @@ public sealed class RuntimeSettingsModel
         }
 
         return resolved;
+    }
+
+    /// <summary>
+    /// The low latency modes <paramref name="mobileOs"/> offers (<see cref="Refii.Core.Engine_LowLatency.ModesFor"/>):
+    /// a phone has no Ultra. A platform rule, not a title's.
+    /// </summary>
+    public static List<RuntimeCVarOption> LowLatencyOptions(RuntimeCVarDefinition definition, bool mobileOs)
+    {
+        string[] offered = Refii.Core.Engine_LowLatency.ModesFor(mobileOs);
+        return ParseAllowedValues(definition.AllowedValues)
+            .Where(option => Array.IndexOf(offered, option.Value) >= 0)
+            .ToList();
     }
 
     /// <summary>

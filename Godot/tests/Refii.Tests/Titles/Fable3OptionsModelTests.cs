@@ -88,8 +88,10 @@ public class Fable3OptionsModelTests
 	{
 		AssertThat(Fable3OptionsModel.TabWords.Length).IsEqual(4);
 		IReadOnlyList<Fable3OptionsModel.Entry> display = Fable3OptionsModel.TabEntries(3, Fable3OptionsModel.TabDisplay);
-		AssertThat(display.Count).IsEqual(1 + Refii.Ui.Engine_UiDisplayOptions.RowCount);
+		// Gamma, the Display page's rows, then the Graphics page's opener.
+		AssertThat(display.Count).IsEqual(1 + Refii.Ui.Engine_UiDisplayOptions.Page.Count + 1);
 		AssertThat(display[0].Setting).IsEqual(Fable3OptionSetting.Gamma);
+		AssertThat(display[^1].Opens).IsEqual(Refii.Ui.Engine_UiGraphicsOptions.OpenCommand);
 		AssertThat(display[1].Display).IsEqual(0);
 		AssertThat(display[4].Display).IsEqual(3);
 		IReadOnlyList<Fable3OptionsModel.Entry> controller = Fable3OptionsModel.TabEntries(3, Fable3OptionsModel.TabController);
@@ -143,7 +145,7 @@ public class Fable3OptionsModelTests
 		// The Display tab's launcher rows take their label and caption from the Display page.
 		List<Fable3OptionsModel.Row> display = Fable3OptionsModel.TabRows(3, Fable3OptionsModel.TabDisplay, values, Resolve, new List<string>(),
 			row => ("Row" + row, "Value" + row));
-		AssertThat(display.Count).IsEqual(1 + Refii.Ui.Engine_UiDisplayOptions.RowCount);
+		AssertThat(display.Count).IsEqual(1 + Refii.Ui.Engine_UiDisplayOptions.Page.Count + 1);
 		AssertThat(display[2].Label).IsEqual("Row1");
 		AssertThat(display[2].Value).IsEqual("Value1");
 		AssertThat(display[2].Bar).IsNull();

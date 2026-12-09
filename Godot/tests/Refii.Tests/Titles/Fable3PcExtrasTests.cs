@@ -38,9 +38,16 @@ public class Fable3PcExtrasTests
 				case "nickname": back = action; break;
 			}
 
+			// The host's own F5 is the performance overlay's, now an action of every title's table.
+			if (action.Name == GameInput.PerfOverlayAction.Name)
+			{
+				AssertThat(action.Defaults).IsEqual("F5");
+				continue;
+			}
+
 			foreach (string key in action.Defaults.Split(','))
 			{
-				AssertThat(key is "F5" or "F6").IsFalse();
+				AssertThat(key is "F5" or "F6").OverrideFailureMessage($"{action.Name} takes the host's {key}").IsFalse();
 			}
 		}
 

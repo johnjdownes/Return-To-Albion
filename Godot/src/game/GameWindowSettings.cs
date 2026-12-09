@@ -270,7 +270,8 @@ public readonly partial struct GameWindowSettings
 			UnfocusedMaxFps = ParseUnfocusedMaxFps(Engine_RefiiConfig.Int(values, "unfocused_max_fps", 0)),
 			DrawLatencyTicks = Engine_RefiiConfig.Float(values, "draw_latency_ticks", 0f),
 			LowLatencyMode = Refii.Core.Engine_LowLatency.Normalize(
-				Engine_RefiiConfig.String(values, Refii.Core.Engine_LowLatency.Key, Refii.Core.Engine_LowLatency.Standard)),
+				Engine_RefiiConfig.String(values, Refii.Core.Engine_LowLatency.Key, Refii.Core.Engine_LowLatency.Standard),
+				Refii.Core.Engine_Platform.IsMobileOs),
 			MeshLodPixels = Math.Clamp(Engine_RefiiConfig.Float(values, "mesh_lod_pixels", 1f), 0f, 64f),
 			SunShadowMap = ResolveConfiguredSunShadowMap(values),
 			SunShadowFilter = Math.Clamp(Engine_RefiiConfig.Int(values, "sun_shadow_filter", 3), 0, 5),

@@ -361,6 +361,40 @@ public static class Engine_RefiiConfig
         return true;
     }
 
+    /// <summary>
+    /// The title's config file was just written with <paramref name="saved"/> (key, value as stored)
+    /// by this process — the in-game settings pages save through the launcher's own model
+    /// (<see cref="RuntimeSettingsModel"/>). The next <see cref="Read"/> goes to disk, a live override
+    /// of a saved key gives way to the file, the switches' generation moves, and
+    /// <see cref="OnConfigChanged"/> is raised once per saved key, so every listener a live change
+    /// reaches (<see cref="TrySetGodotCvar"/>) is reached by a save too. 9B-1a S-2.
+    /// </summary>
+    public static void NotifySaved(IReadOnlyDictionary<string, string> saved)
+    {
+        lock (_cacheGate)
+        {
+            _cached = null;
+            _lastStatTick = long.MinValue;
+            _lastPollTick = long.MinValue;
+            bool dropped = false;
+            foreach (string key in saved.Keys)
+            {
+                dropped |= _overrides.Remove(key);
+            }
+
+            if (dropped)
+            {
+                ++_overridesVersion;
+            }
+        }
+
+        Engine_Switches.Invalidate();
+        foreach ((string key, string value) in saved)
+        {
+            OnConfigChanged?.Invoke(key, value.Trim().Trim('"'));
+        }
+    }
+
     public static IEnumerable<(RuntimeCVarDefinition Def, string Value, bool Modified)> GetGodotCvars()
     {
         IReadOnlyDictionary<string, string> current = Read(out _);

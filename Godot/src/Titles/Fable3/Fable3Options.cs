@@ -256,10 +256,12 @@ public static class Fable3OptionsModel
 		{
 			case TabDisplay:
 				Add(Fable3OptionSetting.Gamma);
-				for (int row = 0; row < Engine_UiDisplayOptions.RowCount; ++row)
+				for (int row = 0; row < Engine_UiDisplayOptions.Page.Count; ++row)
 				{
 					entries.Add(new Entry("Display" + row, null, null, row));
 				}
+
+				entries.Add(new Entry("Graphics", null, Engine_UiGraphicsOptions.OpenCommand));
 
 				break;
 			case TabController:
@@ -319,7 +321,11 @@ public static class Fable3OptionsModel
 			}
 			else
 			{
-				rows.Add(new Row(entry.Name, Engine_UiControlsPage.PageTitle, string.Empty, string.Empty));
+				// An opener row: its page's own title (the Controls page, the Graphics page).
+				string title = Engine_UiHostOptionsPage.For(entry.Opens) is { } opens && entry.Opens != Engine_UiControlsPage.OpenCommand
+					? opens.Title
+					: Engine_UiControlsPage.PageTitle;
+				rows.Add(new Row(entry.Name, title, string.Empty, string.Empty));
 			}
 		}
 
@@ -736,7 +742,7 @@ public partial class Fable3Options : Fable3ListScreen
 		_work.Follow(state, Fable3OptionsState.CurrentValues);
 		int page = _work.Page;
 		bool settings = Fable3OptionsModel.IsSettingsPage(page);
-		if (settings && (page != was || _display.Length != Engine_UiDisplayOptions.RowCount))
+		if (settings && (page != was || _display.Length != Engine_UiDisplayOptions.Page.Count))
 		{
 			_display = Engine_UiDisplayOptions.Page.Read();
 		}
@@ -959,6 +965,7 @@ public partial class Fable3Options : Fable3ListScreen
 
 		int choices = System.Math.Max(1, Engine_UiDisplayOptions.Page.Choices(row));
 		_display[row] = wrap ? (_display[row] + 1) % choices : System.Math.Clamp(_display[row] + steps, 0, choices - 1);
+		Engine_UiDisplayOptions.Page.Changed(row, _display[row]);
 	}
 
 	private bool CursorOnBar() =>

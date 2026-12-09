@@ -53,7 +53,15 @@ public static class Engine_UiGameTemplates
             {
               "name": "Display",
               "tag": "REFII_DISPLAY",
-              "command": "options:video-display",
+              "command": "options:display",
+              "hostOnly": true,
+              "icon": "Art\\GUI\\WheelIcons\\Abilities\\icon_logbook.tga",
+              "counted": false
+            },
+            {
+              "name": "Graphics",
+              "tag": "REFII_GRAPHICS",
+              "command": "options:graphics",
               "hostOnly": true,
               "icon": "Art\\GUI\\WheelIcons\\Abilities\\icon_logbook.tga",
               "counted": false

@@ -1,0 +1,222 @@
+namespace Refii.Tests.Ui;
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using GdUnit4;
+using static GdUnit4.Assertions;
+using Refii.Launcher.Core;
+using Refii.Text;
+using Refii.Ui;
+using static Refii.Ui.Engine_UiSettingsPage;
+
+/// <summary>
+/// THE SHARED SETTINGS PAGE (9B-1a AAA-25) and the Graphics page built on it: rows by setting key,
+/// filtered by capability and title; the graphics preset sets its members and a changed member
+/// makes it Custom; revision 32's temporal AA reads back; only Live and NextLevelLoad rows show
+/// (the preset excepted); every row that claims Live has a listener in the running game; every
+/// row's label, explanation and caption is in our words in every culture.
+/// </summary>
+[TestSuite]
+public class EngineUiSettingsPageTests
+{
+	private const SettingCapabilities Desktop = SettingCapabilities.DesktopWindow | SettingCapabilities.ForwardPlus;
+
+	private const SettingCapabilities Phone =
+		SettingCapabilities.MobileRenderer | SettingCapabilities.Touch | SettingCapabilities.AndroidOs;
+
+	private static Dictionary<string, string> Defaults() =>
+		RuntimeCVarSet.All.GroupBy(definition => definition.Name)
+			.ToDictionary(group => group.Key, group => group.First().DefaultValue, StringComparer.Ordinal);
+
+	private static Row RowOf(List<Row> rows, string key) => rows.Single(row => row.Spec.Key == key);
+
+	private static string Chosen(Row row) => row.Choices[row.Index].Value;
+
+	private static IEnumerable<RowSpec> BothPages() => Engine_UiDisplayOptions.PageRows().Concat(Engine_UiGraphicsOptions.PageRows());
+
+	[TestCase]
+	public void APresetSetsItsMembersAndAChangedMemberMakesItCustom()
+	{
+		Dictionary<string, string> values = Defaults();
+		List<Row> rows = Build(Engine_UiGraphicsOptions.PageRows(), values);
+		int preset = rows.FindIndex(row => row.Spec.Key == GraphicsPresets.Key);
+		int high = rows[preset].Choices.ToList().FindIndex(choice => choice.Value == GraphicsPresets.High);
+		AssertThat(high).IsGreaterEqual(0);
+
+		Dictionary<string, string> changed = Apply(rows, row => row == preset ? high : rows[row].Index, values);
+		AssertThat(values[GraphicsPresets.Key]).IsEqual(GraphicsPresets.High);
+		AssertThat(GraphicsPresets.Current(values)).IsEqual(GraphicsPresets.High);
+		AssertThat(changed.ContainsKey(GraphicsPresets.Key)).IsTrue();
+
+		// A member changed afterwards makes the preset Custom.
+		rows = Build(Engine_UiGraphicsOptions.PageRows(), values);
+		int water = rows.FindIndex(row => row.Spec.Key == "water_quality");
+		int other = rows[water].Index == 0 ? 1 : 0;
+		Apply(rows, row => row == water ? other : rows[row].Index, values);
+		AssertThat(values[GraphicsPresets.Key]).IsEqual(GraphicsPresets.Custom);
+	}
+
+	[TestCase]
+	public void ARowChangedWithThePresetWinsOverIt()
+	{
+		Dictionary<string, string> values = Defaults();
+		List<Row> rows = Build(Engine_UiGraphicsOptions.PageRows(), values);
+		int preset = rows.FindIndex(row => row.Spec.Key == GraphicsPresets.Key);
+		int ultra = rows[preset].Choices.ToList().FindIndex(choice => choice.Value == GraphicsPresets.Ultra);
+		int water = rows.FindIndex(row => row.Spec.Key == "water_quality");
+		int low = rows[water].Choices.ToList().FindIndex(choice => choice.Value == "low");
+		Apply(rows, row => row == preset ? ultra : row == water ? low : rows[row].Index, values);
+		AssertThat(values["water_quality"]).IsEqual("low");
+		AssertThat(values[GraphicsPresets.Key]).IsEqual(GraphicsPresets.Custom);
+	}
+
+	[TestCase]
+	public void RevisionThirtyTwosTemporalAaReadsBackOnThePage()
+	{
+		AssertThat(GraphicsPresets.Revision).IsGreaterEqual(32);
+		foreach (string preset in GraphicsPresets.Order)
+		{
+			Dictionary<string, string> values = Defaults();
+			AssertThat(GraphicsPresets.Apply(preset, values, Desktop)).IsTrue();
+			List<Row> rows = Build(Engine_UiGraphicsOptions.PageRows(), values);
+			AssertThat(Chosen(RowOf(rows, GraphicsPresets.Key))).IsEqual(preset);
+			AssertThat(Chosen(RowOf(rows, "taa"))).IsEqual(values["taa"]);
+			AssertThat(Chosen(RowOf(rows, Refii.Lighting.Engine_ScreenSpaceAoEffect.QualityKey)))
+				.IsEqual(values[Refii.Lighting.Engine_ScreenSpaceAoEffect.QualityKey]);
+			bool temporal = preset is GraphicsPresets.High or GraphicsPresets.Ultra;
+			AssertThat(values["taa"]).IsEqual(temporal ? "true" : "false");
+		}
+	}
+
+	[TestCase]
+	public void OnlyLiveAndNextLevelRowsShowAndThePresetCarriesTheRestart()
+	{
+		foreach (RowSpec spec in BothPages())
+		{
+			AssertThat(RuntimeCVarSet.TryGet(spec.Definition, out RuntimeCVarDefinition? definition))
+				.OverrideFailureMessage($"{spec.Key} has no definition").IsTrue();
+			if (spec.Key != GraphicsPresets.Key)
+			{
+				AssertThat(definition!.ApplyTiming).OverrideFailureMessage($"{spec.Key} is next-launch")
+					.IsNotEqual(SettingApplyTiming.NextLaunch);
+			}
+		}
+
+		var spec2 = new RowSpec("prop_draw_distance_scale", "X", "Y");
+		AssertThat(Visible(spec2, Desktop, Refii.Core.Engine_Title.Fable2)).IsFalse();
+
+		// A next-level row says so; a live row says nothing.
+		Dictionary<string, string> values = Defaults();
+		List<Row> rows = Build(Engine_UiGraphicsOptions.PageRows(), values);
+		foreach (Row row in rows.Where(row => row.Spec.Key != GraphicsPresets.Key))
+		{
+			string stored = Chosen(row);
+			string note = NoteKey(row, stored, stored, values);
+			AssertThat(note).IsEqual(row.Timing == SettingApplyTiming.NextLevelLoad ? "REFII_SET_NOTE_NEXT_LEVEL" : string.Empty);
+		}
+	}
+
+	[TestCase]
+	public void TheRendererFiltersTheGraphicsRows()
+	{
+		string[] desktop = VisibleSpecs(Engine_UiGraphicsOptions.PageRows(), Desktop, Refii.Core.Engine_Title.Fable3)
+			.Select(spec => spec.Key).ToArray();
+		AssertThat(desktop).Contains("taa", "sdfgi_enabled", "volumetric_fog", Refii.Lighting.Engine_ScreenSpaceAoEffect.QualityKey);
+		AssertThat(VisibleSpecs(Engine_UiGraphicsOptions.PageRows(), Desktop, Refii.Core.Engine_Title.Fable2)
+			.Select(spec => spec.Key).ToArray()).IsEqual(desktop);
+		string[] phone = VisibleSpecs(Engine_UiGraphicsOptions.PageRows(), Phone, Refii.Core.Engine_Title.Fable2)
+			.Select(spec => spec.Key).ToArray();
+		AssertThat(phone).NotContains("taa", "sdfgi_enabled", "volumetric_fog");
+		AssertThat(phone).Contains(GraphicsPresets.Key);
+	}
+
+	/// <summary>
+	/// The readers that take a Live row's change at once, beyond the window's and the lamps' key
+	/// lists: the file and what in it proves it listens.
+	/// </summary>
+	private static readonly Dictionary<string, (string File, string[] Proof)> Listeners = new(StringComparer.Ordinal)
+	{
+		["water_quality"] = ("src/Engine/level/water/Engine_WaterMaterial.cs", new[] { "OnConfigChanged", "Engine_WaterQuality.CVarName" }),
+		[Refii.Lighting.Engine_ScreenSpaceAoEffect.QualityKey] =
+			("src/Engine/Lighting/Engine_LevelBakedLighting.cs", new[] { "Engine_Switches.Generation", "Engine_LevelAmbientOcclusion.ReloadConfig()" }),
+		["volumetric_fog"] = ("src/Engine/Lighting/Engine_LightingFrame.cs", new[] { "Engine_Switches.Generation", "\"volumetric_fog\"" }),
+		["sun_shadows"] = ("src/Engine/Lighting/Engine_LightingFrame.cs", new[] { "Engine_Switches.Generation", "\"sun_shadows\"" }),
+		["bloom_scale"] = ("src/Engine/Lighting/Engine_PostFxParams.cs", new[] { "Engine_Switches.Generation", "\"bloom_scale\"" }),
+		[Refii.Game.GameFpsCounter.Key] = ("src/game/GameFpsCounter.cs", new[] { "OnConfigChanged" }),
+		[Refii.Game.GamePerfOverlay.ModeKey] = ("src/game/GamePerfOverlay.cs", new[] { "OnConfigChanged", "ModeKey or CornerKey" }),
+		[Refii.Game.GamePerfOverlay.CornerKey] = ("src/game/GamePerfOverlay.cs", new[] { "OnConfigChanged", "ModeKey or CornerKey" }),
+		// The aspect only narrows the resolution list; the resolution it leads to is the window's.
+		["display_aspect"] = ("src/Engine/ui/Engine_UiDisplayOptions.cs", new[] { "\"display_aspect\"", "ResolutionChoices" }),
+	};
+
+	[TestCase]
+	public void EveryLiveRowHasAListenerInTheGame()
+	{
+		foreach (Row row in Build(BothPages().ToList(), Defaults()).Where(row => row.Timing == SettingApplyTiming.Live))
+		{
+			string key = row.Spec.Key == "window_mode" ? "fullscreen" : row.Spec.Key;
+			if (Refii.Game.GameWindow.RelevantWindowConfigKeys.Contains(key) ||
+				Refii.Lighting.Engine_LevelLights.RelevantConfigKeys.Contains(key))
+			{
+				continue;
+			}
+
+			AssertThat(Listeners.ContainsKey(key)).OverrideFailureMessage($"{key} is Live with no listener").IsTrue();
+			string source = File.ReadAllText(Path.Combine(RepoSourceHelper.RepoRoot, "Godot", Listeners[key].File));
+			foreach (string proof in Listeners[key].Proof)
+			{
+				AssertThat(source.Contains(proof, StringComparison.Ordinal)).OverrideFailureMessage($"{key}: {proof}").IsTrue();
+			}
+		}
+	}
+
+	[TestCase]
+	public void EveryRowIsInOurWordsInEveryCulture()
+	{
+		foreach (string culture in Engine_OwnWords.Cultures)
+		{
+			foreach (RowSpec spec in BothPages())
+			{
+				foreach (string key in new[] { spec.LabelKey, spec.DescriptionKey })
+				{
+					AssertThat(Engine_OwnWords.Shared.Get(key, culture) is { Length: > 0 })
+						.OverrideFailureMessage($"{key} has no {culture} line").IsTrue();
+				}
+			}
+
+			foreach (string key in new[]
+			{
+				"REFII_GRAPHICS", "REFII_SETTINGS", "REFII_SET_NOTE_RESTART", "REFII_SET_NOTE_NEXT_LEVEL",
+				"REFII_SET_KEEP_BODY", "REFII_SET_KEEP", "REFII_SET_REVERT", "REFII_CONTROLS_KEY_PERF_OVERLAY",
+			})
+			{
+				AssertThat(Engine_OwnWords.Shared.Get(key, culture)).OverrideFailureMessage($"{key} {culture}").IsNotNull();
+			}
+
+			AssertThat(Engine_OwnWords.Shared.Get("REFII_SET_KEEP_BODY", culture)!).Contains("{0}");
+		}
+
+		// Every caption a row can show: a word of ours or a label with no word in it ("4x", "FXAA").
+		foreach (Row row in Build(BothPages().ToList(), Defaults()))
+		{
+			foreach (Choice choice in row.Choices)
+			{
+				AssertThat(choice.Caption.StartsWith(Engine_OwnWords.KeyPrefix, StringComparison.Ordinal))
+					.OverrideFailureMessage($"{row.Spec.Key}={choice.Value} shows {choice.Caption}").IsFalse();
+			}
+		}
+	}
+
+	[TestCase]
+	public void TheGraphicsPageOpensFromBothTitles()
+	{
+		AssertThat(Engine_UiHostOptionsPage.For(Engine_UiGraphicsOptions.OpenCommand)).IsSame(Engine_UiGraphicsOptions.Page);
+		AssertThat(Engine_UiHostOptionsPage.For(Engine_UiDisplayOptions.OpenCommand)).IsSame(Engine_UiDisplayOptions.Page);
+		string fable2 = File.ReadAllText(Path.Combine(RepoSourceHelper.RepoRoot, "Godot/src/Titles/Fable2/ui/Fable2UiTemplates.cs"));
+		AssertThat(fable2).Contains("Engine_UiGraphicsOptions.OpenCommand");
+		string hub = File.ReadAllText(Path.Combine(RepoSourceHelper.RepoRoot, "Godot/src/Titles/Fable3/Fable3SettingsHub.cs"));
+		AssertThat(hub).Contains("Engine_UiGraphicsOptions.OpenCommand");
+	}
+}

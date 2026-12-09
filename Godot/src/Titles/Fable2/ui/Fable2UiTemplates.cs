@@ -347,8 +347,8 @@ public static class Fable2UiTemplates
 				{
 					gamma,
 
-					// The launcher's Display settings in game (Engine_UiDisplayOptions.WithLowLatency):
-					// window mode, resolution, vertical sync, frame rate limit and low latency mode.
+					// The launcher's Display and Graphics settings in game, the same pages every
+					// title shows (Engine_UiDisplayOptions, Engine_UiGraphicsOptions).
 					new Engine_UiMenuEntry
 					{
 						Name = "Display",
@@ -356,7 +356,16 @@ public static class Fable2UiTemplates
 						Icon = gamma.Icon,
 						HostOnly = true,
 						Counted = false,
-						Command = Engine_UiDisplayOptions.LowLatencyOpenCommand,
+						Command = Engine_UiDisplayOptions.OpenCommand,
+					},
+					new Engine_UiMenuEntry
+					{
+						Name = "Graphics",
+						Tag = "REFII_GRAPHICS",
+						Icon = gamma.Icon,
+						HostOnly = true,
+						Counted = false,
+						Command = Engine_UiGraphicsOptions.OpenCommand,
 					},
 					new Engine_UiMenuEntry
 					{
