@@ -104,6 +104,7 @@ public sealed class RuntimeSettingsModel
         }
         if (definition.Name is "renderdoc" or "renderdoc_path" or "gc_heaps" or "perf_overlay"
             or Refii.Game.GamePerfOverlay.ModeKey or Refii.Game.GamePerfOverlay.CornerKey
+            or Refii.Core.Engine_Handheld.BatteryBadgeKey
             or "gpu_profile" or "render_thread" or "android_render_thread" or "draw_latency_ticks" or "mesh_lod_pixels"
             or "prop_cull_min_pixels" or "prop_fade_fraction" or "texture_mipmap_bias"
             or "cull_back_faces" or "video_skip_after" or "debanding")
@@ -1008,6 +1009,11 @@ public sealed class RuntimeSettingsModel
             return LowLatencyOptions(definition, Refii.Core.Engine_Platform.IsMobileOs);
         }
 
+        if (definition.Name == Refii.Audio.Engine_AudioSettings.DeviceKey)
+        {
+            return AudioDeviceOptions(OutputDevices(), values.TryGetValue(definition.Name, out string? device) ? device : null);
+        }
+
         if (definition.Name != "display_resolution")
         {
             return ParseAllowedValues(definition.AllowedValues);
@@ -1030,6 +1036,37 @@ public sealed class RuntimeSettingsModel
         }
 
         return resolved;
+    }
+
+    /// <summary>The output devices the system lists now; just the default on a test host.</summary>
+    public static Func<IReadOnlyList<string>> OutputDevices { get; set; } = () =>
+        Refii.Core.Engine_AppRoot.IsTestHost
+            ? new[] { Refii.Audio.Engine_AudioSettings.DefaultDevice }
+            : Godot.AudioServer.GetOutputDeviceList();
+
+    /// <summary>
+    /// The output device choices (9B-3 AAA-31): the system's default first, then every device it lists, then the
+    /// stored one if it is not plugged in now, so the choice is not lost while a headset is away.
+    /// </summary>
+    public static List<RuntimeCVarOption> AudioDeviceOptions(IReadOnlyList<string> devices, string? stored)
+    {
+        string fallback = Refii.Audio.Engine_AudioSettings.DefaultDevice;
+        var options = new List<RuntimeCVarOption> { new(fallback, fallback) };
+        foreach (string device in devices)
+        {
+            if (device.Length != 0 && options.All(option => option.Value != device))
+            {
+                options.Add(new RuntimeCVarOption(device, device));
+            }
+        }
+
+        string kept = (stored ?? string.Empty).Trim().Trim('"');
+        if (kept.Length != 0 && options.All(option => option.Value != kept))
+        {
+            options.Add(new RuntimeCVarOption(kept, kept + " (not connected)"));
+        }
+
+        return options;
     }
 
     /// <summary>

@@ -121,6 +121,7 @@ public partial class GameInput : Node
 		using (Refii.Core.Engine_FramePhases.Measure("input.rumble"))
 		{
 			DriveRumble(guestDevices);
+			DriveMotion(guestDevices, delta);
 		}
 
 		// The mods' own actions, on the keyboard and on the pads as just assigned, under the
@@ -782,6 +783,7 @@ public partial class GameInput : Node
 			if (_padDevice[pad] >= 0 && !IsJoypadConnected(connected, _padDevice[pad]))
 			{
 				GD.Print($"[input] joypad {_padDevice[pad]} disconnected — guest pad {pad} is free");
+				NoteLostPad(pad, _padDevice[pad]);
 				_padDevice[pad] = -1;
 			}
 		}
@@ -864,6 +866,11 @@ public partial class GameInput : Node
 			// elsewhere the sticks pass as read. The right stick per axis, as its guest dead-zones it.
 			int rawLeftX = Axis(joypad, JoyAxis.LeftX), rawLeftY = -Axis(joypad, JoyAxis.LeftY);
 			int rawRightX = Axis(joypad, JoyAxis.RightX), rawRightY = -Axis(joypad, JoyAxis.RightY);
+			// Southpaw (stick_swap_southpaw): the right stick walks and the left looks.
+			if (Refii.Core.Engine_ControllerOptions.Current.Southpaw)
+			{
+				(rawLeftX, rawLeftY, rawRightX, rawRightY) = (rawRightX, rawRightY, rawLeftX, rawLeftY);
+			}
 			(int leftX, int leftY) = (rawLeftX, rawLeftY);
 			(int rightX, int rightY) = (rawRightX, rawRightY);
 			if (Engine_TitleGame.Active.GuestStickDeadzones is { } guest)
@@ -1370,8 +1377,12 @@ public partial class GameInput : Node
 		return false;
 	}
 
-	/// <summary>Runtime config key scaling joypad and handheld vibration strength (1..100%).</summary>
+	/// <summary>Runtime config key scaling joypad and handheld vibration strength (0..200%; 0 is none).</summary>
 	public const string VibrationStrengthKey = "vibration_strength";
+
+	/// <summary>The range of <see cref="VibrationStrengthKey"/>, in percent.</summary>
+	public const int MinVibrationStrength = 0;
+	public const int MaxVibrationStrength = 200;
 
 	/// <summary>Default desktop vibration strength percentage.</summary>
 	public const int DesktopVibrationStrengthDefault = 100;
@@ -1379,7 +1390,7 @@ public partial class GameInput : Node
 	/// <summary>Default mobile/handheld vibration strength percentage.</summary>
 	public const int MobileVibrationStrengthDefault = 50;
 
-	/// <summary>Rumble strength multiplier as a fraction (0.01..1.0).</summary>
+	/// <summary>Rumble strength multiplier as a fraction (0..2: past 1 a weak effect is felt harder; a motor saturates at full).</summary>
 	public static float VibrationStrength { get; private set; } = 1f;
 
 	/// <summary>Computes the normalized vibration multiplier from configuration and platform defaults.</summary>
@@ -1388,7 +1399,7 @@ public partial class GameInput : Node
 		bool isMobileOs)
 	{
 		int fallback = isMobileOs ? MobileVibrationStrengthDefault : DesktopVibrationStrengthDefault;
-		return Mathf.Clamp(Engine_RefiiConfig.Int(values, VibrationStrengthKey, fallback), 1, 100) / 100f;
+		return Mathf.Clamp(Engine_RefiiConfig.Int(values, VibrationStrengthKey, fallback), MinVibrationStrength, MaxVibrationStrength) / 100f;
 	}
 
 	/// <summary>Reads <see cref="VibrationStrength"/> with the other control settings.</summary>

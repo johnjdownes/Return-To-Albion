@@ -131,6 +131,14 @@ public static class Engine_UiGameTemplates
               "counted": false
             },
             {
+              "name": "Controller",
+              "tag": "REFII_CONTROLLER",
+              "command": "options:controller",
+              "hostOnly": true,
+              "icon": "Art\\GUI\\WheelIcons\\Abilities\\icon_logbook.tga",
+              "counted": false
+            },
+            {
               "name": "ControllerAndKeyboard",
               "tag": "REFII_CONTROLS_TITLE",
               "command": "options:input",
@@ -149,11 +157,28 @@ public static class Engine_UiGameTemplates
           "counted": false
         },
         {
-          "name": "Audio",
+          "name": "AudioSettings",
           "tag": "GUI_SCREEN_OPTIONS_AUDIO",
-          "command": "OptionsPage:Audio",
+          "hostOnly": true,
           "icon": "Art\\GUI\\WheelIcons\\Abilities\\icon_logbook.tga",
-          "eventType": 73
+          "counted": false,
+          "children": [
+            {
+              "name": "Audio",
+              "tag": "GUI_SCREEN_OPTIONS_AUDIO",
+              "command": "OptionsPage:Audio",
+              "icon": "Art\\GUI\\WheelIcons\\Abilities\\icon_logbook.tga",
+              "eventType": 73
+            },
+            {
+              "name": "AudioOutput",
+              "tag": "REFII_AUDIO_OUTPUT",
+              "command": "options:audio",
+              "hostOnly": true,
+              "icon": "Art\\GUI\\WheelIcons\\Abilities\\icon_logbook.tga",
+              "counted": false
+            }
+          ]
         }
       ]
     },

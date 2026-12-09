@@ -71,6 +71,7 @@ public static partial class RuntimeCVarsGodot
             ..ShaderDefinitions(),
             ..PerformanceDefinitions(),
             ..PlatformDefinitions(),
+            ..AudioDefinitions(),
             new("decorate_mode_enabled", ControlsCategory, RuntimeCVarType.Bool, "false",
                 "Enable free furniture placement through an owned home's Redecorate option. Furniture layouts are kept with the character's save.",
                 // Read only by Titles/Fable2/game/GameDecorate.cs (Engine_DecorateCatalog.Setting).
@@ -178,8 +179,22 @@ public static partial class RuntimeCVarsGodot
                 "spells, landings and the near-death heartbeat."),
             new(Refii.Game.GameInput.VibrationStrengthKey, ControlsCategory, RuntimeCVarType.Int,
                 Refii.Core.Engine_Platform.IsMobileOs ? "50" : "100",
-                "How strong vibration is, as a percentage of what the game asks for, on a controller or handheld vibrator. "
-                + "controller_vibration turns it off."),
+                "How strong vibration is, as a percentage of what the game asks for, on a controller or handheld vibrator "
+                + "(0-200; past 100 weak effects are felt harder). controller_vibration turns it off."),
+            new(Refii.Core.Engine_ControllerOptions.GyroModeKey, ControlsCategory, RuntimeCVarType.String, "off",
+                "Turns the camera by turning a controller that has a gyro: never, only while aiming, or always.",
+                "off|Off,aim|While aiming,always|Always"),
+            new(Refii.Core.Engine_ControllerOptions.GyroSensitivityKey, ControlsCategory, RuntimeCVarType.Double, "1",
+                "Degrees the camera turns for each degree the controller turns (0.1-4)."),
+            new(Refii.Core.Engine_ControllerOptions.LightbarKey, ControlsCategory, RuntimeCVarType.String, "health",
+                "What a controller's light shows (DualSense, DualShock 4): the hero's health, their morality, or nothing.",
+                "off|Off,health|Health,morality|Morality"),
+            new(Refii.Core.Engine_ControllerOptions.SouthpawKey, ControlsCategory, RuntimeCVarType.Bool, "false",
+                "Swaps the sticks: the right stick moves and the left stick turns the camera."),
+            new(Refii.Core.Engine_ControllerOptions.ConfirmSwapKey, ControlsCategory, RuntimeCVarType.Bool, "false",
+                "On a Nintendo controller, the button printed A confirms (the game reads the south button by default)."),
+            new(Refii.Core.Engine_ControllerOptions.PauseOnDisconnectKey, ControlsCategory, RuntimeCVarType.Bool, "true",
+                "Opens the pause menu when player one's controller goes away during play."),
             new(Refii.Game.GameInput.GamepadHostCameraKey, ControlsCategory, RuntimeCVarType.Bool, "true",
                 "Turn the camera with the controller's right stick at the display's frame rate, the "
                 + "way the mouse turns it: the turn shows the frame you push the stick, with no easing. "

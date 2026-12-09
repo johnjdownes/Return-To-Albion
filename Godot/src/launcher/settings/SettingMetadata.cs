@@ -14,6 +14,9 @@ public enum SettingsTab
     /// <summary>Lighting, shadows, global illumination, textures, weather, and world draw detail.</summary>
     Graphics,
 
+    /// <summary>The output device, master volume, mute, mono and dynamic range (9B-3).</summary>
+    Audio,
+
     /// <summary>Gameplay features, cutscene skipping, Discord Rich Presence, and co-op/online play.</summary>
     Gameplay,
 
@@ -91,6 +94,10 @@ public static partial class SettingMetadata
     public const string SubtitlesSection = "Subtitles";
     public const string HoldToToggleSection = "Hold to Toggle";
 
+    /// <summary>Audio tab sections.</summary>
+    public const string AudioOutputSection = "Output";
+    public const string AudioMixSection = "Mix";
+
     /// <summary>Desktop Forward+ capability set.</summary>
     public const SettingCapabilities DesktopForwardPlus =
         SettingCapabilities.DesktopWindow | SettingCapabilities.ForwardPlus;
@@ -138,6 +145,7 @@ public static partial class SettingMetadata
     {
         SettingsTab.Display => "Display",
         SettingsTab.Graphics => "Graphics",
+        SettingsTab.Audio => "Audio",
         SettingsTab.Gameplay => "Gameplay",
         SettingsTab.Controls => "Controls",
         SettingsTab.Keybindings => "Keys",
@@ -151,6 +159,7 @@ public static partial class SettingMetadata
     {
         SettingsTab.Display => "Display",
         SettingsTab.Graphics => "Graphics",
+        SettingsTab.Audio => "Audio",
         SettingsTab.Gameplay => "Gameplay",
         SettingsTab.Controls => "Controls",
         SettingsTab.Keybindings => "Keybindings",
@@ -498,6 +507,13 @@ public static partial class SettingMetadata
         {
             string enabled = values.TryGetValue("dynamic_sky_and_weather", out string? d) ? d : "false";
             return RuntimeConfig.NormalizeBoolValue(enabled) == "true";
+        }
+
+        // A strength or sensitivity that means something only while its mode is on (9B-2a, 9B-2b).
+        if (meta.ContextualParentKey is Refii.Core.Engine_Accessibility.ColorblindModeKey or Refii.Core.Engine_ControllerOptions.GyroModeKey)
+        {
+            string mode = values.TryGetValue(meta.ContextualParentKey, out string? m) ? m.Trim().Trim('"') : "off";
+            return !mode.Equals("off", StringComparison.OrdinalIgnoreCase) && mode.Length > 0;
         }
 
         if (meta.ContextualParentKey == "placed_light_shadows")
@@ -1056,6 +1072,10 @@ public static partial class SettingMetadata
                 SettingsTab.Display, "Advanced Display", SettingTier.Advanced, "Performance Overlay Corner",
                 "The screen corner the performance overlay stands in.",
                 Order: 512),
+            [Refii.Core.Engine_Handheld.BatteryBadgeKey] = new(
+                SettingsTab.Display, "Advanced Display", SettingTier.Advanced, "Battery Badge",
+                "Shows the battery's charge in the top right corner while playing. For handhelds and laptops.",
+                Order: 513),
             ["rendering_driver"] = new(
                 SettingsTab.Display, "Advanced Display", SettingTier.Advanced, "Graphics API",
                 "Direct3D 12 (required for Windows HDR) or Vulkan. Applies on next launch.",
@@ -1387,6 +1407,32 @@ public static partial class SettingMetadata
                 "How much of the game's camera shake you see; 0% removes it.",
                 new NumericRange(0, 100, 5, "%"), Order: 30),
 
+            // ==================== AUDIO TAB (9B-3) ====================
+            [Refii.Audio.Engine_AudioSettings.DeviceKey] = new(
+                SettingsTab.Audio, AudioOutputSection, SettingTier.Essential, "Output Device",
+                "The speakers or headphones to play through. Default follows your system.",
+                Order: 10),
+            [Refii.Audio.Engine_AudioSettings.MasterVolumeKey] = new(
+                SettingsTab.Audio, AudioOutputSection, SettingTier.Essential, "Master Volume",
+                "Every sound together, on top of the game's own sliders.",
+                new NumericRange(0, 100, 5, "%"), Order: 20),
+            [Refii.Audio.Engine_AudioSettings.MuteKey] = new(
+                SettingsTab.Audio, AudioOutputSection, SettingTier.Essential, "Mute",
+                "Silences the game.",
+                Order: 30),
+            [Refii.Audio.Engine_AudioSettings.MuteUnfocusedKey] = new(
+                SettingsTab.Audio, AudioOutputSection, SettingTier.Essential, "Mute in Background",
+                "Silences the game while you are in another window.",
+                Order: 40),
+            [Refii.Audio.Engine_AudioSettings.DynamicRangeKey] = new(
+                SettingsTab.Audio, AudioMixSection, SettingTier.Essential, "Dynamic Range",
+                "Home theatre keeps the full range; Headphones narrows it a little; Night mode keeps speech clear and explosions down.",
+                Order: 50),
+            [Refii.Audio.Engine_AudioSettings.MonoKey] = new(
+                SettingsTab.Audio, AudioMixSection, SettingTier.Essential, "Mono Audio",
+                "Both channels in both ears, for one-sided hearing or a single earbud.",
+                Order: 60),
+
             // ==================== ACCESSIBILITY TAB ====================
             [Refii.Core.Engine_Accessibility.ColorblindModeKey] = new(
                 SettingsTab.Accessibility, VisionSection, SettingTier.Essential, "Colour-Blind Correction",
@@ -1455,7 +1501,7 @@ public static partial class SettingMetadata
             [Refii.Game.GameInput.VibrationStrengthKey] = new(
                 SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Vibration Strength",
                 "Vibration intensity percentage on a controller or handheld device.",
-                new NumericRange(0, 100, 5, "%"), Order: 111),
+                new NumericRange(Refii.Game.GameInput.MinVibrationStrength, Refii.Game.GameInput.MaxVibrationStrength, 10, "%"), Order: 111),
             [Refii.Game.GameInput.GamepadHostCameraKey] = new(
                 SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Responsive Controller Camera",
                 "On: pushing the right stick left or right turns the camera every frame, like a mouse. Off: the original camera, "
@@ -1476,6 +1522,34 @@ public static partial class SettingMetadata
                 "How turn speed grows as you push the right stick. 1.0: speed follows the push. Higher: slower for small pushes, "
                 + "for fine aim, with the same top speed.",
                 new NumericRange(1.0, 3.0, 0.1, "x"), Order: 115),
+
+            // 9B-2b AAA-34: the controller's own options (Engine_ControllerOptions).
+            [Refii.Core.Engine_ControllerOptions.GyroModeKey] = new(
+                SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Gyro Aiming",
+                "Turn the camera by turning a controller with a gyro (DualSense, DualShock 4, Switch Pro, Steam Deck): "
+                + "only while aiming, or always.",
+                Order: 116),
+            [Refii.Core.Engine_ControllerOptions.GyroSensitivityKey] = new(
+                SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Gyro Sensitivity",
+                "How far the camera turns for each degree you turn the controller.",
+                new NumericRange(Refii.Core.Engine_ControllerOptions.MinGyroSensitivity, Refii.Core.Engine_ControllerOptions.MaxGyroSensitivity, 0.1, "x"),
+                Order: 117, ContextualParentKey: Refii.Core.Engine_ControllerOptions.GyroModeKey),
+            [Refii.Core.Engine_ControllerOptions.LightbarKey] = new(
+                SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Controller Light",
+                "On a PlayStation controller, the light shows your hero's health or morality.",
+                Order: 118),
+            [Refii.Core.Engine_ControllerOptions.SouthpawKey] = new(
+                SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Swap Sticks (Southpaw)",
+                "The right stick moves your hero and the left stick turns the camera.",
+                Order: 119),
+            [Refii.Core.Engine_ControllerOptions.ConfirmSwapKey] = new(
+                SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Nintendo Confirm Swap",
+                "On a Nintendo controller, the button printed A confirms and B goes back, as on a Switch. Prompts follow.",
+                Order: 121),
+            [Refii.Core.Engine_ControllerOptions.PauseOnDisconnectKey] = new(
+                SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Pause When Controller Disconnects",
+                "Opens the pause menu if player one's controller is unplugged or runs out of battery during play.",
+                Order: 122),
             ["glyph_style"] = new(
                 SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Button Prompt Style",
                 "Auto-detects Xbox, PlayStation, or Switch controllers, or locks one icon set.",

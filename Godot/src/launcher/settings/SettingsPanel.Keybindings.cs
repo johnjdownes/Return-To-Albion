@@ -150,6 +150,9 @@ namespace Refii.Launcher
 
 		private ActiveKeyCapture? _activeCapture;
 
+		/// <summary>Whether a key slot is waiting for its key (the controller's navigation then stands aside).</summary>
+		public bool Capturing => _activeCapture is not null;
+
 		private void CancelKeyCapture()
 		{
 			if (_activeCapture is not { } cap)

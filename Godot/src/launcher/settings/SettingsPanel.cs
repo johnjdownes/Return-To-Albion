@@ -434,6 +434,48 @@ public partial class SettingsPanel : VBoxContainer
 			: "Changes save automatically; some graphics options apply next launch.";
 	}
 
+	/// <summary>The tabs the bar shows now, in order.</summary>
+	public IReadOnlyList<SettingsTab> ShownTabs() => Enum.GetValues<SettingsTab>()
+		.Where(tab => !(tab == SettingsTab.Developer && !_model.ShowDeveloperSettings) && !SettingMetadata.HidesTab(tab))
+		.ToList();
+
+	/// <summary>The tab now showing.</summary>
+	public SettingsTab ActiveTab => _model.ActiveTab;
+
+	/// <summary>
+	/// Moves <paramref name="step"/> tabs along the bar, wrapping (9B-2b AAA-37: a controller's bumpers), unless
+	/// a search is showing. Focus goes to the new tab's button.
+	/// </summary>
+	public void CycleTab(int step)
+	{
+		if (!_tabBar.Visible)
+		{
+			return;
+		}
+
+		IReadOnlyList<SettingsTab> tabs = ShownTabs();
+		SettingsTab next = Refii.Launcher.Core.LauncherPadNavigation.Step(tabs, _model.ActiveTab, step);
+		if (next == _model.ActiveTab)
+		{
+			return;
+		}
+
+		CancelKeyCapture();
+		_model.ActiveTab = next;
+		_scroll.ScrollVertical = 0;
+		Rebuild();
+		int index = tabs.ToList().IndexOf(next);
+		if (index >= 0 && index < _tabBar.GetChildCount())
+		{
+			// The old buttons are freed at the frame's end; the new ones follow them.
+			int fresh = _tabBar.GetChildCount() - tabs.Count + index;
+			if (fresh >= 0 && _tabBar.GetChild(fresh) is Control button)
+			{
+				button.CallDeferred(Control.MethodName.GrabFocus);
+			}
+		}
+	}
+
 	private void RebuildTabButtons()
 	{
 		foreach (Node child in _tabBar.GetChildren())

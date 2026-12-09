@@ -36,9 +36,11 @@ public class EngineUiSettingsPageTests
 
 	private static IEnumerable<RowSpec> BothPages() => Engine_UiDisplayOptions.PageRows().Concat(Engine_UiGraphicsOptions.PageRows());
 
-	/// <summary>Every page built on the shared settings page: Display, Graphics, Camera, Accessibility.</summary>
+	/// <summary>Every page built on the shared settings page: Display, Graphics, Camera, Controller, Audio, Accessibility.</summary>
 	private static IEnumerable<RowSpec> AllPages() => BothPages()
-		.Concat(Engine_UiCameraOptions.PageRows()).Concat(Engine_UiAccessibilityOptions.PageRows());
+		.Concat(Engine_UiCameraOptions.PageRows()).Concat(Engine_UiControllerOptions.PageRows())
+		.Concat(Engine_UiAudioOptions.PageRows())
+		.Concat(Engine_UiAccessibilityOptions.PageRows());
 
 	[TestCase]
 	public void APresetSetsItsMembersAndAChangedMemberMakesItCustom()
@@ -166,6 +168,23 @@ public class EngineUiSettingsPageTests
 		[Refii.Core.Engine_Accessibility.HoldToggleLockOnKey] = ("src/Engine/core/Engine_Accessibility.cs", new[] { "OnConfigChanged", "HoldToggleLockOnKey," }),
 		[Refii.Core.Engine_Accessibility.HoldToggleAimKey] = ("src/Engine/core/Engine_Accessibility.cs", new[] { "OnConfigChanged", "HoldToggleAimKey," }),
 		[Refii.Core.Engine_Accessibility.HoldToggleWheelsKey] = ("src/Engine/core/Engine_Accessibility.cs", new[] { "OnConfigChanged", "HoldToggleWheelsKey," }),
+		// The controller rows (9B-2b): the options re-read on their keys; vibration strength with the control
+		// settings' two-second read; the battery badge on its key.
+		[Refii.Game.GameInput.VibrationStrengthKey] = ("src/game/GameInput.cs", new[] { "ReadVibrationStrength(values)", "ReadControlSettings(delta)" }),
+		[Refii.Core.Engine_ControllerOptions.GyroModeKey] = ("src/Engine/core/Engine_ControllerOptions.cs", new[] { "OnConfigChanged", "GyroModeKey, GyroSensitivityKey" }),
+		[Refii.Core.Engine_ControllerOptions.GyroSensitivityKey] = ("src/Engine/core/Engine_ControllerOptions.cs", new[] { "OnConfigChanged", "GyroModeKey, GyroSensitivityKey" }),
+		[Refii.Core.Engine_ControllerOptions.LightbarKey] = ("src/Engine/core/Engine_ControllerOptions.cs", new[] { "OnConfigChanged", "LightbarKey, SouthpawKey" }),
+		[Refii.Core.Engine_ControllerOptions.SouthpawKey] = ("src/Engine/core/Engine_ControllerOptions.cs", new[] { "OnConfigChanged", "LightbarKey, SouthpawKey" }),
+		[Refii.Core.Engine_ControllerOptions.ConfirmSwapKey] = ("src/Engine/core/Engine_ControllerOptions.cs", new[] { "OnConfigChanged", "ConfirmSwapKey, PauseOnDisconnectKey" }),
+		[Refii.Core.Engine_ControllerOptions.PauseOnDisconnectKey] = ("src/Engine/core/Engine_ControllerOptions.cs", new[] { "OnConfigChanged", "ConfirmSwapKey, PauseOnDisconnectKey" }),
+		[Refii.Core.Engine_Handheld.BatteryBadgeKey] = ("src/game/GameBatteryBadge.cs", new[] { "OnConfigChanged", "Engine_Handheld.BatteryBadgeKey" }),
+		// The audio rows (9B-3): the options re-read on their keys; the mixer applies each generation.
+		[Refii.Audio.Engine_AudioSettings.DeviceKey] = ("src/Engine/audio/Engine_AudioSettings.cs", new[] { "OnConfigChanged", "DeviceKey, MuteKey, MuteUnfocusedKey, MonoKey, MasterVolumeKey, DynamicRangeKey" }),
+		[Refii.Audio.Engine_AudioSettings.MuteKey] = ("src/Engine/audio/Engine_AudioSettings.cs", new[] { "OnConfigChanged", "DeviceKey, MuteKey, MuteUnfocusedKey, MonoKey, MasterVolumeKey, DynamicRangeKey" }),
+		[Refii.Audio.Engine_AudioSettings.MuteUnfocusedKey] = ("src/Engine/audio/Engine_AudioSettings.cs", new[] { "OnConfigChanged", "DeviceKey, MuteKey, MuteUnfocusedKey, MonoKey, MasterVolumeKey, DynamicRangeKey" }),
+		[Refii.Audio.Engine_AudioSettings.MonoKey] = ("src/Engine/audio/Engine_AudioSettings.cs", new[] { "OnConfigChanged", "DeviceKey, MuteKey, MuteUnfocusedKey, MonoKey, MasterVolumeKey, DynamicRangeKey" }),
+		[Refii.Audio.Engine_AudioSettings.MasterVolumeKey] = ("src/Engine/audio/Engine_AudioSettings.cs", new[] { "OnConfigChanged", "DeviceKey, MuteKey, MuteUnfocusedKey, MonoKey, MasterVolumeKey, DynamicRangeKey" }),
+		[Refii.Audio.Engine_AudioSettings.DynamicRangeKey] = ("src/Engine/audio/Engine_AudioSettings.cs", new[] { "OnConfigChanged", "DeviceKey, MuteKey, MuteUnfocusedKey, MonoKey, MasterVolumeKey, DynamicRangeKey" }),
 		// The aspect only narrows the resolution list; the resolution it leads to is the window's.
 		["display_aspect"] = ("src/Engine/ui/Engine_UiDisplayOptions.cs", new[] { "\"display_aspect\"", "ResolutionChoices" }),
 	};
@@ -252,5 +271,24 @@ public class EngineUiSettingsPageTests
 		AssertThat(fable2).Contains("Engine_UiAccessibilityOptions.OpenCommand");
 		AssertThat(Engine_UiCameraOptions.PageRows().Count).IsEqual(3);
 		AssertThat(Engine_UiAccessibilityOptions.PageRows().Count).IsEqual(11);
+	}
+
+	[TestCase]
+	public void TheAudioOutputPageOpensFromFableTwosAudioFold()
+	{
+		AssertThat(Engine_UiHostOptionsPage.For(Engine_UiAudioOptions.OpenCommand)).IsSame(Engine_UiAudioOptions.Page);
+		string fable2 = File.ReadAllText(Path.Combine(RepoSourceHelper.RepoRoot, "Godot/src/Titles/Fable2/ui/Fable2UiTemplates.cs"));
+		AssertThat(fable2).Contains("Engine_UiAudioOptions.OpenCommand");
+		AssertThat(fable2).Contains("Name = \"AudioSettings\"");
+		AssertThat(Engine_UiAudioOptions.PageRows().Count).IsEqual(6);
+	}
+
+	[TestCase]
+	public void TheControllerPageOpensFromFableTwo()
+	{
+		AssertThat(Engine_UiHostOptionsPage.For(Engine_UiControllerOptions.OpenCommand)).IsSame(Engine_UiControllerOptions.Page);
+		string fable2 = File.ReadAllText(Path.Combine(RepoSourceHelper.RepoRoot, "Godot/src/Titles/Fable2/ui/Fable2UiTemplates.cs"));
+		AssertThat(fable2).Contains("Engine_UiControllerOptions.OpenCommand");
+		AssertThat(Engine_UiControllerOptions.PageRows().Count).IsEqual(7);
 	}
 }

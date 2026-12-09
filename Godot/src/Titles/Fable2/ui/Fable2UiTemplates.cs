@@ -454,6 +454,18 @@ public static class Fable2UiTemplates
 						Counted = false,
 						Command = Engine_UiCameraOptions.OpenCommand,
 					},
+
+					// Controller (Engine_UiControllerOptions): vibration, gyro aiming, the controller light,
+					// southpaw sticks, the Nintendo confirm swap and the pause when the controller goes away.
+					new Engine_UiMenuEntry
+					{
+						Name = "Controller",
+						Tag = "REFII_CONTROLLER",
+						Icon = controls.Icon,
+						HostOnly = true,
+						Counted = false,
+						Command = Engine_UiControllerOptions.OpenCommand,
+					},
 					new Engine_UiMenuEntry
 					{
 						Name = Engine_UiControlsPage.PageName,
@@ -478,6 +490,37 @@ public static class Fable2UiTemplates
 				Counted = false,
 				Command = Engine_UiAccessibilityOptions.OpenCommand,
 			});
+		}
+
+		// AUDIO (9B-3 AAA-31): the game's own Audio page (music, effects and speech) folded with the
+		// host's output page (Engine_UiAudioOptions): device, master volume, mute, mute in the background,
+		// dynamic range and mono. The guest's row keeps its name and event, so the fold's first child is
+		// the page it always was.
+		if (options is not null &&
+			options.Entries.FindIndex(entry => entry.Name == "Audio") is >= 0 and var audioIndex)
+		{
+			Engine_UiMenuEntry audio = options.Entries[audioIndex];
+			options.Entries[audioIndex] = new Engine_UiMenuEntry
+			{
+				Name = "AudioSettings",
+				Tag = audio.Tag,
+				Icon = audio.Icon,
+				HostOnly = true,
+				Counted = false,
+				Children =
+				{
+					audio,
+					new Engine_UiMenuEntry
+					{
+						Name = "AudioOutput",
+						Tag = Engine_UiAudioOptions.TitleKey,
+						Icon = audio.Icon,
+						HostOnly = true,
+						Counted = false,
+						Command = Engine_UiAudioOptions.OpenCommand,
+					},
+				},
+			};
 		}
 
 		// THE FOUR GUEST PAGES open as Godot's page level: the ported options handler takes no page

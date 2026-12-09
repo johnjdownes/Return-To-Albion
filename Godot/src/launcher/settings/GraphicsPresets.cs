@@ -780,6 +780,18 @@ public static class GraphicsPresets
     public static bool IsHandheld(Refii.Core.GpuMemoryInfo gpu, int width, int height) =>
         gpu.Kind == Refii.Core.GpuKind.Integrated && width == HandheldWidth && height == HandheldHeight;
 
+    /// <summary>
+    /// Whether the first run sets up for a handheld (9B-2b AAA-37): a handheld
+    /// <see cref="Refii.Core.Engine_Handheld"/> recognises by name; a gamescope session on an integrated GPU (a
+    /// gamescope living-room PC with its own graphics card is not one); or else an integrated GPU on a 1280x800 screen.
+    /// </summary>
+    public static bool IsHandheld(Refii.Core.GpuMemoryInfo gpu, int width, int height, Refii.Core.HandheldKind kind) => kind switch
+    {
+        Refii.Core.HandheldKind.None => IsHandheld(gpu, width, height),
+        Refii.Core.HandheldKind.Gamescope => gpu.Kind == Refii.Core.GpuKind.Integrated,
+        _ => true,
+    };
+
     private static int IndexOf(string preset)
     {
         for (int i = 0; i < Order.Count; ++i)

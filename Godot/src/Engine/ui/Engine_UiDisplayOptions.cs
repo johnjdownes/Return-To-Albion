@@ -128,6 +128,8 @@ public sealed class Engine_UiDisplayOptions : Engine_UiSettingsPage
 		new RowSpec("fps_counter", "REFII_SET_FPS_COUNTER", DescriptionKey("fps_counter")),
 		new RowSpec(Refii.Game.GamePerfOverlay.ModeKey, "REFII_SET_PERF_OVERLAY_MODE", DescriptionKey(Refii.Game.GamePerfOverlay.ModeKey)),
 		new RowSpec(Refii.Game.GamePerfOverlay.CornerKey, "REFII_SET_PERF_OVERLAY_CORNER", DescriptionKey(Refii.Game.GamePerfOverlay.CornerKey)),
+		new RowSpec(Refii.Core.Engine_Handheld.BatteryBadgeKey, "REFII_SET_HANDHELD_BATTERY_BADGE",
+			DescriptionKey(Refii.Core.Engine_Handheld.BatteryBadgeKey)),
 	};
 
 	/// <summary>The low latency modes a platform offers, in our words (<see cref="Refii.Core.Engine_LowLatency.ModesFor"/>).</summary>

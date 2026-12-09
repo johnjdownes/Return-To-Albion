@@ -570,7 +570,7 @@ public static class RuntimeConfig
 
     /// <summary>
     /// First run on a desktop: the preset for this GPU and screen instead of Balanced, and on a
-    /// handheld (an integrated GPU on a 1280x800 screen) that resolution and a 40 FPS cap.
+    /// handheld (<see cref="ApplyHandheld"/>) its screen and a 40 FPS cap.
     /// </summary>
     internal static void DetectAndApplyHardwarePreset(IDictionary<string, string> values)
     {
@@ -580,10 +580,27 @@ public static class RuntimeConfig
         }
 
         GraphicsPresets.Apply(preset, values);
-        if (GraphicsPresets.IsHandheld(hardware.Gpu, hardware.Width, hardware.Height))
+        ApplyHandheld(values, hardware.Gpu, hardware.Width, hardware.Height, Refii.Core.Engine_Handheld.Detected);
+    }
+
+    /// <summary>
+    /// On a handheld (9B-2b AAA-37): the screen <see cref="Refii.Core.Engine_Handheld.ScreenFor"/> picks for its
+    /// panel, a 40 FPS cap, and, when it is a model recognised by name, the battery badge on.
+    /// </summary>
+    internal static void ApplyHandheld(IDictionary<string, string> values, Refii.Core.GpuMemoryInfo gpu, int width, int height,
+        Refii.Core.HandheldKind kind)
+    {
+        if (!GraphicsPresets.IsHandheld(gpu, width, height, kind))
         {
-            values["display_resolution"] = $"{GraphicsPresets.HandheldWidth}x{GraphicsPresets.HandheldHeight}";
-            values["max_fps"] = GraphicsPresets.HandheldFrameCap;
+            return;
+        }
+
+        (int screenWidth, int screenHeight) = Refii.Core.Engine_Handheld.ScreenFor(width, height);
+        values["display_resolution"] = $"{screenWidth}x{screenHeight}";
+        values["max_fps"] = GraphicsPresets.HandheldFrameCap;
+        if (kind is not (Refii.Core.HandheldKind.None or Refii.Core.HandheldKind.Gamescope))
+        {
+            values[Refii.Core.Engine_Handheld.BatteryBadgeKey] = "true";
         }
     }
 

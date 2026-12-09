@@ -164,6 +164,8 @@ public abstract class Engine_UiHostOptionsPage
 		Register(Engine_UiGraphicsOptions.OpenCommand, _ => Engine_UiGraphicsOptions.Page);
 		Register(Engine_UiHdrCalibration.OpenCommand, _ => Engine_UiHdrCalibration.Page);
 		Register(Engine_UiCameraOptions.OpenCommand, _ => Engine_UiCameraOptions.Page);
+		Register(Engine_UiControllerOptions.OpenCommand, _ => Engine_UiControllerOptions.Page);
+		Register(Engine_UiAudioOptions.OpenCommand, _ => Engine_UiAudioOptions.Page);
 		Register(Engine_UiAccessibilityOptions.OpenCommand, _ => Engine_UiAccessibilityOptions.Page);
 	}
 }

@@ -259,6 +259,7 @@ public partial class LauncherApp : Control
 		ApplyStyles();
 		WireMenus();
 		WireTabs();
+		AddPadNavigation();
 
 		if (!Engine.IsEditorHint())
 		{
@@ -1568,6 +1569,27 @@ public partial class LauncherApp : Control
 	}
 
 	/// <summary>Uses the shared settings drawer with the current platform's installation controls.</summary>
+	/// <summary>
+	/// The launcher on a controller (9B-2b AAA-37, <see cref="LauncherPadNavigation"/>): Play first; the bumpers
+	/// step the settings tabs, or the open drawer's tabs; B closes the open drawer, settings first.
+	/// </summary>
+	private void AddPadNavigation()
+	{
+		if (Engine.IsEditorHint())
+		{
+			return;
+		}
+
+		AddChild(new LauncherPadNavigation
+		{
+			Name = "LauncherPadNavigation",
+			FirstFocus = () => _primaryButton,
+			Settings = () => _settingsDrawer.Visible && _settingsPanel.Visible ? _settingsPanel : null,
+			Tabs = () => _settingsDrawer.Visible ? _settingsTabs : _infoPanel.Visible ? _infoTabs : null,
+			Back = () => _settingsDrawer.Visible ? _settingsClose : _infoPanel.Visible ? _drawerClose : null,
+		});
+	}
+
 	private void WireTabs()
 	{
 		ApplyInfoTabs();

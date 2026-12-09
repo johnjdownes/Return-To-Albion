@@ -113,6 +113,9 @@ public partial class GameWindow : Node
 		{
 			_windowFocused = false;
 		}
+
+		// The one focus handler (9B-3 AAA-31): mute_unfocused reads it as the frame cap does.
+		Refii.Audio.Engine_AudioMixer.SetFocused(PlatformHost?.ManagesNativeWindow == true || _windowFocused);
 	}
 
 	private void SetMaxFps(int fps)
@@ -216,6 +219,10 @@ public partial class GameWindow : Node
 
 		// The colour-blind correction stands over the whole window, hidden while it is off.
 		Refii.Ui.Engine_ColorblindFilter.Ensure();
+		Refii.Audio.Engine_AudioMixer.Ensure();
+		// pause_on_pad_disconnect: player one's controller gone in play opens the pause menu, as an idle return does.
+		GameInput.PlayerPadLost -= PauseIfIdleInWorld;
+		GameInput.PlayerPadLost += PauseIfIdleInWorld;
 
 		// Godot renders this window; the guest never draws into it.
 		IGamePlatformHost? platform = PlatformHost;
@@ -272,6 +279,7 @@ public partial class GameWindow : Node
 		// Last, so it draws over the video too. Hidden until F5 or `perf_overlay = true`.
 		AddChild(new GamePerfOverlay { Name = "GamePerfOverlay" });
 		AddChild(new GameFpsCounter { Name = "GameFpsCounter" });
+		AddChild(new GameBatteryBadge { Name = "GameBatteryBadge" });
 		_idlePower = new GameIdlePower
 		{
 			Name = "GameIdlePower",

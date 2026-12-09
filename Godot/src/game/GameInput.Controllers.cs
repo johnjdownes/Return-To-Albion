@@ -96,6 +96,12 @@ public partial class GameInput
 			return;
 		}
 
+		// A Nintendo pad's printed A (east) confirms with nintendo_confirm_swap: south and east trade first.
+		if (Engine_ControllerOptions.Current.ConfirmSwap && FamilyOfJoypad(joypad) == ControllerFamily.Nintendo)
+		{
+			buttons = Engine_ControllerOptions.SwapConfirm(buttons);
+		}
+
 		Engine_PadRemap.For(PlayerOfJoypad(joypad)).Apply(ref buttons, ref leftTrigger, ref rightTrigger);
 	}
 

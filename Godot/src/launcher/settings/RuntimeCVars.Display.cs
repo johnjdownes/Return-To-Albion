@@ -120,6 +120,11 @@ public static partial class RuntimeCVarsGodot
             + "area. Applies at once.",
             "top_left|Top Left,top_right|Top Right,bottom_left|Bottom Left,bottom_right|Bottom Right"),
 
+        new(Refii.Core.Engine_Handheld.BatteryBadgeKey, DisplayCategory, RuntimeCVarType.Bool, "false",
+            "Shows the battery's charge in the top right corner while playing, on a machine with a "
+            + "battery. The first run turns it on for a Steam Deck, ROG Ally, Legion Go or MSI Claw. "
+            + "Applies at once."),
+
         new("renderdoc", DisplayCategory, RuntimeCVarType.Bool, "false",
             "Arm RenderDoc's Vulkan capture layer for the game: F12 or the debug channel's "
             + "`capture` op writes a frame capture (.rdc) into the user data folder's "
