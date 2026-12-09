@@ -382,6 +382,7 @@ public static class RuntimeConfig
         if (!existed)
         {
             GraphicsPresets.ApplyInitialPresetOnce(values);
+            DetectAndApplyHardwarePreset(values);
             if ((SettingMetadata.ActiveCapabilities & SettingCapabilities.ForwardPlus) != 0)
             {
                 DetectAndApplyHdrDefaults(values);
@@ -509,6 +510,81 @@ public static class RuntimeConfig
             ToGeneric(Refii.Core.Engine_AppRoot.CacheDirectory));
 
         return changed;
+    }
+
+    /// <summary>The GPU and the screen the first run and Auto-detect read; null reads the real ones (tests set it).</summary>
+    internal static Func<(Refii.Core.GpuMemoryInfo Gpu, int Width, int Height)>? HardwareProbe { get; set; }
+
+    /// <summary>What the last hardware pick chose and why, for the launcher's status line.</summary>
+    public static string LastHardwarePick { get; private set; } = string.Empty;
+
+    /// <summary>The GPU (<see cref="Refii.Core.Engine_GpuMemory"/>) and the screen the launcher is on; unknown under a test runner.</summary>
+    public static (Refii.Core.GpuMemoryInfo Gpu, int Width, int Height) ProbeHardware()
+    {
+        if (HardwareProbe is { } probe)
+        {
+            return probe();
+        }
+
+        if (Refii.Core.Engine_AppRoot.IsAnyTestRunner)
+        {
+            return (Refii.Core.GpuMemoryInfo.Unknown, 0, 0);
+        }
+
+        try
+        {
+            Godot.Vector2I screen = Godot.DisplayServer.ScreenGetSize(Godot.DisplayServer.WindowGetCurrentScreen());
+            return (Refii.Core.Engine_GpuMemory.Current, screen.X, screen.Y);
+        }
+        catch (Exception)
+        {
+            return (Refii.Core.GpuMemoryInfo.Unknown, 0, 0);
+        }
+    }
+
+    /// <summary>
+    /// The preset <see cref="ProbeHardware"/>'s GPU and screen suit (9B-1b AAA-28), or null where it
+    /// cannot tell (a phone keeps its own first preset; an unknown GPU keeps Balanced).
+    /// </summary>
+    public static string? HardwarePreset(out (Refii.Core.GpuMemoryInfo Gpu, int Width, int Height) hardware)
+    {
+        hardware = (Refii.Core.GpuMemoryInfo.Unknown, 0, 0);
+        if (SettingMetadata.IsTouchLayout)
+        {
+            return null;
+        }
+
+        hardware = ProbeHardware();
+        if (!hardware.Gpu.Known || hardware.Width <= 0 || hardware.Height <= 0)
+        {
+            LastHardwarePick = "Auto-detect could not read your graphics card's memory; kept " +
+                GraphicsPresets.Label(GraphicsPresets.DefaultPreset) + ".";
+            return null;
+        }
+
+        string preset = GraphicsPresets.ForHardware(hardware.Gpu, hardware.Width, hardware.Height, SettingMetadata.ActiveCapabilities);
+        LastHardwarePick = $"Auto-detect chose {GraphicsPresets.Label(preset)} for {hardware.Gpu.Adapter} " +
+            $"({VramEstimate.Gigabytes(hardware.Gpu.PlanBytes)} GB) at {hardware.Width}x{hardware.Height}.";
+        return preset;
+    }
+
+    /// <summary>
+    /// First run on a desktop: the preset for this GPU and screen instead of Balanced, and on a
+    /// handheld (an integrated GPU on a 1280x800 screen) that resolution and a 40 FPS cap.
+    /// </summary>
+    internal static void DetectAndApplyHardwarePreset(IDictionary<string, string> values)
+    {
+        if (HardwarePreset(out var hardware) is not { } preset)
+        {
+            return;
+        }
+
+        GraphicsPresets.Apply(preset, values);
+        if (GraphicsPresets.IsHandheld(hardware.Gpu, hardware.Width, hardware.Height))
+        {
+            values["display_resolution"] = $"{GraphicsPresets.HandheldWidth}x{GraphicsPresets.HandheldHeight}";
+            values["max_fps"] = GraphicsPresets.HandheldFrameCap;
+        }
     }
 
     private static void DetectAndApplyHdrDefaults(IDictionary<string, string> values)

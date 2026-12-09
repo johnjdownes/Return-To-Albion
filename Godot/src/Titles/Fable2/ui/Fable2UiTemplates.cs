@@ -348,7 +348,7 @@ public static class Fable2UiTemplates
 					gamma,
 
 					// The launcher's Display and Graphics settings in game, the same pages every
-					// title shows (Engine_UiDisplayOptions, Engine_UiGraphicsOptions).
+					// title shows (Engine_UiDisplayOptions, Engine_UiGraphicsOptions), and the HDR calibration (Engine_UiHdrCalibration).
 					new Engine_UiMenuEntry
 					{
 						Name = "Display",
@@ -366,6 +366,15 @@ public static class Fable2UiTemplates
 						HostOnly = true,
 						Counted = false,
 						Command = Engine_UiGraphicsOptions.OpenCommand,
+					},
+					new Engine_UiMenuEntry
+					{
+						Name = "HdrCalibration",
+						Tag = "REFII_HDR_CAL",
+						Icon = gamma.Icon,
+						HostOnly = true,
+						Counted = false,
+						Command = Engine_UiHdrCalibration.OpenCommand,
 					},
 					new Engine_UiMenuEntry
 					{

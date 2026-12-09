@@ -67,6 +67,14 @@ public static class Engine_UiGameTemplates
               "counted": false
             },
             {
+              "name": "HdrCalibration",
+              "tag": "REFII_HDR_CAL",
+              "command": "options:hdr_calibration",
+              "hostOnly": true,
+              "icon": "Art\\GUI\\WheelIcons\\Abilities\\icon_logbook.tga",
+              "counted": false
+            },
+            {
               "name": "DynamicSkyAndWeather",
               "tag": "REFII_F2_DYNAMIC_SKY",
               "command": "options:weather",

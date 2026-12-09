@@ -36,6 +36,15 @@ public static partial class RuntimeCVarsGodot
             + "market awnings, flags, and character garments. 1.0 is the Xbox 360's stated range "
             + "(~20-30 m); 0 disables live cloth simulation. Hot-reloadable."),
 
+        new(Refii.Core.Engine_LevelCaches.RegionCacheBudgetKey, DisplayCategory, RuntimeCVarType.String, "auto",
+            "How much of the texture cache a region change keeps for the next region, so shared "
+            + "textures (armour, crowds, the hero) need not load again. 'auto' keeps 256 MB on "
+            + "Direct3D 12 and 512 MB on Vulkan, less when video memory is short; 0 clears it at "
+            + "every region change. Between regions the cache also gives memory back whenever the "
+            + "graphics card nears its limit. Applies at the next level load.",
+            "auto|Auto,0|Off (clear at each region),256|256 MB,512|512 MB,1024|1 GB,2048|2 GB",
+            ApplyTiming: SettingApplyTiming.NextLevelLoad),
+
         new("corpse_lifetime_seconds", DisplayCategory, RuntimeCVarType.Int, "45",
             "How long fallen physical enemy and creature corpses remain on the ground before fading out, in seconds. "
             + "0 restores the original game's quick despawn. Hot-reloadable."),

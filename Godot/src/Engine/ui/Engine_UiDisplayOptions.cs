@@ -31,6 +31,9 @@ public sealed class Engine_UiDisplayOptions : Engine_UiSettingsPage
 	{
 	}
 
+	/// <summary>The video memory line shows under each row (9B-1b AAA-26).</summary>
+	protected override bool ShowsVram => true;
+
 	/// <summary>The window modes, as the launcher's composite names them.</summary>
 	public static readonly string[] WindowModes = { "windowed", "borderless", "fullscreen" };
 

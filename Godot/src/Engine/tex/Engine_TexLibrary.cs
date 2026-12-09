@@ -682,6 +682,32 @@ public static class Engine_TexLibrary
 		Refii.Core.Engine_TracedMemory.FreeAll(TracedPool);
 	}
 
+	/// <summary>The textures and ORM packs the cache holds strongly, in bytes (their upload sizes), for the VRAM-pressure trim.</summary>
+	public static long LiveBytes()
+	{
+		long bytes = 0L;
+		lock (Gate)
+		{
+			foreach (Entry entry in Live.Values)
+			{
+				if (entry.Texture is not null)
+				{
+					bytes += Math.Max(0L, entry.ApproxBytes);
+				}
+			}
+
+			foreach (OrmEntry entry in LiveOrm.Values)
+			{
+				if (entry.Texture is not null)
+				{
+					bytes += Math.Max(0L, entry.ApproxBytes);
+				}
+			}
+		}
+
+		return bytes;
+	}
+
 	/// <summary>
 	/// Drops transient failure/composite maps and trims live textures and ORMs down to
 	/// <paramref name="maxBytes"/> on a least-recently-used basis so repeated hub swaps on

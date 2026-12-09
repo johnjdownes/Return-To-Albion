@@ -467,5 +467,95 @@ public static partial class Engine_OwnWords
 		.Add("REFII_SET_VALUE_BOTTOM_LEFT", "Bottom Left", "En bas à gauche", "Unten links", "In basso a sinistra",
 			"Abajo a la izquierda", "Слева снизу", "Lewy dolny", "Vlevo dole", "Bal alsó", "左下", "왼쪽 아래", "左下")
 		.Add("REFII_SET_VALUE_BOTTOM_RIGHT", "Bottom Right", "En bas à droite", "Unten rechts", "In basso a destra",
-			"Abajo a la derecha", "Справа снизу", "Prawy dolny", "Vpravo dole", "Jobb alsó", "右下", "오른쪽 아래", "右下");
+			"Abajo a la derecha", "Справа снизу", "Prawy dolny", "Vpravo dole", "Jobb alsó", "右下", "오른쪽 아래", "右下")
+		// 9B-1b AAA-26: cost badges and the video memory line.
+		.Add("REFII_SET_COST", "Cost: processor {0}, graphics card {1}, video memory {2}.",
+			"Coût : processeur {0}, carte graphique {1}, mémoire vidéo {2}.",
+			"Kosten: Prozessor {0}, Grafikkarte {1}, Videospeicher {2}.",
+			"Costo: processore {0}, scheda video {1}, memoria video {2}.",
+			"Coste: procesador {0}, tarjeta gráfica {1}, memoria de vídeo {2}.",
+			"Нагрузка: процессор — {0}, видеокарта — {1}, видеопамять — {2}.",
+			"Koszt: procesor {0}, karta graficzna {1}, pamięć wideo {2}.",
+			"Náročnost: procesor {0}, grafická karta {1}, videopaměť {2}.",
+			"Terhelés: processzor {0}, videokártya {1}, videomemória {2}.",
+			"負荷：CPU {0}、GPU {1}、ビデオメモリ {2}", "부하: CPU {0}, 그래픽 카드 {1}, 비디오 메모리 {2}",
+			"負載：處理器 {0}、顯示卡 {1}、顯示記憶體 {2}")
+		.Add("REFII_SET_COST_NONE", "none", "nul", "keine", "nessuno", "nulo", "нет", "brak", "žádná", "nincs", "なし",
+			"없음", "無")
+		.Add("REFII_SET_COST_LOW", "low", "faible", "gering", "basso", "bajo", "низкая", "niski", "nízká", "alacsony",
+			"低", "낮음", "低")
+		.Add("REFII_SET_COST_MEDIUM", "medium", "moyen", "mittel", "medio", "medio", "средняя", "średni", "střední",
+			"közepes", "中", "중간", "中")
+		.Add("REFII_SET_COST_HIGH", "high", "élevé", "hoch", "alto", "alto", "высокая", "wysoki", "vysoká", "magas",
+			"高", "높음", "高")
+		.Add("REFII_SET_VRAM", "Video memory: about {0} GB of {1} GB.", "Mémoire vidéo : environ {0} Go sur {1} Go.",
+			"Videospeicher: etwa {0} GB von {1} GB.", "Memoria video: circa {0} GB su {1} GB.",
+			"Memoria de vídeo: unos {0} GB de {1} GB.", "Видеопамять: около {0} ГБ из {1} ГБ.",
+			"Pamięć wideo: około {0} GB z {1} GB.", "Videopaměť: asi {0} GB z {1} GB.",
+			"Videomemória: kb. {0} GB / {1} GB.", "ビデオメモリ：約 {0} GB / {1} GB", "비디오 메모리: 약 {0}GB / {1}GB",
+			"顯示記憶體：約 {0} GB / {1} GB")
+		.Add("REFII_SET_VRAM_ESTIMATE", "Video memory: about {0} GB.", "Mémoire vidéo : environ {0} Go.",
+			"Videospeicher: etwa {0} GB.", "Memoria video: circa {0} GB.", "Memoria de vídeo: unos {0} GB.",
+			"Видеопамять: около {0} ГБ.", "Pamięć wideo: około {0} GB.", "Videopaměť: asi {0} GB.",
+			"Videomemória: kb. {0} GB.", "ビデオメモリ：約 {0} GB", "비디오 메모리: 약 {0}GB", "顯示記憶體：約 {0} GB")
+		.Add("REFII_SET_VRAM_TIGHT", "Tight: may stutter in busy places.",
+			"Juste : risque de saccades dans les zones chargées.", "Knapp: In belebten Gegenden kann es ruckeln.",
+			"Al limite: possibili scatti nelle zone affollate.", "Justo: puede haber tirones en zonas concurridas.",
+			"На пределе: возможны подтормаживания в людных местах.",
+			"Na granicy: możliwe przycięcia w zatłoczonych miejscach.", "Na hraně: v rušných místech může hra trhat.",
+			"Szűkös: zsúfolt helyeken akadozhat.", "余裕なし：混雑した場所でカクつく場合があります。",
+			"빠듯함: 붐비는 곳에서 끊김이 생길 수 있습니다.", "吃緊：在熱鬧場景可能會卡頓。")
+		.Add("REFII_SET_VRAM_OVER", "Over: expect stutter.", "Dépassement : attendez-vous à des saccades.",
+			"Überschritten: Ruckler sind zu erwarten.", "Oltre il limite: aspettati scatti.", "Excedido: habrá tirones.",
+			"Превышено: будут подтормаживания.", "Przekroczono: spodziewaj się przycięć.",
+			"Překročeno: počítejte s trháním.", "Túllépve: akadozásra számíts.", "超過：カクつきが発生します。",
+			"초과: 끊김이 발생합니다.", "超出：會出現卡頓。")
+		// 9B-1b AAA-14: the HDR calibration page.
+		.Add("REFII_HDR_CAL", "HDR Calibration", "Calibrage HDR", "HDR-Kalibrierung", "Calibrazione HDR",
+			"Calibración HDR", "Калибровка HDR", "Kalibracja HDR", "Kalibrace HDR", "HDR-kalibráció",
+			"HDRキャリブレーション", "HDR 보정", "HDR 校準")
+		.Add("REFII_HDR_CAL_PEAK", "Peak Brightness", "Luminosité maximale", "Spitzenhelligkeit",
+			"Luminosità di picco", "Brillo máximo", "Пиковая яркость", "Jasność szczytowa", "Špičkový jas",
+			"Csúcsfényerő", "最大輝度", "최대 밝기", "峰值亮度")
+		.Add("REFII_HDR_CAL_PEAK_DESC",
+			"Raise this until the sun in the bright square just disappears, then step back one.",
+			"Augmentez jusqu'à ce que le soleil du carré lumineux disparaisse tout juste, puis revenez d'un cran.",
+			"Erhöhe den Wert, bis die Sonne im hellen Quadrat gerade verschwindet, und gehe dann eine Stufe zurück.",
+			"Aumenta finché il sole nel quadrato luminoso non scompare appena, poi torna indietro di un passo.",
+			"Súbelo hasta que el sol del cuadrado brillante desaparezca justo, y baja un paso.",
+			"Увеличивайте, пока солнце в ярком квадрате не исчезнет, затем вернитесь на шаг назад.",
+			"Zwiększaj, aż słońce w jasnym kwadracie ledwo zniknie, a potem cofnij o jeden krok.",
+			"Zvyšujte, dokud slunce v jasném čtverci právě nezmizí, pak se vraťte o krok zpět.",
+			"Növeld, amíg a nap a világos négyzetben épp eltűnik, majd lépj vissza egyet.",
+			"明るい四角の中の太陽がちょうど見えなくなるまで上げ、そこから1段階戻してください。",
+			"밝은 사각형 안의 태양이 막 사라질 때까지 올린 다음 한 단계 내리세요.",
+			"調高至亮方塊中的太陽剛好消失，再調回一格。")
+		.Add("REFII_HDR_CAL_PAPER", "Paper White", "Blanc papier", "Papierweiß", "Bianco carta", "Blanco papel",
+			"Белый лист", "Biel papieru", "Bílá papíru", "Papírfehér", "ペーパーホワイト", "종이 흰색", "紙白")
+		.Add("REFII_HDR_CAL_PAPER_DESC",
+			"How bright white is: the menus and the white square. Pick what is comfortable in your room. Then set your TV's brightness so the second dark square is barely visible.",
+			"La luminosité du blanc : les menus et le carré blanc. Choisissez ce qui est confortable dans votre pièce. Réglez ensuite la luminosité de votre téléviseur pour que le deuxième carré sombre soit à peine visible.",
+			"Wie hell Weiß ist: die Menüs und das weiße Quadrat. Wähle, was in deinem Raum angenehm ist. Stelle dann die Helligkeit deines Fernsehers so ein, dass das zweite dunkle Quadrat gerade noch sichtbar ist.",
+			"Quanto è luminoso il bianco: i menu e il quadrato bianco. Scegli ciò che è comodo nella tua stanza. Poi regola la luminosità del televisore finché il secondo quadrato scuro è appena visibile.",
+			"El brillo del blanco: los menús y el cuadrado blanco. Elige lo que resulte cómodo en tu habitación. Después ajusta el brillo del televisor para que el segundo cuadrado oscuro apenas se vea.",
+			"Яркость белого: меню и белый квадрат. Выберите комфортное значение для вашей комнаты. Затем настройте яркость телевизора так, чтобы второй тёмный квадрат был едва виден.",
+			"Jasność bieli: menu i biały kwadrat. Wybierz wartość wygodną w twoim pokoju. Następnie ustaw jasność telewizora tak, aby drugi ciemny kwadrat był ledwo widoczny.",
+			"Jak jasná je bílá: nabídky a bílý čtverec. Zvolte, co je ve vaší místnosti příjemné. Pak nastavte jas televizoru tak, aby byl druhý tmavý čtverec sotva viditelný.",
+			"Milyen világos a fehér: a menük és a fehér négyzet. Válaszd azt, ami a szobádban kellemes. Ezután állítsd a tévé fényerejét úgy, hogy a második sötét négyzet épp csak látszódjon.",
+			"白の明るさです（メニューと白い四角）。部屋で見やすい値を選んでください。次に、2番目の暗い四角がかろうじて見えるようにテレビの明るさを調整してください。",
+			"흰색의 밝기입니다(메뉴와 흰색 사각형). 방에서 편안한 값을 고르세요. 그런 다음 두 번째 어두운 사각형이 겨우 보이도록 TV 밝기를 조정하세요.",
+			"白色的亮度（選單與白色方塊）。請選擇在你房間中看起來舒適的數值。接著調整電視亮度，讓第二個暗方塊勉強可見。")
+		.Add("REFII_HDR_CAL_OFF", "HDR output is off. Turn it on in Graphics first.",
+			"La sortie HDR est désactivée. Activez-la d'abord dans Graphismes.",
+			"Die HDR-Ausgabe ist aus. Schalte sie zuerst unter Grafik ein.",
+			"L'uscita HDR è disattivata. Attivala prima in Grafica.",
+			"La salida HDR está desactivada. Actívala primero en Gráficos.",
+			"Вывод HDR выключен. Сначала включите его в разделе «Графика».",
+			"Wyjście HDR jest wyłączone. Najpierw włącz je w sekcji Grafika.",
+			"Výstup HDR je vypnutý. Nejprve jej zapněte v nabídce Grafika.",
+			"A HDR-kimenet ki van kapcsolva. Előbb kapcsold be a Grafika menüben.",
+			"HDR出力がオフです。先に「グラフィック」でオンにしてください。", "HDR 출력이 꺼져 있습니다. 먼저 그래픽에서 켜세요.",
+			"HDR 輸出已關閉。請先在「圖形」中開啟。")
+		.Add("REFII_SET_NITS", "{0} nits", "{0} nits", "{0} Nits", "{0} nit", "{0} nits", "{0} нит", "{0} nitów",
+			"{0} nitů", "{0} nit", "{0} nit", "{0}니트", "{0} 尼特");
 }

@@ -69,6 +69,7 @@ public partial class GameWorld
 		Refii.Core.Engine_ServerSyncs.LoadCoverActive = CoverHeld;
 		PumpDeferredCompaction();
 		PumpLohHighWatermark();
+		Refii.Core.Engine_VramPressure.Pump(WorldBuildHeld, Refii.Core.Engine_RdHealth.IsDeviceLost);
 		TraceEntities();
 		UpdateWorldCamera(delta);
 		Refii.Core.Engine_VisibilityOracle.BeginFrame(delta, _camera);

@@ -24,6 +24,9 @@ public sealed class Engine_UiGraphicsOptions : Engine_UiSettingsPage
 	{
 	}
 
+	/// <summary>The video memory line shows under each row (9B-1b AAA-26).</summary>
+	protected override bool ShowsVram => true;
+
 	private static RowSpec Spec(string key) => new(key, "REFII_SET_" + Token(key), "REFII_SET_" + Token(key) + "_DESC");
 
 	/// <summary>The page's rows, in the order they show.</summary>

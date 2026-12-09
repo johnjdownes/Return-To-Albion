@@ -162,5 +162,6 @@ public abstract class Engine_UiHostOptionsPage
 		Register(Engine_UiControlsPage.OpenCommand, _ => Engine_UiControlsPage.Page);
 		Register(Engine_UiDisplayOptions.OpenCommand, _ => Engine_UiDisplayOptions.Page);
 		Register(Engine_UiGraphicsOptions.OpenCommand, _ => Engine_UiGraphicsOptions.Page);
+		Register(Engine_UiHdrCalibration.OpenCommand, _ => Engine_UiHdrCalibration.Page);
 	}
 }

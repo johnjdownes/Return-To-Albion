@@ -66,7 +66,7 @@ public sealed record SettingPresentation(
 /// Unified capability-driven classification, friendly naming, slider ranges, contextual rules,
 /// and apply-timing / restart notes for every runtime CVar.
 /// </summary>
-public static class SettingMetadata
+public static partial class SettingMetadata
 {
     /// <summary>Calm note shown beneath a setting whose change waits for the next launch.</summary>
     public const string RestartSettingNote = "Applies the next time you start the game.";
@@ -1283,6 +1283,9 @@ public static class SettingMetadata
                 SettingsTab.Display, PerformanceTuningSection, SettingTier.Advanced, "Surface Shader Variant",
                 "Select Full, Lite, Lite (Flat Ground), or Ultra Low surface shaders. Applies at the next launch.",
                 Order: 600),
+            [Refii.Core.Engine_LevelCaches.RegionCacheBudgetKey] = new(
+                SettingsTab.Graphics, PerformanceTuningSection, SettingTier.Advanced, "Texture Cache Between Regions",
+                "How much of the texture cache a region change keeps; Auto follows the driver and your free video memory."),
             [Refii.Level.Engine_TreeCards.Key] = new(
                 SettingsTab.Graphics, PerformanceTuningSection, SettingTier.Advanced, "Far Tree Billboards",
                 "Draws distant trees as flat cards matching the original game's far silhouette. Applies the next time you start the game.",

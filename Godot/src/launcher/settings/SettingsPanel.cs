@@ -39,6 +39,8 @@ public partial class SettingsPanel : VBoxContainer
 	private Control? _lookExperimentalBadge;
 	private OptionButton? _presetOption;
 	private Label? _presetSummary;
+	private ProgressBar? _vramBar;
+	private Label? _vramLabel;
 	private VBoxContainer _list = null!;
 	private ScrollContainer _scroll = null!;
 	private bool _built;
@@ -495,6 +497,8 @@ public partial class SettingsPanel : VBoxContainer
 		_lookOption = null;
 		_presetOption = null;
 		_presetSummary = null;
+		_vramBar = null;
+		_vramLabel = null;
 
 		string query = (_model.Filter ?? string.Empty).Trim();
 		bool searching = query.Length != 0;
@@ -729,14 +733,43 @@ public partial class SettingsPanel : VBoxContainer
 		};
 		presetRow.AddChild(_presetOption);
 
+		// 9B-1b AAA-28: the preset this GPU and screen suit, as the first run chose it.
+		if (!SettingMetadata.IsTouchLayout)
+		{
+			var detect = new Button
+			{
+				Text = "Auto-detect",
+				TooltipText = "Pick the preset that suits your graphics card's memory and your screen.",
+				SizeFlagsVertical = SizeFlags.ShrinkCenter,
+			};
+			detect.AddThemeFontSizeOverride("font_size", Math.Max(11, _fontSize - 2));
+			detect.Pressed += AutoDetectPreset;
+			presetRow.AddChild(detect);
+		}
+
 		_presetSummary = MakeLabel(string.Empty);
 		_presetSummary.AutowrapMode = TextServer.AutowrapMode.WordSmart;
 		_presetSummary.AddThemeFontSizeOverride("font_size", Math.Max(11, _fontSize - 3));
 		_presetSummary.AddThemeColorOverride("font_color", LauncherTokens.SepiaInk);
 		col.AddChild(_presetSummary);
+		BuildVramBar(col);
 		RefreshPresetHero();
 
 		_list.AddChild(card);
+	}
+
+	private void AutoDetectPreset()
+	{
+		Refii.Core.Engine_GpuMemory.Refresh(force: true);
+		if (RuntimeConfig.HardwarePreset(out _) is { } preset)
+		{
+			_model.ApplyGraphicsPreset(preset);
+			UpdateStatusText(RuntimeConfig.LastHardwarePick);
+			Rebuild();
+			return;
+		}
+
+		UpdateStatusText(RuntimeConfig.LastHardwarePick);
 	}
 
 	private void ApplyGraphicsPresetChoice(string preset)
@@ -799,8 +832,60 @@ public partial class SettingsPanel : VBoxContainer
 		_syncingHero = false;
 	}
 
+	/// <summary>The VRAM budget bar under the preset (9B-1b AAA-26): the settings' estimate against the GPU's memory.</summary>
+	private void BuildVramBar(VBoxContainer col)
+	{
+		Refii.Core.Engine_GpuMemory.Prefetch();
+		_vramBar = new ProgressBar
+		{
+			MinValue = 0,
+			MaxValue = 1,
+			Step = 0.001,
+			ShowPercentage = false,
+			CustomMinimumSize = new Vector2(0, LauncherScale.Px(8)),
+			SizeFlagsHorizontal = SizeFlags.ExpandFill,
+			TooltipText = "An estimate of the video memory these settings need, against your graphics card's. "
+				+ "Over the line, textures page in and out of memory and the game stutters.",
+		};
+		col.AddChild(_vramBar);
+		_vramLabel = MakeLabel(string.Empty);
+		_vramLabel.AddThemeFontSizeOverride("font_size", Math.Max(11, _fontSize - 3));
+		_vramLabel.AddThemeColorOverride("font_color", LauncherTokens.SepiaInk);
+		col.AddChild(_vramLabel);
+	}
+
+	private void RefreshVramBar()
+	{
+		if (_vramBar is null || !IsInstanceValid(_vramBar) || _vramLabel is null || !IsInstanceValid(_vramLabel))
+		{
+			return;
+		}
+
+		Vector2I screen = DisplayServer.ScreenGetSize();
+		VramBreakdown estimate = VramEstimate.EstimateAtChosenSize(_model.Values, Math.Max(1, screen.X), Math.Max(1, screen.Y));
+		Refii.Core.GpuMemoryInfo gpu = Refii.Core.Engine_GpuMemory.Current;
+		VramReading reading = VramEstimate.Read(estimate, gpu);
+		_vramBar.Visible = reading.Fit != VramFit.Unknown;
+		_vramBar.Value = reading.Share;
+		_vramBar.Modulate = reading.Fit switch
+		{
+			VramFit.Over => new Color(1f, 0.45f, 0.4f),
+			VramFit.Tight => new Color(1f, 0.8f, 0.4f),
+			_ => Colors.White,
+		};
+		_vramLabel.Text = reading.Fit switch
+		{
+			VramFit.Unknown => $"Video memory: about {VramEstimate.Gigabytes(reading.EstimateBytes)} GB (your graphics card's memory could not be read)",
+			VramFit.Over => $"Video memory: about {VramEstimate.Gigabytes(reading.EstimateBytes)} GB of {VramEstimate.Gigabytes(reading.BudgetBytes)} GB. Over: expect stutter.",
+			VramFit.Tight => $"Video memory: about {VramEstimate.Gigabytes(reading.EstimateBytes)} GB of {VramEstimate.Gigabytes(reading.BudgetBytes)} GB. Tight.",
+			_ => $"Video memory: about {VramEstimate.Gigabytes(reading.EstimateBytes)} GB of {VramEstimate.Gigabytes(reading.BudgetBytes)} GB.",
+		};
+		_vramLabel.TooltipText = Refii.Core.Engine_GpuMemory.Describe(gpu);
+	}
+
 	private void RefreshPresetHero()
 	{
+		RefreshVramBar();
 		if (_presetOption is null || !IsInstanceValid(_presetOption))
 		{
 			return;
@@ -981,6 +1066,11 @@ public partial class SettingsPanel : VBoxContainer
 		if (MakeOwnerTitleBadge(definition.OwnerTitle) is { } ownerBadge)
 		{
 			row.AddChild(ownerBadge);
+		}
+
+		if (MakeCostBadge(definition.Name) is { } costBadge)
+		{
+			row.AddChild(costBadge);
 		}
 
 		string current = _model.Values.TryGetValue(definition.Name, out string? v) ? v : definition.DefaultValue;
@@ -1432,9 +1522,31 @@ public partial class SettingsPanel : VBoxContainer
 	private static string BaselineFor(RuntimeCVarDefinition definition) =>
 		SettingMetadata.Baseline(definition.Name) ?? definition.DefaultValue;
 
+	/// <summary>The setting's cost badge ("GPU ●●● · VRAM ●●"), or null when it is unrated or costs nothing.</summary>
+	private Label? MakeCostBadge(string key)
+	{
+		if (SettingMetadata.CostOf(key) is not { Any: true } cost)
+		{
+			return null;
+		}
+
+		Label badge = MakeLabel(cost.Badge());
+		badge.VerticalAlignment = VerticalAlignment.Center;
+		badge.AddThemeFontSizeOverride("font_size", Math.Max(10, _fontSize - 4));
+		badge.AddThemeColorOverride("font_color", LauncherTokens.SepiaInk);
+		badge.TooltipText = cost.Describe();
+		badge.MouseFilter = MouseFilterEnum.Stop;
+		return badge;
+	}
+
 	private static string BuildTooltip(RuntimeCVarDefinition definition, SettingPresentation meta)
 	{
 		string desc = RuntimeSettingsModel.FormatDescription(definition);
+		if (SettingMetadata.CostOf(definition.Name) is { } cost)
+		{
+			desc += "\n\n" + cost.Describe();
+		}
+
 		string def = definition.DefaultValue.Length == 0 ? "(empty)" : definition.DefaultValue;
 		if (!string.IsNullOrEmpty(meta.Summary) && !desc.StartsWith(meta.Summary, StringComparison.Ordinal))
 		{
@@ -1457,6 +1569,7 @@ public partial class SettingsPanel : VBoxContainer
 			RefreshLook();
 		}
 		RefreshSettingNote(definition.Name, value); // SettingsPanel.SettingNotes.cs
+		RefreshVramBar();
 		UpdateStatusText(_model.StatusMessage);
 
 		bool contextualTrigger = definition.Name is

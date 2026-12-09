@@ -708,6 +708,91 @@ public static class GraphicsPresets
         return true;
     }
 
+    /// <summary>The handheld screen the first run sets up for (Steam Deck and its like): 1280x800 on an integrated GPU.</summary>
+    public const int HandheldWidth = 1280;
+
+    /// <summary>See <see cref="HandheldWidth"/>.</summary>
+    public const int HandheldHeight = 800;
+
+    /// <summary>The frame cap a handheld starts at: the 40 FPS a 40/80 Hz panel paces evenly.</summary>
+    public const string HandheldFrameCap = "40";
+
+    /// <summary>
+    /// THE HARDWARE TABLE (9B-1b AAA-28): the highest preset worth trying on <paramref name="gpu"/>
+    /// at <paramref name="width"/> x <paramref name="height"/>, before the VRAM check. An integrated
+    /// GPU starts at Low (Ultra Low under 2 GB); a discrete card at Low under 4 GB, Balanced under
+    /// 6 GB, High under 12 GB and Ultra from 12 GB; above 1440p a step lower unless it has 16 GB.
+    /// Unknown memory is <see cref="DefaultPreset"/>.
+    /// </summary>
+    public static string CeilingFor(Refii.Core.GpuMemoryInfo gpu, int width, int height)
+    {
+        if (!gpu.Known)
+        {
+            return DefaultPreset;
+        }
+
+        const long Gb = 1L << 30;
+        long plan = gpu.PlanBytes;
+        if (gpu.Kind == Refii.Core.GpuKind.Integrated)
+        {
+            return plan < 2 * Gb ? UltraLow : Low;
+        }
+
+        int index = plan < 4 * Gb ? 1 : plan < 6 * Gb ? 2 : plan < 12 * Gb ? 3 : 4;
+        if ((long)width * height > 2560L * 1600L && plan < 16 * Gb)
+        {
+            index = Math.Max(1, index - 1);
+        }
+
+        return Order[index];
+    }
+
+    /// <summary>
+    /// The first-run and Auto-detect preset: from <see cref="CeilingFor"/> down, the first whose
+    /// <see cref="VramEstimate"/> fits the GPU's memory with room to spare. Unknown memory keeps
+    /// <see cref="DefaultPreset"/>; nothing fitting is <see cref="UltraLow"/>.
+    /// </summary>
+    public static string ForHardware(Refii.Core.GpuMemoryInfo gpu, int width, int height, SettingCapabilities capabilities)
+    {
+        if (!gpu.Known)
+        {
+            return DefaultPreset;
+        }
+
+        for (int index = IndexOf(CeilingFor(gpu, width, height)); index >= 0; --index)
+        {
+            if (Values(Order[index], capabilities) is not { } values)
+            {
+                continue;
+            }
+
+            VramBreakdown estimate = VramEstimate.Estimate(values, width, height);
+            if (VramEstimate.Read(estimate, gpu).Fit == VramFit.Fits)
+            {
+                return Order[index];
+            }
+        }
+
+        return UltraLow;
+    }
+
+    /// <summary>Whether the first run sets up for a handheld: an integrated GPU driving a 1280x800 screen.</summary>
+    public static bool IsHandheld(Refii.Core.GpuMemoryInfo gpu, int width, int height) =>
+        gpu.Kind == Refii.Core.GpuKind.Integrated && width == HandheldWidth && height == HandheldHeight;
+
+    private static int IndexOf(string preset)
+    {
+        for (int i = 0; i < Order.Count; ++i)
+        {
+            if (Order[i] == preset)
+            {
+                return i;
+            }
+        }
+
+        return 2; // Balanced
+    }
+
     /// <summary>Seeds <see cref="DefaultPreset"/> on a fresh configuration with no recorded preset key.</summary>
     public static bool ApplyInitialPresetOnce(IDictionary<string, string> values)
     {

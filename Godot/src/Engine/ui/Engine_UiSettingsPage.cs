@@ -415,7 +415,74 @@ public class Engine_UiSettingsPage : Engine_UiHostOptionsPage
 		string stored = one.Choices.Count == 0 ? string.Empty : one.Choices[one.Index].Value;
 		string pending = PendingValue(row) ?? stored;
 		string note = NoteKey(one, stored, pending, _values);
-		return note.Length == 0 ? text : (text.Length == 0 ? Engine_OwnWords.Say(note) : text + " " + Engine_OwnWords.Say(note));
+		var lines = new List<string>(3);
+		string first = note.Length == 0 ? text : (text.Length == 0 ? Engine_OwnWords.Say(note) : text + " " + Engine_OwnWords.Say(note));
+		if (first.Length != 0)
+		{
+			lines.Add(first);
+		}
+
+		if (CostWords(SettingMetadata.CostOf(one.Spec.Key) ?? SettingMetadata.CostOf(one.Spec.Definition)) is { Length: > 0 } cost)
+		{
+			lines.Add(cost);
+		}
+
+		if (_vramLine.Length != 0)
+		{
+			lines.Add(_vramLine);
+		}
+
+		return string.Join("\n", lines);
+	}
+
+	/// <summary>Shows the video memory line (the estimate of the pending settings against the GPU's) under each row's explanation.</summary>
+	protected virtual bool ShowsVram => false;
+
+	/// <summary>A row's cost in our words ("Cost: processor low, graphics card high, video memory medium."); empty for an unrated or free setting.</summary>
+	public static string CostWords(SettingCost? cost) =>
+		cost is { Any: true } rated
+			? Engine_OwnWords.Say("REFII_SET_COST", CostWord(rated.Cpu), CostWord(rated.Gpu), CostWord(rated.Vram))
+			: string.Empty;
+
+	private static string CostWord(CostLevel level) => Engine_OwnWords.Say("REFII_SET_COST_" + level.ToString().ToUpperInvariant());
+
+	/// <summary>The video memory line in our words for <paramref name="reading"/>.</summary>
+	public static string VramWords(VramReading reading)
+	{
+		string estimate = VramEstimate.Gigabytes(reading.EstimateBytes);
+		if (reading.Fit == VramFit.Unknown)
+		{
+			return Engine_OwnWords.Say("REFII_SET_VRAM_ESTIMATE", estimate);
+		}
+
+		string line = Engine_OwnWords.Say("REFII_SET_VRAM", estimate, VramEstimate.Gigabytes(reading.BudgetBytes));
+		return reading.Fit switch
+		{
+			VramFit.Over => line + " " + Engine_OwnWords.Say("REFII_SET_VRAM_OVER"),
+			VramFit.Tight => line + " " + Engine_OwnWords.Say("REFII_SET_VRAM_TIGHT"),
+			_ => line,
+		};
+	}
+
+	private string _vramLine = string.Empty;
+
+	/// <summary>Re-estimates the pending settings at the window's size against the GPU (at most a fresh query every few seconds).</summary>
+	private void RefreshVram()
+	{
+		if (!ShowsVram)
+		{
+			return;
+		}
+
+		var values = new Dictionary<string, string>(_values, StringComparer.Ordinal);
+		foreach ((string key, string value) in PendingValues())
+		{
+			values[key] = value;
+		}
+
+		Godot.Vector2I window = Godot.DisplayServer.WindowGetSize();
+		VramBreakdown estimate = VramEstimate.EstimateAtChosenSize(values, Math.Max(1, window.X), Math.Max(1, window.Y));
+		_vramLine = VramWords(VramEstimate.Read(estimate, Refii.Core.Engine_GpuMemory.Refresh()));
 	}
 
 	/// <summary>Reads the launcher's settings afresh (its model, both titles' files) and answers each row's stored index.</summary>
@@ -426,6 +493,7 @@ public class Engine_UiSettingsPage : Engine_UiHostOptionsPage
 		_values = new Dictionary<string, string>(_model.Values, StringComparer.Ordinal);
 		Rebuild(null);
 		_pending = _rows.Select(row => row.Index).ToArray();
+		RefreshVram();
 		return (int[])_pending.Clone();
 	}
 
@@ -448,6 +516,8 @@ public class Engine_UiSettingsPage : Engine_UiHostOptionsPage
 		{
 			Rebuild(PendingValues());
 		}
+
+		RefreshVram();
 	}
 
 	/// <summary>A: the changed rows into the launcher's model and saved by it, then the running game is told.</summary>
@@ -546,6 +616,14 @@ public class Engine_UiSettingsPage : Engine_UiHostOptionsPage
 	{
 		_rows.Clear();
 		_rows.AddRange(Build(VisibleSpecs(), _values, pending));
+	}
+
+	/// <summary>The pending value of the row that stores <paramref name="key"/>, or null when no such row is shown.</summary>
+	protected string? PendingOf(string key)
+	{
+		EnsureRows();
+		int row = _rows.FindIndex(one => one.Spec.Key == key);
+		return row < 0 ? null : PendingValue(row);
 	}
 
 	private string? PendingValue(int row) =>
