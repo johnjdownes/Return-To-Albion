@@ -416,10 +416,20 @@ void vertex() {
     float sway_keep = fable_tree_sway_keep(
         distance(MAIN_CAM_INV_VIEW_MATRIX[3].xyz, (MODEL_MATRIX * vec4(xr_tree_centre, 1.0)).xyz));
     if (sway_keep > 0.0) {
+#ifdef FABLE_TREE_MOTION
+        // Each of Godot's two vertex runs at its own frame's clock (Engine_TreeMotion).
+        vec2 tree_clock = fable_tree_motion_clock(TIME);
+#ifdef FABLE_WORLD_VERTEX
+        VERTEX += mat3(MODEL_MATRIX) * (fable_tree_sway_at(vec3(0.0), CUSTOM1, MODEL_MATRIX, tree_clock) * sway_keep);
+#else
+        VERTEX = mix(VERTEX, fable_tree_sway_at(VERTEX, CUSTOM1, MODEL_MATRIX, tree_clock), sway_keep);
+#endif
+#else
 #ifdef FABLE_WORLD_VERTEX
         VERTEX += mat3(MODEL_MATRIX) * (fable_tree_sway(vec3(0.0), CUSTOM1, MODEL_MATRIX) * sway_keep);
 #else
         VERTEX = mix(VERTEX, fable_tree_sway(VERTEX, CUSTOM1, MODEL_MATRIX), sway_keep);
+#endif
 #endif
     }
 #endif

@@ -83,6 +83,13 @@ public abstract class Engine_TitleGame
 	public virtual bool WarmsEffectPipelines => false;
 
 	/// <summary>
+	/// Under temporal AA (TAA or FSR 2) trees take the tree build that reports its sway as motion
+	/// (Engine_TreeMotion), so temporal AA does not smear swaying leaves. Fable 2's trees were
+	/// checked; elsewhere trees keep the static-clock build.
+	/// </summary>
+	public virtual bool TreeSwayMotionVectors => false;
+
+	/// <summary>
 	/// The guest's own stick deadzones (left, right, of 32767), which the player's deadzone and camera
 	/// curve are shaped onto (<see cref="Engine_StickShaping"/>); null where they were not read, and
 	/// the sticks then reach the guest as the pad reports them.

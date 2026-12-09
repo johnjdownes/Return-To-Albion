@@ -19,6 +19,7 @@ public partial class ShaderCheck : Node
 		Refii.Models.Engine_ShaderFamily.StandardTranslucentPath,
 		Refii.Models.Engine_ShaderFamily.StandardWindPath,
 		Refii.Models.Engine_ShaderFamily.StandardTreePath,
+		Refii.Models.Engine_ShaderFamily.StandardTreeMotionPath,
 		"res://src/Engine/material/fur_shell.gdshader",
 		"res://src/Engine/material/fur_shell_depth.gdshader",
 

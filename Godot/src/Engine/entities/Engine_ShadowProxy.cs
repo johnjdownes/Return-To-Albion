@@ -944,7 +944,7 @@ public static class Engine_ShadowProxy
 						Refii.Models.Engine_ShaderVariant.FullPathOf(
 							Refii.Models.Engine_ShaderSpecialisation.PathOf(shadedMat.Shader)))
 					? GetOrCreateCutoutCaster(shadedMat)
-					: material;
+					: Refii.Models.Engine_MdlMaterial.ShadowCasterFor(material);
 				result.SurfaceSetMaterial(countAfter - 1, surfaceMaterial);
 			}
 		});

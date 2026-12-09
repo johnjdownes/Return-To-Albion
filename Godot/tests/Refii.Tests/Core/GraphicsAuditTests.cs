@@ -1,0 +1,70 @@
+namespace Refii.Tests.Core;
+
+using System;
+using System.IO;
+using GdUnit4;
+using static GdUnit4.Assertions;
+
+/// <summary>
+/// The 4K graphics audit's fixes for Fable 2 desktop: what each one promises, checked without a GPU.
+/// </summary>
+[TestSuite]
+public class GraphicsAuditTests
+{
+	private static string Source(params string[] parts) =>
+		File.ReadAllText(Path.Combine(RepoSourceHelper.RepoRoot, Path.Combine(parts)));
+
+	// ---------------------------------------------------------------- tree sway motion vectors
+
+	/// <summary>The TIME mirror wraps where Godot's TIME wraps, and only there.</summary>
+	[TestCase]
+	public void TreeMotionMirrorWrapsAtTheRollover()
+	{
+		AssertThat(Refii.Models.Engine_TreeMotion.Advance(10.0, 0.5, 3600.0)).IsEqualApprox(10.5, 1e-9);
+		AssertThat(Refii.Models.Engine_TreeMotion.Advance(3599.9, 0.2, 3600.0)).IsEqualApprox(0.1, 1e-6);
+	}
+
+	/// <summary>
+	/// The clock's rate is its last frame's change per second, and nothing across a gap or a reset,
+	/// so a pause or a region load never reports the clock jumping as motion.
+	/// </summary>
+	[TestCase]
+	public void TreeMotionRateIsZeroAcrossGapsAndResets()
+	{
+		AssertThat(Refii.Models.Engine_TreeMotion.Rate(1f, 1.02f, 0.02, consecutive: true)).IsEqualApprox(1f, 1e-3f);
+		AssertThat(Refii.Models.Engine_TreeMotion.Rate(1f, 1.02f, 0.02, consecutive: false)).IsEqual(0f);
+		AssertThat(Refii.Models.Engine_TreeMotion.Rate(500f, 0f, 0.02, consecutive: true)).IsEqual(0f);
+		AssertThat(Refii.Models.Engine_TreeMotion.Rate(0f, 1f, 0.0, consecutive: true)).IsEqual(0f);
+		// The phase runs at the wind speed, up to 10 per second.
+		AssertThat(Refii.Models.Engine_TreeMotion.Rate(0f, 0.2f, 0.02, consecutive: true)).IsEqualApprox(10f, 1e-3f);
+	}
+
+	/// <summary>
+	/// Only the motion build reads TIME, so the static tree build stays un-animated for the lamps'
+	/// cached shadow maps, and the motion build is the static build plus the clock rewind.
+	/// </summary>
+	[TestCase]
+	public void OnlyTheTreeMotionBuildReadsTime()
+	{
+		string still = Source("Godot", "src", "Engine", "material", "standard_material_tree.gdshader");
+		string motion = Source("Godot", "src", "Engine", "material", "standard_material_tree_motion.gdshader");
+		string body = Source("Godot", "src", "Engine", "material", "standard_material_body.gdshaderinc");
+		AssertThat(still).NotContains("FABLE_TREE_MOTION");
+		AssertThat(motion).Contains("#define FABLE_TREE_WIND");
+		AssertThat(motion).Contains("#define FABLE_TREE_MOTION");
+		AssertThat(body).Contains("fable_tree_motion_clock(TIME)");
+		int time = body.IndexOf("fable_tree_motion_clock(TIME)", StringComparison.Ordinal);
+		AssertThat(body.LastIndexOf("#ifdef FABLE_TREE_MOTION", time, StringComparison.Ordinal)).IsGreater(0);
+		AssertThat(Source("Godot", "project.godot")).Contains("fable_tree_clock_rate=");
+	}
+
+	/// <summary>The motion build is Fable 2's alone; every other title keeps the static clock.</summary>
+	[TestCase]
+	public void TreeMotionIsAFable2Capability()
+	{
+		AssertThat(Source("Godot", "src", "Engine", "core", "Engine_TitleGame.cs"))
+			.Contains("public virtual bool TreeSwayMotionVectors => false;");
+		AssertThat(Source("Godot", "src", "Titles", "Fable2", "Fable2Title.cs"))
+			.Contains("public override bool TreeSwayMotionVectors => true;");
+	}
+}

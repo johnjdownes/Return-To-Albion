@@ -1125,6 +1125,7 @@ public partial class GameWindow : Node
 		view.MeshLodThreshold = lodThreshold;
 		view.ScreenSpaceAA = ssaaMode;
 		view.UseTaa = useTaa;
+		Refii.Models.Engine_TreeMotion.Temporal = useTaa || scalingMode == Viewport.Scaling3DModeEnum.Fsr2;
 		view.TextureMipmapBias = GameWindowSettings.ResolveTextureMipmapBias(
 			settings.MipmapBias, scaling3D, scalingMode, useTaa);
 		if (actualWindowSize.X > 0 && actualWindowSize.Y > 0)

@@ -67,7 +67,12 @@ public partial class Engine_GameAssets : Node
 	public IReadOnlyList<string> Failures =>
 		Snapshot()?.Failures ?? (IReadOnlyList<string>)Array.Empty<string>();
 
-	public override void _EnterTree() => Instance = this;
+	public override void _EnterTree()
+	{
+		Instance = this;
+		// The first node in the tree: the tree-motion TIME mirror must count every drawn frame.
+		Refii.Models.Engine_TreeMotion.Hook();
+	}
 
 	public override void _ExitTree()
 	{

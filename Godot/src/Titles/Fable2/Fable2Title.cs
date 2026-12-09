@@ -19,6 +19,7 @@ public sealed class Fable2Title : Engine_TitleGame
 	public override bool FiltersSaveRecords => true;
 	public override bool KeepsDecalTexturesAcrossRegions => true;
 	public override bool WarmsEffectPipelines => true;
+	public override bool TreeSwayMotionVectors => true;
 
 	/// <summary>XInput's 7849 and 8689, which Fable 2's guest applies (Engine_StickShaping).</summary>
 	public override (int Left, int Right)? GuestStickDeadzones =>
