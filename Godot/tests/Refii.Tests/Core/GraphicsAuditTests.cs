@@ -158,4 +158,49 @@ public class GraphicsAuditTests
 		AssertThat(warm).Contains("MirrorWorldAntiAliasing(_viewport);");
 		AssertThat(warm).Contains("view.UseTaa = settings.TemporalInWorld(mobile);");
 	}
+
+	// ---------------------------------------------------------------- Fable 2 temporal AA presets
+
+	private static System.Collections.Generic.IReadOnlyDictionary<string, string> Desktop(string preset) =>
+		Refii.Launcher.Core.GraphicsPresets.Values(preset, Refii.Launcher.Core.SettingMetadata.DesktopForwardPlus)!;
+
+	/// <summary>
+	/// Fable 2's desktop High resolves with TAA and Ultra with FSR 2 at native resolution, SMAA off
+	/// in both; every preset states `taa`, so switching presets always sets it.
+	/// </summary>
+	[TestCase]
+	public void Fable2HighAndUltraUseTemporalAa()
+	{
+		Refii.Core.Engine_Title previous = Refii.Core.Engine_Title.Active;
+		Refii.Core.Engine_Title.Active = Refii.Core.Engine_Title.Fable2;
+		try
+		{
+			AssertThat(Desktop("high")["taa"]).IsEqual("true");
+			AssertThat(Desktop("high")["screen_space_aa"]).IsEqual("off");
+			AssertThat(Desktop("ultra")["render_scaler"]).IsEqual("fsr2");
+			AssertThat(Desktop("ultra")["fsr_quality"]).IsEqual("native");
+			AssertThat(Desktop("ultra")["taa"]).IsEqual("false");
+			foreach (string preset in Refii.Launcher.Core.GraphicsPresets.Order)
+			{
+				AssertThat(Desktop(preset).ContainsKey("taa")).IsTrue();
+			}
+
+			AssertThat(Desktop("balanced")["screen_space_aa"]).IsEqual("fxaa");
+			AssertThat(Refii.Launcher.Core.GraphicsPresets.Summary("high", Refii.Launcher.Core.SettingMetadata.DesktopForwardPlus)).Contains("TAA");
+		}
+		finally
+		{
+			Refii.Core.Engine_Title.Active = previous;
+		}
+	}
+
+	/// <summary>The shared presets are untouched: a title without an overlay keeps SMAA in High.</summary>
+	[TestCase]
+	public void TitlesWithoutAnOverlayKeepTheSharedPresets()
+	{
+		AssertThat(Source("Godot", "src", "Engine", "core", "Engine_TitleGame.cs"))
+			.Contains("GraphicsPresetOverrides(string preset) => null;");
+		AssertThat(Source("Godot", "src", "launcher", "settings", "GraphicsPresets.cs"))
+			.Contains("[\"screen_space_aa\"] = \"smaa\",");
+	}
 }

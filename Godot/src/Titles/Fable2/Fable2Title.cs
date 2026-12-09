@@ -23,6 +23,12 @@ public sealed class Fable2Title : Engine_TitleGame
 	public override bool SpecularAntiAliasing => true;
 	public override bool PostFxFollowsProjectionJitter => true;
 
+	/// <summary>Temporal AA in High (TAA) and Ultra (FSR 2 Native AA): Fable2GraphicsPresets.</summary>
+	public override System.Collections.Generic.IReadOnlyDictionary<string, string>? GraphicsPresetOverrides(string preset) =>
+		Fable2GraphicsPresets.For(preset);
+
+	public override string? GraphicsPresetSummary(string preset) => Fable2GraphicsPresets.Summary(preset);
+
 	/// <summary>XInput's 7849 and 8689, which Fable 2's guest applies (Engine_StickShaping).</summary>
 	public override (int Left, int Right)? GuestStickDeadzones =>
 		(Engine_StickShaping.GuestLeftDeadzone, Engine_StickShaping.GuestRightDeadzone);

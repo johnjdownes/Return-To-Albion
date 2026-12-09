@@ -104,6 +104,16 @@ public abstract class Engine_TitleGame
 	public virtual bool PostFxFollowsProjectionJitter => false;
 
 	/// <summary>
+	/// Desktop graphics preset values this title sets over the shared presets (GraphicsPresets), for
+	/// the canonical preset name; null keeps the shared preset. Keys must be known settings; a key
+	/// the shared preset lacks joins the preset's members.
+	/// </summary>
+	public virtual System.Collections.Generic.IReadOnlyDictionary<string, string>? GraphicsPresetOverrides(string preset) => null;
+
+	/// <summary>The one-line summary of a desktop preset this title overrides; null keeps the shared one.</summary>
+	public virtual string? GraphicsPresetSummary(string preset) => null;
+
+	/// <summary>
 	/// The guest's own stick deadzones (left, right, of 32767), which the player's deadzone and camera
 	/// curve are shaped onto (<see cref="Engine_StickShaping"/>); null where they were not read, and
 	/// the sticks then reach the guest as the pad reports them.

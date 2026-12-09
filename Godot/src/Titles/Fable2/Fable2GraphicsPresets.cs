@@ -1,0 +1,56 @@
+namespace Refii.Titles.Fable2;
+
+using System;
+using System.Collections.Generic;
+
+/// <summary>
+/// Fable 2's desktop graphics presets over the shared ones (GraphicsPresets): temporal anti-aliasing
+/// in High and Ultra, which the shared presets leave at SMAA.
+/// </summary>
+/// <remarks>
+/// WHY. SMAA alone leaves the 4K frame's sub-pixel shimmer (foliage, thin geometry, wet highlights)
+/// as it was. Fable 2's frame is ready for a temporal resolve: its trees report their sway as motion
+/// (Engine_TreeMotion), its specular is anti-aliased (fable_specular_aa_power), its shaft rays follow
+/// the jitter, and the boot warm-up compiles the motion-vector pipelines. High resolves with TAA at
+/// native resolution (about a third of a millisecond at 4K); Ultra with FSR 2 at native resolution
+/// ("Native AA", about 1.5 to 2.5 ms at 4K), which also sharpens. SMAA goes in both, as the temporal
+/// resolve covers it. Every preset states `taa` so switching presets always sets it.
+/// </remarks>
+internal static class Fable2GraphicsPresets
+{
+	private static readonly IReadOnlyDictionary<string, string> Off =
+		new Dictionary<string, string>(StringComparer.Ordinal) { ["taa"] = "false" };
+
+	private static readonly IReadOnlyDictionary<string, string> High =
+		new Dictionary<string, string>(StringComparer.Ordinal)
+		{
+			["taa"] = "true",
+			["screen_space_aa"] = "off",
+		};
+
+	private static readonly IReadOnlyDictionary<string, string> Ultra =
+		new Dictionary<string, string>(StringComparer.Ordinal)
+		{
+			["taa"] = "false",
+			["render_scaler"] = "fsr2",
+			["fsr_quality"] = "native",
+			["screen_space_aa"] = "off",
+		};
+
+	/// <summary>The values set over the shared preset <paramref name="preset"/> (canonical name); null for none.</summary>
+	public static IReadOnlyDictionary<string, string>? For(string preset) => preset switch
+	{
+		"ultra_low" or "low" or "balanced" => Off,
+		"high" => High,
+		"ultra" => Ultra,
+		_ => null,
+	};
+
+	/// <summary>The summary for a preset whose anti-aliasing Fable 2 changes; null keeps the shared one.</summary>
+	public static string? Summary(string preset) => preset switch
+	{
+		"high" => "Native 100%, TAA, real-time SDFGI global illumination, 4096 sun & 4 cubemap lamp shadows — recommended for discrete GPUs.",
+		"ultra" => "Native 100% FSR 2 anti-aliasing, full-res SDFGI, 8192 4-cascade sun shadows, 8 cubemap lamp shadows & extended draw reach.",
+		_ => null,
+	};
+}

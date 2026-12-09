@@ -32,8 +32,12 @@ public static class GraphicsPresets
     /// <summary>Legacy desktop preset revision key removed on <see cref="Upgrade"/>.</summary>
     public const string LegacyDesktopRevisionKey = "performance_preset_revision";
 
-    /// <summary>Current unified revision (above legacy desktop rev 6 and legacy Android rev 21).</summary>
-    public const int Revision = 31;
+    /// <summary>
+    /// Current unified revision (above legacy desktop rev 6 and legacy Android rev 21). 32: the
+    /// active title's desktop overlay (<see cref="Refii.Core.Engine_TitleGame.GraphicsPresetOverrides"/>;
+    /// Fable 2's temporal AA in High and Ultra) reaches saved named presets.
+    /// </summary>
+    public const int Revision = 32;
 
     private const int LowRamTierRevision = 21;
     private const int PromotedLosslessDefaultsRevision = 24;
@@ -560,6 +564,11 @@ public static class GraphicsPresets
     public static string Summary(string? preset, SettingCapabilities capabilities)
     {
         bool mobile = IsMobileProfile(capabilities);
+        if (!mobile && Refii.Core.Engine_TitleGame.Active.GraphicsPresetSummary(Canonical(preset)) is { } titled)
+        {
+            return titled;
+        }
+
         return Canonical(preset) switch
         {
             UltraLow when mobile => "40% resolution, Ultra Low shaders (unshaded leaves & cut-outs, vertex-lit props, flat bumps), 4 lamps & tree billboards for maximum FPS.",
@@ -604,7 +613,7 @@ public static class GraphicsPresets
             };
         }
 
-        return canonical switch
+        IReadOnlyDictionary<string, string>? shared = canonical switch
         {
             UltraLow => ForwardUltraLow,
             Low => ForwardLow,
@@ -613,6 +622,46 @@ public static class GraphicsPresets
             Ultra => ForwardUltra,
             _ => null,
         };
+        return shared is null ? null : WithTitleOverlay(shared, canonical);
+    }
+
+    private static readonly Dictionary<(Refii.Core.Engine_TitleGame Title, string Preset), IReadOnlyDictionary<string, string>> TitleOverlays = new();
+
+    /// <summary>
+    /// The shared desktop preset with the active title's overlay
+    /// (<see cref="Refii.Core.Engine_TitleGame.GraphicsPresetOverrides"/>) set over it; the shared
+    /// dictionary itself where the title sets nothing. Unknown setting keys throw.
+    /// </summary>
+    private static IReadOnlyDictionary<string, string> WithTitleOverlay(IReadOnlyDictionary<string, string> shared, string canonical)
+    {
+        Refii.Core.Engine_TitleGame title = Refii.Core.Engine_TitleGame.Active;
+        lock (TitleOverlays)
+        {
+            if (TitleOverlays.TryGetValue((title, canonical), out IReadOnlyDictionary<string, string>? cached))
+            {
+                return cached;
+            }
+
+            IReadOnlyDictionary<string, string> result = shared;
+            if (title.GraphicsPresetOverrides(canonical) is { Count: > 0 } overlay)
+            {
+                var merged = new Dictionary<string, string>(shared, StringComparer.Ordinal);
+                foreach ((string key, string value) in overlay)
+                {
+                    if (!RuntimeCVarSet.TryGet(key, out _))
+                    {
+                        throw new InvalidOperationException($"Unknown title preset key '{key}'.");
+                    }
+
+                    merged[key] = value;
+                }
+
+                result = merged;
+            }
+
+            TitleOverlays[(title, canonical)] = result;
+            return result;
+        }
     }
 
     /// <summary>Settings written when applying <paramref name="preset"/> over <paramref name="values"/>; null for Custom/unknown.</summary>
