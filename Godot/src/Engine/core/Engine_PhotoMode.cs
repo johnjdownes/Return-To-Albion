@@ -30,17 +30,20 @@ public sealed class Engine_PhotoMode
 
     public static readonly string[] Settings = { "REFII_PHOTO_FILTER", "REFII_PHOTO_FIELD_OF_VIEW", "REFII_PHOTO_CAMERA_TILT",
         "REFII_PHOTO_MOVE_SPEED", "REFII_PHOTO_EXPOSURE", "REFII_PHOTO_CONTRAST", "REFII_PHOTO_SATURATION", "REFII_PHOTO_VIGNETTE",
-        "REFII_PHOTO_FOCUS", "REFII_PHOTO_DEPTH_OF_FIELD", "REFII_PHOTO_GUIDES", "REFII_PHOTO_SUPERSAMPLE" };
+        "REFII_PHOTO_FOCUS", "REFII_PHOTO_DEPTH_OF_FIELD", "REFII_PHOTO_GUIDES", "REFII_PHOTO_SUPERSAMPLE", "REFII_PHOTO_CAMERA" };
 
     public const int FilterRow = 0, FovRow = 1, TiltRow = 2, SpeedRow = 3, ExposureRow = 4, ContrastRow = 5,
-        SaturationRow = 6, VignetteRow = 7, FocusRow = 8, BlurRow = 9, GuidesRow = 10, SupersampleRow = 11;
+        SaturationRow = 6, VignetteRow = 7, FocusRow = 8, BlurRow = 9, GuidesRow = 10, SupersampleRow = 11, CameraRow = 12;
+
+    /// <summary>The camera's two ways of moving: free flight, or orbiting the hero.</summary>
+    public static readonly string[] Cameras = { "REFII_PHOTO_CAMERA_FREE", "REFII_PHOTO_CAMERA_ORBIT" };
 
     /// <summary>The farthest the focus distance reaches, in metres.</summary>
     public const float MaxFocus = 200f;
 
-    private static readonly float[] Minimum = { 0, 15, -180, 0.25f, -3, 0.5f, 0, 0, 0, 0, 0, 0 };
-    private static readonly float[] Maximum = { Filters.Length - 1, 110, 180, 20, 3, 2, 2, 1, MaxFocus, 1, Guides.Length - 1, SupersampleFactors.Length - 1 };
-    private static readonly float[] Steps = { 1, 2, 2, 0.25f, 0.1f, 0.05f, 0.1f, 0.05f, 0, 0.05f, 1, 1 };
+    private static readonly float[] Minimum = { 0, 15, -180, 0.25f, -3, 0.5f, 0, 0, 0, 0, 0, 0, 0 };
+    private static readonly float[] Maximum = { Filters.Length - 1, 110, 180, 20, 3, 2, 2, 1, MaxFocus, 1, Guides.Length - 1, SupersampleFactors.Length - 1, Cameras.Length - 1 };
+    private static readonly float[] Steps = { 1, 2, 2, 0.25f, 0.1f, 0.05f, 0.1f, 0.05f, 0, 0.05f, 1, 1, 1 };
     private readonly float[] _values = new float[Settings.Length];
     private bool _toggleHeld;
     public int Selected { get; private set; }
@@ -64,6 +67,9 @@ public sealed class Engine_PhotoMode
 
     /// <summary>Whether depth of field is on: a focus distance and some blur.</summary>
     public bool DepthOfField => Focus > 0 && Blur > 0;
+
+    /// <summary>Whether the camera orbits the hero instead of flying free.</summary>
+    public bool Orbit => _values[CameraRow] >= 1;
 
     /// <summary>The supersample factor: 1, 2 or 4.</summary>
     public int Supersample => SupersampleFactors[(int)_values[SupersampleRow]];
@@ -94,6 +100,7 @@ public sealed class Engine_PhotoMode
         _values[VignetteRow] = 0;
         _values[FocusRow] = 0;
         _values[BlurRow] = 0.5f;
+        _values[CameraRow] = 0;
         Selected = 0;
     }
 
@@ -117,7 +124,7 @@ public sealed class Engine_PhotoMode
         }
 
         float next = _values[setting] + Steps[setting] * sign;
-        _values[setting] = setting is FilterRow or GuidesRow
+        _values[setting] = setting is FilterRow or GuidesRow or CameraRow
             ? ((int)next + (int)Maximum[setting] + 1) % ((int)Maximum[setting] + 1)
             : Math.Clamp(next, Minimum[setting], Maximum[setting]);
     }
@@ -149,6 +156,7 @@ public sealed class Engine_PhotoMode
         BlurRow => $"{_values[setting] * 100:0}%",
         GuidesRow => Refii.Text.Engine_OwnWords.Say(Guides[Guide]),
         SupersampleRow => $"{Supersample}x",
+        CameraRow => Refii.Text.Engine_OwnWords.Say(Cameras[Orbit ? 1 : 0]),
         _ => $"{_values[setting]:0.00}"
     };
 

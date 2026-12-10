@@ -317,6 +317,13 @@ public partial class GamePhotoMode : Node
         Input.MouseMode = Input.MouseModeEnum.Visible;
     }
 
+    /// <summary>The orbit camera's distance from the hero, and whether it was orbiting last frame.</summary>
+    private float _orbitDistance;
+    private bool _orbiting;
+
+    /// <summary>Where the orbit camera turns about: the hero's chest.</summary>
+    private static Vector3? OrbitPivot => GameEntities.HeroPosition is { } hero ? hero + Vector3.Up * 1.2f : null;
+
     private void MoveCamera(int pad, float seconds, bool fast)
     {
         bool looking = GameInput.PointerLive && Input.IsMouseButtonPressed(MouseButton.Right);
@@ -332,8 +339,27 @@ public partial class GamePhotoMode : Node
             Trigger(pad, JoyAxis.TriggerRight) - Trigger(pad, JoyAxis.TriggerLeft) + KeyAxis(Key.Q, Key.E) + touchY,
             Axis(pad, JoyAxis.LeftY) + KeyAxis(Key.W, Key.S) + touchZ);
         float speed = _settings[3] * (Held(Key.Shift) || fast ? 3f : Held(Key.Ctrl) ? 0.2f : 1f);
-        _camera!.GlobalTransform = Engine_FreeCamera.Step(ref _position, ref _yaw, ref _pitch,
-            move, turn, _mouseLook, seconds, speed, Mathf.DegToRad(_settings[2]));
+        if (_settings.Orbit && OrbitPivot is { } pivot)
+        {
+            if (!_orbiting)
+            {
+                // From where the camera stands: the same view, now turning about the hero.
+                _orbiting = true;
+                _orbitDistance = Math.Clamp(_position.DistanceTo(pivot), Engine_FreeCamera.MinOrbit, Engine_FreeCamera.MaxOrbit);
+                (_yaw, _pitch) = Engine_FreeCamera.AnglesFacing(_position, pivot);
+            }
+            // The left stick orbits as the right does; forward and back bring it in and out.
+            Transform3D orbit = Engine_FreeCamera.Orbit(pivot, ref _yaw, ref _pitch, ref _orbitDistance,
+                turn + new Vector2(move.X, 0), _mouseLook, move.Z, seconds, speed, Mathf.DegToRad(_settings[2]));
+            _position = orbit.Origin;
+            _camera!.GlobalTransform = orbit;
+        }
+        else
+        {
+            _orbiting = false;
+            _camera!.GlobalTransform = Engine_FreeCamera.Step(ref _position, ref _yaw, ref _pitch,
+                move, turn, _mouseLook, seconds, speed, Mathf.DegToRad(_settings[2]));
+        }
         _mouseLook = Vector2.Zero;
     }
 
@@ -508,6 +534,7 @@ public partial class GamePhotoMode : Node
 
     private void ResetView()
     {
+        _orbiting = false;
         _settings.Reset(_originalFov);
         _position = _originalTransform.Origin;
         Vector3 angles = _originalTransform.Basis.GetEuler();

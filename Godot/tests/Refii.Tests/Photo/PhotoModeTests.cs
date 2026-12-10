@@ -102,7 +102,38 @@ public class PhotoModeTests
 		AssertThat(settings.LetterboxShown).IsFalse();
 
 		// Every row has a name to show.
-		AssertThat(Engine_PhotoMode.Settings.Length).IsEqual(Engine_PhotoMode.SupersampleRow + 1);
+		AssertThat(Engine_PhotoMode.Settings.Length).IsEqual(Engine_PhotoMode.CameraRow + 1);
+	}
+
+	[TestCase]
+	public void TheOrbitCameraTurnsAboutTheHeroAndLooksAtIt()
+	{
+		var pivot = new Godot.Vector3(10, 2, -5);
+		var from = new Godot.Vector3(13, 4, -1);
+		(float yaw, float pitch) = Engine_FreeCamera.AnglesFacing(from, pivot);
+		float distance = from.DistanceTo(pivot);
+
+		// No input: the camera stays where it was, looking at the pivot.
+		Godot.Transform3D still = Engine_FreeCamera.Orbit(pivot, ref yaw, ref pitch, ref distance,
+			Godot.Vector2.Zero, Godot.Vector2.Zero, 0, 0.016f, 3);
+		AssertThat(still.Origin.DistanceTo(from)).IsLess(1e-3f);
+		AssertThat((-still.Basis.Z).Dot((pivot - from).Normalized())).IsGreater(0.9999f);
+
+		// Turning keeps the distance and the gaze; zooming changes only the distance, within limits.
+		Godot.Transform3D turned = Engine_FreeCamera.Orbit(pivot, ref yaw, ref pitch, ref distance,
+			new Godot.Vector2(1, 0.5f), Godot.Vector2.Zero, 0, 0.05f, 3);
+		AssertThat(Math.Abs(turned.Origin.DistanceTo(pivot) - from.DistanceTo(pivot))).IsLess(1e-3f);
+		AssertThat((-turned.Basis.Z).Dot((pivot - turned.Origin).Normalized())).IsGreater(0.9999f);
+		for (int i = 0; i < 1000; i++)
+			Engine_FreeCamera.Orbit(pivot, ref yaw, ref pitch, ref distance, Godot.Vector2.Zero, Godot.Vector2.Zero, -1, 0.05f, 20);
+		AssertThat(distance).IsEqual(Engine_FreeCamera.MinOrbit);
+
+		var settings = new Engine_PhotoMode();
+		AssertThat(settings.Orbit).IsFalse();
+		settings.Adjust(Engine_PhotoMode.CameraRow, 1);
+		AssertThat(settings.Orbit).IsTrue();
+		settings.Adjust(Engine_PhotoMode.CameraRow, 1);
+		AssertThat(settings.Orbit).IsFalse();
 	}
 
 	[TestCase]

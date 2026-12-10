@@ -30,6 +30,13 @@ public static partial class Engine_OwnWords
 			"3분할 + 시네마", "三分法＋寬銀幕")
 		.Add("REFII_PHOTO_SUPERSAMPLE", "Photo size", "Taille de la photo", "Fotogröße", "Dimensione foto", "Tamaño de foto",
 			"Размер снимка", "Rozmiar zdjęcia", "Velikost fotky", "Fotó mérete", "写真サイズ", "사진 크기", "相片尺寸")
+		.Add("REFII_PHOTO_CAMERA", "Camera", "Caméra", "Kamera", "Telecamera", "Cámara", "Камера", "Kamera", "Kamera",
+			"Kamera", "カメラ", "카메라", "鏡頭")
+		.Add("REFII_PHOTO_CAMERA_FREE", "Free", "Libre", "Frei", "Libera", "Libre", "Свободная", "Swobodna", "Volná",
+			"Szabad", "フリー", "자유", "自由")
+		.Add("REFII_PHOTO_CAMERA_ORBIT", "Orbit hero", "Autour du héros", "Um den Helden", "Attorno all'eroe",
+			"Orbitar héroe", "Вокруг героя", "Wokół bohatera", "Kolem hrdiny", "Hős körül", "ヒーロー周回", "영웅 주위 회전",
+			"環繞英雄")
 		.Add("REFII_PHOTO_GALLERY", "Gallery", "Galerie", "Galerie", "Galleria", "Galería", "Галерея", "Galeria", "Galerie",
 			"Galéria", "ギャラリー", "갤러리", "相簿")
 		.Add("REFII_PHOTO_GALLERY_EMPTY", "No photos yet.", "Aucune photo pour l'instant.", "Noch keine Fotos.",

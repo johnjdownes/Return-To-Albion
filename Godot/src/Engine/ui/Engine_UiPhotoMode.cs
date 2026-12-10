@@ -35,7 +35,7 @@ public partial class Engine_UiPhotoMode : Node3D
     private MeshInstance3D _band = null!;
 
     /// <summary>The first setting's height, and the step to the next, in the panel's units.</summary>
-    private const float FirstRowY = 238, RowStep = 28;
+    private const float FirstRowY = 240, RowStep = 27;
     private int _inputGeneration = -1;
     public bool HelpOpen { get; private set; }
 
