@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using Godot;
 using Refii.Launcher.Core;
@@ -2723,6 +2724,26 @@ public partial class LauncherApp : Control
 		_settingsPanel.SaveIfDirty();
 		SetSelectedManageTitle(title);
 		RefreshState();
+
+		// AAA-18: an install of the game data (with or without its title update) backs the saves up first.
+		if (steps.Any(step => step.Kind == Install.InstallPipeline.StepKind.GameData))
+		{
+			string label = steps.Any(step => step.TitleUpdatePath.Length != 0) ? title.Name + " title update" : title.Name + " install";
+			try
+			{
+				List<string> backups = await System.Threading.Tasks.Task.Run(() =>
+					Refii.Save.Engine_SaveBackups.BeforePatch(Refii.Core.Engine_AppRoot.SavesDirectory, label, DateTime.Now));
+				foreach (string backup in backups)
+				{
+					Log("Saves backed up before the install: " + backup);
+				}
+			}
+			catch (Exception exception) when (exception is System.IO.IOException or System.IO.InvalidDataException
+				or UnauthorizedAccessException)
+			{
+				Log("The saves could not be backed up before the install: " + exception.Message);
+			}
+		}
 
 		Install.InstallPipeline.Outcome outcome = await _pipeline.RunAsync(title, steps, Log);
 

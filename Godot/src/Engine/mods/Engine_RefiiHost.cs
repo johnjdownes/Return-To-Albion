@@ -2377,6 +2377,13 @@ public partial class RefiiHost : Node
 	private static string SaveRoot() =>
 		HostBridge.GetSaveRoot() is { Length: > 0 } live ? live : ModSaveGate.UserDataRoot;
 
+	/// <summary>
+	/// The folder of a save package the game names (<c>Hero000</c>, as <c>save_written</c> carries it) in
+	/// the save root the guest writes to; null when it cannot be found.
+	/// </summary>
+	public static string? SaveDirectoryOf(string save) =>
+		save.Length == 0 ? null : Refii.Core.Engine_TitleGame.Active.FindSaveDirectory(SaveRoot(), save);
+
 	private static string? CurrentSaveDirectory()
 	{
 		string save;

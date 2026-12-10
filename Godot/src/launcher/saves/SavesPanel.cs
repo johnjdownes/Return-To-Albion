@@ -10,7 +10,8 @@ using Refii.Save;
 namespace Refii.Launcher;
 
 /// <summary>
-/// The Saves tab: where the selected title's saves are, and the saves the migration set aside past the
+/// The Saves tab: the save profiles and which one plays (SavesPanel.Manager.cs), export and import as a
+/// zip, a card per saved game with its backups, and the saves the migration set aside past the
 /// title's slot limit (<see cref="Engine_SaveMigration.ListOlderSaves"/>), each with a button that swaps
 /// it back into the slots.
 /// </summary>
@@ -103,6 +104,7 @@ public partial class SavesPanel : VBoxContainer
 
 		_where = Styled(new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart });
 		AddChild(_where);
+		BuildManager();
 
 		var headerRow = new HBoxContainer();
 		headerRow.AddThemeConstantOverride("separation", 8);
@@ -210,6 +212,10 @@ public partial class SavesPanel : VBoxContainer
 		{
 			child.QueueFree();
 		}
+
+		AddHeroCards(profile, title, gameRunning);
+		RefreshManager(gameRunning);
+		_rows.AddChild(Styled(new Label { Text = "Older saves (past the slot limit):" }));
 
 		List<Engine_SaveMigration.OlderSave> older = Engine_SaveMigration.ListOlderSaves(profile, title.TitleId);
 		if (older.Count == 0)

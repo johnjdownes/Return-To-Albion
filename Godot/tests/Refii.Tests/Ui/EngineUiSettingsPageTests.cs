@@ -40,7 +40,7 @@ public class EngineUiSettingsPageTests
 	private static IEnumerable<RowSpec> AllPages() => BothPages()
 		.Concat(Engine_UiCameraOptions.PageRows()).Concat(Engine_UiControllerOptions.PageRows())
 		.Concat(Engine_UiAudioOptions.PageRows())
-		.Concat(Engine_UiAccessibilityOptions.PageRows());
+		.Concat(Engine_UiAccessibilityOptions.PageRows()).Concat(Engine_UiSaveOptions.PageRows());
 
 	[TestCase]
 	public void APresetSetsItsMembersAndAChangedMemberMakesItCustom()
@@ -185,6 +185,8 @@ public class EngineUiSettingsPageTests
 		[Refii.Audio.Engine_AudioSettings.MonoKey] = ("src/Engine/audio/Engine_AudioSettings.cs", new[] { "OnConfigChanged", "DeviceKey, MuteKey, MuteUnfocusedKey, MonoKey, MasterVolumeKey, DynamicRangeKey" }),
 		[Refii.Audio.Engine_AudioSettings.MasterVolumeKey] = ("src/Engine/audio/Engine_AudioSettings.cs", new[] { "OnConfigChanged", "DeviceKey, MuteKey, MuteUnfocusedKey, MonoKey, MasterVolumeKey, DynamicRangeKey" }),
 		[Refii.Audio.Engine_AudioSettings.DynamicRangeKey] = ("src/Engine/audio/Engine_AudioSettings.cs", new[] { "OnConfigChanged", "DeviceKey, MuteKey, MuteUnfocusedKey, MonoKey, MasterVolumeKey, DynamicRangeKey" }),
+		// The save rows (9B-5a): the backups node re-reads its key.
+		[Refii.Save.Engine_SaveBackups.Key] = ("src/game/GameSaveBackups.cs", new[] { "OnConfigChanged", "Engine_SaveBackups.Key" }),
 		// The aspect only narrows the resolution list; the resolution it leads to is the window's.
 		["display_aspect"] = ("src/Engine/ui/Engine_UiDisplayOptions.cs", new[] { "\"display_aspect\"", "ResolutionChoices" }),
 	};

@@ -184,6 +184,10 @@ public partial class ModdingPanel : VBoxContainer
 		installUrl.Pressed += OnInstallFromUrl;
 		installRow.AddChild(installUrl);
 
+		// Loadouts, the conflict order and update checks (ModdingPanel.Tools.cs), on every platform.
+		BuildToolsRow();
+		Callable.From(MaybeCheckForUpdatesDaily).CallDeferred();
+
 		if (BuildPhoneInstallRow(installRow)) return;  // ModdingPanel.Android.cs
 
 		var row = new HBoxContainer();

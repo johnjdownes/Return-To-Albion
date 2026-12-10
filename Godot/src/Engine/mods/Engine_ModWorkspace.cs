@@ -23,6 +23,12 @@ public sealed class ModMetadata
 
 	/// <summary><c>after = ["hd-ui"]</c>: mods this one is placed above when both are installed, without needing them.</summary>
 	public List<string> After = new();
+
+	/// <summary>
+	/// The optional <c>[update]</c> table (AAA-18): where the mod's author publishes new versions, or
+	/// null when the mod names none. See <see cref="ModUpdates"/>.
+	/// </summary>
+	public ModUpdateSource? Update;
 }
 
 /// <summary>One entry of <see cref="ModMetadata.Requires"/>: a mod folder name and an optional version floor.</summary>
@@ -246,10 +252,41 @@ public static class ModWorkspace
 
 		using var reader = new StringReader(tomlText);
 		string? line;
+		string section = string.Empty;
+		string updateType = string.Empty, updateRepo = string.Empty, updateUrl = string.Empty, updateAsset = string.Empty;
 		while ((line = reader.ReadLine()) is not null)
 		{
 			string trimmed = line.Trim();
-			if (trimmed.Length == 0 || trimmed[0] == '#' || trimmed[0] == '[')
+			if (trimmed.Length == 0 || trimmed[0] == '#')
+			{
+				continue;
+			}
+
+			if (trimmed[0] == '[')
+			{
+				section = trimmed.Trim('[', ']', ' ').ToLowerInvariant();
+				continue;
+			}
+
+			if (section == "update")
+			{
+				int at = trimmed.IndexOf('=');
+				if (at > 0)
+				{
+					string field = Unquote(trimmed[(at + 1)..].Trim());
+					switch (trimmed[..at].Trim().ToLowerInvariant())
+					{
+						case "type": updateType = field; break;
+						case "repo": updateRepo = field; break;
+						case "url": updateUrl = field; break;
+						case "asset": updateAsset = field; break;
+					}
+				}
+
+				continue;
+			}
+
+			if (section.Length != 0)
 			{
 				continue;
 			}
@@ -291,6 +328,11 @@ public static class ModWorkspace
 			}
 		}
 
+		if (updateType.Length != 0)
+		{
+			metadata.Update = new ModUpdateSource(updateType.ToLowerInvariant(), updateRepo, updateUrl, updateAsset);
+		}
+
 		return metadata;
 	}
 
@@ -327,6 +369,16 @@ public static class ModWorkspace
 		if (metadata.After.Count != 0)
 		{
 			sb.AppendLine("after = " + FormatArray(metadata.After));
+		}
+
+		if (metadata.Update is { } update)
+		{
+			sb.AppendLine();
+			sb.AppendLine("[update]");
+			sb.AppendLine($"type = \"{update.Type}\"");
+			if (update.Repo.Length != 0) sb.AppendLine($"repo = \"{update.Repo}\"");
+			if (update.Url.Length != 0) sb.AppendLine($"url = \"{update.Url}\"");
+			if (update.Asset.Length != 0) sb.AppendLine($"asset = \"{update.Asset}\"");
 		}
 
 		return sb.ToString();

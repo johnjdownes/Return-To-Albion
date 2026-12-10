@@ -90,6 +90,10 @@ public static partial class RuntimeCVarsGodot
                 + "press that started it does not also end it."),
             new(Refii.Game.GameStartup.SkipVideosKey, VideoCategory, RuntimeCVarType.Bool, "false",
                 "Skip the logo videos when the game starts."),
+            new(Refii.Save.Engine_SaveBackups.Key, "Gameplay", RuntimeCVarType.Int, "3",
+                "How many backups of each save to keep (0-10). Each time the game saves, a copy of that save "
+                + "goes to Backups beside it and the oldest beyond this many is dropped. 0 takes no new backups "
+                + "and keeps the ones already taken. The Saves page restores one."),
             new(Refii.Launcher.LauncherApp.SkipLauncherKey, VideoCategory, RuntimeCVarType.Bool, "false",
                 "Skip the launcher window on startup when a ready installation exists and launch directly into the game."),
             new("fx_weapon_augment_always_active", "Gameplay", RuntimeCVarType.Bool, "true",

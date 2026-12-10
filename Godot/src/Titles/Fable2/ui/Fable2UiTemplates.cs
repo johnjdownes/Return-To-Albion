@@ -500,6 +500,17 @@ public static class Fable2UiTemplates
 				Counted = false,
 				Command = Engine_UiAccessibilityOptions.OpenCommand,
 			});
+
+			// SAVES (Engine_UiSaveOptions, 9B-5a): how many rolling backups each save keeps.
+			options.Entries.Insert(controlsIndex + 2, new Engine_UiMenuEntry
+			{
+				Name = "Saves",
+				Tag = Engine_UiSaveOptions.TitleKey,
+				Icon = controls.Icon,
+				HostOnly = true,
+				Counted = false,
+				Command = Engine_UiSaveOptions.OpenCommand,
+			});
 		}
 
 		// AUDIO (9B-3 AAA-31): the game's own Audio page (music, effects and speech) folded with the

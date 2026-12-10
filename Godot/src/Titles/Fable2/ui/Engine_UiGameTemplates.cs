@@ -165,6 +165,14 @@ public static class Engine_UiGameTemplates
           "counted": false
         },
         {
+          "name": "Saves",
+          "tag": "REFII_SAVES",
+          "command": "options:saves",
+          "hostOnly": true,
+          "icon": "Art\\GUI\\WheelIcons\\Abilities\\icon_logbook.tga",
+          "counted": false
+        },
+        {
           "name": "AudioSettings",
           "tag": "GUI_SCREEN_OPTIONS_AUDIO",
           "hostOnly": true,

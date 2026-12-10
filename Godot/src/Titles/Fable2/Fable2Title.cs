@@ -141,6 +141,8 @@ public sealed class Fable2Title : Engine_TitleGame
 		// Its dialog holds the host's guest where the host asks (the Android host's own thread).
 		session.AddChild(new GameGoldenCock { Name = "GoldenCockInteraction", HoldGuest = holdGuest });
 		session.AddChild(new GameGoldenCockCollision { Name = "GoldenCockCollision" });
+		// F9 quicksave and F8 quickload (AAA-35), through the game's own save and reload.
+		session.AddChild(new Fable2QuickSave { Name = "QuickSave" });
 
 		// The pub games watch the guest's published table state; they are not launched from here.
 		_pubGames = new GamePubGames { Name = "GamePubGames" };

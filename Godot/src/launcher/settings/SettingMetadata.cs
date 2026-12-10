@@ -571,6 +571,8 @@ public static partial class SettingMetadata
             "camera_mode" => ("Camera & Interaction", "Toggle Camera Distance", 240),
             "photo_mode" => ("Camera & Interaction", "Photo Mode", 250),
             "perf_overlay" => ("Camera & Interaction", "Performance Overlay", 252),
+            "quick_save" => ("Camera & Interaction", "Quicksave", 253),
+            "quick_load" => ("Camera & Interaction", "Quickload", 254),
             "go_to_partner" => ("Camera & Interaction", "Go to Partner (Co-op)", 255),
 
             "pause" => ("Menus & Item Slots", "Pause / Sanctuary Book", 310),
@@ -1367,6 +1369,11 @@ public static partial class SettingMetadata
                 SettingsTab.Gameplay, "Features & Media", SettingTier.Essential, "Skip Intro Videos",
                 "Goes straight past the logo videos when the game starts.",
                 Order: 21),
+            [Refii.Save.Engine_SaveBackups.Key] = new(
+                SettingsTab.Gameplay, "Features & Media", SettingTier.Essential, "Save Backups",
+                "How many backups of each save to keep. A copy is taken each time the game saves; 0 takes none.",
+                new NumericRange(0, Refii.Save.Engine_SaveBackups.MaxKeep, 1),
+                Order: 22),
             ["pubgame_vector_shapes"] = new(
                 SettingsTab.Gameplay, "Features & Media", SettingTier.Essential, "Sharp Vector Pub Games Artwork",
                 "Renders Keystone, Spinnerbox, and Fortune's Tower cleanly at any resolution.",

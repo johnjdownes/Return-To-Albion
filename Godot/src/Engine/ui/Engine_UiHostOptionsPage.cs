@@ -168,5 +168,6 @@ public abstract class Engine_UiHostOptionsPage
 		Register(Engine_UiAudioOptions.OpenCommand, _ => Engine_UiAudioOptions.Page);
 		Register(Engine_UiAccessibilityOptions.OpenCommand, _ => Engine_UiAccessibilityOptions.Page);
 		Register(Engine_UiBenchmarkPage.OpenCommand, _ => Engine_UiBenchmarkPage.Page);
+		Register(Engine_UiSaveOptions.OpenCommand, _ => Engine_UiSaveOptions.Page);
 	}
 }

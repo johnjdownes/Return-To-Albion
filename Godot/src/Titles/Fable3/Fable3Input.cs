@@ -259,9 +259,10 @@ public sealed class Fable3Input : GameTitleInput
 		// performance overlay and its Backspace is the Back button here. The key is player one's (the
 		// keyboard is player one's device); each also takes a pad chord, unbound by default, which acts
 		// for the player whose pad pressed it (GameInput.PadActions.cs).
-		new("quick_save", "F9", "Save the game now, where the game allows a save.")
-			{ Press = KeyPress.HostAction, HostAction = Fable3PcExtras.QuickSave(Fable3ActingPlayer.One), When = KeyContext.Play,
-				PadBindable = true, HostActionFor = Fable3PcExtras.QuickSave },
+		// The shared quicksave key (AAA-35), posting Fable III's own PC quicksave.
+		GameInput.QuickSaveAction with
+			{ Description = "Save the game now, where the game allows a save.", Press = KeyPress.HostAction,
+				HostAction = Fable3PcExtras.QuickSave(Fable3ActingPlayer.One), PadBindable = true, HostActionFor = Fable3PcExtras.QuickSave },
 		new("safety_mode", "G", "Turn the safety on or off: with it on, your attacks cannot hurt the innocent.")
 			{ Press = KeyPress.HostAction, HostAction = Fable3PcExtras.Safety(Fable3ActingPlayer.One), When = KeyContext.Play,
 				PadBindable = true, HostActionFor = Fable3PcExtras.Safety },
