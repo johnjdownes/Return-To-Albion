@@ -90,6 +90,16 @@ public partial class GameWorld
 			return;
 		}
 
+		// The built-in benchmark (AAA-15) flies its route: placed here, before the visibility oracle
+		// reads the camera this frame, so culling and streaming follow the route, not the player.
+		if (Refii.Core.Engine_Benchmark.CameraOwned)
+		{
+			_camera.GlobalTransform = Refii.Core.Engine_Benchmark.Current!.CameraTransform();
+			_cameraDirty = true;
+			EndHostAim(forwardResidualDelta: false);
+			return;
+		}
+
 		// Photo mode and Culling Free-Cam own the camera: place it each frame and restore when closed.
 		if (GamePhotoMode.Active || Refii.Core.Engine_CullingAudit.FreezeFreeCamActive)
 		{
@@ -569,8 +579,6 @@ public partial class GameWorld
 
 	private static bool CompactsLargeObjectsOnRetirement() =>
 		CompactsLargeObjects();
-
-	public const string DeferSecondsKey = "loh_compaction_defer_seconds";
 
 	/// <summary>One frame of play: the owed compaction runs only once paused under the pause menu.</summary>
 	private static void PumpDeferredCompaction()

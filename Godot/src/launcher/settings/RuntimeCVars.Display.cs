@@ -143,6 +143,29 @@ public static partial class RuntimeCVarsGodot
             + "leaving the UI and text at full resolution. Below 100 buys frame rate on a "
             + "GPU-bound machine; above 100 is supersampling."),
 
+        new(Refii.Core.Engine_DynamicResolution.EnabledKey, DisplayCategory, RuntimeCVarType.Bool, "false",
+            "Dynamic resolution: lowers the 3D render scale, 5% at a time and at most once every two "
+            + "seconds, when the GPU cannot hold the target frame rate, and raises it again when it has "
+            + "room. While it is on it sets the scale between drs_min_scale and drs_max_scale in place of "
+            + "render_scale_percent and the FSR quality mode. Menus and text stay sharp. Forward+ only.",
+            Capabilities: SettingCapabilities.ForwardPlus),
+
+        new(Refii.Core.Engine_DynamicResolution.TargetKey, DisplayCategory, RuntimeCVarType.Int, "0",
+            "The frame rate dynamic resolution holds. Auto (0) uses the frame limit (max_fps) when "
+            + "there is one, else the display's refresh rate.",
+            "0|Auto,30|30,40|40,45|45,50|50,60|60,72|72,75|75,90|90,100|100,120|120,144|144,165|165,180|180,200|200,240|240",
+            Capabilities: SettingCapabilities.ForwardPlus),
+
+        new(Refii.Core.Engine_DynamicResolution.MinKey, DisplayCategory, RuntimeCVarType.Int, "70",
+            "The lowest 3D render scale dynamic resolution goes to, in percent of the screen (50-100). "
+            + "Above drs_max_scale it is lowered to it.",
+            Capabilities: SettingCapabilities.ForwardPlus),
+
+        new(Refii.Core.Engine_DynamicResolution.MaxKey, DisplayCategory, RuntimeCVarType.Int, "100",
+            "The highest 3D render scale dynamic resolution goes to, in percent of the screen (70-100). "
+            + "It starts here and comes back here when the GPU has room.",
+            Capabilities: SettingCapabilities.ForwardPlus),
+
         new("msaa", DisplayCategory, RuntimeCVarType.Int, "0",
             "Multisample anti-aliasing on the 3D world. Costs memory bandwidth rather than "
             + "shading, so it is usually cheaper than supersampling for the same edge "

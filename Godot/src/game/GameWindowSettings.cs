@@ -101,6 +101,24 @@ public readonly partial struct GameWindowSettings
 	/// <summary>`render_scaler`: bilinear, fsr, fsr2 or nearest — how the 3D world is scaled to the window.</summary>
 	public string Scaler { get; init; }
 
+	/// <summary><c>drs_enabled</c>: dynamic resolution sets the 3D scale (<see cref="DynamicScalePercent"/>), Forward+ only.</summary>
+	public bool DrsEnabled { get; init; }
+
+	/// <summary><c>drs_target_fps</c>: the frame rate dynamic resolution holds; 0 follows the frame limit or the display.</summary>
+	public int DrsTargetFps { get; init; }
+
+	/// <summary><c>drs_min_scale</c>: dynamic resolution's lowest scale in percent.</summary>
+	public int DrsMinScale { get; init; }
+
+	/// <summary><c>drs_max_scale</c>: dynamic resolution's highest scale in percent.</summary>
+	public int DrsMaxScale { get; init; }
+
+	/// <summary>
+	/// The scale dynamic resolution chose (<see cref="Engine_DynamicResolution"/>), in percent; 0 when it is
+	/// off. Above 0 it replaces <see cref="RenderScale"/> on Forward+. Set by the window, never read from the file.
+	/// </summary>
+	public int DynamicScalePercent { get; init; }
+
 	/// <summary>`fsr_quality`: an AMD quality mode, or custom for <see cref="RenderScalePercent"/>.</summary>
 	public string FsrQuality { get; init; }
 
@@ -288,6 +306,10 @@ public readonly partial struct GameWindowSettings
 			MipmapBias = Math.Clamp(Engine_RefiiConfig.Float(values, "texture_mipmap_bias", 0f), -2f, 2f),
 			ScreenSpaceAa = Engine_RefiiConfig.String(values, "screen_space_aa", "off").Trim().ToLowerInvariant(),
 			Taa = Engine_RefiiConfig.Bool(values, "taa", false),
+			DrsEnabled = Engine_RefiiConfig.Bool(values, Engine_DynamicResolution.EnabledKey, false),
+			DrsTargetFps = Math.Max(0, Engine_RefiiConfig.Int(values, Engine_DynamicResolution.TargetKey, Engine_DynamicResolution.DefaultTarget)),
+			DrsMinScale = Engine_RefiiConfig.Int(values, Engine_DynamicResolution.MinKey, Engine_DynamicResolution.DefaultMinScale),
+			DrsMaxScale = Engine_RefiiConfig.Int(values, Engine_DynamicResolution.MaxKey, Engine_DynamicResolution.DefaultMaxScale),
 			Anisotropic = Engine_RefiiConfig.Int(values, "anisotropic_filtering", 4),
 			Debanding = Engine_RefiiConfig.Bool(values, "debanding", false),
 			Hdr = Engine_RefiiConfig.Bool(values, "hdr_output", false),
@@ -321,7 +343,9 @@ public readonly partial struct GameWindowSettings
 			&& actualWindowSize.Y > Size.Y
 			? (float)Size.Y / actualWindowSize.Y
 			: 1f;
-		float baseScale = isMobileRenderer ? (RenderScalePercent / 100.0f) : RenderScale;
+		float baseScale = isMobileRenderer ? (RenderScalePercent / 100.0f)
+			: DynamicScalePercent > 0 ? DynamicScalePercent / 100.0f
+			: RenderScale;
 		float scaling3D = Mathf.Clamp(baseScale * windowScale, 0.25f, 2.0f);
 		float hostHeight = actualWindowSize.Y > 0 ? actualWindowSize.Y : Size.Y;
 		float effective3DHeight = !MatchWindowResolution && Size.Y > 0 && hostHeight > Size.Y

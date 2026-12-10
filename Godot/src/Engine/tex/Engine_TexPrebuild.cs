@@ -421,6 +421,7 @@ public static class Engine_TexPrebuild
 			}
 
 			var ok = false;
+			using Slot slot = TakeSlot();
 			try
 			{
 				ok = Engine_TexLibrary.PrebuildTexture(item.Path, item.Semantic, read);
@@ -526,6 +527,7 @@ public static class Engine_TexPrebuild
 			}
 
 			var ok = false;
+			using Slot slot = TakeSlot();
 			try
 			{
 				ok = Engine_TexLibrary.PrebuildOrm(
@@ -567,6 +569,50 @@ public static class Engine_TexPrebuild
 	}
 
 	private static readonly object Gate = new();
+
+	/// <summary>
+	/// SET WHEN THE PLAYER SKIPPED THE WARM-UP (AAA-07): the sweeps still running then take one item at a
+	/// time (<see cref="TakeSlot"/>), so the rest of the work trickles along beside play instead of
+	/// holding every worker thread while the game is drawn. Cleared when the sweep ends.
+	/// </summary>
+	public static volatile bool Background;
+
+	private static readonly SemaphoreSlim BackgroundGate = new(1, 1);
+
+	/// <summary>A held background slot; disposing it lets the next item go. Default = nothing held.</summary>
+	public readonly struct Slot : IDisposable
+	{
+		private readonly bool _held;
+
+		internal Slot(bool held) => _held = held;
+
+		/// <summary>Whether this slot holds the background gate.</summary>
+		public bool Held => _held;
+
+		/// <inheritdoc />
+		public void Dispose()
+		{
+			if (_held)
+			{
+				BackgroundGate.Release();
+			}
+		}
+	}
+
+	/// <summary>
+	/// One item's turn: free while <see cref="Background"/> is off; one at a time across every sweep
+	/// worker while it is on. No allocation either way.
+	/// </summary>
+	public static Slot TakeSlot()
+	{
+		if (!Background)
+		{
+			return default;
+		}
+
+		BackgroundGate.Wait();
+		return new Slot(true);
+	}
 
 	private static Progress Snapshot(int done, int total, int built, int failed, string current)
 	{

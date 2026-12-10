@@ -204,6 +204,7 @@ These rules came out of the audit-cleanup work (December 2026) and stay in force
      ```
      Broad filters match nothing without a Godot binary in `tools/godot`.
    - `[RequireGodotRuntime]` suites need a Godot 4.7 .NET binary: set `GODOT_BIN` and `REFII_NO_BUILD_CACHE=1`.
+   - "Test host process crashed" means a test made a Godot object (an `InputEvent`, a node) without `[RequireGodotRuntime]`; every test after it silently does not run. Find it with `--blame` (the Sequence file's last test). The full run is about 4,630 tests (10 Dec 2026). `REFII_NO_BUILD_CACHE=1` also fails `BuildCacheFeatureTests.PackageLifecycle_*` (its warm fast path is off), so unset it for that suite.
    - `res://debug/shader_check.tscn` runs under xvfb with lavapipe (`VK_ICD_FILENAMES` pointing at the lavapipe ICD); `res://debug/anim_timing_lab.tscn` runs headless.
    - To compile with warnings as errors, run `dotnet build Godot/refii-launcher.csproj -warnaserror`. Its post-build test gate fails on the known failures above, so treat 0 warnings as the compile pass.
 9. **C++ Builds and Tests**:

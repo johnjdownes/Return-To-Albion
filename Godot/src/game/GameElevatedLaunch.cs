@@ -61,7 +61,7 @@ public static class GameElevatedLaunch
 	public const string RequestFileName = "elevated-launch.json";
 
 	/// <summary>Godot flags the game child is started with that take no value.</summary>
-	private static readonly HashSet<string> BareFlags = new(StringComparer.Ordinal) { "--gpu-profile" };
+	private static readonly HashSet<string> BareFlags = new(StringComparer.Ordinal) { "--gpu-profile", Refii.Core.Engine_Benchmark.CommandLineFlag };
 
 	/// <summary>Environment keys the launcher sets for the game child, and nothing else.</summary>
 	public static readonly IReadOnlySet<string> AllowedEnvironmentKeys = new HashSet<string>(StringComparer.Ordinal)

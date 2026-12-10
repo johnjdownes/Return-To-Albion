@@ -98,6 +98,13 @@ public abstract class Engine_TitleGame
 	public virtual (int Left, int Right)? GuestStickDeadzones => null;
 
 	/// <summary>
+	/// The camera route the built-in benchmark flies (9B-4 AAA-15), in metres relative to where the
+	/// player's camera stood (<see cref="Engine_BenchmarkRoute"/>); per-title data from the title's own
+	/// folder. Null where a title states none: its benchmark row and <c>--benchmark</c> then do nothing.
+	/// </summary>
+	public virtual Engine_BenchmarkRoute? BenchmarkRoute => null;
+
+	/// <summary>
 	/// The title presents a host question on a page (Engine_UiHostBoxes.AskPage, the host page book).
 	/// Where it cannot, the mod save gate does not refuse a start to ask: a save made with mods that are
 	/// not enabled loads with their values held out, as Continue on the question would.

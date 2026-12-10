@@ -31,6 +31,9 @@ public sealed class Fable2Title : Engine_TitleGame
 	public override (int Left, int Right)? GuestStickDeadzones =>
 		(Engine_StickShaping.GuestLeftDeadzone, Engine_StickShaping.GuestRightDeadzone);
 
+	/// <summary>The built-in benchmark's camera route (Fable2BenchmarkRoute).</summary>
+	public override Engine_BenchmarkRoute? BenchmarkRoute => Fable2BenchmarkRoute.Route;
+
 	/// <summary>The host page book (Engine_UiHostBoxPage) presents the mod save gate's question.</summary>
 	public override bool AsksHostQuestions => true;
 

@@ -63,6 +63,13 @@ public partial class Engine_ShaderWarmup : Node
 	private Control _canvasRoot = null!;
 	private Label _label = null!;
 	private SpinnerArc? _spinner;
+	// AAA-07: the step's bar and the Skip offer (a background sweep only; see Engine_WarmupProgress).
+	private ProgressStrip? _bar;
+	private Button? _skip;
+	private Label? _skipNote;
+	private System.Action? _onSkip;
+	// The shader step's own tracker: progress and time left while the pipelines compile.
+	private readonly Refii.Core.Engine_WarmupProgress _shaderProgress = Refii.Core.Engine_WarmupProgress.OnWallClock();
 	private ArrayMesh _mesh = null!;
 	private QuadMesh _quadMesh = null!;
 	private ArrayMesh _uiIconQuadMesh = null!;
@@ -116,6 +123,76 @@ public partial class Engine_ShaderWarmup : Node
 		}
 	}
 
+	/// <summary>
+	/// The bar under the status line (AAA-07): <paramref name="fraction"/> 0..1 of the current step, or
+	/// below 0 to hide it.
+	/// </summary>
+	public static void SetProgress(double fraction)
+	{
+		if (_instance is { } warm && IsInstanceValid(warm) && warm._bar is { } bar && IsInstanceValid(bar))
+		{
+			bar.Visible = fraction >= 0.0;
+			bar.Fraction = (float)System.Math.Clamp(fraction, 0.0, 1.0);
+			bar.QueueRedraw();
+		}
+	}
+
+	/// <summary>
+	/// Offers Skip on the screen (AAA-07) with <paramref name="text"/> on the button and
+	/// <paramref name="note"/> beside it; <paramref name="onSkip"/> runs once, on the main thread, when it
+	/// is pressed (mouse, Enter, or the pad's confirm: the button takes focus). A null
+	/// <paramref name="onSkip"/> withdraws the offer.
+	/// </summary>
+	public static void OfferSkip(string text, string note, System.Action? onSkip)
+	{
+		if (_instance is not { } warm || !IsInstanceValid(warm) || warm._skip is not { } skip || !IsInstanceValid(skip))
+		{
+			return;
+		}
+
+		warm._onSkip = onSkip;
+		bool shown = onSkip is not null;
+		if (shown && skip.Text != text)
+		{
+			skip.Text = text;
+		}
+
+		if (warm._skipNote is { } label && IsInstanceValid(label))
+		{
+			label.Visible = shown;
+			if (shown && label.Text != note)
+			{
+				label.Text = note;
+			}
+		}
+
+		if (skip.Visible != shown)
+		{
+			skip.Visible = shown;
+			if (shown)
+			{
+				skip.GrabFocus();
+			}
+		}
+	}
+
+	private void OnSkipPressed()
+	{
+		System.Action? skip = _onSkip;
+		_onSkip = null;
+		if (_skip is { } button && IsInstanceValid(button))
+		{
+			button.Visible = false;
+		}
+
+		if (_skipNote is { } note && IsInstanceValid(note))
+		{
+			note.Visible = false;
+		}
+
+		skip?.Invoke();
+	}
+
 	/// <summary>Takes the screen down. The caller decides when the boot is far enough along.</summary>
 	public static void ReleaseScreen()
 	{
@@ -158,6 +235,8 @@ public partial class Engine_ShaderWarmup : Node
 
 		BuildScreen();
 		BuildViewport();
+		_shaderProgress.Begin(Refii.Core.Engine_WarmupProgress.Step.Shaders, 1, 1);
+		_shaderProgress.Report(0, Total);
 		GD.Print($"[shader-warmup] compiling {Total} shader(s) before the guest starts");
 
 		TryRequestWarmupMusic();
@@ -370,7 +449,9 @@ public partial class Engine_ShaderWarmup : Node
 			int until = System.Math.Min(_next + PerFrame, Total);
 			if (!_batchShown)
 			{
-				_label.Text = $"Preparing shaders   {until} / {Total}";
+				_shaderProgress.Report(until, Total);
+				_label.Text = _shaderProgress.StatusLine();
+				SetProgress(_shaderProgress.Fraction);
 				_batchShown = true;
 				return;
 			}
@@ -402,7 +483,8 @@ public partial class Engine_ShaderWarmup : Node
 		_uiIconQuadMesh = null!;
 		_uiTextMesh = null!;
 		_uiTextUv2Mesh = null!;
-		_label.Text = "Preparing Albion...";
+		_label.Text = Refii.Text.Engine_OwnWords.Say("REFII_WARMUP_PREPARING");
+		SetProgress(-1.0);
 		Done = true;
 	}
 
@@ -793,7 +875,7 @@ public partial class Engine_ShaderWarmup : Node
 
 		_label = new Label
 		{
-			Text = "Preparing shaders",
+			Text = Refii.Text.Engine_OwnWords.Say("REFII_WARMUP_SHADERS"),
 			HorizontalAlignment = HorizontalAlignment.Right,
 			VerticalAlignment = VerticalAlignment.Center,
 			AnchorLeft = 0.0f,
@@ -808,6 +890,79 @@ public partial class Engine_ShaderWarmup : Node
 		_label.AddThemeColorOverride("font_color", Gold);
 		_label.AddThemeFontSizeOverride("font_size", 22);
 		_screen.AddChild(_label);
+
+		// AAA-07: a thin gold bar above the status line, hidden until a step reports a size.
+		_bar = new ProgressStrip
+		{
+			Name = "WarmupProgress",
+			Visible = false,
+			AnchorLeft = 0.55f,
+			AnchorTop = 1.0f,
+			AnchorRight = 1.0f,
+			AnchorBottom = 1.0f,
+			OffsetLeft = 0,
+			OffsetTop = -104,
+			OffsetRight = -112,
+			OffsetBottom = -98,
+			MouseFilter = Control.MouseFilterEnum.Ignore,
+		};
+		_screen.AddChild(_bar);
+
+		// AAA-07: Skip, shown only while a background sweep runs (OfferSkip).
+		_skip = new Button
+		{
+			Name = "WarmupSkip",
+			Visible = false,
+			Flat = true,
+			FocusMode = Control.FocusModeEnum.All,
+			AnchorLeft = 0.0f,
+			AnchorTop = 1.0f,
+			AnchorRight = 0.0f,
+			AnchorBottom = 1.0f,
+			OffsetLeft = 40,
+			OffsetTop = -96,
+			OffsetRight = 40,
+			OffsetBottom = -56,
+			GrowHorizontal = Control.GrowDirection.End,
+		};
+		_skip.AddThemeColorOverride("font_color", GoldDim);
+		_skip.AddThemeColorOverride("font_hover_color", Gold);
+		_skip.AddThemeColorOverride("font_focus_color", Gold);
+		_skip.AddThemeFontSizeOverride("font_size", 20);
+		_skip.Pressed += OnSkipPressed;
+		_screen.AddChild(_skip);
+
+		_skipNote = new Label
+		{
+			Name = "WarmupSkipNote",
+			Visible = false,
+			AutowrapMode = TextServer.AutowrapMode.WordSmart,
+			AnchorLeft = 0.0f,
+			AnchorTop = 1.0f,
+			AnchorRight = 0.45f,
+			AnchorBottom = 1.0f,
+			OffsetLeft = 44,
+			OffsetTop = -54,
+			OffsetRight = 0,
+			OffsetBottom = -8,
+		};
+		_skipNote.AddThemeColorOverride("font_color", GoldDim);
+		_skipNote.AddThemeFontSizeOverride("font_size", 14);
+		_screen.AddChild(_skipNote);
+	}
+
+	/// <summary>The start-up screen's progress bar (AAA-07): a dim track and a gold fill.</summary>
+	private sealed partial class ProgressStrip : Control
+	{
+		/// <summary>The share filled, 0..1.</summary>
+		public float Fraction { get; set; }
+
+		public override void _Draw()
+		{
+			var track = new Rect2(Vector2.Zero, Size);
+			DrawRect(track, new Color(GoldDim, 0.6f), true);
+			DrawRect(new Rect2(Vector2.Zero, new Vector2(Size.X * Mathf.Clamp(Fraction, 0f, 1f), Size.Y)), Gold, true);
+		}
 	}
 
 	private static Control BuildSmokeBackground()

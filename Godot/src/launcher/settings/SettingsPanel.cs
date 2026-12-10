@@ -787,6 +787,24 @@ public partial class SettingsPanel : VBoxContainer
 			detect.AddThemeFontSizeOverride("font_size", Math.Max(11, _fontSize - 2));
 			detect.Pressed += AutoDetectPreset;
 			presetRow.AddChild(detect);
+
+			// 9B-4 AAA-15: start the game with --benchmark (the run begins once the world is loaded).
+			var benchmark = new Button
+			{
+				Text = "Benchmark",
+				TooltipText = "Start the game and run the built-in benchmark once a save is loaded: the camera " +
+					"flies around the hero for 45 seconds and the frame rate, frame times and memory pauses " +
+					"are written to the benchmarks folder.",
+				SizeFlagsVertical = SizeFlags.ShrinkCenter,
+				Disabled = Refii.Core.Engine_TitleGame.Active.BenchmarkRoute is null,
+			};
+			benchmark.AddThemeFontSizeOverride("font_size", Math.Max(11, _fontSize - 2));
+			benchmark.Pressed += () =>
+			{
+				SaveIfDirty();
+				BenchmarkRequested?.Invoke();
+			};
+			presetRow.AddChild(benchmark);
 		}
 
 		_presetSummary = MakeLabel(string.Empty);
@@ -799,6 +817,9 @@ public partial class SettingsPanel : VBoxContainer
 
 		_list.AddChild(card);
 	}
+
+	/// <summary>The Benchmark button was pressed (9B-4 AAA-15): the launcher starts the game with <c>--benchmark</c>.</summary>
+	public event Action? BenchmarkRequested;
 
 	private void AutoDetectPreset()
 	{

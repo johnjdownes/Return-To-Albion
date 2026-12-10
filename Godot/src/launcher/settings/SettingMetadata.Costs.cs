@@ -102,6 +102,11 @@ public static partial class SettingMetadata
 
         // Display: upscaling and anti-aliasing.
         ["render_scale_percent"] = new(N, H, M),
+        // Dynamic resolution (9B-4 AAA-29) saves GPU time; its buffers are sized for the top of its range.
+        [Refii.Core.Engine_DynamicResolution.EnabledKey] = new(N, L, M),
+        [Refii.Core.Engine_DynamicResolution.TargetKey] = new(N, L, N),
+        [Refii.Core.Engine_DynamicResolution.MinKey] = new(N, M, N),
+        [Refii.Core.Engine_DynamicResolution.MaxKey] = new(N, H, M),
         ["render_scaler"] = new(N, M, L),
         ["fsr_quality"] = new(N, M, L),
         ["fsr_sharpness"] = new(N, L, N),

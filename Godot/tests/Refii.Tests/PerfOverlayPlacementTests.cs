@@ -132,6 +132,7 @@ public sealed class PerfOverlayPlacementTests
 
     /// <summary>The overlay's key is F5 in every title, rebindable as key_perf_overlay, and the launcher's text says F5.</summary>
     [TestCase]
+    [RequireGodotRuntime]
     public void TheOverlaysKeyIsF5InEveryTitle()
     {
         AssertThat(GameInput.PerfOverlayAction.Name).IsEqual("perf_overlay");

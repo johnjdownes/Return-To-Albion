@@ -198,8 +198,8 @@ public partial class GameWindow : Node
 		// native — which is the whole reason to prefer this over resizing the window.
 		Viewport view = GetViewport();
 		Engine_RenderStats.Track(view);
-		_windowSettings = settings;
-		ApplyViewportQualityAndVsync(root, view, settings, initialWindowSize, scheduleMailboxSettle: true);
+		_windowSettings = PrepareDynamicResolution(settings);
+		ApplyViewportQualityAndVsync(root, view, _windowSettings, initialWindowSize, scheduleMailboxSettle: true);
 		_onRootSizeChanged = () =>
 		{
 			if (IsInstanceValid(root) && IsInstanceValid(view))
@@ -510,6 +510,7 @@ public partial class GameWindow : Node
 		PlatformHost?.OnWindowProcess(delta);
 		UpdateEffectiveMaxFps();
 		SyncRoot3DQualityWithWorldState();
+		StepDynamicResolution(delta);
 		Refii.Level.Engine_PropFarShading.Tick(this);
 		Refii.Level.Engine_TreeCards.Tick(this);
 		Refii.Entities.Engine_CharacterLevers.Tick(this);
@@ -897,6 +898,10 @@ public partial class GameWindow : Node
 			"texture_mipmap_bias",
 			"screen_space_aa",
 			"taa",
+			Engine_DynamicResolution.EnabledKey,
+			Engine_DynamicResolution.TargetKey,
+			Engine_DynamicResolution.MinKey,
+			Engine_DynamicResolution.MaxKey,
 			"anisotropic_filtering",
 			"debanding",
 			"hdr_output",
@@ -1092,6 +1097,80 @@ public partial class GameWindow : Node
 		ApplyRoot3DQuality(view, _windowSettings, physicalSize, activeWorld, canvasLayout, stretch);
 	}
 
+	private Engine_DynamicResolution? _drs;
+
+	private bool _drsIdle = true;
+
+	/// <summary>
+	/// DYNAMIC RESOLUTION (9B-4 AAA-29): the controller for <paramref name="settings"/>, kept while its target and
+	/// range stand (a change elsewhere in the file does not reset the scale), and the settings with its scale.
+	/// Off, or on the Mobile renderer, there is none and the render scale is the player's.
+	/// </summary>
+	private GameWindowSettings PrepareDynamicResolution(GameWindowSettings settings)
+	{
+		if (!settings.DrsEnabled || Engine_Platform.IsMobileRenderer)
+		{
+			if (_drs is not null)
+			{
+				GD.Print("[window] dynamic resolution off");
+			}
+
+			_drs = null;
+			return settings;
+		}
+
+		int target = Engine_DynamicResolution.ResolveTargetFps(
+			settings.DrsTargetFps, settings.MaxFps, DisplayServer.ScreenGetRefreshRate());
+		(int min, int max) = Engine_DynamicResolution.ClampRange(settings.DrsMinScale, settings.DrsMaxScale);
+		if (_drs is null || _drs.TargetFps != target || _drs.MinPercent != min || _drs.MaxPercent != max)
+		{
+			_drs = new Engine_DynamicResolution(target, min, max);
+			_drsIdle = true;
+			GD.Print($"[window] dynamic resolution on: {target} fps, {min}-{max}%");
+		}
+
+		return settings with { DynamicScalePercent = _drs.Percent };
+	}
+
+	/// <summary>
+	/// One frame for the controller while a world is drawn: its length and the root view's GPU time. A change
+	/// re-applies the 3D quality at the new scale (Godot rebuilds the buffers). Without a world the measuring
+	/// pauses and starts afresh when the world returns. No allocation.
+	/// </summary>
+	private void StepDynamicResolution(double delta)
+	{
+		if (_drs is null)
+		{
+			return;
+		}
+
+		double now = Time.GetTicksUsec() / 1_000_000.0;
+		if (!_appliedActiveWorld)
+		{
+			_drsIdle = true;
+			return;
+		}
+
+		if (_drsIdle)
+		{
+			_drs.Hold(now);
+			_drsIdle = false;
+		}
+
+		Viewport view = GetViewport();
+		Engine_RenderStats.Sample render = Engine_RenderStats.Of(view);
+		if (!_drs.Feed(now, delta * 1000.0, render.Sampled ? render.GpuMs : double.NaN))
+		{
+			return;
+		}
+
+		_windowSettings = _windowSettings with { DynamicScalePercent = _drs.Percent };
+		if (GetTree()?.Root is { } root && IsInstanceValid(root))
+		{
+			SyncViewportQuality(root, view);
+		}
+	}
+
 	private void SyncRoot3DQualityWithWorldState()
 	{
 		bool activeWorld = GameWorld.ShouldEnableWorldQualityAndEffects(
@@ -1285,7 +1364,7 @@ public partial class GameWindow : Node
 			return;
 		}
 
-		_windowSettings = GameWindowSettings.Load();
+		_windowSettings = PrepareDynamicResolution(GameWindowSettings.Load());
 		ApplyViewportQualityAndVsync(root, view, _windowSettings, root.Size, scheduleMailboxSettle: true);
 	}
 

@@ -516,6 +516,12 @@ public static partial class SettingMetadata
             return !mode.Equals("off", StringComparison.OrdinalIgnoreCase) && mode.Length > 0;
         }
 
+        if (meta.ContextualParentKey == Refii.Core.Engine_DynamicResolution.EnabledKey)
+        {
+            string enabled = values.TryGetValue(meta.ContextualParentKey, out string? r) ? r : "false";
+            return RuntimeConfig.NormalizeBoolValue(enabled) == "true";
+        }
+
         if (meta.ContextualParentKey == "placed_light_shadows")
         {
             string enabled = values.TryGetValue("placed_light_shadows", out string? p) ? p : "true";
@@ -1041,6 +1047,24 @@ public static partial class SettingMetadata
                 SettingsTab.Display, "Upscaling & Anti-Aliasing", SettingTier.Essential, "3D Render Scale",
                 "Internal 3D resolution percentage (UI & HUD remain native 100%).",
                 new NumericRange(30, 200, 1, "%"), Order: 80),
+            [Refii.Core.Engine_DynamicResolution.EnabledKey] = new(
+                SettingsTab.Display, "Upscaling & Anti-Aliasing", SettingTier.Essential, "Dynamic Resolution",
+                "Lowers the 3D render scale when the GPU falls behind the target frame rate and raises it again when there is room.",
+                Order: 82),
+            [Refii.Core.Engine_DynamicResolution.TargetKey] = new(
+                SettingsTab.Display, "Upscaling & Anti-Aliasing", SettingTier.Advanced, "Dynamic Resolution Target",
+                "The frame rate dynamic resolution holds. Auto uses the frame limit, else the display's refresh rate.",
+                Order: 83, ContextualParentKey: Refii.Core.Engine_DynamicResolution.EnabledKey),
+            [Refii.Core.Engine_DynamicResolution.MinKey] = new(
+                SettingsTab.Display, "Upscaling & Anti-Aliasing", SettingTier.Advanced, "Dynamic Resolution Minimum",
+                "The lowest 3D render scale dynamic resolution goes to.",
+                new NumericRange(Refii.Core.Engine_DynamicResolution.MinScaleFloor, Refii.Core.Engine_DynamicResolution.MinScaleCeiling, 5, "%"),
+                Order: 84, ContextualParentKey: Refii.Core.Engine_DynamicResolution.EnabledKey),
+            [Refii.Core.Engine_DynamicResolution.MaxKey] = new(
+                SettingsTab.Display, "Upscaling & Anti-Aliasing", SettingTier.Advanced, "Dynamic Resolution Maximum",
+                "The highest 3D render scale dynamic resolution goes to; it starts here.",
+                new NumericRange(Refii.Core.Engine_DynamicResolution.MaxScaleFloor, Refii.Core.Engine_DynamicResolution.MaxScaleCeiling, 5, "%"),
+                Order: 85, ContextualParentKey: Refii.Core.Engine_DynamicResolution.EnabledKey),
             ["screen_space_aa"] = new(
                 SettingsTab.Display, "Upscaling & Anti-Aliasing", SettingTier.Essential, "Post-Process Anti-Aliasing",
                 "FXAA is fast and light; SMAA preserves sharper surface detail.",
@@ -1661,9 +1685,6 @@ public static partial class SettingMetadata
             ["far_rig_pose_spread"] = new(
                 SettingsTab.Developer, "Engine & Streaming Internals", SettingTier.Advanced, "Stagger Distant Character Poses",
                 Order: 265),
-            ["loh_compaction_defer_seconds"] = new(
-                SettingsTab.Developer, "Engine & Streaming Internals", SettingTier.Advanced, "Deferred LOH Compaction Delay",
-                null, new NumericRange(0, 120, 5, " s", "Immediate on Load"), Order: 270),
             ["hero_texture_sources_mb"] = new(
                 SettingsTab.Developer, "Engine & Streaming Internals", SettingTier.Advanced, "Hero Morph Texture Cache Cap",
                 null, new NumericRange(0, 2048, 64, " MB", "Unlimited"), Order: 280),

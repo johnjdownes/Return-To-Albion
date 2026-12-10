@@ -40,22 +40,22 @@ public class PerfAuditTests
 	}
 
 	/// <summary>
-	/// `loh_compaction_defer_seconds` is read by nothing; its description says so, and must stop
-	/// saying so the day something reads it.
+	/// `loh_compaction_defer_seconds` read by nothing and was removed (Step 6C, approved 9 Dec 2026): no
+	/// definition, no launcher entry and no source names it any more. Old files that still hold it load and
+	/// save (LohDeferSettingRemovalTests).
 	/// </summary>
 	[TestCase]
-	public void TheLohDeferSettingSaysWhetherItIsRead()
+	public void TheLohDeferSettingIsGone()
 	{
+		AssertThat(RuntimeCVarSet.TryGet("loh_compaction_defer_seconds", out _)).IsFalse();
+		AssertThat(RuntimeCVarSet.All.Any(d => d.Name == "loh_compaction_defer_seconds")).IsFalse();
+		AssertThat(SettingMetadata.HasExplicit("loh_compaction_defer_seconds")).IsFalse();
 		string root = Path.Combine(RepoSourceHelper.RepoRoot, "Godot", "src");
-		bool read = Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories)
-			.Where(f => !f.Contains(Path.Combine("launcher", "settings"), StringComparison.Ordinal))
+		bool named = Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories)
 			.Select(File.ReadAllText)
-			.Any(text => Regex.Matches(text, @"\bDeferSecondsKey\b").Count >
-				Regex.Matches(text, @"const string DeferSecondsKey\b").Count ||
-				text.Contains("\"loh_compaction_defer_seconds\"", StringComparison.Ordinal) &&
-				!text.Contains("const string DeferSecondsKey", StringComparison.Ordinal));
-		string description = Setting("loh_compaction_defer_seconds").Description;
-		AssertThat(description.Contains("has no effect", StringComparison.Ordinal)).IsEqual(!read);
+			.Any(text => text.Contains("loh_compaction_defer_seconds", StringComparison.Ordinal) ||
+				Regex.IsMatch(text, @"\bDeferSecondsKey\b"));
+		AssertThat(named).IsFalse();
 	}
 
 	/// <summary>Fable 2 keeps decal textures and warms its code-built effect shaders; Fable 3 is as it was.</summary>

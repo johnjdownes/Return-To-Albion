@@ -810,6 +810,7 @@ public partial class LauncherApp : Control
 		// refresh the panels' stored size and re-apply to existing nodes.
 		_launchDock?.ApplyStylesAndScale();
 		_settingsPanel.Configure(null, body, _infoStyle);
+		_settingsPanel.BenchmarkRequested += OnBenchmarkPressed;
 		_moddingPanel.Configure(null, body, _infoStyle);
 		if (!ScaleAndroidInstallation(body)) _reinstallPanel.Configure(null, body, _infoStyle);
 		_savesPanel.Configure(null, body, _infoStyle);
@@ -2413,6 +2414,29 @@ public partial class LauncherApp : Control
 		ExecutePrimaryForTitle(Refii.Core.Engine_Title.Active, forceElevated: false);
 	}
 
+	/// <summary>
+	/// The settings panel's Benchmark button (9B-4 AAA-15): the same start as Play, with <c>--benchmark</c> on
+	/// the game's command line so the run begins once the world is loaded.
+	/// </summary>
+	private void OnBenchmarkPressed()
+	{
+		if (_phone != null || Engine.IsEditorHint())
+		{
+			return;
+		}
+
+		_benchmarkNextStart = true;
+		ExecutePrimaryForTitle(Refii.Core.Engine_Title.Active, forceElevated: false);
+		// Whatever path the start took (an install, a code build, a dialog), only the start it made counts.
+		if (!_launch.GameIsRunning)
+		{
+			_benchmarkNextStart = false;
+		}
+	}
+
+	/// <summary>Set for the one start the Benchmark button asks for.</summary>
+	private bool _benchmarkNextStart;
+
 	private void ExecutePrimaryForTitle(Refii.Core.Engine_Title title, bool forceElevated)
 	{
 		_settingsPanel.SaveIfDirty();
@@ -2473,8 +2497,10 @@ public partial class LauncherApp : Control
 			return;
 		}
 
+		bool benchmark = _benchmarkNextStart;
+		_benchmarkNextStart = false;
 		if (!Refii.Game.GameChildProcess.Spawn(
-				title, elevated, out Refii.Launcher.Core.ProcessHandle handle, out string spawnError))
+				title, elevated, out Refii.Launcher.Core.ProcessHandle handle, out string spawnError, benchmark))
 		{
 			Log($"Failed to start {title.Name}. " + spawnError);
 			return;

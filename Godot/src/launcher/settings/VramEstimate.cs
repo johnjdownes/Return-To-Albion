@@ -129,6 +129,16 @@ public static class VramEstimate
         width = Math.Max(1, width);
         height = Math.Max(1, height);
         double scale = Math.Clamp(Number(values, "render_scale_percent", 100) / 100.0, 0.25, 2.0);
+
+        // Dynamic resolution (9B-4 AAA-29) takes the scale's place while it is on, between its minimum and
+        // maximum; the buffers are rebuilt at each step, so the most they hold is at the maximum.
+        if (Bool(values, Refii.Core.Engine_DynamicResolution.EnabledKey, false))
+        {
+            scale = Refii.Core.Engine_DynamicResolution.ClampRange(
+                (int)Number(values, Refii.Core.Engine_DynamicResolution.MinKey, Refii.Core.Engine_DynamicResolution.DefaultMinScale),
+                (int)Number(values, Refii.Core.Engine_DynamicResolution.MaxKey, Refii.Core.Engine_DynamicResolution.DefaultMaxScale)).Max / 100.0;
+        }
+
         long outputPixels = (long)width * height;
         long scenePixels = (long)Math.Round(outputPixels * scale * scale);
 

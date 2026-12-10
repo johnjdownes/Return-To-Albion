@@ -348,7 +348,8 @@ public static class Fable2UiTemplates
 					gamma,
 
 					// The launcher's Display and Graphics settings in game, the same pages every
-					// title shows (Engine_UiDisplayOptions, Engine_UiGraphicsOptions), and the HDR calibration (Engine_UiHdrCalibration).
+					// title shows (Engine_UiDisplayOptions, Engine_UiGraphicsOptions), the HDR calibration (Engine_UiHdrCalibration)
+					// and the built-in benchmark (Engine_UiBenchmarkPage).
 					new Engine_UiMenuEntry
 					{
 						Name = "Display",
@@ -375,6 +376,15 @@ public static class Fable2UiTemplates
 						HostOnly = true,
 						Counted = false,
 						Command = Engine_UiHdrCalibration.OpenCommand,
+					},
+					new Engine_UiMenuEntry
+					{
+						Name = "Benchmark",
+						Tag = "REFII_BENCHMARK",
+						Icon = gamma.Icon,
+						HostOnly = true,
+						Counted = false,
+						Command = Engine_UiBenchmarkPage.OpenCommand,
 					},
 					new Engine_UiMenuEntry
 					{

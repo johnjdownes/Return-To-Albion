@@ -253,11 +253,6 @@ public static partial class RuntimeCVarsGodot
             "CPU: still scenery the entity walk has not seen change is "
             + "re-checked against the game this many times less often (1 to 8). Live."),
 
-        new("loh_compaction_defer_seconds", DisplayCategory, RuntimeCVarType.Int, "0",
-            "Memory: has no effect at present. The app's large memory blocks are compacted at the end of every "
-            + "loading screen, while it still covers the screen; if they grow by 1 GB or more during play, the "
-            + "compaction waits for the pause menu or the next loading screen, never a moment of play."),
-
         new("hero_texture_sources_mb", DisplayCategory, RuntimeCVarType.Int, "0",
             "Memory: how many MB of decoded textures are kept for building characters' layered "
             + "skins faster the next time, 0 for no limit. Applies at the next launch.",
