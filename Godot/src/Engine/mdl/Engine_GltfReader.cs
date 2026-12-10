@@ -20,6 +20,13 @@ public sealed class GltfPrimitive
 
 	public string MaterialName = string.Empty;
 
+	/// <summary>
+	/// The hide region the primitive's sections belong to, from <c>extras.hide_region</c> on the
+	/// primitive or, failing that, on its mesh (where Blender writes a mesh's custom
+	/// properties). Empty when neither states one.
+	/// </summary>
+	public string HideRegion = string.Empty;
+
 	/// <summary>Three per vertex, glTF space (Y up, metres).</summary>
 	public float[] Positions = Array.Empty<float>();
 
@@ -335,6 +342,7 @@ public static class Engine_GltfReader
 		foreach (JsonElement mesh in meshesEl.EnumerateArray())
 		{
 			string meshName = Str(mesh, "name");
+			string meshHideRegion = Extra(mesh, "hide_region");
 			double[] xform = Mat4.Identity();
 			int skin = -1;
 			if (meshNode.TryGetValue(meshIndex, out int node))
@@ -358,6 +366,10 @@ public static class Engine_GltfReader
 					{
 						return false;
 					}
+
+					GltfPrimitive read = model.Primitives[^1];
+					string own = Extra(prim, "hide_region");
+					read.HideRegion = own.Length != 0 ? own : meshHideRegion;
 
 					primIndex++;
 				}
@@ -646,6 +658,12 @@ public static class Engine_GltfReader
 
 	private static int Int(JsonElement e, string name, int fallback) =>
 		e.TryGetProperty(name, out JsonElement v) && v.TryGetInt32(out int i) ? i : fallback;
+
+	/// <summary>A string under the element's <c>extras</c>, or empty.</summary>
+	private static string Extra(JsonElement e, string name) =>
+		e.TryGetProperty("extras", out JsonElement extras) && extras.ValueKind == JsonValueKind.Object
+			? Str(extras, name).Trim()
+			: string.Empty;
 
 	private static string Str(JsonElement e, string name) =>
 		e.TryGetProperty(name, out JsonElement v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? string.Empty : string.Empty;

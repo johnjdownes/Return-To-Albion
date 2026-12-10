@@ -210,6 +210,15 @@ public sealed class MdlMeshBuffer
     /// </summary>
     public bool IsEngineInstanced { get; set; }
 
+    /// <summary>An engine-format part's record: where it begins in the file (0 when unknown).</summary>
+    public int RecordOffset { get; set; }
+
+    /// <summary>Where the record after it begins: past its trailing cloth and fur words and blocks.</summary>
+    public int RecordEnd { get; set; }
+
+    /// <summary>The record's part-index word (rigid and skinned): its index among LOD 0's parts of its kind.</summary>
+    public uint Lod0PartIndex { get; set; }
+
     /// <summary>
     /// A coarser LOD's rigid part under the header's shared-stream flag: it ships no vertex
     /// stream, and its indices address the LOD-0 rigid part its record names, whose
@@ -354,6 +363,12 @@ public sealed class MdlInfo
     public float[] FileBoundingBox { get; set; } = Array.Empty<float>();
 
     public uint RigidCount { get; set; }
+
+    /// <summary>
+    /// Where LOD 0 states its part counts: rigid, skinned, instanced, tree, four u32 in that
+    /// order (0 when the file was not read by the engine-format walk).
+    /// </summary>
+    public int PartCountsOffset { get; set; }
 
     public uint SkinnedCount { get; set; }
 

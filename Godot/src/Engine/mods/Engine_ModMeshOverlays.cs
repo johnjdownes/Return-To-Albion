@@ -660,8 +660,10 @@ public static class ModMeshOverlays
 	///
 	/// The glTF is read by <see cref="Engine_GltfReader"/> — ours, so the mount, the Studio and
 	/// a test convert the same bytes the same way. Every primitive becomes one triangle-list
-	/// section of the template's FIRST mesh buffer, keyed by the primitive's glTF material index
-	/// (the template's material table is grown to fit); the other LODs collapse onto it.
+	/// section, keyed by its glTF material index (the template's material table is grown to fit),
+	/// of the part its mesh names (`partN`; the first part otherwise); a part past 65,535
+	/// vertices spills into copies of itself (<see cref="Engine_MdlWriter.TryAddPart"/>), and the
+	/// other LODs collapse onto LOD 0.
 	///
 	/// A SKINNED TEMPLATE TAKES A RIGGED GLTF. Its vertices each name four of the model's own
 	/// bones, so the glTF's skin joints are matched to the template's bone table BY NAME and the
@@ -748,18 +750,158 @@ public static class ModMeshOverlays
 			}
 		}
 
+		// SURFACES GO TO PARTS BY THEIR MESH'S NAME: a glTF mesh named `part2` (or `Part 2`,
+		// `part_2`) replaces the model's third LOD-0 part; any other name replaces the first, as
+		// a single-mesh glTF always has. Parts no mesh names are carried untouched.
+		int partCount = templateInfo.MeshBuffers.Count;
+		var byPart = new SortedDictionary<int, List<MdlImportedSurface>>();
+		foreach (MdlImportedSurface surface in surfaces)
+		{
+			int part = PartOf(surface.MeshName);
+			if (part >= partCount)
+			{
+				error =
+					$"glTF mesh '{surface.MeshName}' names part {part}; this model has {partCount} " +
+					$"part(s) in its first LOD (part0 to part{partCount - 1})";
+				return false;
+			}
+
+			if (!byPart.TryGetValue(part, out List<MdlImportedSurface>? list))
+			{
+				byPart[part] = list = new List<MdlImportedSurface>();
+			}
+
+			list.Add(surface);
+		}
+
+		// The template's own hide regions per material, by part: what a section inherits when its
+		// glTF names none, so a re-imported body keeps hiding under the clothes it hid under.
+		var inherited = new Dictionary<int, Dictionary<int, uint?>>();
+		foreach (int part in byPart.Keys)
+		{
+			inherited[part] = InheritedRegions(templateInfo.MeshBuffers[part]);
+		}
+
+		// HIGHEST PART FIRST: a part that needs more than 65,535 vertices gets copies inserted
+		// straight after it, which moves every later part up — so the later parts are written
+		// before any copy is made.
+		byte[] working = templateMdl;
+		MdlInfo workingInfo = templateInfo;
+		foreach ((int part, List<MdlImportedSurface> partSurfaces) in byPart.Reverse())
+		{
+			List<List<MdlImportedSurface>> chunks = Chunk(partSurfaces);
+			for (int c = 0; c < chunks.Count; c++)
+			{
+				int target = part + c;
+				if (c > 0)
+				{
+					if (!Engine_MdlWriter.TryAddPart(working, workingInfo, target - 1, out working, out string addError) ||
+						!TryReparse(working, out workingInfo))
+					{
+						error = $"part {part} needs {chunks.Count} parts' worth of vertices, and a part could not be added: {addError}";
+						return false;
+					}
+				}
+
+				if (!TryWritePart(working, workingInfo, target, chunks[c], inherited[part], out working, out error) ||
+					!TryReparse(working, out workingInfo))
+				{
+					if (error.Length == 0)
+					{
+						error = "the rewritten model no longer parses";
+					}
+
+					return false;
+				}
+
+				foreach (MdlImportedSurface surface in chunks[c])
+				{
+					vertexCount += surface.VertexCount;
+					triangleCount += surface.TriangleCount;
+				}
+			}
+		}
+
+		rebuilt = working;
+		return true;
+	}
+
+	/// <summary>The part a glTF mesh's name sends its surfaces to: <c>part3</c> is 3, anything else 0.</summary>
+	public static int PartOf(string meshName)
+	{
+		System.Text.RegularExpressions.Match match = System.Text.RegularExpressions.Regex.Match(
+			meshName ?? string.Empty, @"^\s*part[\s_\-]*(\d{1,4})\s*$",
+			System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+		return match.Success ? int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : 0;
+	}
+
+	/// <summary>Whole surfaces packed in order into groups of at most 65,535 vertices: one group per part written.</summary>
+	private static List<List<MdlImportedSurface>> Chunk(List<MdlImportedSurface> surfaces)
+	{
+		var chunks = new List<List<MdlImportedSurface>> { new() };
+		int inChunk = 0;
+		foreach (MdlImportedSurface surface in surfaces)
+		{
+			if (inChunk + surface.VertexCount > Engine_MdlImport.MaxSurfaceVertices && chunks[^1].Count > 0)
+			{
+				chunks.Add(new List<MdlImportedSurface>());
+				inChunk = 0;
+			}
+
+			chunks[^1].Add(surface);
+			inChunk += surface.VertexCount;
+		}
+
+		return chunks;
+	}
+
+	/// <summary>Per material, the one hide region a part's sections of that material state; absent where they disagree.</summary>
+	private static Dictionary<int, uint?> InheritedRegions(MdlMeshBuffer buffer)
+	{
+		var regions = new Dictionary<int, uint?>();
+		var mixed = new HashSet<int>();
+		foreach (MdlSubMesh section in buffer.SubMeshes)
+		{
+			uint? region = section.RegionIndex == Engine_MdlWriter.NoHideRegion ? null : section.RegionIndex;
+			if (regions.TryGetValue(section.MaterialIndex, out uint? seen) && seen != region)
+			{
+				mixed.Add(section.MaterialIndex);
+			}
+
+			regions[section.MaterialIndex] = region;
+		}
+
+		foreach (int material in mixed)
+		{
+			regions.Remove(material);
+		}
+
+		return regions;
+	}
+
+	private static bool TryReparse(byte[] mdl, out MdlInfo info)
+	{
+		info = new MdlInfo();
+		return Engine_MdlEngine.TryParse(mdl, info);
+	}
+
+	/// <summary>One part's surfaces, as one buffer of sections, written over part <paramref name="part"/>.</summary>
+	private static bool TryWritePart(
+		byte[] mdl,
+		MdlInfo info,
+		int part,
+		List<MdlImportedSurface> surfaces,
+		Dictionary<int, uint?> inheritedRegions,
+		out byte[] rebuilt,
+		out string error)
+	{
+		rebuilt = mdl;
 		int totalVertices = 0;
 		int totalIndices = 0;
 		foreach (MdlImportedSurface surface in surfaces)
 		{
 			totalVertices += surface.VertexCount;
 			totalIndices += surface.Indices.Length;
-		}
-
-		if (totalVertices > ushort.MaxValue)
-		{
-			error = $"{totalVertices} vertices across {surfaces.Count} surfaces; indices are 16-bit, so a mesh cannot exceed 65,535";
-			return false;
 		}
 
 		var positions = new float[totalVertices * 3];
@@ -807,11 +949,18 @@ public static class ModMeshOverlays
 				indices[indexBase + i] = (ushort)(surface.Indices[i] + vertexBase);
 			}
 
+			int material = Math.Max(0, surface.MaterialIndex);
+			if (!TryHideRegionOf(surface, material, info.HideRegions, inheritedRegions, out uint? region, out error))
+			{
+				return false;
+			}
+
 			sections.Add(new MdlSectionSpec
 			{
-				MaterialIndex = Math.Max(0, surface.MaterialIndex),
+				MaterialIndex = material,
 				StartIndex = indexBase,
 				TriangleCount = surface.TriangleCount,
+				HideRegion = region,
 			});
 
 			vertexBase += count;
@@ -820,24 +969,63 @@ public static class ModMeshOverlays
 
 		byte[]? boneIndices = null;
 		byte[]? boneWeights = null;
-		if (templateInfo.MeshBuffers[0].IsEngineSkinned &&
-			!TryPackBones(surfaces, templateInfo.Bones, totalVertices, out boneIndices, out boneWeights, out error))
+		if (info.MeshBuffers[part].IsEngineSkinned &&
+			!TryPackBones(surfaces, info.Bones, totalVertices, out boneIndices, out boneWeights, out error))
 		{
 			return false;
 		}
 
 		if (!Engine_MdlWriter.TryReplaceMesh(
-				templateMdl, templateInfo, 0,
+				mdl, info, part,
 				positions, uvs, normals, tangents, indices, sections,
-				boneIndices, boneWeights, out rebuilt, out string writeError))
+				boneIndices, boneWeights, out rebuilt, out error))
 		{
-			error = writeError;
+			error = $"part {part}: {error}";
 			return false;
 		}
 
-		vertexCount = totalVertices;
-		triangleCount = totalIndices / 3;
 		return true;
+	}
+
+	/// <summary>
+	/// The hide region a surface's section states: the glTF's <c>hide_region</c> by name (or
+	/// <c>none</c>), else what the template's part stated for the same material.
+	/// </summary>
+	private static bool TryHideRegionOf(
+		MdlImportedSurface surface,
+		int material,
+		IReadOnlyList<string> regions,
+		Dictionary<int, uint?> inherited,
+		out uint? region,
+		out string error)
+	{
+		region = null;
+		error = string.Empty;
+		string named = surface.HideRegion;
+		if (named.Length == 0)
+		{
+			region = inherited.TryGetValue(material, out uint? carried) ? carried : null;
+			return true;
+		}
+
+		if (named.Equals("none", StringComparison.OrdinalIgnoreCase))
+		{
+			return true;
+		}
+
+		for (int i = 0; i < regions.Count; i++)
+		{
+			if (string.Equals(regions[i], named, StringComparison.OrdinalIgnoreCase))
+			{
+				region = (uint)i;
+				return true;
+			}
+		}
+
+		error = regions.Count == 0
+			? $"glTF mesh '{surface.MeshName}' names hide region '{named}'; this model states no hide regions"
+			: $"glTF mesh '{surface.MeshName}' names hide region '{named}'; this model states: {string.Join(", ", regions)}";
+		return false;
 	}
 
 	/// <summary>

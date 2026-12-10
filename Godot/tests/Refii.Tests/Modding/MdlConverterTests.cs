@@ -21,7 +21,7 @@ using Refii.Mods;
 /// is skipped without an install. No Godot type is built.
 /// </summary>
 [TestSuite]
-public class MdlConverterTests
+public partial class MdlConverterTests
 {
 	// ------------------------------------------------------------------ fixtures: a synthetic .mdl
 
@@ -41,6 +41,18 @@ public class MdlConverterTests
 		public byte[] BoneWeights = Array.Empty<byte>();
 
 		public int Sections = 1;
+
+		/// <summary>A TypeD tree part: 36-byte vertices, no sections, one material.</summary>
+		public bool Tree;
+
+		/// <summary>The record carries a (minimal) cloth block.</summary>
+		public bool Cloth;
+
+		/// <summary>The skinned record carries a fur block of two records.</summary>
+		public bool Fur;
+
+		/// <summary>Every section's hide-region word.</summary>
+		public uint Region = 0xFFFFFFFFu;
 
 		public int VertexCount => Positions.Length / 3;
 	}
@@ -65,6 +77,9 @@ public class MdlConverterTests
 		public bool[] LaterLodsPresent = { true, true };
 
 		public int Materials = 1;
+
+		/// <summary>The LOD's hide-region names, which a section's region word indexes.</summary>
+		public string[] HideRegions = Array.Empty<string>();
 	}
 
 	private static void U32(Stream s, uint v)
@@ -114,10 +129,10 @@ public class MdlConverterTests
 
 		ms.Write(new byte[40]);
 		U32(ms, 1u);
-		U32(ms, (uint)f.Parts.Count(p => !p.Skinned));
+		U32(ms, (uint)f.Parts.Count(p => !p.Skinned && !p.Tree));
 		U32(ms, (uint)f.Parts.Count(p => p.Skinned));
 		U32(ms, 0u);
-		U32(ms, 0u);
+		U32(ms, (uint)f.Parts.Count(p => p.Tree));
 		ms.WriteByte(f.SectionFlag);
 		U32(ms, 0u);
 		for (int i = 0; i < 4; i++)
@@ -127,7 +142,11 @@ public class MdlConverterTests
 
 		U32(ms, f.SecondStreamSets);
 		U32(ms, 0u);
-		U32(ms, 0u);
+		U32(ms, (uint)f.HideRegions.Length);
+		foreach (string region in f.HideRegions)
+		{
+			Strz(ms, region);
+		}
 
 		U32(ms, 0u);
 		Strz(ms, "FixtureMesh");
@@ -155,7 +174,7 @@ public class MdlConverterTests
 			int per = triangles / p.Sections;
 			for (int s = 0; s < p.Sections; s++)
 			{
-				U32(ms, 0xFFFFFFFFu);
+				U32(ms, p.Region);
 				U32(ms, (uint)Math.Min(s, f.Materials - 1));
 				ms.WriteByte(0);
 				int count = s == p.Sections - 1 ? triangles - (per * s) : per;
@@ -194,6 +213,16 @@ public class MdlConverterTests
 				Half(ms, p.Uvs.Length > (v * 2) + 1 ? p.Uvs[v * 2] : 0f);
 				Half(ms, p.Uvs.Length > (v * 2) + 1 ? p.Uvs[(v * 2) + 1] : 0f);
 				U32(ms, Engine_MdlWriter.EncodeTangent_DEC3N(1f, 0f, 0f, 1f));
+				if (p.Tree)
+				{
+					// POSITION1 (the sway pivot) and two wind colours, recognisably non-zero.
+					Half(ms, 9f);
+					Half(ms, 9f);
+					Half(ms, 9f);
+					Half(ms, 0f);
+					U32(ms, 0x11223344u);
+					U32(ms, 0x55667788u);
+				}
 			}
 
 			foreach (ushort i in p.Indices)
@@ -205,7 +234,25 @@ public class MdlConverterTests
 			ms.Write(new byte[p.VertexCount * 16 * f.SecondStreamSets]);
 		}
 
-		foreach (Part p in f.Parts.Where(p => !p.Skinned))
+		void Cloth()
+		{
+			// unknown, index count, vertex count, sim begin, sim end, triangles, edges, bone
+			// vertices, bones per vertex, then spheres, planes, capsules, boxes, welds: all empty.
+			for (int k = 0; k < 14; k++)
+			{
+				U32(ms, 0u);
+			}
+
+			for (int k = 0; k < 6; k++)
+			{
+				F32(ms, 0.5f);
+			}
+
+			ms.WriteByte(1);
+			ms.WriteByte(1);
+		}
+
+		foreach (Part p in f.Parts.Where(p => !p.Skinned && !p.Tree))
 		{
 			Strz(ms, "FixtureMesh");
 			ms.WriteByte(0);
@@ -217,7 +264,11 @@ public class MdlConverterTests
 			ms.Write(new byte[40]);
 			Sections(p);
 			Vertices(p);
-			U32(ms, 0u);
+			U32(ms, p.Cloth ? 1u : 0u);
+			if (p.Cloth)
+			{
+				Cloth();
+			}
 		}
 
 		foreach (Part p in f.Parts.Where(p => p.Skinned))
@@ -229,13 +280,36 @@ public class MdlConverterTests
 			U32(ms, (uint)p.VertexCount);
 			Sections(p);
 			Vertices(p);
+			U32(ms, p.Cloth ? 1u : 0u);
+			if (p.Cloth)
+			{
+				Cloth();
+			}
+
+			U32(ms, p.Fur ? 1u : 0u);
+			if (p.Fur)
+			{
+				U32(ms, 0u);
+				U32(ms, 0u);
+				U32(ms, 2u);
+				ms.Write(new byte[40]);
+			}
+		}
+
+		foreach (Part p in f.Parts.Where(p => p.Tree))
+		{
+			ms.WriteByte(0);
+			ms.WriteByte(0);
 			U32(ms, 0u);
 			U32(ms, 0u);
+			U32(ms, (uint)p.Indices.Length);
+			U32(ms, (uint)p.VertexCount);
+			Vertices(p);
 		}
 
 		if (f.SectionFlag != 0)
 		{
-			int rigidVertices = f.Parts.Where(p => !p.Skinned).Sum(p => p.VertexCount);
+			int rigidVertices = f.Parts.Where(p => !p.Skinned).Sum(p => p.VertexCount);  // rigid and tree
 			for (int v = 0; v < rigidVertices; v++)
 			{
 				// A recognisable lightmap UV per vertex, so a carried slice can be told from a zeroed one.
@@ -356,6 +430,15 @@ public class MdlConverterTests
 		public byte[]? Joints;
 
 		public float[]? Weights;
+
+		/// <summary>The glTF mesh the primitive is written under; primitives sharing a name share a mesh.</summary>
+		public string MeshName = "FixtureMesh";
+
+		/// <summary>The mesh's <c>extras.hide_region</c>; null writes no extras.</summary>
+		public string? HideRegion;
+
+		/// <summary>32-bit indices, for a primitive past 65,535 vertices (wins over <see cref="Indices"/>).</summary>
+		public uint[]? WideIndices;
 	}
 
 	private sealed class GlbScene
@@ -442,7 +525,22 @@ public class MdlConverterTests
 			return accessors.Count - 1;
 		}
 
-		var prims = new List<string>();
+		int Ints(uint[] values)
+		{
+			var data = new byte[values.Length * 4];
+			for (int i = 0; i < values.Length; i++)
+			{
+				BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(i * 4, 4), values[i]);
+			}
+
+			int view = View(data);
+			accessors.Add($"{{\"bufferView\":{view},\"componentType\":5125,\"count\":{values.Length},\"type\":\"SCALAR\"}}");
+			return accessors.Count - 1;
+		}
+
+		var meshNames = scene.Primitives.Select(p => p.MeshName).Distinct().ToList();
+		var meshPrims = meshNames.Select(_ => new List<string>()).ToList();
+		var meshExtras = new string?[meshNames.Count];
 		foreach (GlbPrimitive p in scene.Primitives)
 		{
 			var attrs = new List<string> { $"\"POSITION\":{Floats(p.Positions, 3, "VEC3")}" };
@@ -463,7 +561,11 @@ public class MdlConverterTests
 			}
 
 			string prim = $"{{\"attributes\":{{{string.Join(",", attrs)}}}";
-			if (p.Indices is not null)
+			if (p.WideIndices is not null)
+			{
+				prim += $",\"indices\":{Ints(p.WideIndices)}";
+			}
+			else if (p.Indices is not null)
 			{
 				prim += $",\"indices\":{Shorts(p.Indices)}";
 			}
@@ -473,7 +575,9 @@ public class MdlConverterTests
 				prim += $",\"material\":{p.Material}";
 			}
 
-			prims.Add(prim + "}");
+			int mesh = meshNames.IndexOf(p.MeshName);
+			meshPrims[mesh].Add(prim + "}");
+			meshExtras[mesh] ??= p.HideRegion;
 		}
 
 		var nodes = new List<string>();
@@ -512,6 +616,21 @@ public class MdlConverterTests
 			nodes.Add($"{{\"name\":\"{joint}\"}}");
 		}
 
+		// Every further mesh hangs from a node of its own, after the joints, skinned as the first is.
+		var sceneNodes = new List<int> { 0 };
+		for (int m = 1; m < meshNames.Count; m++)
+		{
+			sceneNodes.Add(nodes.Count);
+			nodes.Add($"{{\"name\":\"{meshNames[m]}\",\"mesh\":{m}{(scene.JointNames.Length != 0 ? ",\"skin\":0" : string.Empty)}}}");
+		}
+
+		var meshes = new List<string>();
+		for (int m = 0; m < meshNames.Count; m++)
+		{
+			string extras = meshExtras[m] is null ? string.Empty : $",\"extras\":{{\"hide_region\":\"{meshExtras[m]}\"}}";
+			meshes.Add($"{{\"name\":\"{meshNames[m]}\"{extras},\"primitives\":[{string.Join(",", meshPrims[m])}]}}");
+		}
+
 		string materials = scene.MaterialNames.Length == 0
 			? string.Empty
 			: $",\"materials\":[{string.Join(",", scene.MaterialNames.Select(n => $"{{\"name\":\"{n}\"}}"))}]";
@@ -521,9 +640,9 @@ public class MdlConverterTests
 			: $"{{\"byteLength\":{bin.Length}}}";
 
 		string json =
-			"{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}]," +
+			$"{{\"asset\":{{\"version\":\"2.0\"}},\"scene\":0,\"scenes\":[{{\"nodes\":[{string.Join(",", sceneNodes)}]}}]," +
 			$"\"nodes\":[{string.Join(",", nodes)}]," +
-			$"\"meshes\":[{{\"name\":\"FixtureMesh\",\"primitives\":[{string.Join(",", prims)}]}}]" +
+			$"\"meshes\":[{string.Join(",", meshes)}]" +
 			materials + skins +
 			$",\"buffers\":[{buffer}]," +
 			$"\"bufferViews\":[{string.Join(",", views)}]," +

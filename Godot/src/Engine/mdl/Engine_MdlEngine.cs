@@ -170,6 +170,7 @@ public static class Engine_MdlEngine
 
             if (!r.Skip(40)) return false;
 
+            int partCountsAt = r.Position + 4;
             if (!r.U32(out uint mc)) return false;
             if (!r.U32(out uint rigid)) return false;
             if (!r.U32(out uint skinned)) return false;
@@ -195,6 +196,7 @@ public static class Engine_MdlEngine
             {
                 info.MeshCount = mc;
                 info.RigidCount = rigid;
+                info.PartCountsOffset = partCountsAt;
                 info.SkinnedCount = skinned;
             }
 
@@ -500,6 +502,9 @@ public static class Engine_MdlEngine
             IsEngineSkinned = rec.Skinned,
             IsEngineRigid = !rec.Skinned && !rec.Tree,
             IsEngineTree = rec.Tree,
+            RecordOffset = rec.RecordStart,
+            RecordEnd = rec.RecordEnd,
+            Lod0PartIndex = rec.Lod0PartIndex,
         };
 
         foreach (EngSubMesh esm in rec.Submeshes)
@@ -553,6 +558,10 @@ public static class Engine_MdlEngine
 
         /// <summary>The record's first u32: this part's index among LOD 0's parts of its kind (part+208 rigid, +152 skinned).</summary>
         public uint Lod0PartIndex { get; set; }
+
+        /// <summary>Where the record begins in the file, and where the next one does.</summary>
+        public int RecordStart { get; set; }
+        public int RecordEnd { get; set; }
         public uint IndexCount { get; set; }
         public uint VertexCount { get; set; }
         public uint MeshIdx { get; set; }
@@ -714,7 +723,7 @@ public static class Engine_MdlEngine
     private static bool ReadRigidRecord(
         MdlReader r, bool full, uint sh4, out EngRecord rec, MdlInfo info, uint recIndex)
     {
-        rec = new EngRecord { Skinned = false };
+        rec = new EngRecord { Skinned = false, RecordStart = r.Position };
 
         if (!r.Strz(out string meshName)) return false;
         rec.MeshName = meshName;
@@ -762,6 +771,7 @@ public static class Engine_MdlEngine
         }
         else if (ext1 != 0) return false;
 
+        rec.RecordEnd = r.Position;
         return true;
     }
 
@@ -793,7 +803,7 @@ public static class Engine_MdlEngine
     /// </remarks>
     private static bool ReadTreeRecord(MdlReader r, uint sh4, out EngRecord rec)
     {
-        rec = new EngRecord { Tree = true };
+        rec = new EngRecord { Tree = true, RecordStart = r.Position };
 
         if (!r.U8(out _)) return false;
         if (!r.U8(out _)) return false;
@@ -818,18 +828,20 @@ public static class Engine_MdlEngine
 
         if (!r.Skip((int)(vtxCount * 16 * sh4))) return false;
 
+        rec.RecordEnd = r.Position;
         return true;
     }
 
     private static bool ReadSkinnedRecord(
         MdlReader r, uint sh4, out EngRecord rec, MdlInfo info, uint recIndex)
     {
-        rec = new EngRecord { Skinned = true };
+        rec = new EngRecord { Skinned = true, RecordStart = r.Position };
 
         if (r.Position < r.Length && r[r.Position] == 0x01) r.Position++;
 
-        if (!r.U32(out _) || !r.U32(out uint idx1) || !r.U32(out _) ||
+        if (!r.U32(out uint skinnedPartIndex) || !r.U32(out uint idx1) || !r.U32(out _) ||
             !r.U32(out uint idxCount) || !r.U32(out uint vtxCount)) return false;
+        rec.Lod0PartIndex = skinnedPartIndex;
         rec.MeshIdx = idx1;
         rec.IndexCount = idxCount;
         rec.VertexCount = vtxCount;
@@ -873,6 +885,7 @@ public static class Engine_MdlEngine
         }
         else if (ext2 != 0) return false;
 
+        rec.RecordEnd = r.Position;
         return true;
     }
 }

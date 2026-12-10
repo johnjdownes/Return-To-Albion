@@ -11,6 +11,12 @@ public sealed class MdlImportedSurface
 
 	public string MaterialName = string.Empty;
 
+	/// <summary>The glTF mesh's name: <c>part2</c> sends the surface to the model's third part.</summary>
+	public string MeshName = string.Empty;
+
+	/// <summary>The hide region named by the glTF's <c>extras.hide_region</c>; empty for none stated.</summary>
+	public string HideRegion = string.Empty;
+
 	/// <summary>Three per vertex, model space.</summary>
 	public float[] Positions = Array.Empty<float>();
 
@@ -68,15 +74,129 @@ public static class Engine_MdlImport
 
 		foreach (GltfPrimitive primitive in model.Primitives)
 		{
-			if (!TryFromPrimitive(primitive, out MdlImportedSurface surface, out error))
+			foreach (GltfPrimitive piece in SplitToIndexRange(primitive))
 			{
-				return false;
-			}
+				if (!TryFromPrimitive(piece, out MdlImportedSurface surface, out error))
+				{
+					return false;
+				}
 
-			surfaces.Add(surface);
+				surfaces.Add(surface);
+			}
 		}
 
 		return true;
+	}
+
+	/// <summary>The most vertices one surface can address: a model's indices are 16-bit.</summary>
+	public const int MaxSurfaceVertices = ushort.MaxValue;
+
+	/// <summary>
+	/// A primitive with more vertices than 16-bit indices reach, as several that each fit.
+	///
+	/// A section states a start index and a count and NO base vertex, so every index a part
+	/// draws is a direct vertex number and a part cannot hold more than 65,535 vertices. A
+	/// larger primitive is cut in triangle order into pieces that each reach at most that many
+	/// distinct vertices — a vertex shared across a cut is duplicated, so every piece is whole
+	/// — and the converter spreads the pieces over as many parts as they need. A primitive that
+	/// already fits is returned as it is.
+	/// </summary>
+	public static IEnumerable<GltfPrimitive> SplitToIndexRange(GltfPrimitive primitive, int limit = MaxSurfaceVertices)
+	{
+		if (primitive.VertexCount <= limit)
+		{
+			yield return primitive;
+			yield break;
+		}
+
+		var map = new Dictionary<uint, int>();
+		var order = new List<uint>();
+		var indices = new List<uint>();
+		uint[] source = primitive.Indices;
+		for (int t = 0; t + 2 < source.Length; t += 3)
+		{
+			int fresh = 0;
+			for (int k = 0; k < 3; k++)
+			{
+				if (!map.ContainsKey(source[t + k]))
+				{
+					fresh++;
+				}
+			}
+
+			if (order.Count + fresh > limit)
+			{
+				yield return Piece(primitive, order, indices);
+				map.Clear();
+				order.Clear();
+				indices.Clear();
+			}
+
+			for (int k = 0; k < 3; k++)
+			{
+				uint old = source[t + k];
+				if (!map.TryGetValue(old, out int now))
+				{
+					now = order.Count;
+					map[old] = now;
+					order.Add(old);
+				}
+
+				indices.Add((uint)now);
+			}
+		}
+
+		if (indices.Count != 0)
+		{
+			yield return Piece(primitive, order, indices);
+		}
+	}
+
+	private static GltfPrimitive Piece(GltfPrimitive whole, List<uint> order, List<uint> indices)
+	{
+		float[] Take(float[] values, int stride)
+		{
+			if (values.Length < whole.VertexCount * stride)
+			{
+				return Array.Empty<float>();
+			}
+
+			var taken = new float[order.Count * stride];
+			for (int v = 0; v < order.Count; v++)
+			{
+				Array.Copy(values, (int)order[v] * stride, taken, v * stride, stride);
+			}
+
+			return taken;
+		}
+
+		int[] joints = Array.Empty<int>();
+		if (whole.Joints.Length >= whole.VertexCount * 4)
+		{
+			joints = new int[order.Count * 4];
+			for (int v = 0; v < order.Count; v++)
+			{
+				Array.Copy(whole.Joints, (int)order[v] * 4, joints, v * 4, 4);
+			}
+		}
+
+		return new GltfPrimitive
+		{
+			Mesh = whole.Mesh,
+			Primitive = whole.Primitive,
+			MeshName = whole.MeshName,
+			Material = whole.Material,
+			MaterialName = whole.MaterialName,
+			HideRegion = whole.HideRegion,
+			Positions = Take(whole.Positions, 3),
+			Normals = Take(whole.Normals, 3),
+			Tangents = Take(whole.Tangents, 4),
+			Uvs = Take(whole.Uvs, 2),
+			Joints = joints,
+			Weights = Take(whole.Weights, 4),
+			JointNames = whole.JointNames,
+			Indices = indices.ToArray(),
+		};
 	}
 
 	public static bool TryFromPrimitive(GltfPrimitive primitive, out MdlImportedSurface surface, out string error)
@@ -85,6 +205,8 @@ public static class Engine_MdlImport
 		{
 			MaterialIndex = primitive.Material,
 			MaterialName = primitive.MaterialName,
+			MeshName = primitive.MeshName,
+			HideRegion = primitive.HideRegion,
 		};
 		error = string.Empty;
 
@@ -98,8 +220,8 @@ public static class Engine_MdlImport
 		if (vertexCount > ushort.MaxValue)
 		{
 			error =
-				$"{vertexCount} vertices; a model's indices are 16-bit, so a surface cannot " +
-				"exceed 65,535. Split it, or decimate it.";
+				$"{vertexCount} vertices; a model's indices are 16-bit, so one surface cannot " +
+				"exceed 65,535 (TryFromGltf cuts a larger primitive into pieces that fit).";
 			return false;
 		}
 

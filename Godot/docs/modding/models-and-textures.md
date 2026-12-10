@@ -48,18 +48,36 @@ converted in memory against the shipped model.
   `(x, -z, y)`, so a model exported from the Studio and re-imported lands where it was.
 - **Rigged models** (a creature, a weapon on a hand) need a rigged glTF whose skin joints are
   NAMED as the model's bones are — export the model first and rig to those names.
-- Only the model's FIRST mesh part is replaced; the others are carried.
+- **Parts**: a model can be several mesh parts (a body and its head, a tree's trunk and its
+  canopy). A glTF mesh NAMED `part0`, `part1`, ... (`Part 2` and `part_2` work too) replaces that
+  part; a mesh with any other name replaces the first part, which is what a single-mesh glTF
+  always did. Parts no mesh names are carried. The Studio exports a model as one mesh, so to
+  replace a second part, split it out in your editor and name the mesh `part1`.
+- **Big meshes**: a part's indices are 16-bit and its sections state no base vertex, so one part
+  holds at most 65,535 vertices. A bigger mesh is cut into pieces that fit and spread over as many
+  parts as it needs: each extra part is a copy of the part it overflows (same name, mesh and
+  material), inserted straight after it.
+- **Cloth and fur**: a part that carried a cloth simulation or fur can be replaced, and loses it —
+  the cloth tables and fur records were sized to the old mesh. A cape then hangs stiffly on its
+  bones; a pelt is bare. Other parts keep theirs.
+- **Tree parts** can be replaced. A tree part is one draw with one material, so a glTF giving it
+  several materials is refused; the replacement has no wind pivots, so it does not sway.
+- **Hide regions** (the "hide these clusters" list a garment uses to hide the body underneath):
+  each section inherits the region the template's part stated for the same material, so a
+  re-imported body still hides under clothes. Name one yourself with a custom property
+  `hide_region` on the mesh (Blender exports it to the glTF's `extras`), set to one of the model's
+  region names, or `none`.
 
 ### What is carried, what is refused
 
 Refused rather than guessed, by name:
 
 - a joint the model has no bone for; an unrigged glTF over a skinned model;
-- a model whose first part carries a cloth simulation or fur, or a tree/foliage part;
-- a glTF with an external `.bin`; more than 65,535 vertices.
-
-A replacement's sections carry no hide region, so a garment's "hide these clusters" does not apply
-to a replaced body.
+- a mesh named for a part the model does not have; a hide region the model does not state;
+- several materials on a tree part;
+- a glTF with an external `.bin`;
+- a part the engine-format reader could not walk exactly (a Fable 3 model is rewritten at its own
+  counts instead, below).
 
 ### New morph targets
 
