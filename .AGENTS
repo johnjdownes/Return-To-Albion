@@ -213,3 +213,9 @@ These rules came out of the audit-cleanup work (December 2026) and stay in force
 10. **Reporting to the User (user, 9 Dec 2026)**:
     - Keep updates short and high level, written for someone who does not know the project: what was done, what it means, what it affects, and any decisions needed, each with a recommended option.
     - Leave out file lists, test counts and commit detail unless the user asks; that detail belongs on the tracker.
+
+11. **Plan, Build, Review (user, 10 Dec 2026)**:
+    - The session itself (Opus) plans each batch: it reads this file and the tracker rows, checks the plan against the code, and writes detailed build instructions (files, functions, settings, words, tests, and the corrections it found).
+    - It hands the building to the `builder` subagent (`.claude/agents/builder.md`, runs on Sonnet). The builder starts with no context, so the instructions must stand on their own.
+    - When the builder reports, the session reviews the whole change itself and has the `reviewer` subagent (`.claude/agents/reviewer.md`, Opus, read-only) review it with fresh eyes; it sends fixes back to the builder until both are clean.
+    - Only then does the session run the gate, commit, push and update the tracker.
