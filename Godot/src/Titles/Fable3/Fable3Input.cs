@@ -271,6 +271,7 @@ public sealed class Fable3Input : GameTitleInput
 			{ Press = KeyPress.None, PadBindable = true },
 		new("photo_mode", "F11", "Open or close Photo Mode (L3 + R3 on controller).") { Press = KeyPress.PhotoMode },
 		GameInput.PerfOverlayAction,
+		GameInput.ScreenshotAction,
 		new("pause", "Escape", "The Sanctuary (Start). Escape is back in menus.") { Press = KeyPress.Pause },
 		// Fable III PC: F1 right, F2 left, F3 down, F4 up (`GUIRightPC` 59, `GUILeftPC` 60, `GUIDownPC` 61,
 		// `GUIUpPC` 62); the potion is F1 (manual).

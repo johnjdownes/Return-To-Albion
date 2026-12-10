@@ -91,7 +91,19 @@ public sealed partial class Engine_AchievementToast : Node3D
 	/// <summary>The toast that is standing, for the debug channel; null outside a game window.</summary>
 	public static Engine_AchievementToast? Current { get; private set; }
 
-	public override void _EnterTree() => Current = this;
+	public override void _EnterTree()
+	{
+		Current = this;
+		_mode = Engine_AchievementToastMode.Of(Refii.Core.Engine_RefiiConfig.Read(out _));
+		_onConfigChanged ??= (name, value) =>
+		{
+			if (name == Engine_AchievementToastMode.Key)
+			{
+				_mode = Engine_AchievementToastMode.Normalize(value);
+			}
+		};
+		Refii.Core.Engine_RefiiConfig.OnConfigChanged += _onConfigChanged;
+	}
 
 	public override void _ExitTree()
 	{
@@ -99,6 +111,48 @@ public sealed partial class Engine_AchievementToast : Node3D
 		{
 			Current = null;
 		}
+
+		if (_onConfigChanged is not null)
+		{
+			Refii.Core.Engine_RefiiConfig.OnConfigChanged -= _onConfigChanged;
+		}
+	}
+
+	/// <summary>achievement_toast_mode as it stands (<see cref="Engine_AchievementToastMode"/>).</summary>
+	private string _mode = Engine_AchievementToastMode.Full;
+
+	private System.Action<string, string>? _onConfigChanged;
+
+	/// <summary>The unlock chime's player, made on the first chime.</summary>
+	private AudioStreamPlayer? _chime;
+
+	/// <summary>The toast just taken from the queue chimes when it first shows.</summary>
+	private bool _chimeDue;
+
+	/// <summary>Unlocks this session that showed no toast because the mode is off, for the debug channel.</summary>
+	public int Suppressed { get; private set; }
+
+	/// <summary>Plays the unlock chime (the mode is full): two notes on the master bus.</summary>
+	private void Chime()
+	{
+		if (_chime is null)
+		{
+			_chime = new AudioStreamPlayer
+			{
+				Name = "UnlockChime",
+				Bus = "Master",
+				Stream = new AudioStreamWav
+				{
+					Format = AudioStreamWav.FormatEnum.Format16Bits,
+					MixRate = Engine_AchievementToastMode.ChimeRate,
+					Stereo = false,
+					Data = Engine_AchievementToastMode.ChimeSamples(),
+				},
+			};
+			AddChild(_chime);
+		}
+
+		_chime.Play();
 	}
 
 	/// <summary>The shipped fonts — the same theme the menus draw with.</summary>
@@ -180,6 +234,13 @@ public sealed partial class Engine_AchievementToast : Node3D
 	{
 		foreach (uint achievementId in Refii.Achievements.Engine_Achievements.TakeNewUnlocks())
 		{
+			// Off: the unlock is kept and listed, only its toast is not shown.
+			if (!Engine_AchievementToastMode.ShowsToast(_mode))
+			{
+				++Suppressed;
+				continue;
+			}
+
 			_pending.Enqueue(Resolve(achievementId));
 		}
 	}
@@ -212,12 +273,20 @@ public sealed partial class Engine_AchievementToast : Node3D
 			LastShown = $"{_current.Value.AchievementId} '{_current.Value.Name}'" +
 				$"{(_current.Value.Icon is null ? " (NO ICON)" : string.Empty)}";
 			GD.Print($"[achievements] toast up — {LastShown}, {_pending.Count} behind it");
+			_chimeDue = _current.Value.AchievementId < 0x80000000u && Engine_AchievementToastMode.PlaysChime(_mode);
 		}
 
 		// Not while nobody can see it: the UI viewport is concealed under a fullscreen movie.
 		if (Held)
 		{
 			return;
+		}
+
+		// The chime sounds as the toast first shows, not while a movie conceals it.
+		if (_chimeDue)
+		{
+			_chimeDue = false;
+			Chime();
 		}
 
 		// The original floors the step at 1/240s so a stalled frame cannot freeze the toast.

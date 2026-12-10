@@ -1,0 +1,9 @@
+key,value
+GAMEPLAY_MODIFIERS_MOD_NAME,Modificadores de juego
+GAMEPLAY_MODIFIERS_MOD_DESCRIPTION,"Escalas propias de cada héroe para el daño causado, el daño recibido, la experiencia ganada y el oro encontrado. Todo empieza en el 100 %."
+GAMEPLAY_MODIFIERS,Modificadores de juego
+GAMEPLAY_MODIFIERS_DAMAGE_DEALT,Daño causado
+GAMEPLAY_MODIFIERS_DAMAGE_TAKEN,Daño recibido
+GAMEPLAY_MODIFIERS_EXPERIENCE,Experiencia ganada
+GAMEPLAY_MODIFIERS_GOLD,Oro encontrado
+GAMEPLAY_MODIFIERS_RESET,Volver todo al 100 %

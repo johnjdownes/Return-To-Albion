@@ -511,6 +511,17 @@ public static class Fable2UiTemplates
 				Counted = false,
 				Command = Engine_UiSaveOptions.OpenCommand,
 			});
+
+			// GAMEPLAY (Engine_UiGameplayOptions, 9B-6a): focus pause, screenshots, the unlock notice.
+			options.Entries.Insert(controlsIndex + 3, new Engine_UiMenuEntry
+			{
+				Name = "Gameplay",
+				Tag = Engine_UiGameplayOptions.TitleKey,
+				Icon = controls.Icon,
+				HostOnly = true,
+				Counted = false,
+				Command = Engine_UiGameplayOptions.OpenCommand,
+			});
 		}
 
 		// AUDIO (9B-3 AAA-31): the game's own Audio page (music, effects and speech) folded with the

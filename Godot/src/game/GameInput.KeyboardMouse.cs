@@ -182,6 +182,15 @@ public partial class GameInput
 		new("quick_load", "F8", "Load the last quicksave back into the game.")
 			{ Press = KeyPress.None, When = KeyContext.Play };
 
+	/// <summary>
+	/// The screenshot key (9B-6a AAA-36), F12 in every title: the screen as a PNG in the photo folder
+	/// (<see cref="GameScreenshot"/>). While RenderDoc's capture layer holds F12, F7 takes it
+	/// (<see cref="Refii.Core.Engine_Screenshot"/>). It presses nothing on the pad.
+	/// </summary>
+	public static readonly KeyAction ScreenshotAction =
+		new("screenshot", "F12", "Save a screenshot in the photo folder (F7 while RenderDoc's capture layer has F12).")
+			{ Press = KeyPress.None };
+
 	/// <summary>The shell's table — Fable 2's: one action per game button, Fable III's 1/2/3 for the attack modes.</summary>
 	public static readonly KeyAction[] DefaultKeyActions =
 	{
@@ -214,6 +223,7 @@ public partial class GameInput
 		PerfOverlayAction,
 		QuickSaveAction,
 		QuickLoadAction,
+		ScreenshotAction,
 		new("go_to_partner", "P", "Co-op: go to your partner (on a controller: the Back wheel's Go to Partner wedge).")
 			{ Press = KeyPress.None, When = KeyContext.Play },
 		new("pause", "Escape,Tab", "Pause and open the book (Start). Escape is back in menus.") { Press = KeyPress.Pause },

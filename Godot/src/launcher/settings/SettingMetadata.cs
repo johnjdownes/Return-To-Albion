@@ -570,6 +570,7 @@ public static partial class SettingMetadata
             "first_person" => ("Camera & Interaction", "First-Person View (Hold)", 230),
             "camera_mode" => ("Camera & Interaction", "Toggle Camera Distance", 240),
             "photo_mode" => ("Camera & Interaction", "Photo Mode", 250),
+            "screenshot" => ("Camera & Interaction", "Screenshot", 251),
             "perf_overlay" => ("Camera & Interaction", "Performance Overlay", 252),
             "quick_save" => ("Camera & Interaction", "Quicksave", 253),
             "quick_load" => ("Camera & Interaction", "Quickload", 254),
@@ -1378,6 +1379,22 @@ public static partial class SettingMetadata
                 SettingsTab.Gameplay, "Features & Media", SettingTier.Essential, "Photo Mode Photo Size",
                 "Renders photos at 2x or 4x the screen's size, for a sharper, bigger picture.",
                 Order: 23),
+            [Refii.Core.Engine_FocusPause.Key] = new(
+                SettingsTab.Gameplay, "Features & Media", SettingTier.Essential, "Pause When the Window Loses Focus",
+                "Pauses an offline single-player game when you switch to another window.",
+                Order: 24),
+            [Refii.Core.Engine_Screenshot.HideHudKey] = new(
+                SettingsTab.Gameplay, "Features & Media", SettingTier.Essential, "Screenshots Without the HUD",
+                "Hides the HUD and menus in screenshots taken with the Screenshot key (F12).",
+                Order: 25),
+            [Refii.Ui.Engine_AchievementToastMode.Key] = new(
+                SettingsTab.Gameplay, "Features & Media", SettingTier.Essential, "Achievement Unlock Notice",
+                "Shows the toast and plays a chime, shows the toast only, or shows nothing when you unlock an achievement.",
+                Order: 26),
+            [Refii.Ui.Engine_UiGameplayOptions.AutoRepairKey] = new(
+                SettingsTab.Gameplay, "Features & Media", SettingTier.Essential, "Repair Buildings Automatically",
+                "Repairs your worn buildings for you, cheapest first while your gold lasts.",
+                Order: 27),
             ["pubgame_vector_shapes"] = new(
                 SettingsTab.Gameplay, "Features & Media", SettingTier.Essential, "Sharp Vector Pub Games Artwork",
                 "Renders Keystone, Spinnerbox, and Fortune's Tower cleanly at any resolution.",

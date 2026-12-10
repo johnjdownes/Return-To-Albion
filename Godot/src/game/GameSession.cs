@@ -402,6 +402,9 @@ public partial class GameSession : Node
 		// Rolling backups of every save the game writes (AAA-35, save_backups), every title alike.
 		AddChild(new GameSaveBackups { Name = "SaveBackups" });
 
+		// The screenshot key (9B-6a AAA-36, key_screenshot and screenshot_hide_hud), every title alike.
+		AddChild(new GameScreenshot { Name = "Screenshot" });
+
 		// Only after a successful boot: a failed init leaves the title's UI on its authored
 		// stand-in.
 		Engine_TitleGame.Active.AddSessionNodes(this, AsyncGuestThread ? held => Paused = held : null);

@@ -102,6 +102,7 @@ public partial class GameWindow : Node
 
 	private bool _windowFocused = true;
 	private int _appliedMaxFps = -1;
+	private readonly Engine_FocusPause _focusPause = new();
 
 	public override void _Notification(int what)
 	{
@@ -114,8 +115,16 @@ public partial class GameWindow : Node
 			_windowFocused = false;
 		}
 
-		// The one focus handler (9B-3 AAA-31): mute_unfocused reads it as the frame cap does.
+		// The one focus handler (9B-3 AAA-31): mute_unfocused reads it as the frame cap does, and
+		// pause_on_focus_loss (9B-6a AAA-36) pauses an offline single-player game on the way out.
 		Refii.Audio.Engine_AudioMixer.SetFocused(PlatformHost?.ManagesNativeWindow == true || _windowFocused);
+		Engine_TitleGame title = Engine_TitleGame.Active;
+		if (_focusPause.Changed(_windowFocused, _windowSettings.PauseOnFocusLoss, PlatformHost?.ManagesNativeWindow == true,
+				title.LocalCoop || title.OnlineClient || title.PeerJoined, GameInput.Playing))
+		{
+			GD.Print("[window] focus lost: pausing (pause_on_focus_loss)");
+			PauseIfIdleInWorld();
+		}
 	}
 
 	private void SetMaxFps(int fps)
@@ -884,6 +893,7 @@ public partial class GameWindow : Node
 			"vsync_mode",
 			"max_fps",
 			"unfocused_max_fps",
+			Engine_FocusPause.Key,
 			"draw_latency_ticks",
 			Refii.Core.Engine_LowLatency.Key,
 			"mesh_lod_pixels",

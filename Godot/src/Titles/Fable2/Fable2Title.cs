@@ -143,6 +143,8 @@ public sealed class Fable2Title : Engine_TitleGame
 		session.AddChild(new GameGoldenCockCollision { Name = "GoldenCockCollision" });
 		// F9 quicksave and F8 quickload (AAA-35), through the game's own save and reload.
 		session.AddChild(new Fable2QuickSave { Name = "QuickSave" });
+		// auto_repair_properties (AAA-39): the world map's Repair All when a building wears.
+		session.AddChild(new Fable2AutoRepair { Name = "AutoRepair" });
 
 		// The pub games watch the guest's published table state; they are not launched from here.
 		_pubGames = new GamePubGames { Name = "GamePubGames" };

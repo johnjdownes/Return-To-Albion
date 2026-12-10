@@ -1,0 +1,9 @@
+key,value
+GAMEPLAY_MODIFIERS_MOD_NAME,Modifikátory hry
+GAMEPLAY_MODIFIERS_MOD_DESCRIPTION,"Vlastní měřítka pro každého hrdinu: způsobené a utržené poškození, získané zkušenosti a nalezené zlaťáky. Vše začíná na 100 %."
+GAMEPLAY_MODIFIERS,Modifikátory hry
+GAMEPLAY_MODIFIERS_DAMAGE_DEALT,Způsobené poškození
+GAMEPLAY_MODIFIERS_DAMAGE_TAKEN,Utržené poškození
+GAMEPLAY_MODIFIERS_EXPERIENCE,Získané zkušenosti
+GAMEPLAY_MODIFIERS_GOLD,Nalezené zlaťáky
+GAMEPLAY_MODIFIERS_RESET,Vše zpět na 100 %

@@ -418,15 +418,23 @@ public partial class GamePhotoMode : Node
         }
     }
 
-    private void HideLayers(Node node)
+    private void HideLayers(Node node) => HideCanvasLayers(node, this, _hiddenLayers);
+
+    /// <summary>
+    /// Hides every visible canvas layer under <paramref name="node"/> — the HUD, the menus, the
+    /// overlays — but <paramref name="except"/>'s, the effects' and those in <see cref="KeepLayerGroup"/>,
+    /// listing each in <paramref name="hidden"/> to show again. Photo Mode and the screenshot key's
+    /// screenshot_hide_hud both hide the screen's furniture this way.
+    /// </summary>
+    public static void HideCanvasLayers(Node node, Node? except, List<CanvasLayer> hidden)
     {
-        if (node == this || node is Refii.Fx.Engine_FxDisplacement || node.IsInGroup(KeepLayerGroup)) return;
+        if (node == except || node is Refii.Fx.Engine_FxDisplacement || node.IsInGroup(KeepLayerGroup)) return;
         if (node is CanvasLayer { Visible: true } layer)
         {
-            _hiddenLayers.Add(layer);
+            hidden.Add(layer);
             layer.Visible = false;
         }
-        foreach (Node child in node.GetChildren()) HideLayers(child);
+        foreach (Node child in node.GetChildren()) HideCanvasLayers(child, except, hidden);
     }
 
     public void Close()

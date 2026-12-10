@@ -40,7 +40,8 @@ public class EngineUiSettingsPageTests
 	private static IEnumerable<RowSpec> AllPages() => BothPages()
 		.Concat(Engine_UiCameraOptions.PageRows()).Concat(Engine_UiControllerOptions.PageRows())
 		.Concat(Engine_UiAudioOptions.PageRows())
-		.Concat(Engine_UiAccessibilityOptions.PageRows()).Concat(Engine_UiSaveOptions.PageRows());
+		.Concat(Engine_UiAccessibilityOptions.PageRows()).Concat(Engine_UiSaveOptions.PageRows())
+		.Concat(Engine_UiGameplayOptions.PageRows());
 
 	[TestCase]
 	public void APresetSetsItsMembersAndAChangedMemberMakesItCustom()
@@ -187,6 +188,10 @@ public class EngineUiSettingsPageTests
 		[Refii.Audio.Engine_AudioSettings.DynamicRangeKey] = ("src/Engine/audio/Engine_AudioSettings.cs", new[] { "OnConfigChanged", "DeviceKey, MuteKey, MuteUnfocusedKey, MonoKey, MasterVolumeKey, DynamicRangeKey" }),
 		// The save rows (9B-5a): the backups node re-reads its key.
 		[Refii.Save.Engine_SaveBackups.Key] = ("src/game/GameSaveBackups.cs", new[] { "OnConfigChanged", "Engine_SaveBackups.Key" }),
+		// The gameplay rows (9B-6a): the screenshot node and the toast re-read their keys (the focus pause is the window's).
+		[Refii.Core.Engine_Screenshot.HideHudKey] = ("src/game/GameScreenshot.cs", new[] { "OnConfigChanged", "Engine_Screenshot.HideHudKey" }),
+		[Engine_AchievementToastMode.Key] = ("src/Engine/ui/Engine_AchievementToast.cs", new[] { "OnConfigChanged", "Engine_AchievementToastMode.Key" }),
+		[Engine_UiGameplayOptions.AutoRepairKey] = ("src/Titles/Fable2/game/Fable2AutoRepair.cs", new[] { "OnConfigChanged", "Fable2AutoRepairRule.Key" }),
 		// The aspect only narrows the resolution list; the resolution it leads to is the window's.
 		["display_aspect"] = ("src/Engine/ui/Engine_UiDisplayOptions.cs", new[] { "\"display_aspect\"", "ResolutionChoices" }),
 	};
@@ -259,6 +264,17 @@ public class EngineUiSettingsPageTests
 		AssertThat(fable2).Contains("Engine_UiGraphicsOptions.OpenCommand");
 		string hub = File.ReadAllText(Path.Combine(RepoSourceHelper.RepoRoot, "Godot/src/Titles/Fable3/Fable3SettingsHub.cs"));
 		AssertThat(hub).Contains("Engine_UiGraphicsOptions.OpenCommand");
+	}
+
+	/// <summary>The Gameplay page (9B-6a) opens from Fable 2's Options, with its three rows.</summary>
+	[TestCase]
+	public void TheGameplayPageOpensFromFableTwo()
+	{
+		AssertThat(Engine_UiHostOptionsPage.For(Engine_UiGameplayOptions.OpenCommand)).IsSame(Engine_UiGameplayOptions.Page);
+		string fable2 = File.ReadAllText(Path.Combine(RepoSourceHelper.RepoRoot, "Godot/src/Titles/Fable2/ui/Fable2UiTemplates.cs"));
+		AssertThat(fable2).Contains("Engine_UiGameplayOptions.OpenCommand");
+		AssertThat(string.Join(",", Engine_UiGameplayOptions.PageRows().Select(row => row.Key)))
+			.IsEqual("pause_on_focus_loss,screenshot_hide_hud,achievement_toast_mode,auto_repair_properties");
 	}
 
 	/// <summary>The Camera and Accessibility pages (9B-2a) open from Fable 2's Options. Fable 3's

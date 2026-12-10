@@ -1,0 +1,9 @@
+key,value
+GAMEPLAY_MODIFIERS_MOD_NAME,Spielmodifikatoren
+GAMEPLAY_MODIFIERS_MOD_DESCRIPTION,"Eigene Faktoren für jeden Helden: verursachter und erlittener Schaden, gewonnene Erfahrung und gefundenes Gold. Alles beginnt bei 100 %."
+GAMEPLAY_MODIFIERS,Spielmodifikatoren
+GAMEPLAY_MODIFIERS_DAMAGE_DEALT,Verursachter Schaden
+GAMEPLAY_MODIFIERS_DAMAGE_TAKEN,Erlittener Schaden
+GAMEPLAY_MODIFIERS_EXPERIENCE,Gewonnene Erfahrung
+GAMEPLAY_MODIFIERS_GOLD,Gefundenes Gold
+GAMEPLAY_MODIFIERS_RESET,Alles auf 100 % zurücksetzen

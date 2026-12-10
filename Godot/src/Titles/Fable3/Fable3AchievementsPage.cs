@@ -26,9 +26,11 @@ public static class Fable3AchievementsModel
 	/// <paramref name="when"/> when it unlocked it (null for another player's), <paramref name="say"/> our words.
 	/// </summary>
 	public static List<Entry> Rows(IReadOnlyList<AchievementDefinition> definitions, System.Func<uint, bool> shows,
-		System.Func<uint, System.DateTime?> when, IReadOnlyList<string> tally, System.Func<string, object[], string> say)
+		System.Func<uint, System.DateTime?> when, IReadOnlyList<string> tally, System.Func<string, object[], string> say,
+		Engine_AchievementFilter.Show show = Engine_AchievementFilter.Show.All,
+		Engine_AchievementFilter.Order order = Engine_AchievementFilter.Order.Title, bool spoilers = true, bool controls = false)
 	{
-		var rows = new List<Entry>(definitions.Count + 1);
+		var rows = new List<Entry>(definitions.Count + 4);
 		var under = new List<string>();
 		for (int i = 1; i < tally.Count; ++i)
 		{
@@ -36,13 +38,30 @@ public static class Fable3AchievementsModel
 		}
 
 		rows.Add(new Entry(SummaryRow, tally.Count > 0 ? tally[0] : string.Empty, false, string.Join("\n", under)));
-		foreach (AchievementDefinition definition in definitions)
+
+		// The list's filter, order and spoiler rows (9B-6a AAA-36), each stepping on A (Accept).
+		if (controls)
 		{
-			bool unlocked = shows(definition.Id);
-			string name = definition.Name.Length == 0 ? "#" + definition.Id : definition.Name;
-			string text = unlocked || definition.LockedDescription.Length == 0 ? definition.UnlockedDescription : definition.LockedDescription;
+			foreach (string control in Engine_AchievementFilter.Controls)
+			{
+				(string label, string value) = Engine_AchievementFilter.Words(control);
+				rows.Add(new Entry(ControlRowPrefix + control, say(label, new object[] { say(value, System.Array.Empty<object>()) }),
+					false, string.Empty));
+			}
+		}
+
+		List<Engine_AchievementFilter.Entry> shown = Engine_AchievementFilter.Apply(
+			Engine_AchievementFilter.Entries(definitions, shows, when), show, order, string.Empty, spoilers);
+		foreach (Engine_AchievementFilter.Entry entry in shown)
+		{
+			AchievementDefinition definition = entry.Definition;
+			bool unlocked = entry.Unlocked;
+			bool hidden = Engine_AchievementFilter.Hidden(entry, spoilers);
+			string name = hidden ? say("REFII_ACH_SECRET", System.Array.Empty<object>())
+				: definition.Name.Length == 0 ? "#" + definition.Id : definition.Name;
+			string text = hidden ? say("REFII_ACH_SECRET_DESC", System.Array.Empty<object>()) : Engine_AchievementFilter.TextOf(entry);
 			string status = !unlocked ? say("REFII_ACH_LOCKED", System.Array.Empty<object>()) :
-				when(definition.Id) is { } at
+				entry.When is { } at
 					? say("REFII_ACH_UNLOCKED_ON", new object[] { at.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) })
 					: say("REFII_ACH_UNLOCKED", System.Array.Empty<object>());
 			rows.Add(new Entry("Achievement:" + definition.Id, name + "    " + definition.Gamerscore + " G", !unlocked,
@@ -51,6 +70,9 @@ public static class Fable3AchievementsModel
 
 		return rows;
 	}
+
+	/// <summary>The control rows' names: <c>AchievementsList:show</c>, <c>:sort</c>, <c>:spoilers</c>.</summary>
+	public const string ControlRowPrefix = "AchievementsList:";
 
 	/// <summary>The tab strip: the opener's hero and the partner's, when a partner's view exists; none otherwise.</summary>
 	public static IReadOnlyList<string>? Tabs(bool partner, System.Func<string, string> say) =>
@@ -197,7 +219,9 @@ public partial class Fable3AchievementsPage : Fable3HostSurface
 		string[] tally = Refii.Ui.Engine_UiAchievementPage.TallyLines(_opener, other,
 			_shown == Shown.Partner && Engine_Achievements.PartnerIsLocal(_opener), _shown != Shown.Peer);
 		List<Fable3AchievementsModel.Entry> entries = Fable3AchievementsModel.Rows(Engine_Achievements.Definitions, shows, when,
-			tally, Engine_OwnWords.Say);
+			tally, Engine_OwnWords.Say, Engine_AchievementFilter.CurrentShow, Engine_AchievementFilter.CurrentOrder,
+			Engine_AchievementFilter.Spoilers, controls: true);
+		_rowNames = entries.ConvertAll(entry => entry.Name);
 
 		var rows = new List<Fable3ScreenPage.Row>(entries.Count);
 		foreach (Fable3AchievementsModel.Entry entry in entries)
@@ -224,9 +248,18 @@ public partial class Fable3AchievementsPage : Fable3HostSurface
 		return built;
 	}
 
-	/// <summary>The rows are read-only.</summary>
+	/// <summary>The rows' names as last built, so Accept knows a control row.</summary>
+	private List<string> _rowNames = new();
+
+	/// <summary>The achievements are read-only; a control row steps its filter, order or spoilers.</summary>
 	protected override void Accept(int row)
 	{
+		if (row >= 0 && row < _rowNames.Count &&
+			_rowNames[row].StartsWith(Fable3AchievementsModel.ControlRowPrefix, System.StringComparison.Ordinal) &&
+			Engine_AchievementFilter.Step(_rowNames[row][Fable3AchievementsModel.ControlRowPrefix.Length..]))
+		{
+			_cachedPage = null;
+		}
 	}
 
 	protected override void Back()

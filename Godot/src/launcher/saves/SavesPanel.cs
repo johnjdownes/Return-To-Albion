@@ -121,6 +121,7 @@ public partial class SavesPanel : VBoxContainer
 			OS.ShellOpen(dir);
 		};
 		headerRow.AddChild(openSaves);
+		headerRow.AddChild(AchievementsButton());
 		AddChild(headerRow);
 
 		var scroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };

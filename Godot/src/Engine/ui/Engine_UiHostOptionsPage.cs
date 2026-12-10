@@ -169,5 +169,6 @@ public abstract class Engine_UiHostOptionsPage
 		Register(Engine_UiAccessibilityOptions.OpenCommand, _ => Engine_UiAccessibilityOptions.Page);
 		Register(Engine_UiBenchmarkPage.OpenCommand, _ => Engine_UiBenchmarkPage.Page);
 		Register(Engine_UiSaveOptions.OpenCommand, _ => Engine_UiSaveOptions.Page);
+		Register(Engine_UiGameplayOptions.OpenCommand, _ => Engine_UiGameplayOptions.Page);
 	}
 }

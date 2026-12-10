@@ -1,0 +1,14 @@
+{
+	"menus": {
+		"pause-root": {
+			"patch": true,
+			"entries": [
+				{ "name": "gameplay_modifiers.menu", "tag": "GAMEPLAY_MODIFIERS", "opens": "gameplay_modifiers.root", "hostOnly": true }
+			]
+		},
+		"gameplay_modifiers.root": {
+			"title": "GAMEPLAY_MODIFIERS",
+			"source": "rows"
+		}
+	}
+}

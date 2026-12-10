@@ -98,6 +98,21 @@ public static partial class RuntimeCVarsGodot
                 "How many times the screen's size Photo Mode renders a photo at (1, 2 or 4): 2 turns a 1080p "
                 + "screen into a 4K photo. Capped at 8K on a desktop and 4K on a phone. Photo Mode's Photo size row sets it too.",
                 "1|1x,2|2x,4|4x"),
+            new(Refii.Core.Engine_FocusPause.Key, "Gameplay", RuntimeCVarType.Bool, "false",
+                "Pause the game when its window loses focus (another window is clicked, or Alt+Tab), as if Start "
+                + "were pressed. Offline single-player only: a co-op or online game never pauses. Desktop only.",
+                Capabilities: SettingCapabilities.DesktopWindow),
+            new(Refii.Core.Engine_Screenshot.HideHudKey, "Gameplay", RuntimeCVarType.Bool, "false",
+                "Take screenshots (the Screenshot key, F12) without the HUD and menus. Photo Mode's photos never show them."),
+            new(Refii.Ui.Engine_AchievementToastMode.Key, "Gameplay", RuntimeCVarType.String,
+                Refii.Ui.Engine_AchievementToastMode.Full,
+                "What an achievement unlock shows: the toast and a chime, the toast alone, or nothing. "
+                + "Unlocks are kept and listed on the Achievements page either way.",
+                Refii.Ui.Engine_AchievementToastMode.AllowedValues),
+            new(Refii.Ui.Engine_UiGameplayOptions.AutoRepairKey, "Gameplay", RuntimeCVarType.Bool, "false",
+                "Repair your worn buildings automatically, as the world map's Repair All does: cheapest first while "
+                + "your gold lasts, with the same notice. Fable II only.",
+                OwnerTitle: Refii.Core.Engine_Title.Fable2.Folder),
             new(Refii.Launcher.LauncherApp.SkipLauncherKey, VideoCategory, RuntimeCVarType.Bool, "false",
                 "Skip the launcher window on startup when a ready installation exists and launch directly into the game."),
             new("fx_weapon_augment_always_active", "Gameplay", RuntimeCVarType.Bool, "true",

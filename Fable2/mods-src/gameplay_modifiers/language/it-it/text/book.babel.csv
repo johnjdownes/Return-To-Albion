@@ -1,0 +1,9 @@
+key,value
+GAMEPLAY_MODIFIERS_MOD_NAME,Modificatori di gioco
+GAMEPLAY_MODIFIERS_MOD_DESCRIPTION,"Scale proprie di ogni eroe per danni inflitti, danni subiti, esperienza ottenuta e oro trovato. Tutto parte dal 100%."
+GAMEPLAY_MODIFIERS,Modificatori di gioco
+GAMEPLAY_MODIFIERS_DAMAGE_DEALT,Danni inflitti
+GAMEPLAY_MODIFIERS_DAMAGE_TAKEN,Danni subiti
+GAMEPLAY_MODIFIERS_EXPERIENCE,Esperienza ottenuta
+GAMEPLAY_MODIFIERS_GOLD,Oro trovato
+GAMEPLAY_MODIFIERS_RESET,Riporta tutto al 100%

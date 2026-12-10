@@ -36,6 +36,9 @@ public readonly partial struct GameWindowSettings
 	/// <summary>Frame cap when window is unfocused; 0 leaves background rendering uncapped.</summary>
 	public int UnfocusedMaxFps { get; init; }
 
+	/// <summary>pause_on_focus_loss: pause an offline single-player game when the window loses focus (<see cref="Engine_FocusPause"/>).</summary>
+	public bool PauseOnFocusLoss { get; init; }
+
 	/// <summary>
 	/// `draw_latency_ticks`: above 0, the most the drawn world may trail the newest stated tick for
 	/// late arrivals, in game ticks (at most 0.40); 0 follows <see cref="LowLatencyMode"/>.
@@ -286,6 +289,7 @@ public readonly partial struct GameWindowSettings
 			VsyncMode = Engine_RefiiConfig.String(values, "vsync_mode", "mailbox").Trim().ToLowerInvariant(),
 			MaxFps = Math.Max(0, Engine_RefiiConfig.Int(values, "max_fps", 0)),
 			UnfocusedMaxFps = ParseUnfocusedMaxFps(Engine_RefiiConfig.Int(values, "unfocused_max_fps", 0)),
+			PauseOnFocusLoss = Engine_RefiiConfig.Bool(values, Engine_FocusPause.Key, false),
 			DrawLatencyTicks = Engine_RefiiConfig.Float(values, "draw_latency_ticks", 0f),
 			LowLatencyMode = Refii.Core.Engine_LowLatency.Normalize(
 				Engine_RefiiConfig.String(values, Refii.Core.Engine_LowLatency.Key, Refii.Core.Engine_LowLatency.Standard),

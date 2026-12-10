@@ -1,0 +1,9 @@
+key,value
+GAMEPLAY_MODIFIERS_MOD_NAME,Modificateurs de jeu
+GAMEPLAY_MODIFIERS_MOD_DESCRIPTION,"Des échelles propres à chaque héros pour les dégâts infligés, les dégâts subis, l'expérience gagnée et l'or trouvé. Tout commence à 100 %."
+GAMEPLAY_MODIFIERS,Modificateurs de jeu
+GAMEPLAY_MODIFIERS_DAMAGE_DEALT,Dégâts infligés
+GAMEPLAY_MODIFIERS_DAMAGE_TAKEN,Dégâts subis
+GAMEPLAY_MODIFIERS_EXPERIENCE,Expérience gagnée
+GAMEPLAY_MODIFIERS_GOLD,Or trouvé
+GAMEPLAY_MODIFIERS_RESET,Tout remettre à 100 %
