@@ -1335,6 +1335,31 @@ public sealed partial class Engine_FxSystem
     /// <summary>Vertices per flush bucket: 16 quads.</summary>
     private const int FlushBucket = 96;
 
+    /// <summary>
+    /// One small quad in the particle batches' own vertex format (position, two UVs, CUSTOM0 and
+    /// CUSTOM1 as four floats each), for the pipeline warm-up (Refii.Models.Engine_PipelineWarmup):
+    /// a pipeline's key holds the vertex format, so the warm copy must have the batches' one.
+    /// </summary>
+    internal static ArrayMesh WarmQuad()
+    {
+        const float Half = 0.02f;
+        var positions = new Vector3[]
+        {
+            new(-Half, -Half, 0f), new(Half, -Half, 0f), new(Half, Half, 0f),
+            new(-Half, -Half, 0f), new(Half, Half, 0f), new(-Half, Half, 0f),
+        };
+        var uvs = new Vector2[] { new(0f, 1f), new(1f, 1f), new(1f, 0f), new(0f, 1f), new(1f, 0f), new(0f, 0f) };
+        Godot.Collections.Array arrays = MakeSurfaceArrays();
+        arrays[(int)Mesh.ArrayType.Vertex] = positions;
+        arrays[(int)Mesh.ArrayType.TexUV] = uvs;
+        arrays[(int)Mesh.ArrayType.TexUV2] = new Vector2[positions.Length];
+        arrays[(int)Mesh.ArrayType.Custom0] = new float[positions.Length * 4];
+        arrays[(int)Mesh.ArrayType.Custom1] = new float[positions.Length * 4];
+        var mesh = new ArrayMesh();
+        Refii.Core.Engine_ArrayMeshes.AddSurface(mesh, Mesh.PrimitiveType.Triangles, arrays, null, null, SurfaceCustomFormat);
+        return mesh;
+    }
+
     private static Godot.Collections.Array MakeSurfaceArrays()
     {
         var arrays = new Godot.Collections.Array();

@@ -2376,6 +2376,71 @@ public partial class FableFx : Node3D
 		return null;
 	}
 
+	/// <summary>Where a warm material is drawn: the world, or one of the two effect layers' own worlds.</summary>
+	internal enum WarmLayer
+	{
+		World,
+		Additive,
+		Displacement,
+	}
+
+	/// <summary>
+	/// For the pipeline warm-up (Refii.Models.Engine_PipelineWarmup): one material for each shader
+	/// build the particle batches can draw with under the current settings — each blend mode's file,
+	/// with and without a soft distance, pointed at its hard build exactly as
+	/// <see cref="Engine_FxDepthReads"/> points the live ones — and the world each is drawn in.
+	/// Materials share a shader's pipelines, so one per build is enough; textures and parameters
+	/// are not part of a pipeline.
+	/// </summary>
+	internal static List<(WarmLayer Layer, ShaderMaterial Material)> WarmMaterials()
+	{
+		var materials = new List<(WarmLayer, ShaderMaterial)>();
+		var seen = new HashSet<Shader>();
+		foreach ((WarmLayer layer, string path) in WarmShaderPaths)
+		{
+			if (LoadSharedShader(path) is not { } soft)
+			{
+				continue;
+			}
+
+			if (layer != WarmLayer.World)
+			{
+				// The layers' shaders never declare the depth texture: no hard build.
+				materials.Add((layer, new ShaderMaterial { Shader = soft }));
+				continue;
+			}
+
+			foreach (bool fade in new[] { false, true })
+			{
+				Shader shader = Engine_FxDepthReads.ShouldBeHard(Engine_FxDepthReads.Enabled, Engine_FxDepthReads.HardAll, fade)
+					? Engine_FxDepthReads.Hard(soft)
+					: soft;
+				if (seen.Add(shader))
+				{
+					// Darken sorts first among the transparent (LookupMaterial); the list a draw sorts into is not in its key.
+					materials.Add((WarmLayer.World, new ShaderMaterial { Shader = shader }));
+				}
+			}
+		}
+
+		return materials;
+	}
+
+	/// <summary>
+	/// Every particle shader file a batch material can be built from (LookupMaterial's modes;
+	/// "add" and "addone" share one), with the world it is drawn in.
+	/// </summary>
+	internal static readonly (WarmLayer Layer, string Path)[] WarmShaderPaths =
+	{
+		(WarmLayer.World, MixShaderPath),
+		(WarmLayer.World, AddShaderPath),
+		(WarmLayer.World, MixAlphaShaderPath),
+		(WarmLayer.World, DarkenShaderPath),
+		(WarmLayer.World, SubShaderPath),
+		(WarmLayer.Additive, AddLayerShaderPath),
+		(WarmLayer.Displacement, DispShaderPath),
+	};
+
 	private static Shader? LoadSharedShader(string shaderPath)
 	{
 		if (SharedShaders.TryGetValue(shaderPath, out Shader? shader) &&
