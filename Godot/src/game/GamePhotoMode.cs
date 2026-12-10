@@ -24,6 +24,9 @@ public partial class GamePhotoMode : Node
 {
     private const uint ControlsButton = 1u << 12;
 
+    /// <summary>G on the keyboard, Start on a pad: the gallery.</summary>
+    private const uint GalleryButton = 1u << 13;
+
     /// <summary>
     /// A canvas layer in this group stays up while photo mode hides the others: the host's touch
     /// controls, which hide themselves while a photo is taken (<see cref="Capturing"/>).
@@ -68,6 +71,13 @@ public partial class GamePhotoMode : Node
     private CanvasLayer? _controls;
     private ShaderMaterial? _filter;
     private Engine_UiPhotoMode? _nativeControls;
+    private CanvasLayer? _guidesLayer;
+    private GamePhotoGuides? _guides;
+    private CameraAttributes? _originalAttributes;
+    private CameraAttributes? _dofAttributes;
+    private IReadOnlyList<string> _galleryPhotos = Array.Empty<string>();
+    private int _galleryIndex;
+    private ImageTexture? _galleryTexture;
     private Camera3D? _uiCamera;
     private SubViewportContainer? _uiContainer;
     private Vector2 _viewSize;
@@ -83,7 +93,7 @@ public partial class GamePhotoMode : Node
     {
         "A" => "Enter", "B" => "Esc", "X" => "R", "Y" => "H", "LB" => "PgUp", "RB" => "PgDn",
         "LT" => "Q", "RT" => "E", "LS" => "WASD", "RS" => "RMB", "DPad" => "Arrows",
-        "Start" => "F11", "Back" => "C", _ => null
+        "Start" => "G", "Back" => "C", _ => null
     };
 
     /// <summary>The refusal while a second player is in the game; the asking player is told so on screen.</summary>
@@ -161,7 +171,7 @@ public partial class GamePhotoMode : Node
         uint buttons = live ? ReadActions(pad) : 0;
         uint pressed = buttons & ~_held;
         _held = buttons;
-        if ((pressed & 2) != 0 && _nativeControls?.HelpOpen != true) _closeRequested = true;
+        if ((pressed & 2) != 0 && _nativeControls?.HelpOpen != true && _nativeControls?.GalleryOpen != true) _closeRequested = true;
         if (_closeRequested)
         {
             if (!key && !left && !right && buttons == 0 && !_capturing) Close();
@@ -179,7 +189,13 @@ public partial class GamePhotoMode : Node
         // A tap on the camera from the touch controls (GamePhotoMode.Touch.cs).
         ShowRequestedPanel();
         StatePanel();
+        if (HandleGalleryActions(pressed)) return;
         if (HandleHelpActions(pressed)) return;
+        if ((pressed & GalleryButton) != 0 && !_capturing)
+        {
+            OpenGallery();
+            return;
+        }
         if ((pressed & 1) != 0) _ = Capture();
         if ((pressed & 4) != 0) ResetView();
         if ((pressed & 8) != 0) ToggleControls();
@@ -199,6 +215,81 @@ public partial class GamePhotoMode : Node
             RefreshSettings();
         }
         MoveCamera(pad, seconds, left);
+    }
+
+    /// <summary>While the gallery is up: left and right browse, B (or what opened it) closes it.</summary>
+    private bool HandleGalleryActions(uint pressed)
+    {
+        if (_nativeControls?.GalleryOpen != true) return false;
+        if ((pressed & (2 | GalleryButton)) != 0) CloseGallery();
+        else if ((pressed & (64 | 256)) != 0) StepGallery(-1);
+        else if ((pressed & (128 | 512)) != 0) StepGallery(1);
+        Input.MouseMode = Input.MouseModeEnum.Visible;
+        _mouseLook = Vector2.Zero;
+        return true;
+    }
+
+    /// <summary>Where photos are written and the gallery reads them: Pictures/Refii, or the app's own folder.</summary>
+    public static string PhotoFolder()
+    {
+        string pictures = OS.GetSystemDir(OS.SystemDir.Pictures);
+        if (string.IsNullOrWhiteSpace(pictures)) pictures = OS.GetUserDataDir();
+        return Path.Combine(pictures, "Refii");
+    }
+
+    private void OpenGallery()
+    {
+        if (_nativeControls is null || _controls is null) return;
+        _controls.Visible = true;
+        _galleryPhotos = Engine_PhotoMode.Gallery(PhotoFolder(), Refii.Core.Engine_Title.Active.Folder);
+        _galleryIndex = 0;
+        ShowGalleryPhoto();
+        StatePanel();
+    }
+
+    private void StepGallery(int direction)
+    {
+        if (_galleryPhotos.Count == 0) return;
+        _galleryIndex = (_galleryIndex + direction + _galleryPhotos.Count) % _galleryPhotos.Count;
+        ShowGalleryPhoto();
+    }
+
+    private void ShowGalleryPhoto()
+    {
+        if (_nativeControls is null) return;
+        _galleryTexture = null;
+        if (_galleryPhotos.Count == 0)
+        {
+            _nativeControls.ShowGallery(null, Refii.Text.Engine_OwnWords.Say("REFII_PHOTO_GALLERY_EMPTY"));
+            return;
+        }
+        string path = _galleryPhotos[_galleryIndex];
+        string caption = $"{_galleryIndex + 1} / {_galleryPhotos.Count}   {Path.GetFileNameWithoutExtension(path)}";
+        try
+        {
+            using Image image = Image.LoadFromFile(path);
+            // A supersampled photo is far bigger than the screen; the gallery shows it at the screen's size.
+            Vector2 screen = GetViewport().GetVisibleRect().Size;
+            float shrink = Math.Min(1f, Math.Max(screen.X, 1) / Math.Max(image.GetWidth(), 1));
+            if (shrink < 1f)
+                image.Resize(Math.Max(1, (int)(image.GetWidth() * shrink)), Math.Max(1, (int)(image.GetHeight() * shrink)),
+                    Image.Interpolation.Bilinear);
+            _galleryTexture = ImageTexture.CreateFromImage(image);
+        }
+        catch (Exception exception)
+        {
+            GD.PushWarning($"[photo-mode] gallery: {exception.Message}");
+        }
+        _nativeControls.ShowGallery(_galleryTexture, caption);
+    }
+
+    private void CloseGallery()
+    {
+        _nativeControls?.CloseGallery();
+        _galleryTexture = null;
+        _galleryPhotos = Array.Empty<string>();
+        _repeat = 0.32;
+        StatePanel();
     }
 
     private bool HandleHelpActions(uint pressed)
@@ -277,6 +368,8 @@ public partial class GamePhotoMode : Node
         try
         {
             if (HostBridge.TryGetAbiVersion() is not null) GameInput.ReleaseForPhotoMode();
+            _originalAttributes = camera.Attributes;
+            _settings.SetSupersample(Engine_PhotoMode.SupersampleOf(Engine_RefiiConfig.Read(out _)));
             // The game's own world hold where the title has one (Fable 2: its pause command, with the
             // steps still granted); otherwise the session's pause on the desktop, the host's elsewhere.
             _titleHolds = Engine_TitleGame.Active.HoldWorld(true);
@@ -318,7 +411,15 @@ public partial class GamePhotoMode : Node
         {
             _camera.GlobalTransform = _originalTransform;
             _camera.Fov = _originalFov;
+            _camera.Attributes = _originalAttributes;
         }
+        _originalAttributes = null;
+        _dofAttributes = null;
+        _galleryTexture = null;
+        _galleryPhotos = Array.Empty<string>();
+        if (_guidesLayer is not null) { _guidesLayer.Visible = false; _guidesLayer.QueueFree(); }
+        _guidesLayer = null;
+        _guides = null;
         if (_effects is not null) { _effects.Visible = false; _effects.QueueFree(); }
         if (_controls is not null) { _controls.Visible = false; _controls.QueueFree(); }
         _effects = null;
@@ -369,16 +470,20 @@ public partial class GamePhotoMode : Node
         {
             Vector3 at = _uiCamera.ProjectRayOrigin(click.Position) - _nativeControls.Position;
             int action = _nativeControls.ActionAt(new Vector2(at.X, at.Y));
-            if (action is >= 0 and < 16) Adjust(action / 2, action % 2 == 0 ? -1 : 1);
-            else if (action == 16) _ = Capture();
-            else if (action == 17) ResetView();
-            else if (action == 18) ToggleControls();
-            else if (action == 19) _closeRequested = true;
-            else if (action == 20) SetHelpOpen(true);
-            else if (action == 21) SetHelpOpen(false);
+            if (action >= 0 && action < Engine_UiPhotoMode.TakeAction) Adjust(action / 2, action % 2 == 0 ? -1 : 1);
+            else if (action == Engine_UiPhotoMode.TakeAction) _ = Capture();
+            else if (action == Engine_UiPhotoMode.ResetAction) ResetView();
+            else if (action == Engine_UiPhotoMode.HideAction) ToggleControls();
+            else if (action == Engine_UiPhotoMode.BackAction) _closeRequested = true;
+            else if (action == Engine_UiPhotoMode.ControlsAction) SetHelpOpen(true);
+            else if (action == Engine_UiPhotoMode.HelpBackAction) SetHelpOpen(false);
+            else if (action == Engine_UiPhotoMode.GalleryAction) OpenGallery();
+            else if (action == Engine_UiPhotoMode.GalleryPrevious) StepGallery(-1);
+            else if (action == Engine_UiPhotoMode.GalleryNext) StepGallery(1);
+            else if (action == Engine_UiPhotoMode.GalleryBack) CloseGallery();
             GetViewport().SetInputAsHandled();
         }
-        if (_nativeControls?.HelpOpen == true)
+        if (_nativeControls?.HelpOpen == true || _nativeControls?.GalleryOpen == true)
         {
             // Everything stops here while the help is up, but the touchscreen's own fingers: the
             // touch controls turn them into the pointer that taps the help's Back.
@@ -435,7 +540,13 @@ public partial class GamePhotoMode : Node
         var effect = new ColorRect { Material = _filter, MouseFilter = Control.MouseFilterEnum.Ignore };
         effect.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         _effects.AddChild(effect);
-        _controls = new CanvasLayer { Name = "PhotoControls", Layer = 121 };
+        // The composition guides: over the picture, under the panel, never in the photo.
+        _guidesLayer = new CanvasLayer { Name = "PhotoGuides", Layer = 121 };
+        AddChild(_guidesLayer);
+        _guides = new GamePhotoGuides();
+        _guides.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        _guidesLayer.AddChild(_guides);
+        _controls = new CanvasLayer { Name = "PhotoControls", Layer = 122 };
         AddChild(_controls);
         _uiContainer = new SubViewportContainer { Stretch = true, MouseFilter = Control.MouseFilterEnum.Ignore };
         _controls.AddChild(_uiContainer);
@@ -472,6 +583,55 @@ public partial class GamePhotoMode : Node
         RefreshSettings();
     }
 
+    /// <summary>The supersample factor is a setting of its own (<see cref="Engine_PhotoMode.SupersampleKey"/>): kept for next time.</summary>
+    private int _savedSupersample;
+
+    private void SaveSupersample()
+    {
+        if (_settings.Supersample == _savedSupersample) return;
+        _savedSupersample = _settings.Supersample;
+        Engine_RefiiConfig.TrySetGodotCvar(Engine_PhotoMode.SupersampleKey,
+            _savedSupersample.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>
+    /// Depth of field on the photo camera: sharp at the focus distance, blurring past it and
+    /// before half of it, by the Depth of field row. Off, the camera's own attributes stand.
+    /// </summary>
+    private void ApplyDepthOfField()
+    {
+        if (_camera is null) return;
+        if (!_settings.DepthOfField)
+        {
+            if (_camera.Attributes != _originalAttributes) _camera.Attributes = _originalAttributes;
+            return;
+        }
+        float focus = _settings.Focus;
+        if (_originalAttributes is CameraAttributesPhysical physical)
+        {
+            // A physical camera blurs by its own lens: the focus distance, and an aperture opened up by the row.
+            var lens = _dofAttributes as CameraAttributesPhysical ?? (CameraAttributesPhysical)physical.Duplicate();
+            lens.FrustumFocusDistance = focus;
+            lens.ExposureAperture = Mathf.Lerp(16f, 1.2f, _settings.Blur);
+            _dofAttributes = lens;
+        }
+        else
+        {
+            var practical = _dofAttributes as CameraAttributesPractical
+                ?? (_originalAttributes as CameraAttributesPractical)?.Duplicate() as CameraAttributesPractical
+                ?? new CameraAttributesPractical();
+            practical.DofBlurFarEnabled = true;
+            practical.DofBlurFarDistance = focus;
+            practical.DofBlurFarTransition = Math.Max(0.5f, focus * 0.5f);
+            practical.DofBlurNearEnabled = focus > 1f;
+            practical.DofBlurNearDistance = focus * 0.5f;
+            practical.DofBlurNearTransition = Math.Max(0.1f, focus * 0.25f);
+            practical.DofBlurAmount = 0.02f + (0.28f * _settings.Blur);
+            _dofAttributes = practical;
+        }
+        if (_camera.Attributes != _dofAttributes) _camera.Attributes = _dofAttributes;
+    }
+
     private void RefreshSettings()
     {
         if (_filter is null || _camera is null) return;
@@ -481,6 +641,9 @@ public partial class GamePhotoMode : Node
         _filter.SetShaderParameter("contrast", _settings[5]);
         _filter.SetShaderParameter("saturation", _settings[6]);
         _filter.SetShaderParameter("vignette", _settings[7]);
+        ApplyDepthOfField();
+        _guides?.SetGuides(_settings.ThirdsShown, _settings.LetterboxShown);
+        SaveSupersample();
         _nativeControls?.ShowSettings(_settings);
     }
 
@@ -499,20 +662,29 @@ public partial class GamePhotoMode : Node
         int generation = _generation;
         bool visible = _controls.Visible;
         _controls.Visible = false;
+        if (_guidesLayer is not null) _guidesLayer.Visible = false;
+        SubViewport? large = null;
         try
         {
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             if (!Active || generation != _generation) return;
-            string pictures = OS.GetSystemDir(OS.SystemDir.Pictures);
-            if (string.IsNullOrWhiteSpace(pictures)) pictures = OS.GetUserDataDir();
-            string folder = Path.Combine(pictures, "Refii");
+            string folder = PhotoFolder();
             Directory.CreateDirectory(folder);
-            string path = Path.Combine(folder, $"{Refii.Core.Engine_Title.Active.Folder}_{DateTime.Now:yyyy-MM-dd_HH-mm-ss-fff}_{Guid.NewGuid().ToString("N")[..6]}.png");
-            using Image photo = GetViewport().GetTexture().GetImage();
+            string path = Path.Combine(folder, Engine_PhotoMode.PhotoName(Refii.Core.Engine_Title.Active.Folder, DateTime.Now, Guid.NewGuid().ToString("N")[..6]));
+            Viewport source = GetViewport();
+            if (_settings.Supersample > 1)
+            {
+                large = BuildLargeView();
+                for (int frame = 0; frame < 3; frame++)
+                    await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+                if (!Active || generation != _generation) return;
+                source = large;
+            }
+            using Image photo = source.GetTexture().GetImage();
             // An HDR 2D viewport holds linear colour whatever format it reads back in: a float
             // format on the desktop, eight bits on Android's mobile renderer.
-            bool linear = GetViewport().UseHdr2D || photo.GetFormat() is Image.Format.Rgbah or Image.Format.Rgbaf;
+            bool linear = source.UseHdr2D || photo.GetFormat() is Image.Format.Rgbah or Image.Format.Rgbaf;
             photo.Convert(Image.Format.Rgba8);
             if (linear) photo.LinearToSrgb();
             // Written by .NET, not Godot's file layer: on Android that layer cannot write the shared
@@ -531,14 +703,69 @@ public partial class GamePhotoMode : Node
         }
         finally
         {
+            large?.QueueFree();
             if (Active && generation == _generation && _controls is not null)
             {
                 _controls.Visible = visible;
+                if (_guidesLayer is not null) _guidesLayer.Visible = true;
                 _capturing = false;
             }
             Capturing = _capturing;
             StatePanel();
         }
+    }
+
+    /// <summary>
+    /// A second view of the same world at the supersampled size, through a copy of the photo
+    /// camera — lens, environment, effects and all — with the photo filter laid over it as it is
+    /// over the screen. Freed once the photo is read back.
+    /// </summary>
+    private SubViewport BuildLargeView()
+    {
+        Viewport main = GetViewport();
+        Vector2 screen = main.GetVisibleRect().Size;
+        bool mobile = OS.HasFeature("mobile") ||
+            RenderingServer.GetCurrentRenderingMethod() is "mobile" or "gl_compatibility";
+        (int width, int height) = Engine_PhotoMode.CaptureSize((int)screen.X, (int)screen.Y, _settings.Supersample,
+            mobile ? Engine_PhotoMode.MobileMaxSide : Engine_PhotoMode.DesktopMaxSide);
+        var view = new SubViewport
+        {
+            Name = "PhotoSupersample",
+            Size = new Vector2I(width, height),
+            World3D = main.FindWorld3D(),
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+            UseHdr2D = main.UseHdr2D,
+            Msaa3D = main.Msaa3D,
+            ScreenSpaceAA = main.ScreenSpaceAA,
+            UseTaa = main.UseTaa,
+            UseDebanding = main.UseDebanding,
+            PositionalShadowAtlasSize = main.PositionalShadowAtlasSize,
+        };
+        AddChild(view);
+        var lens = new Camera3D
+        {
+            Fov = _camera!.Fov,
+            Near = _camera.Near,
+            Far = _camera.Far,
+            KeepAspect = _camera.KeepAspect,
+            CullMask = _camera.CullMask,
+            Environment = _camera.Environment,
+            Attributes = _camera.Attributes,
+            Compositor = _camera.Compositor,
+            HOffset = _camera.HOffset,
+            VOffset = _camera.VOffset,
+        };
+        view.AddChild(lens);
+        lens.GlobalTransform = _camera.GlobalTransform;
+        lens.Current = true;
+        if (_filter is not null)
+        {
+            var layer = new CanvasLayer { Layer = 120 };
+            view.AddChild(layer);
+            var effect = new ColorRect { Material = _filter, MouseFilter = Control.MouseFilterEnum.Ignore, Size = new Vector2(width, height) };
+            layer.AddChild(effect);
+        }
+        return view;
     }
 
     private static bool Held(Key key) => GameInput.KeysLive && Input.IsPhysicalKeyPressed(key);
@@ -568,6 +795,7 @@ public partial class GamePhotoMode : Node
         if (Held(Key.Bracketleft)) buttons |= 1024;
         if (Held(Key.Bracketright)) buttons |= 2048;
         if (Held(Key.C) || Pad(pad, JoyButton.Back)) buttons |= ControlsButton;
+        if (Held(Key.G) || Pad(pad, JoyButton.Start)) buttons |= GalleryButton;
         return buttons | (GameInput.DevicesLive ? TouchDPad() : 0);
     }
 }

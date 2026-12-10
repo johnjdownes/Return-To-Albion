@@ -94,6 +94,10 @@ public static partial class RuntimeCVarsGodot
                 "How many backups of each save to keep (0-10). Each time the game saves, a copy of that save "
                 + "goes to Backups beside it and the oldest beyond this many is dropped. 0 takes no new backups "
                 + "and keeps the ones already taken. The Saves page restores one."),
+            new(Refii.Core.Engine_PhotoMode.SupersampleKey, "Gameplay", RuntimeCVarType.Int, "1",
+                "How many times the screen's size Photo Mode renders a photo at (1, 2 or 4): 2 turns a 1080p "
+                + "screen into a 4K photo. Capped at 8K on a desktop and 4K on a phone. Photo Mode's Photo size row sets it too.",
+                "1|1x,2|2x,4|4x"),
             new(Refii.Launcher.LauncherApp.SkipLauncherKey, VideoCategory, RuntimeCVarType.Bool, "false",
                 "Skip the launcher window on startup when a ready installation exists and launch directly into the game."),
             new("fx_weapon_augment_always_active", "Gameplay", RuntimeCVarType.Bool, "true",

@@ -1374,6 +1374,10 @@ public static partial class SettingMetadata
                 "How many backups of each save to keep. A copy is taken each time the game saves; 0 takes none.",
                 new NumericRange(0, Refii.Save.Engine_SaveBackups.MaxKeep, 1),
                 Order: 22),
+            [Refii.Core.Engine_PhotoMode.SupersampleKey] = new(
+                SettingsTab.Gameplay, "Features & Media", SettingTier.Essential, "Photo Mode Photo Size",
+                "Renders photos at 2x or 4x the screen's size, for a sharper, bigger picture.",
+                Order: 23),
             ["pubgame_vector_shapes"] = new(
                 SettingsTab.Gameplay, "Features & Media", SettingTier.Essential, "Sharp Vector Pub Games Artwork",
                 "Renders Keystone, Spinnerbox, and Fortune's Tower cleanly at any resolution.",
