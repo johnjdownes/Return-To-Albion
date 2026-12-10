@@ -471,7 +471,8 @@ option(REFII_BUILD_VFS_HOOKS "Build the native VFS runtime and hook sources" ON)
 #
 # Turning it ON here also fails outright: ncnn vendors its own glslang and the ReXGlue SDK
 # already defines SPIRV, glslang and OSDependent, so configure dies on duplicate targets. That
-# collision is a reason not to merge the two builds, not a problem to solve.
+# collision is a reason not to merge the two builds, not a problem to solve. Releases get the
+# library through REFII_PACKAGE_UPSCALER (cmake/refii_upscaler_package.cmake) instead.
 option(REFII_BUILD_UPSCALER "Build the Real-ESRGAN texture upscaler (ncnn + Vulkan)" OFF)
 
 # The C ABI Godot P/Invokes to host the guest in its own process, rather than spawning
@@ -784,6 +785,10 @@ unset(_refii_origin_rpath_target)
 # earlier it silently missed refii-stage-external-libs (defined further down) and would have
 # packaged a build without them.
 refii_define_godot_export_target()
+
+# Desktop releases carry refii_upscaler, built as its own CMake project (see the module).
+include(cmake/refii_upscaler_package.cmake)
+refii_add_upscaler_package()
 
 # Optional private module and semantic tests. These consume external generated
 # source; a distributable Android runtime never needs a user's game image.

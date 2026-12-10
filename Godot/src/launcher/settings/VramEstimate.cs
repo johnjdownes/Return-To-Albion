@@ -56,8 +56,8 @@ public readonly record struct VramReading(long EstimateBytes, long BudgetBytes, 
 /// </para>
 /// <para>
 /// Every term grows with its setting, so turning anything up never lowers the estimate, and the
-/// named presets come out in order. 9B-4 adds dynamic resolution; 9B-8 adds
-/// <c>texture_compression_quality</c>.
+/// named presets come out in order. Dynamic resolution (9B-4) and
+/// <c>texture_compression_quality</c> (9B-8, BC7 colour maps) are part of it.
 /// </para>
 /// </remarks>
 public static class VramEstimate
@@ -72,6 +72,13 @@ public static class VramEstimate
 
     /// <summary>Texture enhancement doubles each side of most colour and normal maps (with mipmaps, about 2.5x the bytes).</summary>
     public const double EnhancedTextureFactor = 2.5;
+
+    /// <summary>
+    /// BC7 colour maps (texture_compression_quality = high) double the opaque colour maps among the
+    /// enhanced textures, about a third of their bytes. A first reading, to be replaced by T-59's
+    /// measurement.
+    /// </summary>
+    public const double HighCompressionColourShare = 0.35;
 
     /// <summary>Modernized materials add one packed ORM map per material; a varying height alpha forces the larger block format.</summary>
     public const double OrmWithHeightFactor = 0.25;
@@ -143,12 +150,18 @@ public static class VramEstimate
         long scenePixels = (long)Math.Round(outputPixels * scale * scale);
 
         // Textures.
-        double textures = TextureBytes * (Bool(values, "texture_upscaling_enabled", false) && Text(values, "texture_upscaling_when", "boot") != "off"
-            ? EnhancedTextureFactor
-            : 1.0);
+        bool enhanced = Bool(values, "texture_upscaling_enabled", false) && Text(values, "texture_upscaling_when", "boot") != "off";
+        double colour = TextureBytes * (enhanced ? EnhancedTextureFactor : 1.0);
+        double textures = colour;
         if (Bool(values, "texture_orm_enabled", true))
         {
-            textures *= 1.0 + (Bool(values, "texture_orm_height_enabled", true) ? OrmWithHeightFactor : OrmWithoutHeightFactor);
+            textures += colour * (Bool(values, "texture_orm_height_enabled", true) ? OrmWithHeightFactor : OrmWithoutHeightFactor);
+        }
+
+        // BC7 only re-encodes the enhanced output, so it adds nothing while enhancement is off.
+        if (enhanced && Text(values, "texture_compression_quality", "standard") == "high")
+        {
+            textures += colour * HighCompressionColourShare;
         }
 
         // Render targets.

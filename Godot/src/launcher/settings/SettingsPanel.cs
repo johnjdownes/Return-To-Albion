@@ -1161,8 +1161,54 @@ public partial class SettingsPanel : VBoxContainer
 
 		List<RuntimeCVarOption> options = RuntimeSettingsModel.OptionsFor(definition, _model.Values);
 		Control editor = BuildModernEditor(definition, meta, current, options, resetBtn, baseline);
-		row.AddChild(editor);
+
+		// The model manager sits in front of the weights name on desktop; phones and tablets
+		// have no neural upscaler to manage.
+		if (definition.Name == "texture_upscaling_weights" && !Refii.Core.Engine_Platform.IsMobileOs)
+		{
+			AddUpscalerModelControls(row, editor);
+		}
+		else
+		{
+			row.AddChild(editor);
+		}
+
 		AddSettingNote(parent, definition, current); // SettingsPanel.SettingNotes.cs
+	}
+
+	/// <summary>
+	/// A "Manage Models..." button in front of the weights editor, in one control-column-wide group:
+	/// it opens <see cref="UpscalerModelsDialog"/>, which saves through the same model, so the page
+	/// is rebuilt when it reports a change.
+	/// </summary>
+	private void AddUpscalerModelControls(HBoxContainer row, Control editor)
+	{
+		var group = new HBoxContainer
+		{
+			CustomMinimumSize = new Vector2(ControlColumnWidth, 0),
+		};
+		group.AddThemeConstantOverride("separation", LauncherScale.Px(6));
+		row.AddChild(group);
+
+		var manageBtn = new Button { Text = "Manage Models..." };
+		StyleCompactButton(manageBtn);
+		manageBtn.TooltipText = "Download, add or switch Real-ESRGAN models.";
+		manageBtn.Pressed += () =>
+		{
+			var dialog = new UpscalerModelsDialog(_model, _style, _font, _fontSize, () =>
+			{
+				UpdateStatusText(_model.StatusMessage);
+				Rebuild();
+			});
+			Node top = (Node?)GetTree()?.Root.GetNodeOrNull("Launcher") ?? (Node?)GetWindow() ?? this;
+			top.AddChild(dialog);
+		};
+		group.AddChild(manageBtn);
+
+		// The editor shares the column with the button, so it gives up its own fixed width.
+		editor.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+		editor.CustomMinimumSize = new Vector2(LauncherScale.Px(96), editor.CustomMinimumSize.Y);
+		group.AddChild(editor);
 	}
 
 	private void AddLightingPresetControls(HBoxContainer row, RuntimeCVarDefinition definition)

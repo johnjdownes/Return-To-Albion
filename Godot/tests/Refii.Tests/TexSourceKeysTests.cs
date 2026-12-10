@@ -750,7 +750,11 @@ public sealed class TexSourceKeysTests
 			AssertThat(decoding.Reads).IsEqual(2);
 
 			// Once KeyFromBaseKey is populated in the cache, subsequent decodes skip the bank read too.
-			string enhKey = Engine_TexCache.KeyFromBaseKey(baseKey, TexSemantic.Albedo, "stub", scale);
+			// Stored under the id EnhanceDecoded uses (albedo wraps: "stub-wrap"); the fast path used
+			// to look under the bare id, which EnhanceDecoded never stores for a wrapped surface.
+			string enhKey = Engine_TexCache.KeyFromBaseKey(
+				baseKey, TexSemantic.Albedo,
+				Engine_TexLibrary.EnhancedCacheId("stub", TexSemantic.Albedo, compress: true, Engine_TexSettings.ColourBc7), scale);
 			enhPath = System.IO.Path.Combine(Engine_TexCache.CacheRoot, $"v{Engine_TexCache.ConverterVersion}", enhKey[..2], enhKey + ".rftx");
 			using (Image enhImg = Image.CreateEmpty(128 * scale, 128 * scale, false, Image.Format.Rgba8))
 			{

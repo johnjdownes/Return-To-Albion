@@ -1265,6 +1265,10 @@ public static partial class SettingMetadata
             ["texture_upscaling_model"] = new(
                 SettingsTab.Graphics, "Advanced Texture & Material Tuning", SettingTier.Advanced, "Texture Upscaler Filter",
                 Order: 640),
+            ["texture_compression_quality"] = new(
+                SettingsTab.Graphics, "Advanced Texture & Material Tuning", SettingTier.Advanced, "Texture Compression Quality",
+                "High stores enhanced colour textures as BC7: smoother gradients, twice the VRAM for opaque maps.",
+                Order: 645),
             ["texture_upscaling_when"] = new(
                 SettingsTab.Graphics, "Advanced Texture & Material Tuning", SettingTier.Advanced, "Texture Enhancement Timing",
                 Order: 650),
@@ -1273,6 +1277,7 @@ public static partial class SettingMetadata
                 null, new NumericRange(0, 4, 1, "", "Auto"), Order: 660),
             ["texture_upscaling_weights"] = new(
                 SettingsTab.Graphics, "Advanced Texture & Material Tuning", SettingTier.Advanced, "Neural Upscaler Weights Name",
+                "Neural upscaler model; Manage Models... downloads or adds one.",
                 Order: 670),
             ["texture_cache_enabled"] = new(
                 SettingsTab.Graphics, "Advanced Texture & Material Tuning", SettingTier.Advanced, "Disk Texture Cache",

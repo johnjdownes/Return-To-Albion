@@ -23,8 +23,20 @@ public static partial class RuntimeCVarsGodot
             "Textures enhanced at once; 0 picks half the CPU cores. Clamped to 1-4 — measured to stop scaling past four."),
 
         new("texture_upscaling_weights", Category, RuntimeCVarType.String, "realesr-general-x4v3",
-            "Base name of the neural weights beside the build (.param/.bin). The scale is "
+            "Base name of the neural weights (.param/.bin), looked for in the upscaler-models folder "
+            + "and then beside the build. Use Manage Models... to download or add one. The scale is "
             + "read from this name."),
+
+        new("texture_compression_quality", Category, RuntimeCVarType.String, "standard",
+            "How enhanced textures are compressed. Standard keeps BC1 for opaque colour maps and BC3 "
+            + "for ones with alpha. High stores both as BC7, which keeps smooth gradients and fine "
+            + "colour detail without blocky banding, at twice the video memory for opaque colour maps "
+            + "and a slower first build of the texture cache. Only affects enhanced textures "
+            + "(texture_upscaling_enabled); normal maps and material maps are unchanged. Not used on "
+            + "phones and tablets. Applies at the next level load, to textures built after the change.",
+            "standard|Standard,high|High (BC7)",
+            Capabilities: SettingCapabilities.ForwardPlus,
+            ApplyTiming: SettingApplyTiming.NextLevelLoad),
 
         new("texture_upscaling_when", Category, RuntimeCVarType.String, "boot",
             "When textures are enhanced — all of them: props, UI and terrain alike. "

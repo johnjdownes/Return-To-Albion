@@ -35,8 +35,9 @@ public static class GraphicsPresets
     /// <summary>
     /// Current unified revision (above legacy desktop rev 6 and legacy Android rev 21). 32: temporal
     /// AA in desktop High and Ultra, and `ssao_quality` in every desktop preset, reach saved named presets.
+    /// 33: texture_compression_quality (BC7 colour maps) in desktop Ultra reaches saved named presets.
     /// </summary>
-    public const int Revision = 32;
+    public const int Revision = 33;
 
     private const int LowRamTierRevision = 21;
     private const int PromotedLosslessDefaultsRevision = 24;
@@ -187,6 +188,7 @@ public static class GraphicsPresets
             ["terrain_ao_resolution"] = "4096",
             ["static_shadow_resolution"] = "2048",
             ["texture_orm_height_enabled"] = "true",
+            ["texture_compression_quality"] = "standard",
             ["terrain_normal_maps"] = "true",
             ["anisotropic_filtering"] = "4",
             ["debanding"] = "true",
@@ -370,6 +372,8 @@ public static class GraphicsPresets
             // 4K. High keeps Full's rays at half resolution, about a quarter of the cost.
             ["ssao_quality"] = "high",
             ["static_shadow_resolution"] = "4096",
+            // Ultra is the memory-is-no-object preset: enhanced colour maps double as BC7.
+            ["texture_compression_quality"] = "high",
             ["anisotropic_filtering"] = "16",
             ["mesh_lod_pixels"] = "0.75",
             ["prop_cull_distance_scale"] = "1.25",
@@ -584,7 +588,7 @@ public static class GraphicsPresets
             High when mobile => "67% resolution, 120 m 3-cascade-grade sun shadows, 32 lamps, full foliage, terrain bumps & distant billboards.",
             High => "Native 100%, TAA, real-time SDFGI global illumination, 4096 sun & 4 cubemap lamp shadows — recommended for discrete GPUs.",
             Ultra when mobile => "85% resolution, Full shaders, HDR 2D color, High water, 200 m 4096 sun shadows & real distant trees.",
-            Ultra => "Native 100%, TAA, full-res SDFGI, 8192 4-cascade sun shadows, 8 cubemap lamp shadows & extended draw reach.",
+            Ultra => "Native 100%, TAA, full-res SDFGI, 8192 4-cascade sun shadows, 8 cubemap lamp shadows, BC7 textures & extended draw reach.",
             _ => "One or more graphics or display scaling settings have been customized individually.",
         };
     }

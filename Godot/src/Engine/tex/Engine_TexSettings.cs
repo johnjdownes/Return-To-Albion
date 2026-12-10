@@ -53,6 +53,8 @@ public static class Engine_TexSettings
 
 	private static bool _pubGameReleaseOnClose;
 
+	private static string _compressionQuality = "standard";
+
 	private static string _model = "resample";
 
 	private static string _weights = "realesr-general-x4v3";
@@ -341,6 +343,23 @@ public static class Engine_TexSettings
 		}
 	}
 
+	/// <summary>
+	/// Whether enhanced colour maps are stored as BC7 (<c>texture_compression_quality = high</c>)
+	/// rather than BC1/BC3. Never on phones and tablets, which keep BC3/ASTC.
+	/// </summary>
+	/// <remarks>Only the enhanced output is re-encoded by us, so this does nothing while enhancement is off.</remarks>
+	public static bool ColourBc7
+	{
+		get
+		{
+			Load();
+			lock (Gate)
+			{
+				return _compressionQuality == "high" && !Refii.Core.Engine_Platform.IsMobileOs;
+			}
+		}
+	}
+
 	/// <summary>Which backend to register. "resample" is the only one built so far.</summary>
 	public static string Model
 	{
@@ -457,6 +476,8 @@ public static class Engine_TexSettings
 			_ormMetallicStrength =
 				Engine_RefiiConfig.Int(values, "texture_orm_metallic_strength_percent", 100) / 100.0f;
 			_ormHeight = Engine_RefiiConfig.Bool(values, "texture_orm_height_enabled", true);
+			_compressionQuality = Engine_RefiiConfig.String(
+				values, "texture_compression_quality", "standard").Trim().Trim('"').ToLowerInvariant();
 			_upscaleWhen = Engine_RefiiConfig.String(
 				values, "texture_upscaling_when", "boot").Trim().Trim('"').ToLowerInvariant();
 			_pubGameRasterScale =
@@ -635,7 +656,7 @@ public static class Engine_TexSettings
 		return $"[tex] settings: modernized={Modernized} upscale={UpscaleEnabled} cache={CacheEnabled} " +
 			$"workers={workers} budget={budget} model={Model} weights={Weights} " +
 			$"orm={OrmEnabled} ao={OrmAoStrength:F2} metal={OrmMetallicStrength:F2} " +
-			$"height={OrmHeight} " +
+			$"height={OrmHeight} bc7={ColourBc7} " +
 			$"pubraster={raster} ({Source})";
 	}
 }

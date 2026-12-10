@@ -1,3 +1,10 @@
+# Configured on its own (the release package's ExternalProject, or a standalone developer build),
+# this file is the top level and needs its own project; under the main build it is a subdirectory.
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    cmake_minimum_required(VERSION 3.24)
+    project(refii_upscaler LANGUAGES C CXX)
+endif()
+
 # The neural upscaler: §8's Real-ESRGAN, behind the C ABI in include/refii/upscaler.h.
 #
 # OFF BY DEFAULT at the top level, for the same reason REFII_BUILD_RENDERER_HOOKS is: ncnn plus
@@ -16,6 +23,14 @@ set(NCNN_INSTALL_SDK OFF CACHE BOOL "" FORCE)
 # STATIC into our shared library, so Godot loads one file. A shared ncnn beside it would be a
 # second thing to stage and a second thing to get wrong at load time.
 set(NCNN_SHARED_LIB OFF CACHE BOOL "" FORCE)
+
+# ncnn's own minimal OpenMP runtime instead of the toolchain's. ncnn defaults to OpenMP ON, which
+# links libgomp.so.1 (GCC) or libomp.so / libomp.dll (clang), and the release ships none of
+# them: the library would fail to load on a machine without one and the classical resampler
+# would take over silently. SIMPLEOMP keeps the CPU-side threading and compiles the runtime into
+# ncnn itself, so there is nothing extra to stage.
+set(NCNN_OPENMP ON CACHE BOOL "" FORCE)
+set(NCNN_SIMPLEOMP ON CACHE BOOL "" FORCE)
 
 # Vulkan compute is the entire point — §8 asks for embedded inference that keeps the device alive.
 set(NCNN_VULKAN ON CACHE BOOL "" FORCE)
@@ -78,10 +93,27 @@ endif()
 set(REFII_UPSCALER_STAGE_DIR "${CMAKE_CURRENT_LIST_DIR}/../../Godot/build/${REFII_GODOT_ARCH}/bin"
     CACHE PATH "Where refii_upscaler is staged for Godot to load")
 
-add_custom_command(TARGET refii_upscaler POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E make_directory "${REFII_UPSCALER_STAGE_DIR}"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "$<TARGET_FILE:refii_upscaler>"
-        "${REFII_UPSCALER_STAGE_DIR}/"
-    COMMENT "Staging refii_upscaler to ${REFII_UPSCALER_STAGE_DIR}"
-)
+if(REFII_UPSCALER_STAGE_DIR)
+    # Stages whenever the library relinks (the in-tree REFII_BUILD_UPSCALER build).
+    add_custom_command(TARGET refii_upscaler POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${REFII_UPSCALER_STAGE_DIR}"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "$<TARGET_FILE:refii_upscaler>"
+            "${REFII_UPSCALER_STAGE_DIR}/"
+        COMMENT "Staging refii_upscaler to ${REFII_UPSCALER_STAGE_DIR}"
+    )
+
+    # Stages on EVERY build, relinked or not. A POST_BUILD step alone runs only when the library
+    # relinks, so a wiped or replaced bin directory kept a missing or stale library until the next
+    # source change. A custom target is always out of date, and copy_if_different makes the
+    # up-to-date case free. The release package's ExternalProject builds this target.
+    add_custom_target(refii_upscaler_stage ALL
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${REFII_UPSCALER_STAGE_DIR}"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "$<TARGET_FILE:refii_upscaler>"
+            "${REFII_UPSCALER_STAGE_DIR}/"
+        COMMENT "Checking refii_upscaler is staged in ${REFII_UPSCALER_STAGE_DIR}"
+        VERBATIM
+    )
+    add_dependencies(refii_upscaler_stage refii_upscaler)
+endif()

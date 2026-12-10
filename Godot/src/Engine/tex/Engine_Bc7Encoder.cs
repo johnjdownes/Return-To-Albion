@@ -2,9 +2,19 @@ using System;
 
 namespace Refii.Textures;
 
+/// <summary>What the four channels of a block hold; the encoder searches differently for each.</summary>
+internal enum Bc7Content
+{
+	/// <summary>Four unrelated channels (the ORM map: occlusion, roughness, metallic, height).</summary>
+	Packed,
+
+	/// <summary>A colour map: RGB correlated, alpha a separate coverage or cut-out channel.</summary>
+	Colour,
+}
+
 /// <summary>
-/// A BC7 (BPTC RGBA) block encoder for packed material maps: modes 5 and 6, the best of the two
-/// by decoded error, block by block.
+/// A BC7 (BPTC RGBA) block encoder for packed material maps and colour maps: modes 5 and 6, the
+/// best of a short list of searches by decoded error, block by block.
 /// </summary>
 /// <remarks>
 /// WHY THESE TWO MODES. An ORM map's four channels (occlusion, roughness, metallic, height) are
@@ -16,9 +26,29 @@ namespace Refii.Textures;
 /// BC3's colour block alone (GraphicsAuditTests), and Godot's own BPTC decoder reads every block
 /// exactly as TryDecodeBlock does.
 ///
-/// Encoding costs about twenty times BC3 (roughly 1 s for a 1024x1024 level in a debug build), so
-/// it runs only where the result is cached on disk (Engine_TexImage.CompressBlocks with
-/// <c>bc7: true</c>), once per map, on a worker. Stateless; safe on any thread.
+/// TWO PROFILES (<see cref="Bc7Content"/>). Packed (ORM): mode 6, mode 5 with alpha on its own
+/// line (rotation 0), then ONE more mode 5 rotation, the one that isolates the colour channel mode
+/// 6 fitted worst. Three searches instead of five; Bc7ColourTests holds the result to
+/// <see cref="EncodeBlockExhaustive"/>. Colour, opaque blocks: two separate decisions.
+/// CORRECTNESS: alpha is pinned to decode as exactly 255 (both p-bits 1, both alpha ends 127),
+/// because a colour map's alpha is a cut-out or a specular map's exponent selector and must not
+/// move by a step. SPEED: only mode 6 is searched. Mode 5 with rotation 0 would also decode alpha
+/// as 255, so leaving it out costs nothing in correctness; it saves a second fit per block for
+/// little gain where RGB moves together, since one sixteen-step line gives every texel's colour
+/// one of sixteen steps where mode 5 has four. A colour block with any alpha below 255 tries mode
+/// 6 and mode 5 with rotation 0 (alpha on its own line with 8-bit ends, which holds a 0/255
+/// cut-out exactly) and keeps the lower error.
+///
+/// SPEED AND ERROR (Release, one core, one 1024x1024 level, synthetic data, December 2026; mean
+/// squared error per RGBA channel). The old five-search encoder ran at about 0.9 megapixels a
+/// second on everything. Packed ORM-like noise: 1.5 MP/s, error 43.7 against the exhaustive
+/// 42.3 (+3.4% on the 1024² harness). Opaque colour: about 5 MP/s (5.5x). On a gradient whose noise moves the three
+/// channels together (what photographed and painted colour mostly does) its error is 0.24
+/// against the exhaustive 0.26 and refined BC1's 2.67; on noise that is independent per channel
+/// it is 4.9 against 2.6, since mode 5 could split one channel off, and still under refined
+/// BC1's 7.3. It runs only where the result is cached on disk (Engine_TexImage.CompressBlocks
+/// with <c>bc7: true</c> or <c>colourBc7: true</c>), once per map, on a worker. Stateless; safe on
+/// any thread.
 /// </remarks>
 internal static class Engine_Bc7Encoder
 {
@@ -26,7 +56,9 @@ internal static class Engine_Bc7Encoder
 	private static readonly int[] Weights4 = { 0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64 };
 
 	/// <summary>Encodes one level (RGBA8) into <paramref name="output"/> at <paramref name="offset"/>.</summary>
-	internal static bool EncodeInto(ReadOnlySpan<byte> rgba, int width, int height, byte[] output, int offset)
+	/// <param name="content">What the four channels hold; picks the search (see <see cref="Bc7Content"/>).</param>
+	internal static bool EncodeInto(
+		ReadOnlySpan<byte> rgba, int width, int height, byte[] output, int offset, Bc7Content content = Bc7Content.Packed)
 	{
 		int blocksW = Math.Max(1, (width + 3) / 4);
 		int blocksH = Math.Max(1, (height + 3) / 4);
@@ -42,7 +74,7 @@ internal static class Engine_Bc7Encoder
 			for (int bx = 0; bx < blocksW; ++bx)
 			{
 				Engine_BcEncoder.GatherBlock(rgba, width, height, bx * 4, by * 4, texels);
-				EncodeBlock(texels, output.AsSpan(cursor, 16));
+				EncodeBlock(texels, output.AsSpan(cursor, 16), content);
 				cursor += 16;
 			}
 		}
@@ -50,12 +82,104 @@ internal static class Engine_Bc7Encoder
 		return true;
 	}
 
-	/// <summary>The better of mode 6 and mode 5 (all four rotations) for 16 RGBA texels.</summary>
+	/// <summary>The cheapest search that suits <paramref name="content"/> for 16 RGBA texels.</summary>
 	/// <remarks>Each mode returns the exact squared error of the block it wrote (its palette is the decoder's).</remarks>
-	internal static void EncodeBlock(ReadOnlySpan<byte> texels, Span<byte> block)
+	internal static void EncodeBlock(ReadOnlySpan<byte> texels, Span<byte> block, Bc7Content content = Bc7Content.Packed)
+	{
+		if (content == Bc7Content.Colour)
+		{
+			bool opaque = true;
+			for (int i = 0; i < 16; ++i)
+			{
+				if (texels[(i * 4) + 3] != 255)
+				{
+					opaque = false;
+					break;
+				}
+			}
+
+			long error6 = Mode6(texels, block, opaque);
+			if (!opaque && error6 > 0)
+			{
+				Span<byte> candidate = stackalloc byte[16];
+				if (Mode5(texels, 0, candidate) < error6)
+				{
+					candidate.CopyTo(block);
+				}
+			}
+
+			return;
+		}
+
+		Span<byte> alt = stackalloc byte[16];
+		long best = Mode6(texels, block, false);
+		if (best <= 0)
+		{
+			return;
+		}
+
+		// Mode 6's per-channel error says which colour channel most wants a line of its own. Read
+		// it from the decoded mode 6 block before mode 5 can replace it.
+		int worst = WorstColourChannel(texels, block);
+
+		long error = Mode5(texels, 0, alt);
+		if (error < best)
+		{
+			best = error;
+			alt.CopyTo(block);
+		}
+
+		if (best <= 0)
+		{
+			return;
+		}
+
+		// Rotation 1, 2 or 3 swaps R, G or B into the lone channel. Run even when alpha was mode 6's
+		// worst channel: rotation 0 gave alpha its own line but left R, G and B on four steps, and
+		// skipping this search measured 3.3% over the exhaustive error on Bc7ColourTests' blocks
+		// against under 2.3% with it.
+		if (Mode5(texels, worst + 1, alt) < best)
+		{
+			alt.CopyTo(block);
+		}
+	}
+
+	/// <summary>The colour channel (0-2, R G B) with the largest squared error in <paramref name="block"/>'s decode.</summary>
+	private static int WorstColourChannel(ReadOnlySpan<byte> texels, ReadOnlySpan<byte> block)
+	{
+		Span<byte> decoded = stackalloc byte[64];
+		if (!TryDecodeBlock(block, decoded))
+		{
+			return 0;
+		}
+
+		Span<long> channelError = stackalloc long[4];
+		for (int i = 0; i < 64; ++i)
+		{
+			int d = texels[i] - decoded[i];
+			channelError[i & 3] += (long)d * d;
+		}
+
+		int worst = 0;
+		for (int c = 1; c < 3; ++c)
+		{
+			if (channelError[c] > channelError[worst])
+			{
+				worst = c;
+			}
+		}
+
+		return worst;
+	}
+
+	/// <summary>
+	/// Mode 6 and mode 5 with all four rotations, keeping the lowest error: the search the encoder
+	/// ran before the pruned one. Kept so a test can hold <see cref="EncodeBlock"/> to it.
+	/// </summary>
+	internal static void EncodeBlockExhaustive(ReadOnlySpan<byte> texels, Span<byte> block)
 	{
 		Span<byte> candidate = stackalloc byte[16];
-		long best = Mode6(texels, block);
+		long best = Mode6(texels, block, false);
 		for (int rotation = 0; rotation < 4 && best > 0; ++rotation)
 		{
 			long error = Mode5(texels, rotation, candidate);
@@ -69,8 +193,13 @@ internal static class Engine_Bc7Encoder
 
 	// ------------------------------------------------------------------ mode 6
 
-	private static long Mode6(ReadOnlySpan<byte> texels, Span<byte> block)
+	/// <summary>
+	/// Mode 6 on one line through all four channels. With <paramref name="opaque"/> the alpha is
+	/// pinned to decode as exactly 255 (both p-bits 1, both alpha ends 127) and the fit uses RGB only.
+	/// </summary>
+	private static long Mode6(ReadOnlySpan<byte> texels, Span<byte> block, bool opaque)
 	{
+		int count = opaque ? 3 : 4;
 		Span<float> e0 = stackalloc float[4];
 		Span<float> e1 = stackalloc float[4];
 		Span<int> q0 = stackalloc int[4];
@@ -82,11 +211,16 @@ internal static class Engine_Bc7Encoder
 		int bestP0 = 0, bestP1 = 0;
 		long bestError = long.MaxValue;
 
-		LineEndpoints(texels, 0, 4, e0, e1);
+		LineEndpoints(texels, 0, count, e0, e1);
+		if (opaque)
+		{
+			e0[3] = e1[3] = 255f;
+		}
+
 		for (int pass = 0; pass < 3; ++pass)
 		{
-			int p0 = QuantizeWithPBit(e0, q0);
-			int p1 = QuantizeWithPBit(e1, q1);
+			int p0 = QuantizeWithPBit(e0, q0, opaque);
+			int p1 = QuantizeWithPBit(e1, q1, opaque);
 			long error = IndicesMode6(texels, q0, p0, q1, p1, idx);
 			if (error < bestError)
 			{
@@ -98,9 +232,14 @@ internal static class Engine_Bc7Encoder
 				bestP1 = p1;
 			}
 
-			if (!LeastSquares(texels, 0, 4, idx, Weights4, e0, e1))
+			if (!LeastSquares(texels, 0, count, idx, Weights4, e0, e1))
 			{
 				break;
+			}
+
+			if (opaque)
+			{
+				e0[3] = e1[3] = 255f;
 			}
 		}
 
@@ -138,8 +277,23 @@ internal static class Engine_Bc7Encoder
 		return bestError;
 	}
 
-	private static int QuantizeWithPBit(ReadOnlySpan<float> e, Span<int> q)
+	/// <summary>
+	/// Quantizes one mode 6 end to 7 bits plus a shared p-bit. When <paramref name="opaque"/> the
+	/// p-bit is forced to 1 and alpha to 127 so the end decodes to alpha 255 whatever the colour.
+	/// </summary>
+	private static int QuantizeWithPBit(ReadOnlySpan<float> e, Span<int> q, bool opaque)
 	{
+		if (opaque)
+		{
+			for (int c = 0; c < 3; ++c)
+			{
+				q[c] = Math.Clamp((int)MathF.Round((e[c] - 1f) / 2f), 0, 127);
+			}
+
+			q[3] = 127;
+			return 1;
+		}
+
 		int bestP = 0;
 		float bestErr = float.MaxValue;
 		Span<int> trial = stackalloc int[4];

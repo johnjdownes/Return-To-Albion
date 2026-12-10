@@ -1077,7 +1077,10 @@ public static class Engine_TexLibrary
 				}
 				else
 				{
-					string derivedKey = Engine_TexCache.KeyFromBaseKey(knownBaseKey, semantic, backend.Id, scale);
+					// The same id EnhanceDecoded stores under (see EnhancedCacheId): the bare backend id
+					// used here before never matched a wrapped surface's "-wrap" entry.
+					string derivedKey = Engine_TexCache.KeyFromBaseKey(
+						knownBaseKey, semantic, EnhancedCacheId(backend.Id, semantic, compress: true, Engine_TexSettings.ColourBc7), scale);
 					if (Engine_TexCache.TryLoad(derivedKey, out bool enhHasAlpha) is { } knownEnh)
 					{
 						hasAlpha = baseHasAlpha || enhHasAlpha;
@@ -1181,7 +1184,9 @@ public static class Engine_TexLibrary
 					int scale = Engine_TexSemantic.TargetScale(baseW, baseH, uiPolicy);
 					if (scale > 1)
 					{
-						string enhKey = Engine_TexCache.Key(earlySource, TexSemantic.Ui, backend.Id, scale);
+						string enhKey = Engine_TexCache.Key(
+							earlySource, TexSemantic.Ui,
+							EnhancedCacheId(backend.Id, TexSemantic.Ui, compress: true, Engine_TexSettings.ColourBc7), scale);
 						if (Engine_TexCache.TryLoad(enhKey, out _) is { } cachedEnhanced)
 						{
 							Interlocked.Add(ref _syncUiEnhancedBytesThisFrame, cachedEnhanced.GetDataSize());
@@ -2748,9 +2753,10 @@ public static class Engine_TexLibrary
 	/// ConverterVersion. One encoder everywhere is the same rule BuildOrmImage already follows
 	/// for the prebuild and the live path.
 	/// </remarks>
-	private static void CompressOrReport(Image image, bool isNormalMap, string what, bool refined = false, bool bc7 = false)
+	private static void CompressOrReport(
+		Image image, bool isNormalMap, string what, bool refined = false, bool bc7 = false, bool colourBc7 = false)
 	{
-		if (Engine_TexImage.CompressBlocks(image, isNormalMap, refined: refined, bc7: bc7))
+		if (Engine_TexImage.CompressBlocks(image, isNormalMap, refined: refined, bc7: bc7, colourBc7: colourBc7))
 		{
 			return;
 		}
@@ -3117,6 +3123,41 @@ public static class Engine_TexLibrary
 	}
 
 	/// <summary>
+	/// The backend part of an enhanced entry's cache key: the backend id, "-raw" when not block
+	/// compressed, "-wrap" for surfaces upscaled with wrapped borders, and "-bc7" when colour maps
+	/// are stored as BC7 (normal maps stay BC5, so they never carry it). With the setting at
+	/// standard the first two parts are exactly what the key was before, so existing entries stay.
+	/// EVERY enhanced lookup builds its key here: the fast paths used the bare id, so for wrapped
+	/// semantics (albedo, normal, specular, self-illumination) they looked under a key
+	/// <see cref="EnhanceDecoded"/> never stores and always missed.
+	/// </summary>
+	/// <param name="backendId">The upscaler backend's id (<see cref="ITexUpscaler.Id"/>).</param>
+	/// <param name="semantic">What the surface is; decides "-wrap" and whether "-bc7" can apply.</param>
+	/// <param name="compress">False for an entry kept as raw RGBA8 for a CPU sampler.</param>
+	/// <param name="colourBc7">The <see cref="Engine_TexSettings.ColourBc7"/> value read for this build.</param>
+	/// <returns>The id passed to <see cref="Engine_TexCache.Key"/> and <see cref="Engine_TexCache.KeyFromBaseKey"/>.</returns>
+	internal static string EnhancedCacheId(string backendId, TexSemantic semantic, bool compress, bool colourBc7) =>
+		backendId + (compress ? string.Empty : "-raw") + (WrapsForUpscale(semantic) ? "-wrap" : string.Empty) +
+		(compress && colourBc7 && semantic != TexSemantic.Normal ? "-bc7" : string.Empty);
+
+	/// <summary>Whether <see cref="EnhanceDecoded"/>, with its defaults, would have nothing to make.</summary>
+	private static bool EnhancementIsCached(byte[] source, int width, int height, TexSemantic semantic)
+	{
+		ITexUpscaler? backend = Engine_TexEnhance.Backend;
+		if (!Engine_TexEnhance.Enabled || backend is null)
+		{
+			return true;
+		}
+
+		int scale = Engine_TexSemantic.TargetScale(width, height, Engine_TexSemantic.For(semantic));
+		return scale <= 1 ||
+			Engine_TexCache.TryPeek(
+				Engine_TexCache.Key(
+					source, semantic, EnhancedCacheId(backend.Id, semantic, compress: true, Engine_TexSettings.ColourBc7), scale),
+				out _, out _);
+	}
+
+	/// <summary>
 	/// Enhances an image the CALLER decoded, keyed on the bytes it decoded it from.
 	/// </summary>
 	/// <remarks>
@@ -3142,20 +3183,6 @@ public static class Engine_TexLibrary
 	/// is a decode cost and a quality loss for a caller that is only going to call
 	/// <c>Decompress</c> on it — which is exactly what the SWF rasterizer's sampler does.
 	/// </param>
-	/// <summary>Whether <see cref="EnhanceDecoded"/>, with its defaults, would have nothing to make.</summary>
-	private static bool EnhancementIsCached(byte[] source, int width, int height, TexSemantic semantic)
-	{
-		ITexUpscaler? backend = Engine_TexEnhance.Backend;
-		if (!Engine_TexEnhance.Enabled || backend is null)
-		{
-			return true;
-		}
-
-		int scale = Engine_TexSemantic.TargetScale(width, height, Engine_TexSemantic.For(semantic));
-		return scale <= 1 ||
-			Engine_TexCache.TryPeek(Engine_TexCache.Key(source, semantic, backend.Id, scale), out _, out _);
-	}
-
 	public static Image? EnhanceDecoded(
 		byte[] source,
 		Image original,
@@ -3183,8 +3210,10 @@ public static class Engine_TexLibrary
 		// The compression IS part of the identity. Two callers can hand over the same bytes and the
 		// same semantic and want different artefacts back, and a cache that answered a CPU sampler
 		// with a block-compressed surface would be serving the wrong one with no way to tell.
+		// Read ONCE: the key and the encoder must agree even if the setting is edited mid-call.
 		bool wrap = WrapsForUpscale(semantic);
-		string backendId = (compress ? backend.Id : backend.Id + "-raw") + (wrap ? "-wrap" : string.Empty);
+		bool colourBc7 = Engine_TexSettings.ColourBc7;
+		string backendId = EnhancedCacheId(backend.Id, semantic, compress, colourBc7);
 		string key = Engine_TexCache.Key(source, semantic, backendId, scale);
 		string? derivedKey = compress
 			? Engine_TexCache.KeyFromBaseKey(baseKey ?? Engine_TexCache.BaseKey(source), semantic, backendId, scale)
@@ -3286,7 +3315,11 @@ public static class Engine_TexLibrary
 			// A Normal map IS compressed as A Normal map: BC5 keeps two channels at full
 			// precision, where DXT's 5:6:5 endpoints put visible banding into exactly the smooth
 			// gradients a normal map is made of.
-			CompressOrReport(upscaled, semantic == TexSemantic.Normal, "enhanced", refined: true);
+			// texture_compression_quality = high stores colour maps (BC1 or BC3 content) as BC7;
+			// normal maps stay BC5. The same colourBc7 local built the cache key above.
+			CompressOrReport(
+				upscaled, semantic == TexSemantic.Normal,
+				colourBc7: colourBc7 && semantic != TexSemantic.Normal, what: "enhanced", refined: true);
 		}
 
 		// Enhanced: hundreds of milliseconds to rebuild, so the sweep keeps it longest.

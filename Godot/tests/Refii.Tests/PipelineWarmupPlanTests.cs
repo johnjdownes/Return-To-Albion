@@ -118,10 +118,10 @@ public sealed class PipelineWarmupPlanTests
 	[TestCase]
 	public void EveryParticleShaderIsWarmedOnItsLayer()
 	{
-		var paths = FableFx.WarmShaderPaths;
-		AssertThat(paths.Count(p => p.Layer == FableFx.WarmLayer.World)).IsEqual(5);
-		AssertThat(paths.Single(p => p.Layer == FableFx.WarmLayer.Additive).Path).IsEqual(FableFx.AddLayerShaderPath);
-		AssertThat(paths.Single(p => p.Layer == FableFx.WarmLayer.Displacement).Path).IsEqual(FableFx.DispShaderPath);
+		var paths = Engine_FxWarmShaders.WarmShaderPaths;
+		AssertThat(paths.Count(p => p.Layer == Engine_FxWarmShaders.WarmLayer.World)).IsEqual(5);
+		AssertThat(paths.Single(p => p.Layer == Engine_FxWarmShaders.WarmLayer.Additive).Path).IsEqual(FableFx.AddLayerShaderPath);
+		AssertThat(paths.Single(p => p.Layer == Engine_FxWarmShaders.WarmLayer.Displacement).Path).IsEqual(FableFx.DispShaderPath);
 		AssertThat(paths.Select(p => p.Path).Distinct().Count()).IsEqual(paths.Length);
 
 		string root = System.IO.Path.GetFullPath(System.IO.Path.Combine(TestRoot(), "../.."));

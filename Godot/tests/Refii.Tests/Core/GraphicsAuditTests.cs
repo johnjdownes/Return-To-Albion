@@ -504,6 +504,6 @@ public class GraphicsAuditTests
 		AssertThat(orm).Contains("UsesBc7 ? \"-bc7\"");
 		AssertThat(orm).Contains("public static bool UsesBc7 => !Refii.Core.Engine_Platform.IsMobileOs;");
 		AssertThat(Source("Godot", "src", "Engine", "tex", "Engine_TexImage.cs"))
-			.Contains("bool useBc7 = bc7 && force is null && target == TexSurfaceFormat.Bc3;");
+			.Contains("bool packedBc7 = bc7 && force is null && target == TexSurfaceFormat.Bc3;");
 	}
 }

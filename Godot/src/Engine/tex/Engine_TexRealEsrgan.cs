@@ -14,8 +14,9 @@ namespace Refii.Textures;
 /// encode, PNG decode, and re-initializing Vulkan for every texture. Every one of those is a
 /// consequence of the boundary being a FILE, so this boundary is a buffer.
 ///
-/// IT LOADS OR IT DECLINES. The native library is not built yet and may be absent on a player's
-/// machine regardless — no suitable Vulkan device, no weights beside the build. Every path here
+/// IT LOADS OR IT DECLINES. Desktop releases ship the native library, but it may still be absent
+/// (Android, a developer build without ncnn) or unusable — no suitable Vulkan device, no model
+/// installed. Every path here
 /// treats that as a normal answer and returns false, which the pipeline already handles by
 /// keeping the original texture. Nothing here may throw into a worker.
 /// </remarks>
@@ -59,26 +60,16 @@ public sealed class Engine_TexRealEsrgan : ITexUpscaler, IDisposable
 		// and the log pointed at the graphics card.
 		string param = System.IO.Path.Combine(modelDirectory, modelName + ".param");
 		string bin = System.IO.Path.Combine(modelDirectory, modelName + ".bin");
+
+		// No fallback here: choosing another model when this one is missing is
+		// Engine_UpscalerModels.Locate's job, done before this is called, so the launcher's
+		// "in use" line and the game agree on one rule.
 		if (!System.IO.File.Exists(param) || !System.IO.File.Exists(bin))
 		{
-			// FALL BACK TO WHATEVER IS ACTUALLY THERE, and say so. The configured name is a
-			// default nobody chose — a session ran the classical path for a day because the
-			// setting said `realesr-general-x4v3` and the weights beside the build were a
-			// different model. Dropping a model in should be enough to use it.
-			//
-			// Named in the log either way, because silently using a model the settings do not
-			// mention is its own kind of confusing, and the SCALE is read from the file name.
-			string? found = FindAnyWeights(modelDirectory);
-			if (found is null)
-			{
-				GD.Print(
-					$"[tex] no weights for '{modelName}' in {modelDirectory} " +
-					"(expected .param and .bin); neural upscaling unavailable");
-				return null;
-			}
-
-			GD.Print($"[tex] '{modelName}' not found; using '{found}' from {modelDirectory}");
-			modelName = found;
+			GD.Print(
+				$"[tex] no weights for '{modelName}' in {modelDirectory} " +
+				"(expected .param and .bin); neural upscaling unavailable");
+			return null;
 		}
 
 		var backend = new Engine_TexRealEsrgan();
@@ -122,40 +113,6 @@ public sealed class Engine_TexRealEsrgan : ITexUpscaler, IDisposable
 
 		GD.Print($"[tex] neural upscaler ready: {backend._id}");
 		return backend;
-	}
-
-	/// <summary>
-	/// Any complete <c>.param</c> + <c>.bin</c> pair in the directory, by name.
-	/// </summary>
-	/// <remarks>
-	/// Alphabetical so the choice is STABLE. Picking by directory order would mean two machines
-	/// with the same two models could load different ones and cache under different ids, and the
-	/// difference would only ever show up as an unexplained cache miss.
-	///
-	/// A lone .param or a lone .bin is not a model; both have to be there.
-	/// </remarks>
-	private static string? FindAnyWeights(string directory)
-	{
-		try
-		{
-			string[] parameters = System.IO.Directory.GetFiles(directory, "*.param");
-			Array.Sort(parameters, StringComparer.Ordinal);
-
-			foreach (string candidate in parameters)
-			{
-				string name = System.IO.Path.GetFileNameWithoutExtension(candidate);
-				if (System.IO.File.Exists(System.IO.Path.Combine(directory, name + ".bin")))
-				{
-					return name;
-				}
-			}
-		}
-		catch (Exception)
-		{
-			// An unreadable directory is the same answer as an empty one.
-		}
-
-		return null;
 	}
 
 	/// <summary>

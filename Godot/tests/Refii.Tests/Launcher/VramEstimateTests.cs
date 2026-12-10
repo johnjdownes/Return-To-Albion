@@ -95,6 +95,62 @@ public class VramEstimateTests
 		}
 	}
 
+	/// <summary>
+	/// BC7 colour maps (texture_compression_quality = high) cost more only while textures are
+	/// enhanced: our encoder re-encodes the enhanced output alone, so with enhancement off (either
+	/// switch) high and standard estimate the same. Turning the setting up never lowers it.
+	/// </summary>
+	[TestCase]
+	public void HighTextureCompressionCostsMoreOnlyWithEnhancement()
+	{
+		foreach (string preset in GraphicsPresets.Order)
+		{
+			var enhanced = new Dictionary<string, string>(Preset(preset), StringComparer.Ordinal)
+			{
+				["texture_upscaling_enabled"] = "true",
+				["texture_upscaling_when"] = "boot",
+			};
+			long standard = At(enhanced, "texture_compression_quality", "standard");
+			long high = At(enhanced, "texture_compression_quality", "high");
+			AssertThat(high > standard).OverrideFailureMessage($"{preset}: high should cost more than standard").IsTrue();
+
+			var switchedOff = new Dictionary<string, string>(enhanced) { ["texture_upscaling_enabled"] = "false" };
+			AssertThat(At(switchedOff, "texture_compression_quality", "high"))
+				.IsEqual(At(switchedOff, "texture_compression_quality", "standard"));
+
+			var neverRun = new Dictionary<string, string>(enhanced) { ["texture_upscaling_when"] = "off" };
+			AssertThat(At(neverRun, "texture_compression_quality", "high"))
+				.IsEqual(At(neverRun, "texture_compression_quality", "standard"));
+		}
+	}
+
+	/// <summary>The BC7 share is added on top: the standard texture term is what it was before the setting existed.</summary>
+	[TestCase]
+	public void StandardCompressionLeavesTheTextureTermAsItWas()
+	{
+		var values = new Dictionary<string, string>(Preset(GraphicsPresets.Balanced), StringComparer.Ordinal)
+		{
+			["texture_upscaling_enabled"] = "true",
+			["texture_upscaling_when"] = "boot",
+			["texture_orm_enabled"] = "true",
+			["texture_orm_height_enabled"] = "true",
+			["texture_compression_quality"] = "standard",
+		};
+		long standard = VramEstimate.Estimate(values, 2560, 1440).Total;
+
+		// The texture term the pre-BC7 formula gave, written out: 900 MiB x 2.5 (enhanced) x 1.25
+		// (ORM with height) = 2,949,120,000 bytes, and x 1.125 without height = 2,654,208,000.
+		AssertThat(VramEstimate.Estimate(values, 2560, 1440).Textures).IsEqual(2_949_120_000L);
+		values["texture_orm_height_enabled"] = "false";
+		AssertThat(VramEstimate.Estimate(values, 2560, 1440).Textures).IsEqual(2_654_208_000L);
+		values["texture_orm_height_enabled"] = "true";
+
+		values["texture_compression_quality"] = "high";
+		long high = VramEstimate.Estimate(values, 2560, 1440).Total;
+		double colour = VramEstimate.TextureBytes * VramEstimate.EnhancedTextureFactor;
+		AssertThat(Math.Abs((high - standard) - (colour * VramEstimate.HighCompressionColourShare)) <= 2).IsTrue();
+	}
+
 	[TestCase]
 	public void TheChosenResolutionIsTheSizeElseTheFallback()
 	{

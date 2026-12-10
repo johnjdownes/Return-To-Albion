@@ -57,10 +57,17 @@ public static class Engine_TexImage
 	/// <param name="bc7">
 	/// Where the content would be BC3, encodes BC7 (Engine_Bc7Encoder) instead: the same 16 bytes a
 	/// block without BC3's bleed between colour channels. Only cached results ask, and only where
-	/// the GPU decodes BPTC (<see cref="Engine_TexOrm.UsesBc7"/>).
+	/// the GPU decodes BPTC (<see cref="Engine_TexOrm.UsesBc7"/>). Wins over <paramref name="colourBc7"/>.
+	/// </param>
+	/// <param name="colourBc7">
+	/// Where the content would be BC1 or BC3 (never BC5, never with <paramref name="force"/>),
+	/// encodes BC7 with the colour profile (<see cref="Bc7Content.Colour"/>): opaque maps become
+	/// mode 6 with alpha pinned to 255. Only cached enhanced results ask
+	/// (<see cref="Engine_TexSettings.ColourBc7"/>).
 	/// </param>
 	public static bool CompressBlocks(
-		Image image, bool isNormalMap, TexSurfaceFormat? force = null, bool refined = false, bool bc7 = false)
+		Image image, bool isNormalMap, TexSurfaceFormat? force = null, bool refined = false, bool bc7 = false,
+		bool colourBc7 = false)
 	{
 		if (image.GetWidth() < 1 || image.GetHeight() < 1)
 		{
@@ -72,7 +79,15 @@ public static class Engine_TexImage
 			: image.DetectAlpha() == Image.AlphaMode.None
 				? TexSurfaceFormat.Bc1
 				: TexSurfaceFormat.Bc3);
-		bool useBc7 = bc7 && force is null && target == TexSurfaceFormat.Bc3;
+		bool packedBc7 = bc7 && force is null && target == TexSurfaceFormat.Bc3;
+		bool useColourBc7 = !packedBc7 && colourBc7 && force is null &&
+			target is TexSurfaceFormat.Bc1 or TexSurfaceFormat.Bc3;
+		bool useBc7 = packedBc7 || useColourBc7;
+		Bc7Content content = packedBc7 ? Bc7Content.Packed : Bc7Content.Colour;
+
+		// A BC7 block is 16 bytes like BC3, so levels are sized as BC3 whenever BC7 is chosen
+		// (the target may be BC1's 8-byte block).
+		TexSurfaceFormat sizing = useBc7 ? TexSurfaceFormat.Bc3 : target;
 		Image.Format godotFormat = useBc7 ? Image.Format.BptcRgba : ToGodotFormat(target);
 
 		// The encoder reads four bytes a texel and nothing else.
@@ -103,7 +118,7 @@ public static class Engine_TexImage
 		for (int level = 0; level < levels; ++level)
 		{
 			total += Engine_BcEncoder.EncodedBytes(
-				Math.Max(1, width >> level), Math.Max(1, height >> level), target);
+				Math.Max(1, width >> level), Math.Max(1, height >> level), sizing);
 		}
 
 		byte[] packed = System.Buffers.ArrayPool<byte>.Shared.Rent(Math.Max(total, 1));
@@ -122,12 +137,12 @@ public static class Engine_TexImage
 					return false;
 				}
 
-				int blockBytes = Engine_BcEncoder.EncodedBytes(levelWidth, levelHeight, target);
+				int blockBytes = Engine_BcEncoder.EncodedBytes(levelWidth, levelHeight, sizing);
 				bool encoded = useBc7
-					? Engine_Bc7Encoder.EncodeInto(source.Slice(offset, levelBytes), levelWidth, levelHeight, packed, cursor)
+					? Engine_Bc7Encoder.EncodeInto(source.Slice(offset, levelBytes), levelWidth, levelHeight, packed, cursor, content)
 					: Engine_BcEncoder.EncodeInto(
 						source.Slice(offset, levelBytes), levelWidth, levelHeight, target, packed, cursor, refined);
-				if (blockBytes != BlockBytesFor(levelWidth, levelHeight, target) || !encoded)
+				if (blockBytes != BlockBytesFor(levelWidth, levelHeight, sizing) || !encoded)
 				{
 					return false;
 				}

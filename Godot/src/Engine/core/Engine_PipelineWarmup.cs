@@ -178,7 +178,7 @@ public static class Engine_PipelineWarmup
     private static ImageTexture? _decalTexture;
     private static ArrayMesh? _fxQuad;
     private static readonly List<Rid> _layerRids = new();
-    private static readonly List<(Refii.Fx.FableFx.WarmLayer Layer, ShaderMaterial Material)> _layerMaterials = new();
+    private static readonly List<(Refii.Fx.Engine_FxWarmShaders.WarmLayer Layer, ShaderMaterial Material)> _layerMaterials = new();
     private static int _layerUntil;
     private static string _extras = string.Empty;
     private static long _startTicks;
@@ -550,10 +550,10 @@ public static class Engine_PipelineWarmup
         _fxQuad = Refii.Fx.Engine_FxSystem.WarmQuad();
         Aabb bounds = _fxQuad.GetAabb();
         int added = 0;
-        foreach ((Refii.Fx.FableFx.WarmLayer layer, ShaderMaterial material) in Refii.Fx.FableFx.WarmMaterials())
+        foreach ((Refii.Fx.Engine_FxWarmShaders.WarmLayer layer, ShaderMaterial material) in Refii.Fx.FableFx.WarmMaterials())
         {
             ++added;
-            if (layer != Refii.Fx.FableFx.WarmLayer.World)
+            if (layer != Refii.Fx.Engine_FxWarmShaders.WarmLayer.World)
             {
                 _layerMaterials.Add((layer, material));
                 continue;
@@ -587,9 +587,9 @@ public static class Engine_PipelineWarmup
 
         Basis facing = camera.Basis.Orthonormalized();
         var at = new Transform3D(facing, camera * new Vector3(0f, 0f, -distance));
-        foreach ((Refii.Fx.FableFx.WarmLayer layer, ShaderMaterial material) in _layerMaterials)
+        foreach ((Refii.Fx.Engine_FxWarmShaders.WarmLayer layer, ShaderMaterial material) in _layerMaterials)
         {
-            bool additive = layer == Refii.Fx.FableFx.WarmLayer.Additive;
+            bool additive = layer == Refii.Fx.Engine_FxWarmShaders.WarmLayer.Additive;
             Rid scenario = additive
                 ? Refii.Fx.Engine_FxAdditiveLayer.Present ? Refii.Fx.Engine_FxAdditiveLayer.Scenario : default
                 : Refii.Fx.Engine_FxDisplacement.Scenario;

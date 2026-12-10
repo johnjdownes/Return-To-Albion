@@ -119,6 +119,7 @@ public static partial class SettingMetadata
         ["anisotropic_filtering"] = new(N, L, N),
         ["texture_upscaling_enabled"] = new(M, N, H),
         ["texture_orm_enabled"] = new(L, L, M),
+        ["texture_compression_quality"] = new(L, N, M),
 
         // Graphics: lighting and shadows.
         ["lighting_preset"] = new(M, H, M),

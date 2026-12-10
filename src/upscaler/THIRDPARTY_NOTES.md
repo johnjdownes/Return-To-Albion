@@ -10,6 +10,10 @@ finished and waiting behind `ITexUpscaler`; what lives here is the native half.
 | `src/thirdparty/ncnn` | the inference runtime, added as a git submodule |
 | `src/thirdparty/ncnn/glslang` | ncnn's own submodule, required by `NCNN_VULKAN=ON` |
 | `src/upscaler/include/refii/upscaler.h` | the C ABI the Godot side calls |
+| `cmake/refii_upscaler_package.cmake` | builds this directory as its own project for desktop releases (`REFII_PACKAGE_UPSCALER`) |
+| `tools/upscaler/convert_realesr_general_x4v3.py` | converts the official `realesr-general-x4v3.pth` to the ncnn `.param`/`.bin` the launcher downloads |
+| `tools/licenses/texts/Real-ESRGAN-LICENSE.txt` | the weights' BSD-3-Clause licence, in THIRD_PARTY_NOTICES.txt |
+| `<install>/assets/upscaler-models` | where the launcher puts downloaded and added models (searched before `bin`) |
 
 `pybind11` is deliberately **not** initialised — it is only for ncnn's Python bindings, and this
 build has no use for them.
@@ -29,12 +33,16 @@ build has no use for them.
 
 ## Building it
 
-**OFF by default**, for the same reason `REFII_BUILD_RENDERER_HOOKS` is: ncnn plus glslang is a
-large build and the pipeline works without it.
+**Releases (Windows and Linux desktop): `REFII_PACKAGE_UPSCALER`**, ON by default. The release
+package target (`refii_package`) depends on `refii_upscaler_standalone`, an ExternalProject that
+configures `src/upscaler` as a separate CMake project in `<build>/upscaler-standalone` and stages
+the library into `Godot/build/<arch>/bin`, which the export mirrors. A separate project is the
+point: ncnn's bundled glslang defines the same SPIRV/glslang/OSDependent targets as the ReXGlue
+SDK, so the two cannot share one configure. With `REFII_PACKAGE=ON` a missing ncnn or glslang
+checkout fails the configure (a release must include the library). Android stays off.
 
-```sh
-cmake -S . -B out/build/linux-amd64-debug-netplay -DREFII_BUILD_UPSCALER=ON
-```
+**In the main build, `REFII_BUILD_UPSCALER` stays OFF**: turning it on dies at configure on those
+duplicate glslang targets.
 
 Standalone, which is what to use while iterating on this component — it avoids running the main
 project's rexglue codegen, which writes into the source tree and must not run concurrently with
@@ -42,7 +50,7 @@ anyone else's build:
 
 ```sh
 cmake -S src/upscaler -B out/build/upscaler -G Ninja -DCMAKE_BUILD_TYPE=Release \
-  -DREFII_UPSCALER_STAGE_DIR="$PWD/Godot/build/bin"
+  -DREFII_UPSCALER_STAGE_DIR="$PWD/Godot/build/x86_64/bin"
 cmake --build out/build/upscaler --target refii_upscaler
 ```
 
@@ -74,14 +82,29 @@ refusing to start, and the caller decides from throughput whether to keep using 
 
 ## The weights
 
-**Not in the tree.** The Real-ESRGAN `.param`/`.bin` files are third-party redistributable data and
-belong beside the build — the same rule that keeps converted game assets out of the repository.
-`refii_upscaler_create` takes the directory to find them in, and returning null when they are
-missing is a supported outcome that falls back to the classical resampler.
+**Not in the tree and not in the release.** The Real-ESRGAN `.param`/`.bin` files are third-party
+data (BSD-3-Clause, Copyright (c) 2021 Xintao Wang). The launcher's **Manage Models...** dialog
+(beside *Neural Upscaler Weights Name* in Advanced Texture & Material Tuning) downloads them on
+request from the project's own GitHub release, with each file's URL and SHA-256 pinned in
+`UpscalerModelCatalog.cs`, or adds `.param`/`.bin` pairs from a local folder. Both go to
+`<install>/assets/upscaler-models`, shared by every title.
 
-`texture_upscaling_weights` names them; the default is `realesr-general-x4v3`. The **scale is read
-from that name** (`x4`), because ncnn cannot be asked and believing a 4x network is 2x produces an
-image of the wrong size.
+**The catalog entry is a placeholder until the model is published.** Its URL and SHA-256 contain
+`PLACEHOLDER`, so the Download button stays disabled ("Not published yet"). To publish: run
+`tools/upscaler/convert_realesr_general_x4v3.py --out DIR` (it downloads the official
+`realesr-general-x4v3.pth`, checks its SHA-256, converts it with pnnx and prints the two lines to
+paste), upload the `.param` and `.bin` to the release, and replace the placeholders.
+
+The game looks in `assets/upscaler-models` first, then beside the native library
+(`Engine_AppRoot.BinDirectory`, the developer layout); `Engine_UpscalerModels` holds that rule for
+the game and the launcher alike. `refii_upscaler_create` takes the directory to find them in, and
+returning null when they are missing is a supported outcome that falls back to the classical
+resampler.
+
+`texture_upscaling_weights` names them; the default is `realesr-general-x4v3`. When that model is
+not installed, the first model found is used and the log says so. The **scale is read from that
+name** (`x4`), because ncnn cannot be asked and believing a 4x network is 2x produces an image of
+the wrong size.
 
 Verified with `4xLSDIRCompactC3` from `upscayl/custom-models`, which is 1.25 MB and quick to test
 with. Any ncnn ESRGAN-family `.param`/`.bin` pair works.
