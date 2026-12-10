@@ -104,7 +104,7 @@ using namespace refii::hostcore;
 extern "C" {
 /// ABI version. Bump on any breaking change so a stale library is detected rather than
 /// crashing the editor. Full version changelog lives in docs/host_abi_history.md.
-REFII_HOST_ABI_EXPORT int RefiiHostBridgeAbiVersion(void) { return 286; }
+REFII_HOST_ABI_EXPORT int RefiiHostBridgeAbiVersion(void) { return 287; }
 
 REFII_HOST_ABI_EXPORT void RefiiHostSetStaticOwnedRecordsWithPositions(
     const uint32_t* record_hashes, const float* guest_positions_xyz, uint32_t count) {

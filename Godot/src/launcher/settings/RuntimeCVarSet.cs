@@ -113,6 +113,9 @@ public static partial class RuntimeCVarsGodot
                 "Repair your worn buildings automatically, as the world map's Repair All does: cheapest first while "
                 + "your gold lasts, with the same notice. Fable II only.",
                 OwnerTitle: Refii.Core.Engine_Title.Fable2.Folder),
+            new(Refii.Net.Engine_CoopChat.Key, "Gameplay", RuntimeCVarType.Bool, "false",
+                "Text chat with your online co-op partner: a Send a message row on the Multiplayer page, and their "
+                + "messages shown as notices. Both players need it on. Blocked players' messages are never shown."),
             new(Refii.Launcher.LauncherApp.SkipLauncherKey, VideoCategory, RuntimeCVarType.Bool, "false",
                 "Skip the launcher window on startup when a ready installation exists and launch directly into the game."),
             new("fx_weapon_augment_always_active", "Gameplay", RuntimeCVarType.Bool, "true",

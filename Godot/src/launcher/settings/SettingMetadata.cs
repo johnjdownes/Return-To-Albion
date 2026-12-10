@@ -1419,6 +1419,10 @@ public static partial class SettingMetadata
                 SettingsTab.Gameplay, "Co-op & Online Multiplayer", SettingTier.Essential, "Online Display Name",
                 "Name shown to friends in RexNet multiplayer.",
                 Order: 140),
+            [Refii.Net.Engine_CoopChat.Key] = new(
+                SettingsTab.Gameplay, "Co-op & Online Multiplayer", SettingTier.Essential, "Co-op Text Chat",
+                "Lets you and your online co-op partner send each other short messages. Both of you need it on.",
+                Order: 150),
 
             // Gameplay — Advanced
             [Refii.Launcher.LauncherApp.SkipLauncherKey] = new(

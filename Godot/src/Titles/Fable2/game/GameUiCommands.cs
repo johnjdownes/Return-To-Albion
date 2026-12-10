@@ -94,6 +94,12 @@ public partial class GameUi
 				return Engine_UiCommandResult.Refused($"'{context.Command}': PauseCoop: takes leave or kick");
 			}
 
+			// THE PLAYER'S OWN LEAVE: the drop that follows is not offered back as a rejoin (9B-6b).
+			if (argument == "leave")
+			{
+				Refii.Net.Engine_CoopRejoin.Shared.Leaving();
+			}
+
 			HostBridge.PostFrontEndAction(coop);
 			GD.Print($"[game-ui] pause co-op row '{context.Row}' posted '{coop}'");
 			return Engine_UiCommandResult.Done;

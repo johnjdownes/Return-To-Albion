@@ -706,6 +706,39 @@ public static class NetBridge
 			: Encoding.UTF8.GetString(buffer, 0, (int)written);
 	}
 
+	/// <summary>
+	/// Our game's join code as the node writes it (REXJ4), for the player to copy and hand to
+	/// someone; null when we host no game, the node is down, or the bridge predates the export.
+	/// </summary>
+	public static string? JoinCode()
+	{
+		var buffer = new byte[256];
+		uint written;
+		try
+		{
+			written = RefiiNetJoinSecret(buffer, (uint)buffer.Length);
+		}
+		catch (DllNotFoundException)
+		{
+			return null;
+		}
+		catch (EntryPointNotFoundException)
+		{
+			return null;
+		}
+
+		return written == 0 || written > buffer.Length
+			? null
+			: Encoding.UTF8.GetString(buffer, 0, (int)written);
+	}
+
+	/// <summary>
+	/// Joins the game a join code names, through the node's one join path (it checks the title).
+	/// False when the node refuses the code or is down.
+	/// </summary>
+	public static bool JoinByCode(string code) =>
+		!string.IsNullOrWhiteSpace(code) && Call(() => RefiiNetJoinFromSecret(code));
+
 	private static uint Num(string text) => uint.TryParse(text, out uint value) ? value : 0u;
 
 	private static bool Call(Func<int> entry)
@@ -854,6 +887,12 @@ public static class NetBridge
 
 	[DllImport(Library)]
 	private static extern uint RefiiNetOwnSession(byte[] outText, uint capacity);
+
+	[DllImport(Library)]
+	private static extern uint RefiiNetJoinSecret(byte[] outText, uint capacity);
+
+	[DllImport(Library)]
+	private static extern int RefiiNetJoinFromSecret([MarshalAs(UnmanagedType.LPUTF8Str)] string secret);
 
 	[DllImport(Library)]
 	private static extern void RefiiNetDiscordActivity([MarshalAs(UnmanagedType.LPUTF8Str)] string details, [MarshalAs(UnmanagedType.LPUTF8Str)] string state, int joinable);

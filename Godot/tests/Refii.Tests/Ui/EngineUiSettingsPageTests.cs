@@ -192,6 +192,7 @@ public class EngineUiSettingsPageTests
 		[Refii.Core.Engine_Screenshot.HideHudKey] = ("src/game/GameScreenshot.cs", new[] { "OnConfigChanged", "Engine_Screenshot.HideHudKey" }),
 		[Engine_AchievementToastMode.Key] = ("src/Engine/ui/Engine_AchievementToast.cs", new[] { "OnConfigChanged", "Engine_AchievementToastMode.Key" }),
 		[Engine_UiGameplayOptions.AutoRepairKey] = ("src/Titles/Fable2/game/Fable2AutoRepair.cs", new[] { "OnConfigChanged", "Fable2AutoRepairRule.Key" }),
+		[Refii.Net.Engine_CoopChat.Key] = ("src/Engine/net/Engine_CoopNet.cs", new[] { "OnConfigChanged", "Engine_CoopChat.Key" }),
 		// The aspect only narrows the resolution list; the resolution it leads to is the window's.
 		["display_aspect"] = ("src/Engine/ui/Engine_UiDisplayOptions.cs", new[] { "\"display_aspect\"", "ResolutionChoices" }),
 	};
@@ -274,7 +275,7 @@ public class EngineUiSettingsPageTests
 		string fable2 = File.ReadAllText(Path.Combine(RepoSourceHelper.RepoRoot, "Godot/src/Titles/Fable2/ui/Fable2UiTemplates.cs"));
 		AssertThat(fable2).Contains("Engine_UiGameplayOptions.OpenCommand");
 		AssertThat(string.Join(",", Engine_UiGameplayOptions.PageRows().Select(row => row.Key)))
-			.IsEqual("pause_on_focus_loss,screenshot_hide_hud,achievement_toast_mode,auto_repair_properties");
+			.IsEqual("pause_on_focus_loss,screenshot_hide_hud,achievement_toast_mode,auto_repair_properties,coop_text_chat");
 	}
 
 	/// <summary>The Camera and Accessibility pages (9B-2a) open from Fable 2's Options. Fable 3's

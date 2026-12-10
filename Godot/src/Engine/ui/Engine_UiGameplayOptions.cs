@@ -6,7 +6,8 @@ namespace Refii.Ui;
 /// THE GAMEPLAY ROWS IN GAME (9B-6a AAA-36), on <see cref="Engine_UiSettingsPage"/>: pause when the
 /// window loses focus (<see cref="Refii.Core.Engine_FocusPause"/>, desktop only), screenshots without
 /// the HUD (<see cref="Refii.Core.Engine_Screenshot"/>) and what an achievement unlock shows
-/// (<see cref="Engine_AchievementToastMode"/>). Each applies at once. One page for every title.
+/// (<see cref="Engine_AchievementToastMode"/>), Fable II's automatic repair and co-op text chat
+/// (<see cref="Refii.Net.Engine_CoopChat"/>). Each applies at once. One page for every title.
 /// </summary>
 public sealed class Engine_UiGameplayOptions : Engine_UiSettingsPage
 {
@@ -31,6 +32,8 @@ public sealed class Engine_UiGameplayOptions : Engine_UiSettingsPage
 		Spec(Engine_AchievementToastMode.Key),
 		// Fable II only (its definition's OwnerTitle hides it in Fable III).
 		Spec(AutoRepairKey),
+		// 9B-6b AAA-41: co-op text chat (the Multiplayer page's Send a message row).
+		Spec(Refii.Net.Engine_CoopChat.Key),
 	};
 
 	/// <summary>auto_repair_properties, Fable II's (Fable2AutoRepairRule.Key reads it: shared code names no title type).</summary>
