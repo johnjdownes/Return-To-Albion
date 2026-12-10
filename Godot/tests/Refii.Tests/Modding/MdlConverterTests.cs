@@ -462,8 +462,8 @@ public partial class MdlConverterTests
 
 	private static byte[] BuildGlb(GlbScene scene)
 	{
-		var bin = new MemoryStream();
-		var views = new List<string>();
+		MemoryStream bin = new();
+		List<string> views = new();
 		var accessors = new List<string>();
 
 		int View(byte[] data)
