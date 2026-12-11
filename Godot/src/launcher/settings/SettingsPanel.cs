@@ -30,7 +30,7 @@ public partial class SettingsPanel : VBoxContainer
 	private Label _statusLabel = null!;
 	private LineEdit _filterEdit = null!;
 	private MenuButton _actionsMenu = null!;
-	private HBoxContainer _tabBar = null!;
+	private HFlowContainer _tabBar = null!;
 	private PanelContainer _searchBanner = null!;
 	private Label _searchBannerLabel = null!;
 	private static bool ShowsConfigPath => !SettingMetadata.IsTouchLayout;
@@ -339,8 +339,10 @@ public partial class SettingsPanel : VBoxContainer
 		RefreshActionsMenu();
 
 		// 2. Sub-Tab Bar (Display | Graphics | Gameplay | Controls | Keys [+ Dev])
-		_tabBar = new HBoxContainer();
-		_tabBar.AddThemeConstantOverride("separation", 4);
+		// A flow container, so a narrow window wraps the tabs onto a second line instead of clipping their names.
+		_tabBar = new HFlowContainer();
+		_tabBar.AddThemeConstantOverride("h_separation", 4);
+		_tabBar.AddThemeConstantOverride("v_separation", 4);
 		AddChild(_tabBar);
 
 		// 3. Active Search Banner (replaces tab bar while searching)
@@ -670,7 +672,6 @@ public partial class SettingsPanel : VBoxContainer
 				Text = SettingMetadata.TabTitle(tab),
 				TooltipText = SettingMetadata.TabFullName(tab),
 				SizeFlagsHorizontal = SizeFlags.ExpandFill,
-				ClipText = true,
 			};
 			Apply(btn);
 			btn.AddThemeFontSizeOverride("font_size", Math.Max(12, _fontSize - 2));
@@ -1227,7 +1228,9 @@ public partial class SettingsPanel : VBoxContainer
 		Label label = MakeLabel(LauncherText.Get("settings.window_mode.label"));
 		label.SizeFlagsHorizontal = SizeFlags.ExpandFill;
 		label.VerticalAlignment = VerticalAlignment.Center;
-		label.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+		label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+		label.TextOverrunBehavior = TextServer.OverrunBehavior.NoTrimming;
+		label.CustomMinimumSize = new Vector2(LauncherScale.Px(120), 0);
 		label.TooltipText = LauncherText.Get("settings.window_mode.tooltip");
 		row.AddChild(label);
 
@@ -1271,6 +1274,55 @@ public partial class SettingsPanel : VBoxContainer
 		row.AddChild(opt);
 	}
 
+	/// <summary>
+	/// A setting's name with its badges stacked underneath. The owner-title and cost badges used to sit
+	/// beside the name on one line and pushed it off the row, so long names were trimmed to "Lighting &amp; Sha...";
+	/// now the name wraps over as many lines as it needs and the badges take their own line below it.
+	/// </summary>
+	/// <param name="text">The name to show.</param>
+	/// <param name="tooltip">The tooltip of the name.</param>
+	/// <param name="badges">Badges to show under the name, in order; null ones are skipped.</param>
+	internal Control BuildSettingLabelColumn(string text, string tooltip, params Control?[] badges)
+	{
+		var column = new VBoxContainer
+		{
+			SizeFlagsHorizontal = SizeFlags.ExpandFill,
+			SizeFlagsVertical = SizeFlags.ShrinkCenter,
+			// An autowrapped label has no minimum width, so keep the column from collapsing next to wide controls.
+			CustomMinimumSize = new Vector2(LauncherScale.Px(120), 0),
+		};
+		column.AddThemeConstantOverride("separation", 0);
+
+		Label name = MakeLabel(text);
+		name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+		name.VerticalAlignment = VerticalAlignment.Center;
+		name.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+		name.TextOverrunBehavior = TextServer.OverrunBehavior.NoTrimming;
+		name.AddThemeFontSizeOverride("font_size", Math.Max(12, _fontSize - 1));
+		name.TooltipText = tooltip;
+		column.AddChild(name);
+
+		HBoxContainer? badgeRow = null;
+		foreach (Control? badge in badges)
+		{
+			if (badge is null)
+			{
+				continue;
+			}
+
+			if (badgeRow is null)
+			{
+				badgeRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ShrinkBegin };
+				badgeRow.AddThemeConstantOverride("separation", LauncherScale.Px(6));
+				column.AddChild(badgeRow);
+			}
+
+			badgeRow.AddChild(badge);
+		}
+
+		return column;
+	}
+
 	private void AddModernSettingRow(VBoxContainer parent, RuntimeCVarDefinition definition)
 	{
 		SettingPresentation meta = SettingMetadata.Classify(definition);
@@ -1281,23 +1333,11 @@ public partial class SettingsPanel : VBoxContainer
 		parent.AddChild(row);
 
 		string displayLabel = isContextualChild ? "  \u21B3 " + meta.Label : meta.Label;
-		Label name = MakeLabel(displayLabel);
-		name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-		name.VerticalAlignment = VerticalAlignment.Center;
-		name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-		name.AddThemeFontSizeOverride("font_size", Math.Max(12, _fontSize - 1));
-		name.TooltipText = BuildTooltip(definition, meta);
-		row.AddChild(name);
-
-		if (MakeOwnerTitleBadge(definition.OwnerTitle) is { } ownerBadge)
-		{
-			row.AddChild(ownerBadge);
-		}
-
-		if (MakeCostBadge(definition.Name) is { } costBadge)
-		{
-			row.AddChild(costBadge);
-		}
+		row.AddChild(BuildSettingLabelColumn(
+			displayLabel,
+			BuildTooltip(definition, meta),
+			MakeOwnerTitleBadge(definition.OwnerTitle),
+			MakeCostBadge(definition.Name)));
 
 		string current = _model.Values.TryGetValue(definition.Name, out string? v) ? v : definition.DefaultValue;
 		string baseline = BaselineFor(definition);

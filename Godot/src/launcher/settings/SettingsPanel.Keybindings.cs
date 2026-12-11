@@ -344,18 +344,10 @@ namespace Refii.Launcher
 			row.AddThemeConstantOverride("separation", 5);
 			parent.AddChild(row);
 
-			Label nameLabel = MakeLabel(meta.Label);
-			nameLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-			nameLabel.VerticalAlignment = VerticalAlignment.Center;
-			nameLabel.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-			nameLabel.AddThemeFontSizeOverride("font_size", Math.Max(12, _fontSize - 1));
-			nameLabel.TooltipText = BuildTooltip(definition, meta);
-			row.AddChild(nameLabel);
-
-			if (MakeOwnerTitleBadge(definition.OwnerTitle) is { } ownerBadge)
-			{
-				row.AddChild(ownerBadge);
-			}
+			row.AddChild(BuildSettingLabelColumn(
+				meta.Label,
+				BuildTooltip(definition, meta),
+				MakeOwnerTitleBadge(definition.OwnerTitle)));
 
 			string defaultHint = isModBinding
 				? (KeybindingSlotHelper.ExtractModDefaultHint(definition.Description) ?? LauncherText.Get("settings.keys.mod_default"))
