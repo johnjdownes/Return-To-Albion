@@ -125,6 +125,11 @@ public static partial class RuntimeCVarsGodot
             + "battery. The first run turns it on for a Steam Deck, ROG Ally, Legion Go or MSI Claw. "
             + "Applies at once."),
 
+        // The launcher's own size, a launcher setting: the game never reads it.
+        new(LauncherScale.UserScaleKey, DisplayCategory, RuntimeCVarType.Int, "100",
+            "How big the launcher's text and controls are, 85 to 150 percent. 100% fits the window; raise it on "
+            + "a large or high-DPI screen. Only the launcher uses it: the game itself ignores it. Applies at once."),
+
         new("renderdoc", DisplayCategory, RuntimeCVarType.Bool, "false",
             "Arm RenderDoc's Vulkan capture layer for the game: F12 or the debug channel's "
             + "`capture` op writes a frame capture (.rdc) into the user data folder's "

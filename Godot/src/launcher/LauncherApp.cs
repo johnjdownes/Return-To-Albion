@@ -20,10 +20,10 @@ public partial class LauncherApp : Control
 	/// The drawer's tabs. Updates is last, and absent where the launcher does not update the app
 	/// (a phone's package, the editor), so the indices before it are the same everywhere.
 	/// </summary>
-	private static readonly string[] DebugTabs = UpdateChecker.CanUpdate
+	internal static readonly string[] DebugTabs = UpdateChecker.CanUpdate
 		? new[] { "Settings", "Modding", "Install", "Saves", "Updates" }
 		: new[] { "Settings", "Modding", "Install", "Saves" };
-	private static readonly string[] FileMenuItems =
+	internal static readonly string[] FileMenuItems =
 	{
 		"Set Shared Install Folder",
 		"Open Fable 2 Folder",
@@ -35,6 +35,44 @@ public partial class LauncherApp : Control
 		"Show Debug Panel",
 		"Close",
 	};
+
+	/// <summary>
+	/// The words a menu entry shows. The entries themselves (<see cref="FileMenuItems"/>, the phone's) stay English
+	/// identifiers the handler switches on; one with no entry here (the phone's own) shows as it is.
+	/// </summary>
+	internal static string MenuLabel(string item) => item switch
+	{
+		"Set Shared Install Folder" => LauncherText.Get("launcher.menu.set_shared_install_folder"),
+		"Open Fable 2 Folder" => LauncherText.Get("launcher.menu.open_fable2_folder"),
+		"Open Fable 3 Folder" => LauncherText.Get("launcher.menu.open_fable3_folder"),
+		"Open Saves Folder" => LauncherText.Get("launcher.menu.open_saves_folder"),
+		"Open Logs Folder" => LauncherText.Get("launcher.menu.open_logs_folder"),
+		"Show Announcements" => LauncherText.Get("launcher.menu.show_announcements"),
+		"Show Debug Panel" => LauncherText.Get("launcher.menu.show_debug_panel"),
+		"Close" => LauncherText.Get("launcher.menu.close"),
+		_ => item,
+	};
+
+	/// <summary>The words an info drawer tab shows; the title's screen names it in English.</summary>
+	internal static string InfoTabLabel(string name) => name switch
+	{
+		"Change Log" => LauncherText.Get("launcher.info_tab.change_log"),
+		"Credits" => LauncherText.Get("launcher.info_tab.credits"),
+		"About" => LauncherText.Get("launcher.info_tab.about"),
+		_ => name,
+	};
+
+	/// <summary>The words a drawer tab shows; <see cref="DebugTabs"/> keeps the English identifiers.</summary>
+	internal static string DrawerTabLabel(string tab) => tab switch
+	{
+		"Settings" => LauncherText.Get("launcher.drawer.tab.settings"),
+		"Modding" => LauncherText.Get("launcher.drawer.tab.modding"),
+		"Install" => LauncherText.Get("launcher.drawer.tab.install"),
+		"Saves" => LauncherText.Get("launcher.drawer.tab.saves"),
+		"Updates" => LauncherText.Get("launcher.drawer.tab.updates"),
+		_ => tab,
+	};
+
 	/// <summary>The About menu's entries every title shares, after the title's own.</summary>
 	private static readonly LauncherLink[] SharedAboutLinks =
 	{
@@ -811,7 +849,6 @@ public partial class LauncherApp : Control
 		// refresh the panels' stored size and re-apply to existing nodes.
 		_launchDock?.ApplyStylesAndScale();
 		_settingsPanel.Configure(null, body, _infoStyle);
-		_settingsPanel.BenchmarkRequested += OnBenchmarkPressed;
 		_moddingPanel.Configure(null, body, _infoStyle);
 		if (!ScaleAndroidInstallation(body)) _reinstallPanel.Configure(null, body, _infoStyle);
 		_savesPanel.Configure(null, body, _infoStyle);
@@ -1056,6 +1093,12 @@ public partial class LauncherApp : Control
 		_screen = LauncherTitleScreen.For(Refii.Core.Engine_Title.Fable2);
 		ApplyBackgrounds();
 
+		// The words the scene file carries, in the launcher's own (a phone sets its drawer title after this).
+		_fileMenu.Text = LauncherText.Get("launcher.menu.file");
+		_aboutMenu.Text = LauncherText.Get("launcher.menu.about");
+		_infoTitle.Text = LauncherText.Get("launcher.drawer.announcements");
+		_settingsTitle.Text = LauncherText.Get("launcher.drawer.settings_title");
+
 		// THE HEADER IS A CARD: the wordmark and the File & About menus sit on a light grey
 		// translucent wash, sized to their content (see ApplyLayout) rather than a bar across
 		// the window, so the cream text reads over any artwork.
@@ -1290,6 +1333,10 @@ public partial class LauncherApp : Control
 			RefreshState();
 		};
 
+		// Wired once here (the panel is rebuilt on every layout, which would stack the handlers).
+		_settingsPanel.BenchmarkRequested += OnBenchmarkPressed;
+		_settingsPanel.LauncherSettingCommitted += OnLauncherSettingCommitted;
+
 		if (_phone == null)
 		{
 			_primaryButton.Visible = false;
@@ -1326,6 +1373,48 @@ public partial class LauncherApp : Control
 		}
 
 		ApplyScale();
+
+		// The panel has loaded its settings by now: the Launcher Size the player chose is applied by the
+		// layout that follows (desktop and phone both lay out straight after the styles).
+		ReadUserScale();
+	}
+
+	/// <summary>
+	/// Takes the Launcher Size (<c>launcher_ui_scale</c>) from the settings the panel holds, which are the active
+	/// title's. True when it changed, so the caller lays out again.
+	/// </summary>
+	private bool ReadUserScale() =>
+		LauncherScale.SetUserScale(LauncherScale.ParseUserScale(_settingsPanel.ValueOf(LauncherScale.UserScaleKey)));
+
+	/// <summary>One relayout is queued for however many commits arrive in a frame.</summary>
+	private bool _scaleRelayoutQueued;
+
+	/// <summary>
+	/// The settings panel committed a value. A new Launcher Size is applied at once, on the next idle moment:
+	/// the panel sizes its own controls when it is built, so it is not rebuilt under a slider being dragged.
+	/// </summary>
+	private void OnLauncherSettingCommitted(string key, string value)
+	{
+		if (key != LauncherScale.UserScaleKey ||
+			!LauncherScale.SetUserScale(LauncherScale.ParseUserScale(value)) ||
+			_scaleRelayoutQueued)
+		{
+			return;
+		}
+
+		_scaleRelayoutQueued = true;
+		CallDeferred(MethodName.RelayoutForUserScale);
+	}
+
+	/// <summary>Lays the whole launcher out at the new Launcher Size, as a window resize does, and the popups with it.</summary>
+	private void RelayoutForUserScale()
+	{
+		_scaleRelayoutQueued = false;
+		ApplyLayout();
+		StylePopup(_gameMenu.GetPopup());
+		StylePopup(_fileMenu.GetPopup());
+		StylePopup(_aboutMenu.GetPopup());
+		RefreshInfoBody();
 	}
 
 	/// <summary>Synchronizes the selected per-game scope across the Modding, Install, and Saves tabs.</summary>
@@ -1450,7 +1539,7 @@ public partial class LauncherApp : Control
 		_infoTabs.ClearTabs();
 		foreach (LauncherInfoTab tab in _infoTabList)
 		{
-			_infoTabs.AddTab(tab.Name);
+			_infoTabs.AddTab(InfoTabLabel(tab.Name));
 		}
 
 		_infoTabs.Visible = _infoTabList.Count != 0;
@@ -1475,6 +1564,9 @@ public partial class LauncherApp : Control
 
 		_settingsPanel.ReloadForTitle();
 		_moddingPanel.ReloadForTitle();
+
+		// This title's own Launcher Size; the layout queued above applies it.
+		ReadUserScale();
 		ApplyScale();
 	}
 
@@ -1555,7 +1647,7 @@ public partial class LauncherApp : Control
 			}
 			else
 			{
-				popup.AddItem(item, labels.Count);
+				popup.AddItem(MenuLabel(item), labels.Count);
 				labels.Add(item);
 			}
 		}
@@ -1604,7 +1696,7 @@ public partial class LauncherApp : Control
 		_settingsTabs.ClearTabs();
 		foreach (string tab in DebugTabs)
 		{
-			_settingsTabs.AddTab(tab);
+			_settingsTabs.AddTab(DrawerTabLabel(tab));
 		}
 		_settingsTabs.TabChanged += _ =>
 		{
@@ -1688,7 +1780,7 @@ public partial class LauncherApp : Control
 	private void ShowInstallFolderDialog()
 	{
 		NativeFilePicker.OpenDirectory(
-			"Select Install Folder",
+			LauncherText.Get("launcher.install_folder.title"),
 			Installer.GetInstallBasePath(),
 			"LastGameFolderBrowseDir",
 			path =>
@@ -2012,9 +2104,9 @@ public partial class LauncherApp : Control
 		_buildControls.AddThemeConstantOverride("separation", (int)LauncherScale.Px(8.0f));
 		_actionPanel.AddChild(_buildControls);
 
-		_pauseBuildButton = MakeBuildControlButton("Pause", OnPauseBuildPressed);
+		_pauseBuildButton = MakeBuildControlButton(LauncherText.Get("launcher.build.pause"), OnPauseBuildPressed);
 		_buildControls.AddChild(_pauseBuildButton);
-		_stopBuildButton = MakeBuildControlButton("Stop", OnStopBuildPressed);
+		_stopBuildButton = MakeBuildControlButton(LauncherText.Get("launcher.build.stop"), OnStopBuildPressed);
 		_buildControls.AddChild(_stopBuildButton);
 	}
 
@@ -2063,9 +2155,9 @@ public partial class LauncherApp : Control
 			return;
 		}
 
-		_pauseBuildButton.Text = control.IsPaused ? "Resume" : "Pause";
+		_pauseBuildButton.Text = control.IsPaused ? LauncherText.Get("launcher.build.resume") : LauncherText.Get("launcher.build.pause");
 		_pauseBuildButton.Disabled = control.IsStopping;
-		_stopBuildButton.Text = control.IsStopping ? "Stopping..." : "Stop";
+		_stopBuildButton.Text = control.IsStopping ? LauncherText.Get("launcher.build.stopping") : LauncherText.Get("launcher.build.stop");
 		_stopBuildButton.Disabled = control.IsStopping;
 	}
 
@@ -2235,21 +2327,19 @@ public partial class LauncherApp : Control
 		}
 	}
 
-	private const string GitHubRetry = "Check your connection, or reopen the launcher.";
-
 	private void WriteChangeLog()
 	{
 		if (_commitsLoading)
 		{
-			LauncherNews.WriteNotice(_infoBody, "Fetching the latest changes from GitHub...", string.Empty, failed: false);
+			LauncherNews.WriteNotice(_infoBody, LauncherText.Get("launcher.news.changes_loading"), string.Empty, failed: false);
 		}
 		else if (!_commitsLoaded)
 		{
-			LauncherNews.WriteNotice(_infoBody, "The change log could not be loaded from GitHub.", GitHubRetry, failed: true);
+			LauncherNews.WriteNotice(_infoBody, LauncherText.Get("launcher.news.changes_failed"), LauncherText.Get("launcher.news.retry"), failed: true);
 		}
 		else if (_commits.Count == 0)
 		{
-			LauncherNews.WriteNotice(_infoBody, "No changes are listed for this project yet.", string.Empty, failed: false);
+			LauncherNews.WriteNotice(_infoBody, LauncherText.Get("launcher.news.changes_empty"), string.Empty, failed: false);
 		}
 		else
 		{
@@ -2261,15 +2351,15 @@ public partial class LauncherApp : Control
 	{
 		if (_contributorsLoading)
 		{
-			LauncherNews.WriteNotice(_infoBody, "Loading the contributors from GitHub...", string.Empty, failed: false);
+			LauncherNews.WriteNotice(_infoBody, LauncherText.Get("launcher.news.contributors_loading"), string.Empty, failed: false);
 		}
 		else if (!_contributorsLoaded)
 		{
-			LauncherNews.WriteNotice(_infoBody, "The contributors could not be loaded from GitHub.", GitHubRetry, failed: true);
+			LauncherNews.WriteNotice(_infoBody, LauncherText.Get("launcher.news.contributors_failed"), LauncherText.Get("launcher.news.retry"), failed: true);
 		}
 		else if (_contributors.Count == 0)
 		{
-			LauncherNews.WriteNotice(_infoBody, "No contributors are listed for this project yet.", string.Empty, failed: false);
+			LauncherNews.WriteNotice(_infoBody, LauncherText.Get("launcher.news.contributors_empty"), string.Empty, failed: false);
 		}
 		else
 		{
@@ -2476,14 +2566,10 @@ public partial class LauncherApp : Control
 				return;
 			}
 
-			AskChoice($"Run {title.Name} as Administrator?",
-				"Tracy's advanced data is on (tracy_advanced): CPU sampling with call stacks and " +
-				"context switches for the game's threads. On Windows that comes from the kernel's " +
-				"event tracing, which only an Administrator may start. Windows will ask for " +
-				"permission next. Without it the game runs normally and those parts of a capture " +
-				"stay empty.",
-				new ChoiceDialog.Choice("Run as Administrator", () => StartGame(title, elevated: true)),
-				new ChoiceDialog.Choice("Run without the advanced data", () => StartGame(title, elevated: false)));
+			AskChoice(LauncherText.Format("launcher.run_as_admin.title", title.Name),
+				LauncherText.Get("launcher.run_as_admin.body"),
+				new ChoiceDialog.Choice(LauncherText.Get("launcher.run_as_admin.yes"), () => StartGame(title, elevated: true)),
+				new ChoiceDialog.Choice(LauncherText.Get("launcher.run_as_admin.no"), () => StartGame(title, elevated: false)));
 			return;
 		}
 
@@ -2554,12 +2640,10 @@ public partial class LauncherApp : Control
 		RefreshState();
 		if (ask && result.UpdateAvailable && result.Latest is { } build && !Unattended)
 		{
-			AskChoice($"{build.Title} is available",
-				$"A newer build is published on the {ReleaseUpdates.ChannelName(ReleaseUpdates.Channel)} channel. " +
-				"Updating downloads it and replaces the app's own files; your game data, saves and settings are kept. " +
-				"The channel is chosen on the Updates tab.",
-				new ChoiceDialog.Choice("Update now", StartUpdateInstall),
-				new ChoiceDialog.Choice("Later", () => { }));
+			AskChoice(LauncherText.Format("launcher.update.available_title", build.Title),
+				LauncherText.Format("launcher.update.available_body", ReleaseUpdates.ChannelName(ReleaseUpdates.Channel)),
+				new ChoiceDialog.Choice(LauncherText.Get("launcher.update.now"), StartUpdateInstall),
+				new ChoiceDialog.Choice(LauncherText.Get("launcher.update.later"), () => { }));
 		}
 	}
 
@@ -2569,8 +2653,8 @@ public partial class LauncherApp : Control
 		string stamp = ReleaseUpdates.InstalledStamp;
 		int at = stamp.IndexOf('@');
 		return at <= 0
-			? "Installed: a build the launcher has not updated yet."
-			: $"Installed: {stamp[..at]}, published {stamp[(at + 1)..]}.";
+			? LauncherText.Get("launcher.updates.installed_unknown")
+			: LauncherText.Format("launcher.updates.installed", stamp[..at], stamp[(at + 1)..]);
 	}
 
 	/// <summary>What the Updates tab says the last look at the releases found.</summary>
@@ -2583,7 +2667,7 @@ public partial class LauncherApp : Control
 
 		if (_updateError.Length != 0)
 		{
-			return "The update failed: " + _updateError;
+			return LauncherText.Format("launcher.updates.failed", _updateError);
 		}
 
 		if (_recoveredUpdate.Length != 0 && !_updates.UpdateAvailable)
@@ -2600,15 +2684,15 @@ public partial class LauncherApp : Control
 		if (_updates.Latest is not { } latest)
 		{
 			return _updates.Reached
-				? $"No {channel} is published for this platform yet."
+				? LauncherText.Format("launcher.updates.none_published", channel)
 				: _updates.Failure.Length != 0
-					? "The project's releases could not be read. " + _updates.Failure
-					: "The project's releases have not been read yet.";
+					? LauncherText.Format("launcher.updates.unreadable", _updates.Failure)
+					: LauncherText.Get("launcher.updates.not_read");
 		}
 
 		return _updates.UpdateAvailable
-			? $"{latest.Title} is available."
-			: $"Up to date: {latest.Title}.";
+			? LauncherText.Format("launcher.updates.available", latest.Title)
+			: LauncherText.Format("launcher.updates.up_to_date", latest.Title);
 	}
 
 	/// <summary>Downloads and installs the newest build found, then offers the restart that loads it.</summary>
@@ -2633,13 +2717,13 @@ public partial class LauncherApp : Control
 	private void OnUpdateInstalled()
 	{
 		_updates.MarkInstalled();
-		string title = _updates.Latest?.Title ?? "The update";
+		string title = _updates.Latest?.Title ?? LauncherText.Get("launcher.update.the_update");
 		Log($"{title} is installed. Restart the launcher to use it.");
 		RefreshState();
-		AskChoice($"{title} is installed",
-			"The new build is in place. The launcher restarts to load it; the game code is rebuilt for it the next time you play.",
-			new ChoiceDialog.Choice("Restart now", RestartLauncher),
-			new ChoiceDialog.Choice("Later", () => { }));
+		AskChoice(LauncherText.Format("launcher.update.installed_title", title),
+			LauncherText.Get("launcher.update.installed_body"),
+			new ChoiceDialog.Choice(LauncherText.Get("launcher.update.restart_now"), RestartLauncher),
+			new ChoiceDialog.Choice(LauncherText.Get("launcher.update.later"), () => { }));
 	}
 
 	/// <summary>Starts the installed executable again and leaves this one.</summary>
@@ -2687,7 +2771,7 @@ public partial class LauncherApp : Control
 			return;
 		}
 
-		AskBuildSpeed($"Build {title.Name} Game Code", useAllCores =>
+		AskBuildSpeed(LauncherText.Format("launcher.build_speed.build_title", title.Name), useAllCores =>
 		{
 			Recompile.GameCodeBuild.UseAllCores = useAllCores;
 			StartSteps(title, new[] { new Install.InstallPipeline.Step(Install.InstallPipeline.StepKind.GameCode) });
@@ -2792,7 +2876,7 @@ public partial class LauncherApp : Control
 		// ISO and title update, then the one build decision, then the whole pipeline runs unattended:
 		// extract, generate, compile.
 		dialog.InstallRequested += (iso, xexp, classicShaders) => AskBuildSpeed(
-			"Install " + title.Name,
+			LauncherText.Format("launcher.install.title", title.Name),
 			useAllCores =>
 			{
 				Recompile.GameCodeBuild.UseAllCores = useAllCores;
@@ -2876,12 +2960,9 @@ public partial class LauncherApp : Control
 		int threads = System.Environment.ProcessorCount;
 		int half = Math.Max(1, threads / 2);
 		AskChoice(heading,
-			"Your game's code has to be compiled on this machine — around 150,000 " +
-			"functions. It takes a while, and it is only done once.",
-			new ChoiceDialog.Choice(
-				"Use " + half + " of " + threads + " threads  —  slower, PC stays usable", () => proceed(false)),
-			new ChoiceDialog.Choice(
-				"Use all " + threads + " threads  —  fastest, PC will be sluggish", () => proceed(true)));
+			LauncherText.Get("launcher.build_speed.body"),
+			new ChoiceDialog.Choice(LauncherText.Format("launcher.build_speed.half", half, threads), () => proceed(false)),
+			new ChoiceDialog.Choice(LauncherText.Format("launcher.build_speed.all", threads), () => proceed(true)));
 	}
 
 	private void AskChoice(string heading, string text, params ChoiceDialog.Choice[] choices)

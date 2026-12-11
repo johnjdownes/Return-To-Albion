@@ -60,8 +60,25 @@ public partial class SettingsPanel : VBoxContainer
 		_style = style;
 
 		CancelKeyCapture();
+		int scrolled = 0;
+		string? focusedSlider = null;
 		if (_built)
 		{
+			if (IsInsideTree() && GetViewport()?.GuiGetFocusOwner() is HSlider focused && focused.HasMeta(SliderKeyMeta))
+			{
+				focusedSlider = focused.GetMeta(SliderKeyMeta).AsString();
+			}
+
+			// The panel is rebuilt whole when the launcher's scale changes: the tab, the search and the
+			// open Advanced sections live in the model, the scroll position is kept here.
+			// Row heights follow the launcher's scale, so the offset does too.
+			// While a restore is still pending the new list has not been laid out and would read back a clamped
+			// value, so the pending target (at its own scale) is what carries over.
+			scrolled = _pendingScroll is { } pending
+				? (int)Math.Round(pending * (double)LauncherScale.Unit / Math.Max(0.01f, _pendingUnit))
+				: _scroll is not null && IsInstanceValid(_scroll)
+					? (int)Math.Round(_scroll.ScrollVertical * (double)LauncherScale.Unit / Math.Max(0.01f, _builtUnit))
+					: 0;
 			foreach (Node child in GetChildren())
 			{
 				child.QueueFree();
@@ -71,10 +88,159 @@ public partial class SettingsPanel : VBoxContainer
 		}
 
 		Build();
+		if (scrolled > 0 || focusedSlider is not null)
+		{
+			RestoreScroll(scrolled, focusedSlider);
+		}
+
+		if (focusedSlider is not null)
+		{
+			CallDeferred(MethodName.RestoreSliderFocus, focusedSlider);
+		}
+	}
+
+	/// <summary>The launcher's scale when the panel was last built: what a saved scroll offset is relative to.</summary>
+	private float _builtUnit = 1.0f;
+
+	/// <summary>The scroll offset a rebuild has asked for and the new list has not taken yet, with the scale it is relative to.</summary>
+	private int? _pendingScroll;
+	private float _pendingUnit = 1.0f;
+	private int _restoreGeneration;
+
+	internal const string SliderKeyMeta = "setting_key";
+
+	/// <summary>
+	/// A slider stepped by key or pad is rebuilt with the panel (the Launcher Size changes every size in it): focus
+	/// goes back to its new slider so the next step lands.
+	/// </summary>
+	private void RestoreSliderFocus(string key)
+	{
+		if (FindSlider(this, key) is { } slider && IsInstanceValid(slider) && slider.IsVisibleInTree())
+		{
+			slider.GrabFocus();
+		}
+	}
+
+	private static HSlider? FindSlider(Node root, string key)
+	{
+		foreach (Node child in root.GetChildren())
+		{
+			if (child.IsQueuedForDeletion())
+			{
+				continue;
+			}
+
+			if (child is HSlider slider && slider.HasMeta(SliderKeyMeta) && slider.GetMeta(SliderKeyMeta).AsString() == key)
+			{
+				return slider;
+			}
+
+			if (FindSlider(child, key) is { } found)
+			{
+				return found;
+			}
+		}
+
+		return null;
+	}
+
+	/// <summary>
+	/// Puts the list back where the player was after a rebuild. The new rows have no size until they are
+	/// laid out, so it is set again once a frame has passed.
+	/// </summary>
+	private void RestoreScroll(int scrolled, string? focusedSlider)
+	{
+		_scroll.ScrollVertical = scrolled;
+		_pendingScroll = scrolled;
+		_pendingUnit = LauncherScale.Unit;
+		int generation = ++_restoreGeneration;
+		if (!IsInsideTree())
+		{
+			return;
+		}
+
+		ScrollContainer scroll = _scroll;
+		AfterFrames(1, () =>
+		{
+			if (generation != _restoreGeneration)
+			{
+				return;
+			}
+
+			if (IsInstanceValid(scroll))
+			{
+				scroll.ScrollVertical = scrolled;
+			}
+
+			_pendingScroll = null;
+		});
+
+		// The offset was scaled, not measured: once the rows have their sizes the row the player just used is
+		// brought into view.
+		if (focusedSlider is not null)
+		{
+			AfterFrames(2, () =>
+			{
+				if (generation == _restoreGeneration && IsInstanceValid(scroll) && FindSlider(this, focusedSlider) is { } slider)
+				{
+					scroll.EnsureControlVisible(slider);
+				}
+			});
+		}
+	}
+
+	private void AfterFrames(int frames, Action action)
+	{
+		if (!IsInsideTree())
+		{
+			return;
+		}
+
+		GetTree().Connect(
+			SceneTree.SignalName.ProcessFrame,
+			Callable.From(() =>
+			{
+				if (!IsInstanceValid(this))
+				{
+					return;
+				}
+
+				if (frames <= 1)
+				{
+					action();
+				}
+				else
+				{
+					AfterFrames(frames - 1, action);
+				}
+			}),
+			(uint)GodotObject.ConnectFlags.OneShot);
+	}
+
+	/// <summary>
+	/// A setting's value was committed and saved: a toggle or a choice made, a slider let go (or stepped by key
+	/// or pad), a row reset. The launcher listens for the ones that change itself (the Launcher Size).
+	/// </summary>
+	public event Action<string, string>? LauncherSettingCommitted;
+
+	private void NotifyCommitted(string key, string value) => LauncherSettingCommitted?.Invoke(key, value);
+
+	/// <summary>After a bulk change (reload, reset): announces the Launcher Size only when it is not what it was.</summary>
+	private void NotifyLauncherScale(string before)
+	{
+		string now = _model.GetValueOrDefault(LauncherScale.UserScaleKey, string.Empty);
+		if (now != before)
+		{
+			NotifyCommitted(LauncherScale.UserScaleKey, now);
+		}
 	}
 
 	/// <summary>Writes any pending edits to <c>refii.toml</c>.</summary>
 	public void SaveIfDirty() => _model.Save();
+
+	/// <summary>The value of <paramref name="key"/> in the settings the panel holds (its default while the panel is not built).</summary>
+	public string ValueOf(string key) =>
+		_built ? _model.GetValueOrDefault(key, RuntimeCVarSet.DefaultOf(key)) : RuntimeCVarSet.DefaultOf(key);
 
 	/// <summary>Reloads the active title's configuration file when the selected title changes.</summary>
 	public void ReloadForTitle()
@@ -96,6 +262,7 @@ public partial class SettingsPanel : VBoxContainer
 		}
 
 		_built = true;
+		_builtUnit = LauncherScale.Unit;
 		SetProcessInput(true);
 		AddThemeConstantOverride("separation", LauncherTokens.Sp2);
 		_model.Initialize();
@@ -144,7 +311,7 @@ public partial class SettingsPanel : VBoxContainer
 
 		_filterEdit = new LineEdit
 		{
-			PlaceholderText = "Search all settings...",
+			PlaceholderText = LauncherText.Get("settings.search_placeholder"),
 			ClearButtonEnabled = true,
 			SizeFlagsHorizontal = SizeFlags.ExpandFill,
 		};
@@ -161,7 +328,7 @@ public partial class SettingsPanel : VBoxContainer
 
 		_actionsMenu = new MenuButton
 		{
-			Text = "Actions \u25BE",
+			Text = LauncherText.Get("settings.actions") + " \u25BE",
 			Flat = false,
 		};
 		StyleSecondaryButton(_actionsMenu);
@@ -205,7 +372,7 @@ public partial class SettingsPanel : VBoxContainer
 		_searchBannerLabel.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
 		bannerRow.AddChild(_searchBannerLabel);
 
-		var clearSearchBtn = new Button { Text = "Clear" };
+		var clearSearchBtn = new Button { Text = LauncherText.Get("settings.search.clear") };
 		StyleCompactButton(clearSearchBtn);
 		clearSearchBtn.Pressed += () =>
 		{
@@ -263,8 +430,7 @@ public partial class SettingsPanel : VBoxContainer
 		scrollMargin.AddChild(_list);
 
 		// 5. Compact Footer Status Line
-		_statusLabel = MakeLabel(
-			"Changes save automatically; some graphics options apply next launch.");
+		_statusLabel = MakeLabel(LauncherText.Get("settings.status.default"));
 		_statusLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
 		_statusLabel.AddThemeFontSizeOverride("font_size", Math.Max(11, _fontSize - 3));
 		_statusLabel.AddThemeColorOverride("font_color", LauncherTokens.SepiaInk);
@@ -275,13 +441,13 @@ public partial class SettingsPanel : VBoxContainer
 	{
 		PopupMenu popup = _actionsMenu.GetPopup();
 		popup.Clear();
-		popup.AddItem("Reload from disk", ActionReload);
-		popup.AddItem($"Reset {SettingMetadata.TabFullName(_model.ActiveTab)} tab", ActionResetTab);
-		popup.AddItem("Reset all settings to defaults", ActionResetAll);
+		popup.AddItem(LauncherText.Get("settings.action.reload"), ActionReload);
+		popup.AddItem(LauncherText.Format("settings.action.reset_tab", SettingMetadata.TabFullName(_model.ActiveTab)), ActionResetTab);
+		popup.AddItem(LauncherText.Get("settings.action.reset_all"), ActionResetAll);
 		if (!SettingMetadata.HidesTab(SettingsTab.Developer))
 		{
 			popup.AddSeparator();
-			popup.AddCheckItem("Show Debug & Profiling Tab", ActionToggleDev);
+			popup.AddCheckItem(LauncherText.Get("settings.action.show_debug_tab"), ActionToggleDev);
 			int devIdx = popup.GetItemIndex(ActionToggleDev);
 			if (devIdx >= 0)
 			{
@@ -291,32 +457,36 @@ public partial class SettingsPanel : VBoxContainer
 		if (ShowsConfigPath)
 		{
 			popup.AddSeparator();
-			popup.AddItem("Copy config file paths", ActionCopyPath);
+			popup.AddItem(LauncherText.Get("settings.action.copy_paths"), ActionCopyPath);
 		}
 	}
 
 	private void OnActionMenuPressed(long id)
 	{
 		CancelKeyCapture();
+		string scaleBefore = _model.GetValueOrDefault(LauncherScale.UserScaleKey, string.Empty);
 		switch ((int)id)
 		{
 			case ActionReload:
 				_model.Reload();
 				_filterEdit.Text = _model.Filter;
-				UpdateStatusText(_model.StatusMessage.Length != 0 ? _model.StatusMessage : "Reloaded settings from disk.");
+				UpdateStatusText(_model.StatusMessage.Length != 0 ? _model.StatusMessage : LauncherText.Get("settings.status.reloaded"));
 				Rebuild();
+				NotifyLauncherScale(scaleBefore);
 				break;
 
 			case ActionResetTab:
 				_model.ResetTabToDefaults(_model.ActiveTab);
-				UpdateStatusText($"Reset {SettingMetadata.TabFullName(_model.ActiveTab)} settings to defaults.");
+				UpdateStatusText(LauncherText.Format("settings.status.reset_tab", SettingMetadata.TabFullName(_model.ActiveTab)));
 				Rebuild();
+				NotifyLauncherScale(scaleBefore);
 				break;
 
 			case ActionResetAll:
 				_model.ResetAllToDefaults();
-				UpdateStatusText("Reset all settings to defaults.");
+				UpdateStatusText(LauncherText.Get("settings.status.reset_all"));
 				Rebuild();
+				NotifyLauncherScale(scaleBefore);
 				break;
 
 			case ActionToggleDev:
@@ -334,7 +504,7 @@ public partial class SettingsPanel : VBoxContainer
 					? _model.ConfigPath
 					: _model.ConfigPath + "\n" + _model.SecondaryConfigPath;
 				DisplayServer.ClipboardSet(paths);
-				UpdateStatusText("Copied config paths: " + _model.ConfigPath + " & " + _model.SecondaryConfigPath);
+				UpdateStatusText(LauncherText.Format("settings.status.copied_paths", _model.ConfigPath, _model.SecondaryConfigPath));
 				break;
 			}
 		}
@@ -360,7 +530,7 @@ public partial class SettingsPanel : VBoxContainer
 		var pill = new PanelContainer
 		{
 			SizeFlagsVertical = SizeFlags.ShrinkCenter,
-			TooltipText = $"Applies specifically to {displayName} ({(ownerTitle == "Fable3" ? "refiii.toml" : "refii.toml")}).",
+			TooltipText = LauncherText.Format("settings.owner_tooltip", displayName, ownerTitle == "Fable3" ? "refiii.toml" : "refii.toml"),
 		};
 		var style = new StyleBoxFlat
 		{
@@ -414,7 +584,7 @@ public partial class SettingsPanel : VBoxContainer
 		style.SetBorderWidthAll(1);
 		pill.AddThemeStyleboxOverride("panel", style);
 
-		var label = MakeLabel("Experimental");
+		var label = MakeLabel(LauncherText.Get("settings.badge.experimental"));
 		label.MouseFilter = MouseFilterEnum.Ignore;
 		label.AddThemeFontSizeOverride("font_size", Math.Max(10, _fontSize - 4));
 		label.AddThemeColorOverride("font_color", new Color("#8a3f00"));
@@ -431,7 +601,7 @@ public partial class SettingsPanel : VBoxContainer
 
 		_statusLabel.Text = !string.IsNullOrEmpty(message)
 			? message!
-			: "Changes save automatically; some graphics options apply next launch.";
+			: LauncherText.Get("settings.status.default");
 	}
 
 	/// <summary>The tabs the bar shows now, in order.</summary>
@@ -574,7 +744,7 @@ public partial class SettingsPanel : VBoxContainer
 		bool injectedWindowMode = false;
 		foreach ((string section, List<RuntimeCVarDefinition> rows) in essential)
 		{
-			VBoxContainer card = BuildSectionCard(section);
+			VBoxContainer card = BuildSectionCard(LauncherText.Section(section));
 			if (activeTab == SettingsTab.Display &&
 			    section == "Window & Monitor" &&
 			    !SettingMetadata.IsTouchLayout &&
@@ -604,12 +774,12 @@ public partial class SettingsPanel : VBoxContainer
 			_model.SearchAll(query, _model.ShowDeveloperSettings);
 		int matchCount = results.Sum(g => g.Rows.Count);
 		_searchBannerLabel.Text = matchCount == 0
-			? $"No settings match \"{query}\""
-			: $"{matchCount} {(matchCount == 1 ? "setting matches" : "settings match")} \"{query}\"";
+			? LauncherText.Format("settings.search.none", query)
+			: LauncherText.Format(matchCount == 1 ? "settings.search.one" : "settings.search.many", matchCount, query);
 
 		if (matchCount == 0)
 		{
-			Label empty = MakeLabel("Try searching for \"FSR\", \"shadows\", \"FPS\", \"HDR\", \"coop\", or an action name.");
+			Label empty = MakeLabel(LauncherText.Get("settings.search.hint"));
 			empty.AutowrapMode = TextServer.AutowrapMode.WordSmart;
 			empty.AddThemeColorOverride("font_color", _style.TextDisabled);
 			_list.AddChild(empty);
@@ -618,7 +788,7 @@ public partial class SettingsPanel : VBoxContainer
 
 		foreach ((SettingsTab tab, string section, List<RuntimeCVarDefinition> rows) in results)
 		{
-			VBoxContainer card = BuildSectionCard($"{SettingMetadata.TabFullName(tab)} \u203A {section}");
+			VBoxContainer card = BuildSectionCard($"{SettingMetadata.TabFullName(tab)} \u203A {LauncherText.Section(section)}");
 			foreach (RuntimeCVarDefinition def in rows)
 			{
 				if (tab == SettingsTab.Keybindings && def.Name.StartsWith("key_", StringComparison.Ordinal))
@@ -668,16 +838,13 @@ public partial class SettingsPanel : VBoxContainer
 			lookRow.AddThemeConstantOverride("separation", 8);
 			col.AddChild(lookRow);
 
-			Label lookLabel = MakeLabel("Visual Look");
+			Label lookLabel = MakeLabel(LauncherText.Get("settings.hero.visual_look"));
 			lookLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
 			lookLabel.VerticalAlignment = VerticalAlignment.Center;
-			lookLabel.TooltipText =
-				"Modern (Fable) uses remastered PBR lighting & materials with Fable 2's stylized tonemapper.\n" +
-				"Modern (Filmic) uses remastered PBR lighting & materials with an ACES filmic curve.\n" +
-				"Classic (Original) (Experimental) attempts to restore the original 2008 lighting and shaders (currently broken; Modern is recommended).";
+			lookLabel.TooltipText = LauncherText.Get("settings.look.tooltip");
 			lookRow.AddChild(lookLabel);
 
-			_lookExperimentalBadge = MakeExperimentalBadge(ClassicLookExperimentalTooltip);
+			_lookExperimentalBadge = MakeExperimentalBadge(LauncherText.Get("settings.look.classic_tip"));
 			lookRow.AddChild(_lookExperimentalBadge);
 
 			_lookOption = new OptionButton
@@ -691,7 +858,7 @@ public partial class SettingsPanel : VBoxContainer
 			_lookOption.AddItem("Modern (Filmic)", 1);
 			_lookOption.AddItem(ClassicLookOptionText, 2);
 			_lookOption.AddItem("Custom", 3);
-			_lookOption.GetPopup().SetItemTooltip(2, "Experimental: " + ClassicLookExperimentalTooltip);
+			_lookOption.GetPopup().SetItemTooltip(2, LauncherText.Format("settings.look.classic_item_tip", LauncherText.Get("settings.look.classic_tip")));
 			_lookOption.ItemSelected += index =>
 			{
 				if (_syncingHero)
@@ -723,12 +890,10 @@ public partial class SettingsPanel : VBoxContainer
 		presetRow.AddThemeConstantOverride("separation", 8);
 		col.AddChild(presetRow);
 
-		Label presetLabel = MakeLabel("Graphics Preset");
+		Label presetLabel = MakeLabel(LauncherText.Get("settings.hero.graphics_preset"));
 		presetLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
 		presetLabel.VerticalAlignment = VerticalAlignment.Center;
-		presetLabel.TooltipText =
-			"Adjusts shader tier, resolution scaling, GI, sun & lamp shadows, volumetric fog, and LOD distances together.\n" +
-			"Does NOT alter your Visual Look or HD Enhanced Textures.";
+		presetLabel.TooltipText = LauncherText.Get("settings.preset.tooltip");
 		presetRow.AddChild(presetLabel);
 
 		_presetOption = new OptionButton
@@ -780,8 +945,8 @@ public partial class SettingsPanel : VBoxContainer
 		{
 			var detect = new Button
 			{
-				Text = "Auto-detect",
-				TooltipText = "Pick the preset that suits your graphics card's memory and your screen.",
+				Text = LauncherText.Get("settings.hero.auto_detect"),
+				TooltipText = LauncherText.Get("settings.hero.auto_detect_tip"),
 				SizeFlagsVertical = SizeFlags.ShrinkCenter,
 			};
 			detect.AddThemeFontSizeOverride("font_size", Math.Max(11, _fontSize - 2));
@@ -791,10 +956,8 @@ public partial class SettingsPanel : VBoxContainer
 			// 9B-4 AAA-15: start the game with --benchmark (the run begins once the world is loaded).
 			var benchmark = new Button
 			{
-				Text = "Benchmark",
-				TooltipText = "Start the game and run the built-in benchmark once a save is loaded: the camera " +
-					"flies around the hero for 45 seconds and the frame rate, frame times and memory pauses " +
-					"are written to the benchmarks folder.",
+				Text = LauncherText.Get("settings.hero.benchmark"),
+				TooltipText = LauncherText.Get("settings.hero.benchmark_tip"),
 				SizeFlagsVertical = SizeFlags.ShrinkCenter,
 				Disabled = Refii.Core.Engine_TitleGame.Active.BenchmarkRoute is null,
 			};
@@ -838,7 +1001,7 @@ public partial class SettingsPanel : VBoxContainer
 	private void ApplyGraphicsPresetChoice(string preset)
 	{
 		_model.ApplyGraphicsPreset(preset);
-		UpdateStatusText($"Applied {GraphicsPresets.Label(preset)} graphics preset.");
+		UpdateStatusText(LauncherText.Format("settings.status.applied_preset", GraphicsPresets.Label(preset)));
 		Rebuild();
 	}
 
@@ -846,10 +1009,10 @@ public partial class SettingsPanel : VBoxContainer
 	{
 		var dialog = new ConfirmationDialog
 		{
-			Title = "WARNING",
+			Title = LauncherText.Get("settings.preset_warning.title"),
 			DialogText = warning,
-			OkButtonText = "Use anyway",
-			CancelButtonText = "Cancel",
+			OkButtonText = LauncherText.Get("settings.preset_warning.ok"),
+			CancelButtonText = LauncherText.Get("settings.preset_warning.cancel"),
 			DialogAutowrap = true,
 			MinSize = new Vector2I(LauncherScale.Px(560), 0),
 		};
@@ -907,8 +1070,7 @@ public partial class SettingsPanel : VBoxContainer
 			ShowPercentage = false,
 			CustomMinimumSize = new Vector2(0, LauncherScale.Px(8)),
 			SizeFlagsHorizontal = SizeFlags.ExpandFill,
-			TooltipText = "An estimate of the video memory these settings need, against your graphics card's. "
-				+ "Over the line, textures page in and out of memory and the game stutters.",
+			TooltipText = LauncherText.Get("settings.vram.tooltip"),
 		};
 		col.AddChild(_vramBar);
 		_vramLabel = MakeLabel(string.Empty);
@@ -938,10 +1100,10 @@ public partial class SettingsPanel : VBoxContainer
 		};
 		_vramLabel.Text = reading.Fit switch
 		{
-			VramFit.Unknown => $"Video memory: about {VramEstimate.Gigabytes(reading.EstimateBytes)} GB (your graphics card's memory could not be read)",
-			VramFit.Over => $"Video memory: about {VramEstimate.Gigabytes(reading.EstimateBytes)} GB of {VramEstimate.Gigabytes(reading.BudgetBytes)} GB. Over: expect stutter.",
-			VramFit.Tight => $"Video memory: about {VramEstimate.Gigabytes(reading.EstimateBytes)} GB of {VramEstimate.Gigabytes(reading.BudgetBytes)} GB. Tight.",
-			_ => $"Video memory: about {VramEstimate.Gigabytes(reading.EstimateBytes)} GB of {VramEstimate.Gigabytes(reading.BudgetBytes)} GB.",
+			VramFit.Unknown => LauncherText.Format("settings.vram.unknown", VramEstimate.Gigabytes(reading.EstimateBytes)),
+			VramFit.Over => LauncherText.Format("settings.vram.over", VramEstimate.Gigabytes(reading.EstimateBytes), VramEstimate.Gigabytes(reading.BudgetBytes)),
+			VramFit.Tight => LauncherText.Format("settings.vram.tight", VramEstimate.Gigabytes(reading.EstimateBytes), VramEstimate.Gigabytes(reading.BudgetBytes)),
+			_ => LauncherText.Format("settings.vram.fine", VramEstimate.Gigabytes(reading.EstimateBytes), VramEstimate.Gigabytes(reading.BudgetBytes)),
 		};
 		_vramLabel.TooltipText = Refii.Core.Engine_GpuMemory.Describe(gpu);
 	}
@@ -998,7 +1160,7 @@ public partial class SettingsPanel : VBoxContainer
 
 		var toggleBtn = new Button
 		{
-			Text = $"{(expanded ? "\u25BE" : "\u25B8")} Advanced {SettingMetadata.TabFullName(tab)} Tuning ({totalCount})",
+			Text = AdvancedHeader(expanded, tab, totalCount),
 			Alignment = HorizontalAlignment.Left,
 			SizeFlagsHorizontal = SizeFlags.ExpandFill,
 		};
@@ -1027,7 +1189,7 @@ public partial class SettingsPanel : VBoxContainer
 				_expandedAdvancedTabs.Remove(tab);
 			}
 
-			toggleBtn.Text = $"{(nowExpanded ? "\u25BE" : "\u25B8")} Advanced {SettingMetadata.TabFullName(tab)} Tuning ({totalCount})";
+			toggleBtn.Text = AdvancedHeader(nowExpanded, tab, totalCount);
 			body.Visible = nowExpanded;
 			if (nowExpanded && body.GetChildCount() == 0)
 			{
@@ -1042,7 +1204,7 @@ public partial class SettingsPanel : VBoxContainer
 	{
 		foreach ((string section, List<RuntimeCVarDefinition> rows) in advanced)
 		{
-			VBoxContainer card = BuildSectionCard(section);
+			VBoxContainer card = BuildSectionCard(LauncherText.Section(section));
 			foreach (RuntimeCVarDefinition def in rows)
 			{
 				AddModernSettingRow(card, def);
@@ -1052,20 +1214,21 @@ public partial class SettingsPanel : VBoxContainer
 		}
 	}
 
+	/// <summary>The Advanced accordion's header: an arrow, then the tab's name and how many rows it holds.</summary>
+	private static string AdvancedHeader(bool expanded, SettingsTab tab, int count) =>
+		LauncherText.Format("settings.advanced_header", expanded ? "\u25BE" : "\u25B8", SettingMetadata.TabFullName(tab), count);
+
 	private void AddWindowModeRow(VBoxContainer parent)
 	{
 		var row = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
 		row.AddThemeConstantOverride("separation", 6);
 		parent.AddChild(row);
 
-		Label label = MakeLabel("Window Mode");
+		Label label = MakeLabel(LauncherText.Get("settings.window_mode.label"));
 		label.SizeFlagsHorizontal = SizeFlags.ExpandFill;
 		label.VerticalAlignment = VerticalAlignment.Center;
 		label.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-		label.TooltipText =
-			"Windowed opens a normal resizable desktop window.\n" +
-			"Borderless Windowed fills the screen with instant Alt-Tab.\n" +
-			"Exclusive Fullscreen gives the display exclusively to the game.";
+		label.TooltipText = LauncherText.Get("settings.window_mode.tooltip");
 		row.AddChild(label);
 
 		string currentMode = _model.GetWindowMode();
@@ -1190,9 +1353,9 @@ public partial class SettingsPanel : VBoxContainer
 		group.AddThemeConstantOverride("separation", LauncherScale.Px(6));
 		row.AddChild(group);
 
-		var manageBtn = new Button { Text = "Manage Models..." };
+		var manageBtn = new Button { Text = LauncherText.Get("settings.models.button") };
 		StyleCompactButton(manageBtn);
-		manageBtn.TooltipText = "Download, add or switch Real-ESRGAN models.";
+		manageBtn.TooltipText = LauncherText.Get("settings.models.tip");
 		manageBtn.Pressed += () =>
 		{
 			var dialog = new UpscalerModelsDialog(_model, _style, _font, _fontSize, () =>
@@ -1220,9 +1383,9 @@ public partial class SettingsPanel : VBoxContainer
 		group.AddThemeConstantOverride("separation", LauncherScale.Px(6));
 		row.AddChild(group);
 
-		var fineTuneBtn = new Button { Text = "Fine-Tune..." };
+		var fineTuneBtn = new Button { Text = LauncherText.Get("settings.finetune.button") };
 		StyleCompactButton(fineTuneBtn);
-		fineTuneBtn.TooltipText = "Open Advanced Lighting & Shadow Range tuning dialog.";
+		fineTuneBtn.TooltipText = LauncherText.Get("settings.finetune.tip");
 		fineTuneBtn.Pressed += () =>
 		{
 			var dialog = new LightingSettingsDialog(_model, _style, _font, _fontSize, () =>
@@ -1290,11 +1453,11 @@ public partial class SettingsPanel : VBoxContainer
 
 		var calibrateBtn = new Button
 		{
-			Text = "Calibrate...",
+			Text = LauncherText.Get("settings.calibrate.button"),
 			Disabled = !isEnabled,
 		};
 		StyleCompactButton(calibrateBtn);
-		calibrateBtn.TooltipText = "Configure HDR paper-white reference and peak display nits.";
+		calibrateBtn.TooltipText = LauncherText.Get("settings.calibrate.tip");
 		calibrateBtn.Pressed += () =>
 		{
 			var dialog = new HdrSettingsDialog(_model, _style, _font, _fontSize, () =>
@@ -1328,7 +1491,7 @@ public partial class SettingsPanel : VBoxContainer
 		{
 			OptionButton locked = BuildDropdown(definition, "vulkan", options);
 			locked.Disabled = true;
-			locked.TooltipText = "Direct3D 12 is available on Windows only.";
+			locked.TooltipText = LauncherText.Get("settings.driver_locked.tip");
 			return locked;
 		}
 
@@ -1457,6 +1620,20 @@ public partial class SettingsPanel : VBoxContainer
 			Editable = !isFsrFixedScale,
 		};
 		Apply(slider);
+		slider.SetMeta(SliderKeyMeta, definition.Name);
+
+		// A drag commits when it ends; a step by key or pad, which is no drag, commits at once. A setting
+		// that rebuilds the launcher around the panel (the Launcher Size) must not do it under the drag.
+		bool dragging = false;
+		slider.DragStarted += () => dragging = true;
+		slider.DragEnded += valueChanged =>
+		{
+			dragging = false;
+			if (valueChanged)
+			{
+				NotifyCommitted(definition.Name, FormatCommitted(definition.Type, slider.Value));
+			}
+		};
 
 		if (range.AllowGreater)
 		{
@@ -1494,7 +1671,7 @@ public partial class SettingsPanel : VBoxContainer
 				syncing = false;
 				string formatted = FormatVal(next);
 				UpdateResetVisibility(resetBtn, formatted, baseline);
-				Commit(definition, formatted);
+				Commit(definition, formatted, notify: !dragging);
 			};
 
 			spin.ValueChanged += next =>
@@ -1534,13 +1711,19 @@ public partial class SettingsPanel : VBoxContainer
 				: next.ToString("0.###", CultureInfo.InvariantCulture);
 			readout.Text = FormatNumericReadout(next, definition.Type == RuntimeCVarType.Int, range);
 			UpdateResetVisibility(resetBtn, formatted, baseline);
-			Commit(definition, formatted);
+			Commit(definition, formatted, notify: !dragging);
 		};
 
 		box.AddChild(slider);
 		box.AddChild(readout);
 		return box;
 	}
+
+	/// <summary>The text a numeric setting is saved as for <paramref name="value"/>.</summary>
+	private static string FormatCommitted(RuntimeCVarType type, double value) =>
+		type == RuntimeCVarType.Int
+			? ((int)Math.Round(value)).ToString(CultureInfo.InvariantCulture)
+			: value.ToString("0.###", CultureInfo.InvariantCulture);
 
 	private static string FormatNumericReadout(double value, bool isInt, NumericRange range)
 	{
@@ -1611,7 +1794,7 @@ public partial class SettingsPanel : VBoxContainer
 			Disabled = !visible,
 			Modulate = visible ? Colors.White : Colors.Transparent,
 			CustomMinimumSize = new Vector2(LauncherScale.Px(22), 0),
-			TooltipText = $"Reset to default ({defaultDisplay})",
+			TooltipText = LauncherText.Format("settings.reset_tooltip", defaultDisplay),
 		};
 		Apply(btn);
 		btn.AddThemeFontSizeOverride("font_size", Math.Max(12, _fontSize - 2));
@@ -1665,7 +1848,8 @@ public partial class SettingsPanel : VBoxContainer
 		return $"{desc}\n\nKey: {definition.Name}  |  Default: {def}";
 	}
 
-	private void Commit(RuntimeCVarDefinition definition, string value, bool forceRebuild = false)
+	/// <param name="notify">False while a slider is still being dragged: the release commits it (<see cref="LauncherSettingCommitted"/>).</param>
+	private void Commit(RuntimeCVarDefinition definition, string value, bool forceRebuild = false, bool notify = true)
 	{
 		_model.Values[definition.Name] = value;
 		_model.Save();
@@ -1696,6 +1880,11 @@ public partial class SettingsPanel : VBoxContainer
 				_model.Save();
 				Rebuild();
 			}
+		}
+
+		if (notify)
+		{
+			NotifyCommitted(definition.Name, value);
 		}
 	}
 
@@ -1896,7 +2085,7 @@ public partial class SettingsPanel : VBoxContainer
 	private static string? ComposeSettingNote(string key, string value)
 	{
 		string? valueNote = SettingMetadata.ValueNote(key, value);
-		string? restartNote = SettingMetadata.NeedsRestartAt(key, value) ? SettingMetadata.RestartSettingNote : null;
+		string? restartNote = SettingMetadata.NeedsRestartAt(key, value) ? LauncherText.Get("settings.note.restart") : null;
 		if (valueNote is null)
 		{
 			return restartNote;

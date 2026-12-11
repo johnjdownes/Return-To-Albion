@@ -140,33 +140,11 @@ public static partial class SettingMetadata
     /// <summary>Whether the Look selector is shown on the hero preset card.</summary>
     public static bool ShowsLook => !IsTouchLayout;
 
-    /// <summary>Display label for each <see cref="SettingsTab"/>.</summary>
-    public static string TabTitle(SettingsTab tab) => tab switch
-    {
-        SettingsTab.Display => "Display",
-        SettingsTab.Graphics => "Graphics",
-        SettingsTab.Audio => "Audio",
-        SettingsTab.Gameplay => "Gameplay",
-        SettingsTab.Controls => "Controls",
-        SettingsTab.Keybindings => "Keys",
-        SettingsTab.Accessibility => "Access",
-        SettingsTab.Developer => "Debug",
-        _ => tab.ToString(),
-    };
+    /// <summary>Display label for each <see cref="SettingsTab"/> (the launcher's words: <see cref="LauncherText.Tab"/>).</summary>
+    public static string TabTitle(SettingsTab tab) => LauncherText.Tab(tab);
 
     /// <summary>Full descriptive title for each <see cref="SettingsTab"/> (used in headers and search).</summary>
-    public static string TabFullName(SettingsTab tab) => tab switch
-    {
-        SettingsTab.Display => "Display",
-        SettingsTab.Graphics => "Graphics",
-        SettingsTab.Audio => "Audio",
-        SettingsTab.Gameplay => "Gameplay",
-        SettingsTab.Controls => "Controls",
-        SettingsTab.Keybindings => "Keybindings",
-        SettingsTab.Accessibility => "Accessibility",
-        SettingsTab.Developer => "Debug & Profiling",
-        _ => tab.ToString(),
-    };
+    public static string TabFullName(SettingsTab tab) => LauncherText.TabFull(tab);
 
     /// <summary>Whether the current layout hides <paramref name="tab"/> from the launcher tab bar.</summary>
     public static bool HidesTab(SettingsTab tab) =>
@@ -178,15 +156,37 @@ public static partial class SettingMetadata
 
     /// <summary>Returns the friendly UI label for <paramref name="key"/> when explicitly named, else null.</summary>
     public static string? Label(string key) =>
-        PlainLanguageMetadata.TryGetValue(key, out var plain) ? plain.Label
-        : Explicit.TryGetValue(key, out SettingPresentation? known) ? known.Label
+        PlainLanguageMetadata.TryGetValue(key, out var plain) ? LauncherText.SettingPlainLabel(key, plain.Label)
+        : Explicit.TryGetValue(key, out SettingPresentation? known) ? LauncherText.SettingLabel(key, known.Label)
         : null;
 
     /// <summary>Returns the plain-language explanation for <paramref name="key"/> when curated, else null.</summary>
     public static string? About(string key) =>
-        PlainLanguageMetadata.TryGetValue(key, out var plain) ? plain.About
-        : Explicit.TryGetValue(key, out SettingPresentation? known) ? known.Summary
+        PlainLanguageMetadata.TryGetValue(key, out var plain) ? LauncherText.SettingAbout(key, plain.About)
+        : Explicit.TryGetValue(key, out SettingPresentation? known) ? LauncherText.SettingSummary(key, known.Summary)
         : null;
+
+    /// <summary>
+    /// The English name and summary of <paramref name="definition"/> as kept beside it, on a desktop
+    /// layout and never through the lookup: what <see cref="LauncherText.English"/> lists.
+    /// </summary>
+    internal static (string Label, string? Summary) EnglishText(RuntimeCVarDefinition definition)
+    {
+        SettingPresentation presentation = ClassifyShared(definition);
+        return (presentation.Label, presentation.Summary);
+    }
+
+    /// <summary>The touch layout's own names, kept beside the definitions, by setting key, in English (every curated name, whether or not it differs from the desktop's).</summary>
+    internal static IEnumerable<(string Key, string Label)> EnglishPlainLabelEntries() =>
+        PlainLanguageMetadata
+            .Where(pair => !string.IsNullOrWhiteSpace(pair.Value.Label))
+            .Select(pair => (pair.Key, pair.Value.Label));
+
+    /// <summary>The plain-language explanations kept beside the definitions, by setting key, in English.</summary>
+    internal static IEnumerable<(string Key, string About)> EnglishAboutEntries() =>
+        PlainLanguageMetadata
+            .Where(pair => !string.IsNullOrWhiteSpace(pair.Value.About))
+            .Select(pair => (pair.Key, pair.Value.About!));
 
     /// <summary>Whether <paramref name="key"/> has an explicit plain-language or explicit layout entry.</summary>
     public static bool HasExplicit(string key) =>
@@ -308,8 +308,25 @@ public static partial class SettingMetadata
     private static string ValueOf(IReadOnlyDictionary<string, string> current, string key) =>
         current.TryGetValue(key, out string? value) ? value : RuntimeCVarSet.DefaultOf(key);
 
-    /// <summary>Returns the complete <see cref="SettingPresentation"/> for <paramref name="definition"/>.</summary>
+    /// <summary>
+    /// Returns the complete <see cref="SettingPresentation"/> for <paramref name="definition"/>, its label and
+    /// summary in the launcher's words (<see cref="LauncherText"/>).
+    /// </summary>
     public static SettingPresentation Classify(RuntimeCVarDefinition definition)
+    {
+        SettingPresentation english = ClassifyEnglish(definition);
+        // A touch layout that words the setting its own way has its own key for it.
+        string label = IsTouchLayout && PlainLanguageMetadata.ContainsKey(definition.Name)
+            ? LauncherText.SettingPlainLabel(definition.Name, english.Label)
+            : LauncherText.SettingLabel(definition.Name, english.Label);
+        string? summary = LauncherText.SettingSummary(definition.Name, english.Summary);
+        return ReferenceEquals(label, english.Label) && ReferenceEquals(summary, english.Summary)
+            ? english
+            : english with { Label = label, Summary = summary };
+    }
+
+    /// <summary>The presentation with the label and summary exactly as kept beside the definition.</summary>
+    private static SettingPresentation ClassifyEnglish(RuntimeCVarDefinition definition)
     {
         SettingPresentation presentation = ClassifyShared(definition);
         if (!IsTouchLayout)
@@ -1453,6 +1470,11 @@ public static partial class SettingMetadata
                 SettingsTab.Display, InterfaceSection, SettingTier.Essential, "HUD Safe Zone",
                 "Pulls the HUD in from the screen edges, for a TV that crops its picture.",
                 new NumericRange(Refii.Core.Engine_Accessibility.MinSafeZone, Refii.Core.Engine_Accessibility.MaxSafeZone, 1, "%"), Order: 20),
+
+            [LauncherScale.UserScaleKey] = new(
+                SettingsTab.Display, InterfaceSection, SettingTier.Essential, "Launcher Size",
+                "Makes the launcher's text and controls bigger or smaller. 100% fits the window; raise it on a large or high-DPI screen.",
+                new NumericRange(LauncherScale.UserScaleMin, LauncherScale.UserScaleMax, LauncherScale.UserScaleStep, "%"), Order: 30),
 
             // ==================== CAMERA COMFORT (GAMEPLAY TAB) ====================
             [Refii.Camera.Engine_CameraComfort.FovKey] = new(

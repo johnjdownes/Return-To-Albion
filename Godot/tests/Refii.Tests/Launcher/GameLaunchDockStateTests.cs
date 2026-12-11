@@ -113,10 +113,12 @@ public class GameLaunchDockStateTests
 
         AssertThat(f2Building.PrimaryEnabled).IsFalse();
         AssertThat(f2Building.ButtonLabel).IsEqual("Working…");
+        AssertThat(f2Building.Phase).IsEqual(TitleCardPhase.Working);
         AssertThat(f2Building.StatusText).IsEqual("Compiling 40/100");
         AssertThat(f2Building.CardProgressFraction).IsEqualApprox(0.4f, 0.001f);
 
         AssertThat(f3Waiting.PrimaryEnabled).IsFalse();
+        AssertThat(f3Waiting.Phase).IsEqual(TitleCardPhase.Idle);
         AssertThat(f3Waiting.StatusText).Contains("Fable 2");
         AssertThat(f3Waiting.CardProgressFraction).IsEqual(0.0f);
 
@@ -139,6 +141,8 @@ public class GameLaunchDockStateTests
 
         AssertThat(f2Running.PrimaryEnabled).IsFalse();
         AssertThat(f2Running.ButtonLabel).IsEqual("Running");
+        AssertThat(f2Running.Phase).IsEqual(TitleCardPhase.Running);
+        AssertThat(f3WhileF2Running.Phase).IsEqual(TitleCardPhase.Idle);
         AssertThat(f3WhileF2Running.PrimaryEnabled).IsFalse();
         AssertThat(f3WhileF2Running.StatusText).Contains("Fable 2");
     }

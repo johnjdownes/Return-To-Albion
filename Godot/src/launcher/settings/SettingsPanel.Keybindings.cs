@@ -188,7 +188,7 @@ namespace Refii.Launcher
 				if (code == Key.Escape)
 				{
 					CancelKeyCapture();
-					UpdateStatusText("Cancelled keybinding capture.");
+					UpdateStatusText(LauncherText.Get("settings.keys.cancelled"));
 					return;
 				}
 
@@ -245,8 +245,8 @@ namespace Refii.Launcher
 			_model.Save();
 			SettingPresentation meta = SettingMetadata.Classify(cap.Definition);
 			UpdateStatusText(newToken is null
-				? $"Cleared slot {cap.SlotIndex + 1} for {meta.Label}."
-				: $"Bound {meta.Label} to {KeybindingSlotHelper.FormatToken(newToken)}.");
+				? LauncherText.Format("settings.keys.cleared_slot", cap.SlotIndex + 1, meta.Label)
+				: LauncherText.Format("settings.keys.bound", meta.Label, KeybindingSlotHelper.FormatToken(newToken)));
 			Rebuild();
 		}
 
@@ -257,22 +257,21 @@ namespace Refii.Launcher
 			introRow.AddThemeConstantOverride("separation", LauncherTokens.Sp2);
 			_list.AddChild(introRow);
 
-			Label hint = MakeLabel(
-				"Click a Primary or Secondary slot to bind a key or mouse button. Esc cancels; Delete or right-click clears.");
+			Label hint = MakeLabel(LauncherText.Get("settings.keys.hint"));
 			hint.SizeFlagsHorizontal = SizeFlags.ExpandFill;
 			hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
 			hint.AddThemeFontSizeOverride("font_size", Math.Max(11, _fontSize - 3));
 			hint.AddThemeColorOverride("font_color", LauncherTokens.SepiaInk);
 			introRow.AddChild(hint);
 
-			var resetAllKeysBtn = new Button { Text = "Reset All Keys" };
+			var resetAllKeysBtn = new Button { Text = LauncherText.Get("settings.keys.reset_all_button") };
 			StyleCompactButton(resetAllKeysBtn);
 			resetAllKeysBtn.SizeFlagsVertical = SizeFlags.ShrinkCenter;
 			resetAllKeysBtn.Pressed += () =>
 			{
 				CancelKeyCapture();
 				_model.ResetTabToDefaults(SettingsTab.Keybindings);
-				UpdateStatusText("Reset all keybindings to defaults.");
+				UpdateStatusText(LauncherText.Get("settings.keys.reset_all_done"));
 				Rebuild();
 			};
 			introRow.AddChild(resetAllKeysBtn);
@@ -280,7 +279,7 @@ namespace Refii.Launcher
 			(var essential, var advanced) = _model.BuildTabSections(SettingsTab.Keybindings);
 			foreach ((string section, List<RuntimeCVarDefinition> rows) in essential.Concat(advanced))
 			{
-				VBoxContainer card = BuildSectionCard(section);
+				VBoxContainer card = BuildSectionCard(LauncherText.Section(section));
 				foreach (RuntimeCVarDefinition def in rows)
 				{
 					AddKeybindingRowForDefinition(card, def);
@@ -359,14 +358,14 @@ namespace Refii.Launcher
 			}
 
 			string defaultHint = isModBinding
-				? (KeybindingSlotHelper.ExtractModDefaultHint(definition.Description) ?? "Mod Default")
+				? (KeybindingSlotHelper.ExtractModDefaultHint(definition.Description) ?? LauncherText.Get("settings.keys.mod_default"))
 				: definition.DefaultValue;
 			Button resetBtn = BuildInlineResetButton(isModified, () =>
 			{
 				CancelKeyCapture();
 				_model.Values[definition.Name] = definition.DefaultValue;
 				_model.Save();
-				UpdateStatusText($"Reset {meta.Label} to default ({defaultHint}).");
+				UpdateStatusText(LauncherText.Format("settings.keys.reset_one", meta.Label, defaultHint));
 				Rebuild();
 			}, defaultHint);
 			row.AddChild(resetBtn);
@@ -395,9 +394,10 @@ namespace Refii.Launcher
 				ClipText = true,
 				SizeFlagsHorizontal = SizeFlags.ExpandFill,
 				CustomMinimumSize = new Vector2(LauncherScale.Px(76), 0),
-				TooltipText =
-					$"{actionLabel} ({(slotIndex == 0 ? "Primary" : "Secondary")})\n" +
-					"Left-click to rebind; right-click to clear slot.",
+				TooltipText = LauncherText.Format(
+					"settings.keys.slot_tooltip",
+					actionLabel,
+					slotIndex == 0 ? LauncherText.Get("settings.keys.primary") : LauncherText.Get("settings.keys.secondary")),
 			};
 			Apply(btn);
 			btn.AddThemeFontSizeOverride("font_size", Math.Max(11, _fontSize - 3));
@@ -415,7 +415,7 @@ namespace Refii.Launcher
 					_model.Values[definition.Name] = KeybindingSlotHelper.UpdateSlot(
 						currentRaw, definition.DefaultValue, isModBinding, slotIndex, null);
 					_model.Save();
-					UpdateStatusText($"Cleared {(slotIndex == 0 ? "primary" : "secondary")} binding for {actionLabel}.");
+					UpdateStatusText(LauncherText.Format(slotIndex == 0 ? "settings.keys.cleared_primary" : "settings.keys.cleared_secondary", actionLabel));
 					Rebuild();
 				}
 			};
@@ -428,10 +428,10 @@ namespace Refii.Launcher
 				}
 
 				CancelKeyCapture();
-				btn.Text = "Press key...";
+				btn.Text = LauncherText.Get("settings.keys.press_key");
 				StyleKeySlotButton(btn, capturing: true, empty: false);
 				_activeCapture = new ActiveKeyCapture(definition, slotIndex, btn, caption, isModBinding);
-				UpdateStatusText($"Listening for {actionLabel} — press any key or mouse button (Esc cancels, Delete clears).");
+				UpdateStatusText(LauncherText.Format("settings.keys.listening", actionLabel));
 			};
 
 			return btn;

@@ -44,6 +44,19 @@ public enum TitleCardOverflowAction
 	ViewSaves,
 }
 
+/// <summary>What a card is doing now, apart from the words it shows for it.</summary>
+public enum TitleCardPhase
+{
+	/// <summary>Nothing running on this card.</summary>
+	Idle,
+
+	/// <summary>An install or build is working on this title.</summary>
+	Working,
+
+	/// <summary>This title's game session is running.</summary>
+	Running,
+}
+
 /// <summary>
 /// Pure, headless-testable presentation state for one game card in <see cref="GameLaunchDock"/>.
 /// </summary>
@@ -57,7 +70,8 @@ public readonly record struct TitleCardState(
 	bool ShowRunAsAdminOption,
 	string? BadgeText,
 	string BadgeTooltip,
-	float CardProgressFraction);
+	float CardProgressFraction,
+	TitleCardPhase Phase = TitleCardPhase.Idle);
 
 /// <summary>
 /// Side-by-side dual-game launch dock showing <c>Fable 2</c> and <c>Fable 3</c> on one launcher
@@ -140,26 +154,27 @@ public sealed partial class GameLaunchDock : VBoxContainer
 			{
 				string detail = pipelineStatus.Length != 0
 					? pipelineStatus
-					: (pipelineLabel.Length != 0 ? pipelineLabel : "Working…");
+					: (pipelineLabel.Length != 0 ? pipelineLabel : LauncherText.Get("launcher.dock.working"));
 				float clamped = pipelineFraction > 0.0f ? Math.Clamp(pipelineFraction, 0.0f, 1.0f) : 0.0f;
 				return new TitleCardState(
 					title,
 					TitleCardActionKind.None,
-					"Working…",
+					LauncherText.Get("launcher.dock.working"),
 					detail,
 					PrimaryEnabled: false,
 					CompactButtonFont: true,
 					ShowRunAsAdminOption: false,
 					badge,
 					badgeTip,
-					clamped);
+					clamped,
+					TitleCardPhase.Working);
 			}
 
 			return new TitleCardState(
 				title,
 				TitleCardActionKind.None,
-				assetsExist ? "Play" : "Install",
-				$"Busy ({pipelineTitle!.Name})",
+				assetsExist ? LauncherText.Get("launcher.dock.play") : LauncherText.Get("launcher.dock.install"),
+				LauncherText.Format("launcher.dock.busy", pipelineTitle!.Name),
 				PrimaryEnabled: false,
 				CompactButtonFont: false,
 				ShowRunAsAdminOption: false,
@@ -173,8 +188,8 @@ public sealed partial class GameLaunchDock : VBoxContainer
 			return new TitleCardState(
 				title,
 				TitleCardActionKind.None,
-				"Downloading…",
-				downloadLabel.Length != 0 ? downloadLabel : "Downloading runtime…",
+				LauncherText.Get("launcher.dock.downloading"),
+				downloadLabel.Length != 0 ? downloadLabel : LauncherText.Get("launcher.dock.downloading_runtime"),
 				PrimaryEnabled: false,
 				CompactButtonFont: true,
 				ShowRunAsAdminOption: false,
@@ -189,14 +204,15 @@ public sealed partial class GameLaunchDock : VBoxContainer
 			return new TitleCardState(
 				title,
 				TitleCardActionKind.None,
-				isThisRunning ? "Running" : (assetsExist ? "Play" : "Install"),
-				isThisRunning ? "Game session active" : $"{runningGameTitle!.Name} is running",
+				isThisRunning ? LauncherText.Get("launcher.dock.running") : (assetsExist ? LauncherText.Get("launcher.dock.play") : LauncherText.Get("launcher.dock.install")),
+				isThisRunning ? LauncherText.Get("launcher.dock.game_active") : LauncherText.Format("launcher.dock.is_running", runningGameTitle!.Name),
 				PrimaryEnabled: false,
 				CompactButtonFont: false,
 				ShowRunAsAdminOption: false,
 				badge,
 				badgeTip,
-				0.0f);
+				0.0f,
+				isThisRunning ? TitleCardPhase.Running : TitleCardPhase.Idle);
 		}
 
 		if (!assetsExist)
@@ -204,8 +220,8 @@ public sealed partial class GameLaunchDock : VBoxContainer
 			return new TitleCardState(
 				title,
 				TitleCardActionKind.Install,
-				"Install",
-				"Not installed",
+				LauncherText.Get("launcher.dock.install"),
+				LauncherText.Get("launcher.dock.not_installed"),
 				PrimaryEnabled: true,
 				CompactButtonFont: false,
 				ShowRunAsAdminOption: false,
@@ -219,8 +235,8 @@ public sealed partial class GameLaunchDock : VBoxContainer
 			return new TitleCardState(
 				title,
 				TitleCardActionKind.None,
-				"Unavailable",
-				"Runtime not built",
+				LauncherText.Get("launcher.dock.unavailable"),
+				LauncherText.Get("launcher.dock.runtime_not_built"),
 				PrimaryEnabled: false,
 				CompactButtonFont: true,
 				ShowRunAsAdminOption: false,
@@ -234,8 +250,8 @@ public sealed partial class GameLaunchDock : VBoxContainer
 			return new TitleCardState(
 				title,
 				TitleCardActionKind.BuildGameCode,
-				"Build Code",
-				needsBuildReason.Length != 0 ? needsBuildReason : "Code build required",
+				LauncherText.Get("launcher.dock.build_code"),
+				needsBuildReason.Length != 0 ? needsBuildReason : LauncherText.Get("launcher.dock.code_build_required"),
 				PrimaryEnabled: true,
 				CompactButtonFont: true,
 				ShowRunAsAdminOption: false,
@@ -249,8 +265,8 @@ public sealed partial class GameLaunchDock : VBoxContainer
 			return new TitleCardState(
 				title,
 				TitleCardActionKind.DownloadRuntime,
-				"Download",
-				"Runtime download needed",
+				LauncherText.Get("launcher.dock.download"),
+				LauncherText.Get("launcher.dock.runtime_download_needed"),
 				PrimaryEnabled: true,
 				CompactButtonFont: true,
 				ShowRunAsAdminOption: false,
@@ -264,8 +280,8 @@ public sealed partial class GameLaunchDock : VBoxContainer
 			return new TitleCardState(
 				title,
 				TitleCardActionKind.None,
-				"Unavailable",
-				"Missing runtime files",
+				LauncherText.Get("launcher.dock.unavailable"),
+				LauncherText.Get("launcher.dock.missing_runtime"),
 				PrimaryEnabled: false,
 				CompactButtonFont: true,
 				ShowRunAsAdminOption: false,
@@ -279,8 +295,8 @@ public sealed partial class GameLaunchDock : VBoxContainer
 			return new TitleCardState(
 				title,
 				TitleCardActionKind.DownloadRuntime,
-				"Update",
-				"Runtime update available",
+				LauncherText.Get("launcher.dock.update"),
+				LauncherText.Get("launcher.dock.runtime_update"),
 				PrimaryEnabled: true,
 				CompactButtonFont: true,
 				ShowRunAsAdminOption: false,
@@ -292,8 +308,8 @@ public sealed partial class GameLaunchDock : VBoxContainer
 		return new TitleCardState(
 			title,
 			TitleCardActionKind.Play,
-			"Play",
-			"Ready to play",
+			LauncherText.Get("launcher.dock.play"),
+			LauncherText.Get("launcher.dock.ready"),
 			PrimaryEnabled: true,
 			CompactButtonFont: false,
 			ShowRunAsAdminOption: OperatingSystem.IsWindows(),
@@ -426,8 +442,8 @@ public sealed partial class GameLaunchDock : VBoxContainer
 				TitleCardActionKind.Play => new Color("#4cd97b"),
 				TitleCardActionKind.BuildGameCode or TitleCardActionKind.DownloadRuntime => LauncherTokens.Sunset,
 				TitleCardActionKind.Install => new Color(LauncherTokens.Cream, 0.45f),
-				_ when state.ButtonLabel == "Running" => LauncherTokens.WillCyan,
-				_ when state.ButtonLabel == "Working…" => LauncherTokens.GoldBright,
+				_ when state.Phase == TitleCardPhase.Running => LauncherTokens.WillCyan,
+				_ when state.Phase == TitleCardPhase.Working => LauncherTokens.GoldBright,
 				_ => new Color(LauncherTokens.Cream, 0.35f),
 			};
 			w.StatusDot.AddThemeColorOverride("font_color", dotColor);
@@ -455,9 +471,9 @@ public sealed partial class GameLaunchDock : VBoxContainer
 			_pipelineButtons.Visible = showBuildControls;
 			if (showBuildControls)
 			{
-				_pauseButton.Text = isPaused ? "Resume" : "Pause";
+				_pauseButton.Text = isPaused ? LauncherText.Get("launcher.build.resume") : LauncherText.Get("launcher.build.pause");
 				_pauseButton.Disabled = isStopping;
-				_stopButton.Text = isStopping ? "Stopping…" : "Stop";
+				_stopButton.Text = isStopping ? LauncherText.Get("launcher.dock.stopping") : LauncherText.Get("launcher.build.stop");
 				_stopButton.Disabled = isStopping;
 			}
 		}
@@ -536,7 +552,7 @@ public sealed partial class GameLaunchDock : VBoxContainer
 		{
 			Text = "⋯",
 			Flat = false,
-			TooltipText = $"{title.Name} options",
+			TooltipText = LauncherText.Format("launcher.dock.options_tip", title.Name),
 			MouseDefaultCursorShape = CursorShape.PointingHand,
 			CustomMinimumSize = new Vector2(28, 24),
 		};
@@ -580,7 +596,7 @@ public sealed partial class GameLaunchDock : VBoxContainer
 		// Action button
 		var actionBtn = new Button
 		{
-			Text = "Play",
+			Text = LauncherText.Get("launcher.dock.play"),
 			SizeFlagsHorizontal = SizeFlags.ExpandFill,
 			SizeFlagsVertical = SizeFlags.ExpandFill,
 			CustomMinimumSize = new Vector2(0, 38),
@@ -659,7 +675,7 @@ public sealed partial class GameLaunchDock : VBoxContainer
 		controlsRow.AddThemeConstantOverride("separation", 6);
 		pauseBtn = new Button
 		{
-			Text = "Pause",
+			Text = LauncherText.Get("launcher.build.pause"),
 			CustomMinimumSize = new Vector2(74, 24),
 			MouseDefaultCursorShape = CursorShape.PointingHand,
 		};
@@ -668,7 +684,7 @@ public sealed partial class GameLaunchDock : VBoxContainer
 
 		stopBtn = new Button
 		{
-			Text = "Stop",
+			Text = LauncherText.Get("launcher.build.stop"),
 			CustomMinimumSize = new Vector2(68, 24),
 			MouseDefaultCursorShape = CursorShape.PointingHand,
 		};
@@ -705,14 +721,14 @@ public sealed partial class GameLaunchDock : VBoxContainer
 
 		if (showRunAsAdmin)
 		{
-			AddItem("Run as Administrator", TitleCardOverflowAction.RunAsAdmin);
+			AddItem(LauncherText.Get("launcher.run_as_admin.yes"), TitleCardOverflowAction.RunAsAdmin);
 			popup.AddSeparator();
 		}
 
-		AddItem($"Open {widgets.Title.Name} Data Folder", TitleCardOverflowAction.OpenDataFolder);
-		AddItem("Manage Install…", TitleCardOverflowAction.ManageInstall);
-		AddItem("Manage Mods…", TitleCardOverflowAction.ManageMods);
-		AddItem("View Saves…", TitleCardOverflowAction.ViewSaves);
+		AddItem(LauncherText.Format("launcher.dock.open_data_folder", widgets.Title.Name), TitleCardOverflowAction.OpenDataFolder);
+		AddItem(LauncherText.Get("launcher.dock.manage_install"), TitleCardOverflowAction.ManageInstall);
+		AddItem(LauncherText.Get("launcher.dock.manage_mods"), TitleCardOverflowAction.ManageMods);
+		AddItem(LauncherText.Get("launcher.dock.view_saves"), TitleCardOverflowAction.ViewSaves);
 	}
 
 	private static StyleBoxFlat MakeCardFace()
