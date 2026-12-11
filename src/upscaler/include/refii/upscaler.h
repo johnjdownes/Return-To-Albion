@@ -17,6 +17,20 @@
 
 #include <stdint.h>
 
+// Windows DLLs export nothing unless the symbols are marked, so without this the library built but
+// exposed no entry points and the neural upscaler silently fell back to the classical resampler.
+// The default-visibility branch keeps the entry points exported if the library is ever built
+// with -fvisibility=hidden.
+#if defined(_WIN32)
+#  if defined(REFII_UPSCALER_BUILDING)
+#    define REFII_UPSCALER_API __declspec(dllexport)
+#  else
+#    define REFII_UPSCALER_API
+#  endif
+#else
+#  define REFII_UPSCALER_API __attribute__((visibility("default")))
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -44,16 +58,16 @@ typedef struct refii_upscaler refii_upscaler;
 /// converted game assets out of the tree applies to anything large and derived.
 ///
 /// Null is a normal answer, not an error to report loudly. The caller falls back.
-refii_upscaler* refii_upscaler_create(const char* model_directory, const char* model_name);
+REFII_UPSCALER_API refii_upscaler* refii_upscaler_create(const char* model_directory, const char* model_name);
 
-void refii_upscaler_destroy(refii_upscaler* upscaler);
+REFII_UPSCALER_API void refii_upscaler_destroy(refii_upscaler* upscaler);
 
 /// Identifies the model AND its weights, for the cache key.
 ///
 /// It must change whenever the weights do. The managed cache keys every enhanced texture on this
 /// string, so a model swap that kept the same id would serve the previous model's output forever
 /// and the change would read as having done nothing.
-const char* refii_upscaler_id(refii_upscaler* upscaler);
+REFII_UPSCALER_API const char* refii_upscaler_id(refii_upscaler* upscaler);
 
 /// Upscales one RGBA8 image by `scale`.
 ///
@@ -63,14 +77,14 @@ const char* refii_upscaler_id(refii_upscaler* upscaler);
 ///
 /// `dst` is caller-allocated and must be `src_width * scale * src_height * scale * 4` bytes.
 /// Returns 0 on success and non-zero to decline; declining is expected and must not log.
-int refii_upscaler_run(refii_upscaler* upscaler,
-                       const uint8_t* src,
-                       int32_t src_width,
-                       int32_t src_height,
-                       int32_t scale,
-                       refii_upscaler_filter filter,
-                       uint8_t* dst,
-                       int32_t dst_capacity);
+REFII_UPSCALER_API int refii_upscaler_run(refii_upscaler* upscaler,
+                                          const uint8_t* src,
+                                          int32_t src_width,
+                                          int32_t src_height,
+                                          int32_t scale,
+                                          refii_upscaler_filter filter,
+                                          uint8_t* dst,
+                                          int32_t dst_capacity);
 
 #ifdef __cplusplus
 }

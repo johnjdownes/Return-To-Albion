@@ -80,6 +80,9 @@ target_include_directories(refii_upscaler
     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"
 )
 
+# Marks the exports as dllexport while building the library only.
+target_compile_definitions(refii_upscaler PRIVATE REFII_UPSCALER_BUILDING)
+
 target_link_libraries(refii_upscaler PRIVATE ncnn)
 
 # Staged beside the other native libraries Godot loads, exactly as refii_binkdecode is.
