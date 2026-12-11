@@ -1012,6 +1012,13 @@ public partial class GameDebugServer
 					: Refii.Models.Engine_MdlLodCensus.Describe(world, view));
 			}
 
+			case "tangentframe":
+			{
+				// Which way the meshes' binormal runs against V, and the tangent against U, from the
+				// arrays the builders recorded: `{"op":"tangentframe"}`.
+				return Ok(Refii.Models.Engine_TangentFrameProbe.Describe(GameEntities.Current?.GetTree()?.Root));
+			}
+
 			case "gpuprofile":
 			{
 				// Godot's per-pass GPU timings: the split of `renderGpuMs`. Present only while the
