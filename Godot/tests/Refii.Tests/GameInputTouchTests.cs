@@ -69,4 +69,40 @@ public sealed class GameInputTouchTests
             if (savedTouch) Engine_UiInputMode.Touch = true;
         }
     }
+
+    /// <summary>The cursor is captured in play whichever device is used, when nothing else takes it.</summary>
+    [TestCase]
+    public void MouseCapturedInPlayForEitherDevice()
+    {
+        AssertThat(GameInput.ShouldCaptureMouse(true, true, true, true, false, false, true, false, false, false)).IsTrue();
+        AssertThat(GameInput.ShouldCaptureMouse(true, true, true, true, false, false, false, false, false, false)).IsTrue();
+    }
+
+    /// <summary>An overlay (RT spell blade, wheel) keeps the cursor hidden with a controller, and frees it for the mouse.</summary>
+    [TestCase]
+    public void OverlayFreesCursorOnlyForKeyboardMouse()
+    {
+        AssertThat(GameInput.ShouldCaptureMouse(true, true, true, true, false, true, false, false, false, false)).IsTrue();
+        AssertThat(GameInput.ShouldCaptureMouse(true, true, true, true, false, true, true, false, false, false)).IsFalse();
+    }
+
+    /// <summary>Touch, a blocking dev menu, its keyboard, and the disabled mouse, lock or devices all release the cursor.</summary>
+    [TestCase]
+    public void MouseReleasedWhenSomethingElseTakesIt()
+    {
+        AssertThat(GameInput.ShouldCaptureMouse(true, true, true, true, false, false, true, false, false, true)).IsFalse();
+        AssertThat(GameInput.ShouldCaptureMouse(true, true, true, true, false, false, true, true, false, false)).IsFalse();
+        AssertThat(GameInput.ShouldCaptureMouse(true, true, true, true, false, false, true, false, true, false)).IsFalse();
+        AssertThat(GameInput.ShouldCaptureMouse(false, true, true, true, false, false, true, false, false, false)).IsFalse();
+        AssertThat(GameInput.ShouldCaptureMouse(true, false, true, true, false, false, true, false, false, false)).IsFalse();
+        AssertThat(GameInput.ShouldCaptureMouse(true, true, false, true, false, false, true, false, false, false)).IsFalse();
+    }
+
+    /// <summary>Outside play the cursor is captured only for a guest map the mouse drives.</summary>
+    [TestCase]
+    public void MouseCapturedOutsidePlayOnlyForMap()
+    {
+        AssertThat(GameInput.ShouldCaptureMouse(true, true, true, false, false, false, true, false, false, false)).IsFalse();
+        AssertThat(GameInput.ShouldCaptureMouse(true, true, true, false, true, false, true, false, false, false)).IsTrue();
+    }
 }
