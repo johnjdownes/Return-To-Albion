@@ -18,11 +18,17 @@ public static class PatchSource
         @"REXCVAR_DEFINE_INT32\(([^,]+),\s*([^,]+),\s*""([^""]+)""[^)]*\)",
         RegexOptions.Compiled);
 
+    /// <summary>Where the patches file sits in a repository, after its name.</summary>
+    internal const string PatchesFile = "/main/src/hooks.cpp";
+
     public static string GetPatchesLocation() =>
-        Ini.GetString(
-            "PatchesLocation",
-            "https://raw.githubusercontent.com/Fable2Recomp/Fable-Return-to-Albion/main/src/hooks.cpp",
-            "Github");
+        GitHubApi.RetireOriginal(
+            Ini.GetString(
+                "PatchesLocation",
+                "https://raw.githubusercontent.com/" + GitHubApi.Repository + PatchesFile,
+                "Github"),
+            GitHubApi.RetiredForms("https://raw.githubusercontent.com/", PatchesFile),
+            "https://raw.githubusercontent.com/" + GitHubApi.Repository + PatchesFile);
 
     public static List<Patch> ParseResponse(string responseData)
     {
