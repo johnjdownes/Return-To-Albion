@@ -6,7 +6,6 @@
 
 **A native PC and Android remake of Fable II and Fable III**
 
-[![Discord](https://img.shields.io/discord/1375490057905111151?color=7289da&label=Discord&logo=discord&logoColor=white)](https://discord.gg/8UFM6p7UdR)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20Android%20ARM64-blue.svg)](#supported-titles)
 [![Engine](https://img.shields.io/badge/Engine-Godot%204.7.1%20.NET-478cbf?logo=godotengine&logoColor=white)](https://godotengine.org)
 [![C++](https://img.shields.io/badge/C%2B%2B-23-00599C?logo=cplusplus&logoColor=white)](#prerequisites)
@@ -15,11 +14,11 @@
 [![Recompiler](https://img.shields.io/badge/Recompiler-ReXGlue%20SDK-ff69b4)](https://github.com/rexglue/rexglue-sdk)
 [![License](https://img.shields.io/badge/License-GPL--2.0%20%2F%20MIT-green.svg)](#licensing)
 
-[![Linux x86_64](https://github.com/Fable2Recomp/Fable-Return-to-Albion/actions/workflows/linux-x86_64.yml/badge.svg?branch=main)](https://github.com/Fable2Recomp/Fable-Return-to-Albion/actions/workflows/linux-x86_64.yml)
-[![Linux ARM64](https://github.com/Fable2Recomp/Fable-Return-to-Albion/actions/workflows/linux-arm64.yml/badge.svg?branch=main)](https://github.com/Fable2Recomp/Fable-Return-to-Albion/actions/workflows/linux-arm64.yml)
-[![Windows x86_64](https://github.com/Fable2Recomp/Fable-Return-to-Albion/actions/workflows/windows-x86_64.yml/badge.svg?branch=main)](https://github.com/Fable2Recomp/Fable-Return-to-Albion/actions/workflows/windows-x86_64.yml)
-[![Windows ARM64](https://github.com/Fable2Recomp/Fable-Return-to-Albion/actions/workflows/windows-arm64.yml/badge.svg?branch=main)](https://github.com/Fable2Recomp/Fable-Return-to-Albion/actions/workflows/windows-arm64.yml)
-[![Latest build](https://img.shields.io/github/v/release/Fable2Recomp/Fable-Return-to-Albion?include_prereleases&label=latest%20build)](https://github.com/Fable2Recomp/Fable-Return-to-Albion/releases)
+[![Linux x86_64](https://github.com/johnjdownes/Return-To-Albion/actions/workflows/linux-x86_64.yml/badge.svg?branch=main)](https://github.com/johnjdownes/Return-To-Albion/actions/workflows/linux-x86_64.yml)
+[![Linux ARM64](https://github.com/johnjdownes/Return-To-Albion/actions/workflows/linux-arm64.yml/badge.svg?branch=main)](https://github.com/johnjdownes/Return-To-Albion/actions/workflows/linux-arm64.yml)
+[![Windows x86_64](https://github.com/johnjdownes/Return-To-Albion/actions/workflows/windows-x86_64.yml/badge.svg?branch=main)](https://github.com/johnjdownes/Return-To-Albion/actions/workflows/windows-x86_64.yml)
+[![Windows ARM64](https://github.com/johnjdownes/Return-To-Albion/actions/workflows/windows-arm64.yml/badge.svg?branch=main)](https://github.com/johnjdownes/Return-To-Albion/actions/workflows/windows-arm64.yml)
+[![Latest build](https://img.shields.io/github/v/release/johnjdownes/Return-To-Albion?include_prereleases&label=latest%20build)](https://github.com/johnjdownes/Return-To-Albion/releases)
 
 <p align="center">
   <a href="#about-the-project">About</a> •
@@ -32,6 +31,9 @@
 </p>
 
 </div>
+
+> [!NOTE]
+> This project is based on [Fable: Return to Albion](https://github.com/Fable2Recomp/Fable-Return-to-Albion) by the [Fable2Recomp](https://github.com/Fable2Recomp) team. Ryan Matthew Fisher ([Loreaxe](https://github.com/Loreaxe)), Matthew ([adarec1994](https://github.com/adarec1994)) and [Mirai-Miki](https://github.com/Mirai-Miki) created it with the other Return to Albion contributors. The recompiled game code, the Godot engine layer, the launcher and the build system all come from their work. This repository continues from their code, and their copyright notice in [LICENSE](LICENSE) still applies.
 
 ---
 
@@ -148,7 +150,7 @@ More regional pressings and languages will be added over time.
 
 ## Quick start for players
 
-1. Download the latest release archive (`Fable Return to Albion-<platform>-<arch>.zip`) from the [Releases](https://github.com/Fable2Recomp/Fable-Return-to-Albion/releases) page.
+1. Download the latest release archive (`Fable Return to Albion-<platform>-<arch>.zip`) from the [Releases](https://github.com/johnjdownes/Return-To-Albion/releases) page.
 2. Extract it to any folder.
 3. Run `Fable Return to Albion.exe` on Windows or `./Fable Return to Albion.x86_64` on Linux.
 4. Pick Fable II or Fable III.
@@ -179,8 +181,8 @@ More regional pressings and languages will be added over time.
 Clone recursively so you get the ReXGlue SDK and the other dependencies:
 
 ```bash
-git clone --recursive https://github.com/Fable2Recomp/Fable-Return-to-Albion.git
-cd Fable-Return-to-Albion
+git clone --recursive https://github.com/johnjdownes/Return-To-Albion.git
+cd Return-To-Albion
 ```
 
 If you cloned without `--recursive`, fetch the submodules with:
@@ -280,8 +282,6 @@ Contributions are welcome at any level. Shader work, PowerPC decompilation, UI, 
 1. Fork the repository and create a feature branch (`git checkout -b feature/my-change`).
 2. Follow the coding standards. C# targets .NET 8, stays NativeAOT-compatible and avoids allocations on hot paths. C++ is C++23, formatted with clang-format. All tests must pass with 0 warnings (`-warnaserror`).
 3. Open a pull request that says what you changed and how you tested it.
-
-Development, reverse engineering findings and upcoming releases are discussed on [Discord](https://discord.gg/zVVtGbEsCR).
 
 ---
 
