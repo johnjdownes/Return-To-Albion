@@ -10,7 +10,9 @@
 #
 # DESKTOP ONLY. Android keeps the classical resampler (no model manager there), and macOS is not a
 # release target for this library yet. With REFII_BUILD_UPSCALER on, the in-tree target already
-# stages the library, so this stays out of the way.
+# stages the library, so this stays out of the way. Windows ARM64 is skipped for now too: clang
+# crashes compiling ncnn's ARM layers there (see refii_add_upscaler_package), so that release uses
+# the classical resampler.
 
 include_guard(GLOBAL)
 
@@ -30,6 +32,20 @@ function(refii_add_upscaler_package)
     # Windows and Linux desktops only. A phone build is excluded here too: its CMAKE_SYSTEM_NAME is
     # "Android", never "Linux".
     if(NOT (WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
+        return()
+    endif()
+
+    # Windows ARM64 is skipped until ncnn compiles there. clang 22.1.8 on the windows-11-arm runner
+    # dies in the backend while building ncnn's ARM layers:
+    #   fatal error: error in backend: Failed to evaluate function length in SEH unwind info
+    #   (layer/arm/convolution_arm.cpp, convolution_arm_asimdhp.cpp)
+    # That is an LLVM backend crash, not a source error. Revisit with a newer LLVM.
+    if(WIN32 AND (REFII_GODOT_ARCH STREQUAL "arm64"
+            OR CMAKE_SYSTEM_PROCESSOR MATCHES "^([Aa][Rr][Mm]64|[Aa][Aa][Rr][Cc][Hh]64)$"
+            OR CMAKE_GENERATOR_PLATFORM MATCHES "^[Aa][Rr][Mm]64"))
+        message(STATUS "Refii: the upscaler is skipped on Windows ARM64 (clang backend crash building "
+            "ncnn's ARM layers, 'Failed to evaluate function length in SEH unwind info'). "
+            "This build uses the classical resampler.")
         return()
     endif()
 

@@ -101,7 +101,7 @@ There are five presets (Ultra Low, Low, Balanced, High and Ultra), and you can c
 - an estimated VRAM bar that updates as you change settings
 - an HDR calibration screen
 
-Game textures can be upscaled with Real-ESRGAN models. You add or remove models from Manage Models in the launcher's settings. On Ultra the upscaled textures are compressed to BC7.
+Game textures can be upscaled with Real-ESRGAN models (not yet in the Windows ARM64 build). You add or remove models from Manage Models in the launcher's settings. On Ultra the upscaled textures are compressed to BC7.
 
 Shaders are compiled on a warm-up screen before you reach the world, so there's less stutter the first time an effect appears. The built-in benchmark records frame times along with the settings that produced them.
 
@@ -243,6 +243,8 @@ Builds go through a content-addressed cache in `tools/build_cache`, so a rebuild
 | `REFII_NO_BUILD_CACHE=1` | Turns off the test and packaging cache, so the export, staging and zip all run from scratch. |
 | `REFII_FORCE_TESTS=1` | Runs every test even when the cache says nothing has changed since the last pass. |
 | `REFII_NO_TESTS=1` | Skips the GdUnit4 tests during MSBuild (`dotnet build Godot/refii-launcher.csproj -p:REFII_NO_TESTS=1`) and, when set in the environment, before packaging. The GitHub builds set it. Local builds leave it unset and run the tests. |
+| `REFII_GODOT_IMPORT_TIMEOUT_SECONDS=<n>` | Time limit in seconds for the Godot asset import during packaging. Default 900 (15 minutes). If it runs out, the import is stopped and packaging carries on. A value that isn't a whole number from 1 to 86400 uses the default. |
+| `REFII_GODOT_EXPORT_TIMEOUT_SECONDS=<n>` | Time limit in seconds for the Godot release export during packaging. Default 900 (15 minutes). If it runs out, packaging fails unless the exported files check out. Same rules for the value as above. |
 | `REFII_DEBUG_PORT=1` | Opens the local debug channel when the game starts (see below). |
 
 ### Tests

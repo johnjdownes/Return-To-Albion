@@ -140,6 +140,20 @@ public sealed class BuildCacheUnitTests
         }
     }
 
+    /// <summary>Verifies the Godot import/export timeout override parsing.</summary>
+    [TestCase]
+    public void GodotExportCommand_ParseTimeoutSeconds_FallsBackUnlessPositiveInteger()
+    {
+        foreach (string? bad in new string?[] { null, "", "  ", "0", "-5", "abc", "1.5", "99999999999", "3000000", "86401" })
+        {
+            AssertThat(GodotExportCommand.ParseTimeoutSeconds(bad, 900)).IsEqual(900);
+        }
+
+        AssertThat(GodotExportCommand.ParseTimeoutSeconds("1200", 900)).IsEqual(1200);
+        AssertThat(GodotExportCommand.ParseTimeoutSeconds(" 30 ", 900)).IsEqual(30);
+        AssertThat(GodotExportCommand.ParseTimeoutSeconds("86400", 900)).IsEqual(86400);
+    }
+
     /// <summary>
     /// Verifies <see cref="GodotExportCommand.VerifyExportedPayload"/> against missing binaries,
     /// missing <c>.NET</c> assemblies, loose <c>data_*</c> assemblies, and embedded publish payloads.
