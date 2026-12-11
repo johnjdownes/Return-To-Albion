@@ -29,8 +29,70 @@ public static partial class GitHubApi
         return client;
     }
 
+    /// <summary>The GitHub repository this launcher's releases, news and contributors come from.</summary>
+    public const string Repository = "johnjdownes/Return-To-Albion";
+
+    /// <summary>The project this one continues; it stays credited in the launcher.</summary>
+    public const string OriginalRepository = "Fable2Recomp/Fable-Return-to-Albion";
+
+    /// <summary>The web page of <see cref="Repository"/>.</summary>
+    public const string RepositoryPage = "https://github.com/" + Repository;
+
+    /// <summary>The web page of <see cref="OriginalRepository"/>.</summary>
+    public const string OriginalRepositoryPage = "https://github.com/" + OriginalRepository;
+
+    /// <summary>
+    /// Every name the original project has had. Older builds copied the bundled config into the
+    /// player's file, so any of these can still be stored there.
+    /// </summary>
+    internal static readonly string[] RetiredRepositories =
+    {
+        OriginalRepository,
+        "Fable2Recomp/Fable2Remake",
+    };
+
+    /// <summary>
+    /// The player's config from an older build can still name the original project; that exact
+    /// value is read as this repository (<paramref name="current"/>), while any other value the
+    /// player set still wins. A trailing slash on a URL is ignored in the comparison.
+    /// </summary>
+    /// <param name="stored">The value read from the config.</param>
+    /// <param name="retired">The values that no longer apply.</param>
+    /// <param name="current">What a retired value is read as.</param>
+    /// <returns><paramref name="current"/> when <paramref name="stored"/> is a retired value, else <paramref name="stored"/> unchanged.</returns>
+    internal static string RetireOriginal(string stored, IEnumerable<string> retired, string current)
+    {
+        string trimmed = stored.Trim();
+        if (trimmed.EndsWith('/'))
+        {
+            trimmed = trimmed[..^1];
+        }
+
+        foreach (string value in retired)
+        {
+            if (string.Equals(trimmed, value, StringComparison.OrdinalIgnoreCase))
+            {
+                return current;
+            }
+        }
+
+        return stored;
+    }
+
+    /// <summary>Each retired repository name with <paramref name="prefix"/> in front and <paramref name="suffix"/> after.</summary>
+    internal static string[] RetiredForms(string prefix, string suffix = "")
+    {
+        var forms = new string[RetiredRepositories.Length];
+        for (int i = 0; i < forms.Length; i++)
+        {
+            forms[i] = prefix + RetiredRepositories[i] + suffix;
+        }
+
+        return forms;
+    }
+
     public static string GetRepositoryName() =>
-        Ini.GetString("Name", "Fable2Recomp/Fable-Return-to-Albion", "Github");
+        RetireOriginal(Ini.GetString("Name", Repository, "Github"), RetiredRepositories, Repository);
 
     public static string GetRepositoryBranch() =>
         Ini.GetString("Branch", "main", "Github");
@@ -44,7 +106,7 @@ public static partial class GitHubApi
     }
 
     public static string GetProjectPage() =>
-        Ini.GetString("ProjectPage", "https://github.com/Fable2Recomp/Fable-Return-to-Albion", "About");
+        RetireOriginal(Ini.GetString("ProjectPage", RepositoryPage, "About"), RetiredForms("https://github.com/"), RepositoryPage);
 
     public static async Task<List<GitCommit>?> FetchCommitsAsync(string repo, string branch)
     {

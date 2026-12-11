@@ -54,7 +54,8 @@ public sealed class Fable2LauncherScreen : LauncherTitleScreen
 
 	private static readonly LauncherLink[] Links =
 	{
-		new("Fable: Return to Albion", "https://github.com/Fable2Recomp/Fable-Return-to-Albion"),
+		new("Fable: Return to Albion", GitHubApi.RepositoryPage),
+		new("Original project by Fable2Recomp", GitHubApi.OriginalRepositoryPage),
 	};
 
 	public override IReadOnlyList<LauncherLink> AboutLinks => Links;
