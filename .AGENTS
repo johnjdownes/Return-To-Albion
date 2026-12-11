@@ -194,6 +194,7 @@ These rules came out of the audit-cleanup work (December 2026) and stay in force
    - Known environmental failures (do not "fix" them by skipping):
      - `AndroidLogBundleTests.TestAnUnreadableSaveFileFailsTheExportAndLeavesNothing` always fails when run as root.
      - `HudMeterInterpolationTests.PolledMeterGlidesAcross15HzIntervalWithoutFreezing` is wall-clock flaky.
+     - `FrameLoopAllocationTests` (e.g. `TheBenchmarkAllocatesNothingWhileItFlies`, `TheFrameStatisticsAllocateNothing`) can fail about once in eight full runs and pass alone or on a rerun (seen in 9B-7, Decisions Log D-37). Rerun before investigating; a failure that repeats is real.
      - The Lua-compile suites (`CoopLuaSaveSafeTests`, `Fable3SaveCompatLuaTests`) need `refii-luac32` under `out/build/*/tools/`. Without a CMake build, compile it directly:
        `clang++ -std=c++23 -O2 -w -I Fable2/src/lua/src/tools/luadec -I Fable2/src/lua/thirdparty/lua512/src Fable2/src/lua/src/tools/luadec/{luac32_main,luadec_chunk,luadec,luadec_oracle}.cpp -o out/build/local/tools/refii-luac32`
      - `RuntimeCVarOwnerTests.ANativeCVarIsOwnedWhereItIsDefined` reports "only N native definitions found" when the `rexglue-net/rexglue-sdk` submodule is not checked out. Run `git submodule update --init rexglue-net/rexglue-sdk`.
