@@ -105,4 +105,42 @@ public sealed class GameInputTouchTests
         AssertThat(GameInput.ShouldCaptureMouse(mouseInput: true, mouseLock: true, devices: true, playing: false, mapHasMouse: false, overlay: false, keyboardMouse: true, blocksInput: false, keyboardCaptured: false, touch: false)).IsFalse();
         AssertThat(GameInput.ShouldCaptureMouse(mouseInput: true, mouseLock: true, devices: true, playing: false, mapHasMouse: true, overlay: false, keyboardMouse: true, blocksInput: false, keyboardCaptured: false, touch: false)).IsTrue();
     }
+
+    /// <summary>A trigger rest or a light touch at or below the game's 30/255 press threshold keeps the device.</summary>
+    [TestCase]
+    public void LightTriggerBelowThresholdDoesNotSwitchToPad()
+    {
+        AssertThat(GameInput.AxisSwitchesToPad(axis: JoyAxis.TriggerRight, value: 0f)).IsFalse();
+        AssertThat(GameInput.AxisSwitchesToPad(axis: JoyAxis.TriggerRight, value: 0.10f)).IsFalse();
+        AssertThat(GameInput.AxisSwitchesToPad(axis: JoyAxis.TriggerRight, value: 30f / 255f)).IsFalse();
+    }
+
+    /// <summary>A trigger just past the press threshold makes the controller the device, on either trigger.</summary>
+    [TestCase]
+    public void TriggerPastThresholdSwitchesToPad()
+    {
+        AssertThat(GameInput.AxisSwitchesToPad(axis: JoyAxis.TriggerRight, value: 0.125f)).IsTrue();
+        AssertThat(GameInput.AxisSwitchesToPad(axis: JoyAxis.TriggerLeft, value: 0.2f)).IsTrue();
+    }
+
+    /// <summary>Sticks still need a deliberate push past half travel, in either direction.</summary>
+    [TestCase]
+    public void SticksNeedADeliberatePush()
+    {
+        AssertThat(GameInput.AxisSwitchesToPad(axis: JoyAxis.LeftX, value: 0.3f)).IsFalse();
+        AssertThat(GameInput.AxisSwitchesToPad(axis: JoyAxis.LeftX, value: -0.6f)).IsTrue();
+        AssertThat(GameInput.AxisSwitchesToPad(axis: JoyAxis.RightY, value: 0.49f)).IsFalse();
+    }
+
+    /// <summary>The pad is the device no later than the guest counts the right trigger as held (the spell blade).</summary>
+    [TestCase]
+    public void PadIsTheDeviceNoLaterThanTheTriggerCountsAsHeld()
+    {
+        for (var b = 0; b <= 255; b++)
+        {
+            var value = b / 255f;
+            if (Mathf.RoundToInt(value * 255f) > 30)
+                AssertThat(GameInput.AxisSwitchesToPad(axis: JoyAxis.TriggerRight, value: value)).IsTrue();
+        }
+    }
 }

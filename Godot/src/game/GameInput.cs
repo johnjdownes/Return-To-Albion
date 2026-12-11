@@ -409,8 +409,9 @@ public partial class GameInput : Node
 	/// <summary>
 	/// THE DEVICE SWITCH. Whatever was touched last is the device: a key, a mouse button or a
 	/// real mouse movement of a pointer that reaches the game (Engine_UiInputMode.MovementSwitches: not the
-	/// desktop pointer crossing the unfocused window) makes it the keyboard and mouse; a pad button or a stick or trigger
-	/// pushed past a deliberate threshold makes it the controller, at once. Joypads Godot has no
+	/// desktop pointer crossing the unfocused window) makes it the keyboard and mouse; a pad button or a stick pushed
+	/// past a deliberate threshold makes it the controller, at once; a trigger switches at the game's own press
+	/// threshold (see <see cref="AxisSwitchesToPad"/>). Joypads Godot has no
 	/// mapping for are ignored — a keyboard's or mouse's own HID interface can enumerate as one.
 	/// </summary>
 	private static void DetectDevice(InputEvent @event)
@@ -440,10 +441,34 @@ public partial class GameInput : Node
 				Engine_UiInputMode.KeyboardMouse = false;
 				break;
 			case InputEventJoypadMotion axis when Engine_Joypads.Known(axis.Device) &&
-				Mathf.Abs(axis.AxisValue) > 0.5f:
+				AxisSwitchesToPad(axis.Axis, axis.AxisValue):
 				Engine_UiInputMode.KeyboardMouse = false;
 				break;
 		}
+	}
+
+	/// <summary>
+	/// The guest's own press threshold for a trigger, on its 0..255 byte. It matches the XInput
+	/// trigger threshold the game reads (Fable 2 holds the spell blade while the right trigger
+	/// is past it), so the pad must already be the device by the time a trigger counts as pressed.
+	/// </summary>
+	internal const int TriggerSwitchThreshold = 30;
+
+	/// <summary>
+	/// Whether a joypad axis reading makes the controller the device. A trigger switches as soon as it
+	/// counts as pressed in game, so a light pull that opens an overlay (the spell blade on the right
+	/// trigger) never leaves the keyboard and mouse as the device with the cursor showing. Triggers rest
+	/// at 0, so the low threshold is safe. A stick needs a deliberate push past half travel, because
+	/// resting sticks drift.
+	/// </summary>
+	/// <param name="axis">The joypad axis that moved.</param>
+	/// <param name="value">The axis reading, -1..1 (triggers 0..1).</param>
+	/// <returns>True when the reading should make the controller the device.</returns>
+	internal static bool AxisSwitchesToPad(JoyAxis axis, float value)
+	{
+		if (axis is JoyAxis.TriggerLeft or JoyAxis.TriggerRight)
+			return Mathf.RoundToInt(value * 255f) > TriggerSwitchThreshold;
+		return Mathf.Abs(value) > 0.5f;
 	}
 
 	/// <summary>
