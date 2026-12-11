@@ -12,6 +12,17 @@ using Refii.Lighting;
 /// <see cref="GC.GetAllocatedBytesForCurrentThread"/> over many calls after a warm-up call, allocate nothing.
 /// A new allocation in one of them shows here before it shows as a GC pause in play.
 /// </summary>
+/// <remarks>
+/// <para>THE COUNT STARTS FROM AN EMPTY ALLOCATION CONTEXT (Decisions Log D-37). The counter is the
+/// thread's allocation context: bytes handed to it in chunks of about 8 KB, less the part of the current
+/// chunk not yet used. When a background (concurrent) gen2 collection ends its mark phase, the GC voids
+/// every thread's context without taking that unused part off the count (gc.cpp <c>void_allocation</c>,
+/// .NET 8 and 10), so a thread that allocated nothing reads up to a chunk's leftover more: the 1680 and
+/// 5648 "bytes" CI saw. Another thread's allocations start those collections, so it showed in full runs on
+/// slow machines, where the window is long. A blocking gen0 collection after the warm-up waits out any
+/// background collection and retires every context, counted properly, so the window starts with no
+/// leftover to void. A real allocation in the window still takes a new chunk and counts in full.</para>
+/// </remarks>
 [TestSuite]
 public class FrameLoopAllocationTests
 {
@@ -21,6 +32,13 @@ public class FrameLoopAllocationTests
 	private static long Allocated(Action<int> body)
 	{
 		body(0);
+		GC.Collect(0, GCCollectionMode.Forced, blocking: true);
+		return Counted(body);
+	}
+
+	/// <summary>Bytes <paramref name="body"/> allocates over <see cref="Calls"/> calls, read from this thread's counter.</summary>
+	private static long Counted(Action<int> body)
+	{
 		long before = GC.GetAllocatedBytesForCurrentThread();
 		for (int i = 1; i <= Calls; ++i)
 		{
@@ -28,6 +46,25 @@ public class FrameLoopAllocationTests
 		}
 
 		return GC.GetAllocatedBytesForCurrentThread() - before;
+	}
+
+	/// <summary>
+	/// The gen0 collection count after a blocking gen0 collection that waited out any background one, with no
+	/// other collection begun since: from here, a background collection that ends its mark phase must first
+	/// move the count.
+	/// </summary>
+	private static int SettledCollectionCount()
+	{
+		while (true)
+		{
+			int before = GC.CollectionCount(0);
+			GC.Collect(0, GCCollectionMode.Forced, blocking: true);
+			int after = GC.CollectionCount(0);
+			if (after == before + 1)
+			{
+				return after;
+			}
+		}
 	}
 
 	private static void AssertNone(string what, Action<int> body)
@@ -63,9 +100,13 @@ public class FrameLoopAllocationTests
 	[TestCase]
 	public void TheGcFrameRecorderAllocatesNothingBetweenCollections()
 	{
+		// The recorder allocates on the frame after any collection, so it cannot start from an emptied
+		// context: the settling collection comes before its warm-up frames, and any background collection
+		// that could void the context in the run moves the count first (class remarks).
+		int gen0 = SettledCollectionCount();
 		Engine_GcFrames.FrameStart(1, 0.0);
-		int gen0 = GC.CollectionCount(0);
-		long bytes = Allocated(i => Engine_GcFrames.FrameStart(2 + i, 16.6));
+		Engine_GcFrames.FrameStart(2, 16.6);
+		long bytes = Counted(i => Engine_GcFrames.FrameStart(2 + i, 16.6));
 		// A collection during the run records its details (and may allocate); without one, nothing.
 		if (GC.CollectionCount(0) == gen0)
 		{
