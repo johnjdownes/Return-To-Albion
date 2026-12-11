@@ -29,8 +29,18 @@ set(NCNN_SHARED_LIB OFF CACHE BOOL "" FORCE)
 # them: the library would fail to load on a machine without one and the classical resampler
 # would take over silently. SIMPLEOMP keeps the CPU-side threading and compiles the runtime into
 # ncnn itself, so there is nothing extra to stage.
-set(NCNN_OPENMP ON CACHE BOOL "" FORCE)
-set(NCNN_SIMPLEOMP ON CACHE BOOL "" FORCE)
+#
+# Not on Windows: SIMPLEOMP is written against POSIX pthreads (pthread_once and friends), which the
+# MSVC / Windows SDK headers do not have, so it does not compile there. Windows builds ncnn with no
+# OpenMP at all: nothing to link or stage, and the CPU-side layers run single-threaded. Inference
+# runs on Vulkan when there is a device; without one, CPU inference is single-threaded on Windows.
+if(WIN32)
+    set(NCNN_OPENMP OFF CACHE BOOL "" FORCE)
+    set(NCNN_SIMPLEOMP OFF CACHE BOOL "" FORCE)
+else()
+    set(NCNN_OPENMP ON CACHE BOOL "" FORCE)
+    set(NCNN_SIMPLEOMP ON CACHE BOOL "" FORCE)
+endif()
 
 # Vulkan compute is the entire point — §8 asks for embedded inference that keeps the device alive.
 set(NCNN_VULKAN ON CACHE BOOL "" FORCE)
