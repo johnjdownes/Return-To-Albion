@@ -74,35 +74,35 @@ public sealed class GameInputTouchTests
     [TestCase]
     public void MouseCapturedInPlayForEitherDevice()
     {
-        AssertThat(GameInput.ShouldCaptureMouse(true, true, true, true, false, false, true, false, false, false)).IsTrue();
-        AssertThat(GameInput.ShouldCaptureMouse(true, true, true, true, false, false, false, false, false, false)).IsTrue();
+        AssertThat(GameInput.ShouldCaptureMouse(mouseInput: true, mouseLock: true, devices: true, playing: true, mapHasMouse: false, overlay: false, keyboardMouse: true, blocksInput: false, keyboardCaptured: false, touch: false)).IsTrue();
+        AssertThat(GameInput.ShouldCaptureMouse(mouseInput: true, mouseLock: true, devices: true, playing: true, mapHasMouse: false, overlay: false, keyboardMouse: false, blocksInput: false, keyboardCaptured: false, touch: false)).IsTrue();
     }
 
     /// <summary>An overlay (RT spell blade, wheel) keeps the cursor hidden with a controller, and frees it for the mouse.</summary>
     [TestCase]
     public void OverlayFreesCursorOnlyForKeyboardMouse()
     {
-        AssertThat(GameInput.ShouldCaptureMouse(true, true, true, true, false, true, false, false, false, false)).IsTrue();
-        AssertThat(GameInput.ShouldCaptureMouse(true, true, true, true, false, true, true, false, false, false)).IsFalse();
+        AssertThat(GameInput.ShouldCaptureMouse(mouseInput: true, mouseLock: true, devices: true, playing: true, mapHasMouse: false, overlay: true, keyboardMouse: false, blocksInput: false, keyboardCaptured: false, touch: false)).IsTrue();
+        AssertThat(GameInput.ShouldCaptureMouse(mouseInput: true, mouseLock: true, devices: true, playing: true, mapHasMouse: false, overlay: true, keyboardMouse: true, blocksInput: false, keyboardCaptured: false, touch: false)).IsFalse();
     }
 
     /// <summary>Touch, a blocking dev menu, its keyboard, and the disabled mouse, lock or devices all release the cursor.</summary>
     [TestCase]
     public void MouseReleasedWhenSomethingElseTakesIt()
     {
-        AssertThat(GameInput.ShouldCaptureMouse(true, true, true, true, false, false, true, false, false, true)).IsFalse();
-        AssertThat(GameInput.ShouldCaptureMouse(true, true, true, true, false, false, true, true, false, false)).IsFalse();
-        AssertThat(GameInput.ShouldCaptureMouse(true, true, true, true, false, false, true, false, true, false)).IsFalse();
-        AssertThat(GameInput.ShouldCaptureMouse(false, true, true, true, false, false, true, false, false, false)).IsFalse();
-        AssertThat(GameInput.ShouldCaptureMouse(true, false, true, true, false, false, true, false, false, false)).IsFalse();
-        AssertThat(GameInput.ShouldCaptureMouse(true, true, false, true, false, false, true, false, false, false)).IsFalse();
+        AssertThat(GameInput.ShouldCaptureMouse(mouseInput: true, mouseLock: true, devices: true, playing: true, mapHasMouse: false, overlay: false, keyboardMouse: true, blocksInput: false, keyboardCaptured: false, touch: true)).IsFalse();
+        AssertThat(GameInput.ShouldCaptureMouse(mouseInput: true, mouseLock: true, devices: true, playing: true, mapHasMouse: false, overlay: false, keyboardMouse: true, blocksInput: true, keyboardCaptured: false, touch: false)).IsFalse();
+        AssertThat(GameInput.ShouldCaptureMouse(mouseInput: true, mouseLock: true, devices: true, playing: true, mapHasMouse: false, overlay: false, keyboardMouse: true, blocksInput: false, keyboardCaptured: true, touch: false)).IsFalse();
+        AssertThat(GameInput.ShouldCaptureMouse(mouseInput: false, mouseLock: true, devices: true, playing: true, mapHasMouse: false, overlay: false, keyboardMouse: true, blocksInput: false, keyboardCaptured: false, touch: false)).IsFalse();
+        AssertThat(GameInput.ShouldCaptureMouse(mouseInput: true, mouseLock: false, devices: true, playing: true, mapHasMouse: false, overlay: false, keyboardMouse: true, blocksInput: false, keyboardCaptured: false, touch: false)).IsFalse();
+        AssertThat(GameInput.ShouldCaptureMouse(mouseInput: true, mouseLock: true, devices: false, playing: true, mapHasMouse: false, overlay: false, keyboardMouse: true, blocksInput: false, keyboardCaptured: false, touch: false)).IsFalse();
     }
 
     /// <summary>Outside play the cursor is captured only for a guest map the mouse drives.</summary>
     [TestCase]
     public void MouseCapturedOutsidePlayOnlyForMap()
     {
-        AssertThat(GameInput.ShouldCaptureMouse(true, true, true, false, false, false, true, false, false, false)).IsFalse();
-        AssertThat(GameInput.ShouldCaptureMouse(true, true, true, false, true, false, true, false, false, false)).IsTrue();
+        AssertThat(GameInput.ShouldCaptureMouse(mouseInput: true, mouseLock: true, devices: true, playing: false, mapHasMouse: false, overlay: false, keyboardMouse: true, blocksInput: false, keyboardCaptured: false, touch: false)).IsFalse();
+        AssertThat(GameInput.ShouldCaptureMouse(mouseInput: true, mouseLock: true, devices: true, playing: false, mapHasMouse: true, overlay: false, keyboardMouse: true, blocksInput: false, keyboardCaptured: false, touch: false)).IsTrue();
     }
 }

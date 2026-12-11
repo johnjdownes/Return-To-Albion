@@ -490,7 +490,8 @@ public partial class GameInput
 	/// mouse are the device, so the mouse can point at it. With a controller the cursor stays
 	/// captured and hidden: holding RT (the spells menu) or the wheel must not put a pointer on
 	/// screen. Moving the mouse makes it the device again (<c>DetectDevice</c>), which frees the
-	/// cursor on the next frame.
+	/// cursor the same frame (input events are handled before <c>_Process</c>, where
+	/// <see cref="UpdateKeyboardMouse"/> runs).
 	/// </summary>
 	/// <param name="mouseInput">The mouse is enabled as an input.</param>
 	/// <param name="mouseLock">The mouse is locked to the window while playing.</param>
@@ -498,7 +499,7 @@ public partial class GameInput
 	/// <param name="playing">The world has input.</param>
 	/// <param name="mapHasMouse">A guest map is up and its cursor is driven by the mouse.</param>
 	/// <param name="overlay">A title overlay is up.</param>
-	/// <param name="keyboardMouse">The keyboard and mouse (or touch) are the active device.</param>
+	/// <param name="keyboardMouse">The keyboard and mouse are the active device.</param>
 	/// <param name="blocksInput">The dev menu or a freeze camera takes the input.</param>
 	/// <param name="keyboardCaptured">The dev menu has the keyboard.</param>
 	/// <param name="touch">A touchscreen is the device.</param>
@@ -679,7 +680,7 @@ public partial class GameInput
 	/// invert applied as to the stick; Godot draws the part no update has taken yet the frame the
 	/// mouse moves (<see cref="Refii.Core.Engine_MouseLook"/>). The cursor is captured only in play
 	/// (<see cref="UpdateKeyboardMouse"/>), so motion here is always the camera's; horizontal
-	/// invert is ours, as for the stick.
+	/// invert is ours, as for the stick. The camera stands still under an overlay, as for the gyro.
 	/// </summary>
 	private static void FeedMouseMotion(InputEvent @event)
 	{
@@ -698,6 +699,12 @@ public partial class GameInput
 		if (MapHasMouse)
 		{
 			MapMouse.Add(Time.GetTicksUsec(), motion.Relative);
+			return;
+		}
+
+		// The camera stands still under an overlay (spell blade, wheel), as for the gyro.
+		if (InOverlay)
+		{
 			return;
 		}
 
@@ -724,7 +731,7 @@ public partial class GameInput
 	/// positive). A notch switches the target of a lock a mod states switches by the wheel
 	/// (refii_mod_wheel_switches_target), to the next target right or left (Fable2/src/vfs/src/hooks/mouse_look.cpp); the
 	/// guest drops it otherwise. A free cursor's wheel is the menus' (<see cref="Engine_UiPointer"/>),
-	/// and nothing else in play reads the wheel.
+	/// and nothing else in play reads the wheel. No notch is posted under an overlay.
 	/// </summary>
 	private static void FeedMouseWheel(InputEvent @event)
 	{
@@ -735,7 +742,7 @@ public partial class GameInput
 
 		if (@event is InputEventMouseButton { Pressed: true } button &&
 			button.ButtonIndex is MouseButton.WheelDown or MouseButton.WheelUp &&
-			Godot.Input.MouseMode == Godot.Input.MouseModeEnum.Captured)
+			Godot.Input.MouseMode == Godot.Input.MouseModeEnum.Captured && !InOverlay)
 		{
 			HostBridge.PostMouseWheel(button.ButtonIndex switch
 			{
