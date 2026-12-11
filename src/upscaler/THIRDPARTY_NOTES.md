@@ -89,11 +89,13 @@ request from the project's own GitHub release, with each file's URL and SHA-256 
 `UpscalerModelCatalog.cs`, or adds `.param`/`.bin` pairs from a local folder. Both go to
 `<install>/assets/upscaler-models`, shared by every title.
 
-**The catalog entry is a placeholder until the model is published.** Its URL and SHA-256 contain
-`PLACEHOLDER`, so the Download button stays disabled ("Not published yet"). To publish: run
-`tools/upscaler/convert_realesr_general_x4v3.py --out DIR` (it downloads the official
-`realesr-general-x4v3.pth`, checks its SHA-256, converts it with pnnx and prints the two lines to
-paste), upload the `.param` and `.bin` to the release, and replace the placeholders.
+**The catalog entry is published.** The `.param` and `.bin` are on the project's
+`upscaler-models-v1` release, and `UpscalerModelCatalog.cs` pins their URLs and SHA-256 (Decisions
+Log D-32). They were made by `tools/upscaler/convert_realesr_general_x4v3.py --out DIR`, which
+downloads the official `realesr-general-x4v3.pth`, checks its SHA-256, converts it with pnnx and
+prints the two lines to paste. A new conversion goes on a new release tag, with new URLs and
+hashes in the catalog. A catalog entry whose URL or SHA-256 still contains `PLACEHOLDER` keeps its
+Download button disabled ("Not published yet").
 
 The game looks in `assets/upscaler-models` first, then beside the native library
 (`Engine_AppRoot.BinDirectory`, the developer layout); `Engine_UpscalerModels` holds that rule for

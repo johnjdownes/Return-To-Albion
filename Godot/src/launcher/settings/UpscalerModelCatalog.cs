@@ -74,18 +74,14 @@ public static class UpscalerModelCatalog
 			"BSD-3-Clause",
 			"General-purpose 4x model, about 2.4 MB. Converted to ncnn by this project from the official Real-ESRGAN weights.",
 
-			// PLACEHOLDER (Decisions Log D-32): the converted model is not published yet. Publish the
-			// .param and .bin made by tools/upscaler/convert_realesr_general_x4v3.py on the project's
-			// GitHub release page, then put the asset URLs and the SHA-256 the script prints here.
-			// For reference only (the values below stay placeholders until then): a conversion made
-			// with torch 2.15.0 and pnnx 20261020, identical across runs, hashed to
-			//   .param b41dac5ec6a213cc6983792f5e66b066e906aead0e6eaed9bc4644b281186921
-			//   .bin   6e92abc6d75cd0e7f7a0a91e7514bc7694f3cbbfe31a5b2a1bbb04b3ee0bdee2
+			// Published on the project's upscaler-models-v1 release (Decisions Log D-32). Made by
+			// tools/upscaler/convert_realesr_general_x4v3.py (torch 2.15.0, pnnx 20261020). A new
+			// conversion needs a new release tag, new URLs and new hashes here.
 			new UpscalerModelFile(
-				"https://github.com/PLACEHOLDER/PLACEHOLDER/releases/download/upscaler-models-v1/realesr-general-x4v3.param",
-				"PLACEHOLDER-SHA256-OF-realesr-general-x4v3.param"),
+				"https://github.com/johnjdownes/Return-To-Albion/releases/download/upscaler-models-v1/realesr-general-x4v3.param",
+				"b41dac5ec6a213cc6983792f5e66b066e906aead0e6eaed9bc4644b281186921"),
 			new UpscalerModelFile(
-				"https://github.com/PLACEHOLDER/PLACEHOLDER/releases/download/upscaler-models-v1/realesr-general-x4v3.bin",
-				"PLACEHOLDER-SHA256-OF-realesr-general-x4v3.bin")),
+				"https://github.com/johnjdownes/Return-To-Albion/releases/download/upscaler-models-v1/realesr-general-x4v3.bin",
+				"6e92abc6d75cd0e7f7a0a91e7514bc7694f3cbbfe31a5b2a1bbb04b3ee0bdee2")),
 	];
 }

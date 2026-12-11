@@ -431,7 +431,7 @@ public sealed class UpscalerModelTests
 		}
 	}
 
-	/// <summary>The unpublished catalog entry is refused at once, with no network and no files.</summary>
+	/// <summary>An unpublished (placeholder) model is refused at once, with no network and no files.</summary>
 	[TestCase]
 	public void DownloadingAnUnpublishedModelIsRefusedAtOnce()
 	{
@@ -439,8 +439,13 @@ public sealed class UpscalerModelTests
 		try
 		{
 			string models = Path.Combine(root, "models");
+			var placeholder = new UpscalerModelFile(
+				"https://example.invalid/" + UpscalerModelCatalog.PlaceholderMarker + "/m.param",
+				UpscalerModelCatalog.PlaceholderMarker + "-SHA256");
+			var unpublished = new UpscalerModelDownload("m", "M", "BSD-3-Clause", "About", placeholder, placeholder);
+			AssertThat(unpublished.IsPublished).IsFalse();
 			string error = UpscalerModelDownloader.DownloadAsync(
-				UpscalerModelCatalog.Models[0], models, null, CancellationToken.None).GetAwaiter().GetResult();
+				unpublished, models, null, CancellationToken.None).GetAwaiter().GetResult();
 			AssertThat(error).IsEqual(UpscalerModelDownloader.NotPublishedError);
 			AssertThat(Directory.Exists(models)).IsFalse();
 		}
@@ -450,24 +455,34 @@ public sealed class UpscalerModelTests
 		}
 	}
 
-	/// <summary>Every catalog entry is a valid BSD-3-Clause model whose placeholders keep it unpublished; a real record pins.</summary>
+	/// <summary>Every catalog entry is a valid, published BSD-3-Clause model pinned to its release assets; records pin only when real.</summary>
 	[TestCase]
-	public void TheCatalogIsPlaceholdersUntilPublished()
+	public void TheCatalogEntryIsPublishedAndPinned()
 	{
 		AssertThat(UpscalerModelCatalog.Models.Count > 0).IsTrue();
 		foreach (UpscalerModelDownload model in UpscalerModelCatalog.Models)
 		{
 			AssertThat(Engine_UpscalerModels.IsValidName(model.Name)).IsTrue();
 			AssertThat(model.Licence).IsEqual("BSD-3-Clause");
-			AssertThat(model.Param.Url + model.Param.Sha256).Contains(UpscalerModelCatalog.PlaceholderMarker);
-			AssertThat(model.Bin.Url + model.Bin.Sha256).Contains(UpscalerModelCatalog.PlaceholderMarker);
-			AssertThat(model.IsPublished).IsFalse();
+			AssertThat(model.Param.IsPinned).IsTrue();
+			AssertThat(model.Bin.IsPinned).IsTrue();
+			AssertThat(model.IsPublished).IsTrue();
+			AssertThat((model.Param.Url + model.Param.Sha256 + model.Bin.Url + model.Bin.Sha256)
+				.Contains(UpscalerModelCatalog.PlaceholderMarker, StringComparison.Ordinal)).IsFalse();
 		}
+
+		UpscalerModelDownload general = UpscalerModelCatalog.Models.Single(model => model.Name == "realesr-general-x4v3");
+		const string release = "https://github.com/johnjdownes/Return-To-Albion/releases/download/upscaler-models-v1/";
+		AssertThat(general.Param.Url).IsEqual(release + "realesr-general-x4v3.param");
+		AssertThat(general.Param.Sha256).IsEqual("b41dac5ec6a213cc6983792f5e66b066e906aead0e6eaed9bc4644b281186921");
+		AssertThat(general.Bin.Url).IsEqual(release + "realesr-general-x4v3.bin");
+		AssertThat(general.Bin.Sha256).IsEqual("6e92abc6d75cd0e7f7a0a91e7514bc7694f3cbbfe31a5b2a1bbb04b3ee0bdee2");
 
 		var pinned = new UpscalerModelFile(
 			"https://github.com/owner/repo/releases/download/upscaler-models-v1/m.bin", new string('a', 63) + "F");
 		AssertThat(pinned.IsPinned).IsTrue();
 		AssertThat((pinned with { Url = "http://github.com/owner/repo/m.bin" }).IsPinned).IsFalse();
+		AssertThat((pinned with { Url = "https://github.com/PLACEHOLDER/repo/m.bin" }).IsPinned).IsFalse();
 		AssertThat((pinned with { Sha256 = new string('a', 63) }).IsPinned).IsFalse();
 		AssertThat((pinned with { Sha256 = new string('g', 64) }).IsPinned).IsFalse();
 		AssertThat(new UpscalerModelDownload("m", "M", "BSD-3-Clause", "About", pinned, pinned).IsPublished).IsTrue();

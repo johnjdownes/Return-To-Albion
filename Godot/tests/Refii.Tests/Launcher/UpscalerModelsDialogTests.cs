@@ -13,7 +13,7 @@ using static GdUnit4.Assertions;
 
 /// <summary>
 /// The texture upscaler's model manager on a real scene tree: it builds, says what the game will
-/// load, keeps the unpublished catalog model's Download button disabled with its note, and closes
+/// load, offers the published catalog model with its Download button enabled, and closes
 /// on Done. Each test points the dialog at its own temporary models folder, so what is installed on
 /// the machine running it changes nothing.
 /// </summary>
@@ -22,7 +22,7 @@ public class UpscalerModelsDialogTests
 {
 	/// <summary>The dialog builds its sections, reads the choice from the settings and closes on Done.</summary>
 	[TestCase, RequireGodotRuntime]
-	public async Task TheDialogShowsTheChoiceAndTheUnpublishedModel()
+	public async Task TheDialogShowsTheChoiceAndThePublishedModel()
 	{
 		var tree = (SceneTree)Engine.GetMainLoop();
 		var model = new RuntimeSettingsModel();
@@ -46,16 +46,17 @@ public class UpscalerModelsDialogTests
 				"Texture enhancement is off: turn on HD Enhanced Textures to use a model.");
 			AssertThat(labels.Any(text => text.StartsWith("Neural upscaler: ", StringComparison.Ordinal))).IsTrue();
 
-			// Nothing is installed, so every catalog model is offered, and none is published yet:
-			// each Download button is disabled and carries the note.
+			// Nothing is installed, so every catalog model is offered, and each is published:
+			// its Download button is enabled and there is no unpublished note.
 			List<Button> downloads = All<Button>(dialog).Where(button => button.Text == "Download").ToList();
 			AssertThat(downloads.Count).IsEqual(UpscalerModelCatalog.Models.Count);
 			AssertThat(downloads.Count > 0).IsTrue();
 			foreach (Button download in downloads)
 			{
-				AssertThat(download.Disabled).IsTrue();
-				AssertThat(labels).Contains("Not published yet. You can add the files with Add from Folder.");
+				AssertThat(download.Disabled).IsFalse();
 			}
+
+			AssertThat(labels.Any(text => text.StartsWith("Not published yet", StringComparison.Ordinal))).IsFalse();
 
 			AssertThat(All<Button>(dialog).Select(button => button.Text).ToList())
 				.Contains("Add from Folder...", "Use Classical Filter", "Open Models Folder", "Done");
