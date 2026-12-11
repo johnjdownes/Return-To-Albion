@@ -17,6 +17,22 @@ public partial class Engine_PostFxEffect
     internal static int ResolveShaftDiv(Vector2I size, int sunShadowMap) =>
         (Math.Max(size.X, size.Y) >= 2560 || sunShadowMap < 4096) ? 4 : 2;
 
+    /// <summary>Light shaft march steps in `auto`, and at half resolution.</summary>
+    internal const int StandardShaftSteps = 8;
+
+    /// <summary>Light shaft march steps for `shaft_quality` fine at quarter resolution.</summary>
+    internal const int FineShaftSteps = 12;
+
+    /// <summary>
+    /// The shaft march's step count: <see cref="FineShaftSteps"/> for `fine` (case-insensitive, trimmed) when the
+    /// shafts run at quarter resolution (<paramref name="shaftDiv"/> 4 or more), otherwise
+    /// <see cref="StandardShaftSteps"/>. Unknown values count as auto. Only noise changes, never layout.
+    /// </summary>
+    internal static int ResolveShaftSteps(int shaftDiv, string? quality) =>
+        shaftDiv >= 4 && string.Equals(quality?.Trim(), "fine", StringComparison.OrdinalIgnoreCase)
+            ? FineShaftSteps
+            : StandardShaftSteps;
+
     /// <summary>Asks the armed trap to write its ring on the next rendered frame.</summary>
     public static void RequestTrapDump() => _trapDumpRequested = true;
 

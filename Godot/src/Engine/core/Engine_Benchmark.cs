@@ -304,7 +304,7 @@ public sealed class Engine_Benchmark
 		"graphics_preset", "display_resolution", "window_mode", "vsync", "max_fps",
 		"render_scaler", "fsr_quality", "render_scale_percent", "drs_enabled", "drs_target_fps", "drs_min_scale",
 		"drs_max_scale", "taa", "screen_space_aa", "msaa", "anisotropic_filtering", "screen_space_ao",
-		"sdfgi_enabled", "volumetric_fog", "sun_shadows", "placed_light_shadows", "placed_shadow_limit",
+		"sdfgi_enabled", "sdfgi_quality", "volumetric_fog", "shaft_quality", "sun_shadows", "placed_light_shadows", "placed_shadow_limit",
 		"water_quality", "hdr_output", "rendering_driver", "low_latency_mode",
 	};
 

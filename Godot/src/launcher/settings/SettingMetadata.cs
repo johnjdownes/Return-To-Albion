@@ -1268,6 +1268,15 @@ public static partial class SettingMetadata
                 "How finely GTAO traces: Auto follows the ground AO bake; High keeps Full's rays at half resolution for 4K.",
                 Order: 850, HandledByLightingModal: true),
 
+            ["shaft_quality"] = new(
+                SettingsTab.Graphics, "Lighting & Shadows (Fine-Tuning)", SettingTier.Advanced, "Light Shaft Quality",
+                "Auto traces light shafts in 8 steps; Fine uses 12 when they run at quarter resolution.",
+                Order: 851, HandledByLightingModal: true),
+            ["sdfgi_quality"] = new(
+                SettingsTab.Graphics, "Lighting & Shadows (Fine-Tuning)", SettingTier.Advanced, "Global Illumination Quality",
+                "Rays, settle time and light update rate for real-time global illumination. Auto keeps the engine's defaults.",
+                Order: 852, HandledByLightingModal: true),
+
             // Graphics — Advanced
             ["texture_orm_height_enabled"] = new(
                 SettingsTab.Graphics, "Advanced Texture & Material Tuning", SettingTier.Advanced, "Surface Parallax Height Maps",

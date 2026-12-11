@@ -25,11 +25,11 @@ public sealed class TextureCompressionQualityTests
 	[AfterTest]
 	public void RestorePlatform() => SettingMetadata.CapabilitiesOverride = null;
 
-	/// <summary>Revision 33 is the one that brings the setting into saved presets.</summary>
+	/// <summary>Revision 34 follows the one (33) that brings the setting into saved presets.</summary>
 	[TestCase]
-	public void TheRevisionIs33() => AssertThat(GraphicsPresets.Revision).IsEqual(33);
+	public void TheRevisionIs34() => AssertThat(GraphicsPresets.Revision).IsEqual(34);
 
-	/// <summary>A saved Ultra at revision 32 picks up high, stays Ultra and moves to 33.</summary>
+	/// <summary>A saved Ultra at revision 32 picks up high, stays Ultra and moves to the current revision.</summary>
 	[TestCase]
 	public void SavedUltraPicksUpHigh()
 	{
@@ -38,7 +38,7 @@ public sealed class TextureCompressionQualityTests
 			Dictionary<string, string> values = Saved(GraphicsPresets.Ultra);
 			AssertThat(GraphicsPresets.Upgrade(values, SettingMetadata.DesktopForwardPlus)).IsTrue();
 			AssertThat(values[Key]).IsEqual("high");
-			AssertThat(values[GraphicsPresets.RevisionKey]).IsEqual("33");
+			AssertThat(values[GraphicsPresets.RevisionKey]).IsEqual(GraphicsPresets.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture));
 			AssertThat(values[GraphicsPresets.Key]).IsEqual(GraphicsPresets.Ultra);
 		}
 		finally
@@ -56,7 +56,7 @@ public sealed class TextureCompressionQualityTests
 			Dictionary<string, string> values = Saved(GraphicsPresets.High);
 			AssertThat(GraphicsPresets.Upgrade(values, SettingMetadata.DesktopForwardPlus)).IsTrue();
 			AssertThat(values[Key]).IsEqual("standard");
-			AssertThat(values[GraphicsPresets.RevisionKey]).IsEqual("33");
+			AssertThat(values[GraphicsPresets.RevisionKey]).IsEqual(GraphicsPresets.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture));
 			AssertThat(values[GraphicsPresets.Key]).IsEqual(GraphicsPresets.High);
 		}
 		finally
@@ -80,7 +80,7 @@ public sealed class TextureCompressionQualityTests
 			AssertThat(GraphicsPresets.Upgrade(values, SettingMetadata.DesktopForwardPlus)).IsTrue();
 			AssertThat(values.TryGetValue(Key, out string? quality) ? quality : "standard").IsEqual("standard");
 			AssertThat(values[GraphicsPresets.Key]).IsEqual(GraphicsPresets.Custom);
-			AssertThat(values[GraphicsPresets.RevisionKey]).IsEqual("33");
+			AssertThat(values[GraphicsPresets.RevisionKey]).IsEqual(GraphicsPresets.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture));
 			AssertThat(values["msaa"]).IsEqual("8");
 		}
 		finally

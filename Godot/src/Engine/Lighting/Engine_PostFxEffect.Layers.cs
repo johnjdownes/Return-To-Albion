@@ -888,7 +888,7 @@ public partial class Engine_PostFxEffect
         BitConverter.TryWriteBytes(pushShaft.Slice(32, 4), Engine_PostFxParams.VolumetricShaftScale);
         BitConverter.TryWriteBytes(pushShaft.Slice(36, 4), _shaftCentre.X);
         BitConverter.TryWriteBytes(pushShaft.Slice(40, 4), _shaftCentre.Y);
-        BitConverter.TryWriteBytes(pushShaft.Slice(44, 4), 0.0f);
+        BitConverter.TryWriteBytes(pushShaft.Slice(44, 4), ResolveShaftSteps(_shaftDiv, Engine_PostFxParams.ShaftQuality));
 
         Dispatch(
             _volShaftsPipeline,

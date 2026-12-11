@@ -129,6 +129,8 @@ public static partial class SettingMetadata
         ["placed_light_shadows"] = new(M, M, L),
         ["placed_shadow_limit"] = new(M, M, L),
         ["sdfgi_enabled"] = new(L, H, M),
+        ["sdfgi_quality"] = new(L, M, L),
+        ["shaft_quality"] = new(N, L, N),
         ["screen_space_ao"] = new(N, M, L),
         [Refii.Lighting.Engine_ScreenSpaceAoEffect.QualityKey] = new(N, M, L),
         [Refii.Lighting.Engine_BakePolicy.Key] = new(M, L, M),

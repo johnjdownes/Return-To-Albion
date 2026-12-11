@@ -218,6 +218,15 @@ public static partial class RuntimeCVarsGodot
             + "saving significant GPU frame time on integrated GPUs.",
             Capabilities: SettingCapabilities.ForwardPlus),
 
+        new("sdfgi_quality", LightingCategory, RuntimeCVarType.String, "auto",
+            "How hard real-time global illumination works. Auto: the engine's defaults (8 rays, settles over 30 frames, lights update every 4). "
+            + "Low: 8 rays, settles over 30 frames, lights update every 8. Medium: 16 rays, 20 frames, every 4. "
+            + "High: 32 rays, 15 frames, every 2. Ultra: 64 rays, 10 frames, every frame. "
+            + "Higher settles faster with less noise and costs more GPU time. Only matters with Global Illumination on. "
+            + "Applies immediately.",
+            "auto|Auto,low|Low,medium|Medium,high|High,ultra|Ultra",
+            Capabilities: SettingCapabilities.ForwardPlus),
+
         new("water_quality", LightingCategory, RuntimeCVarType.String, "balanced",
             "Water rendering fidelity in Modern mode: Low uses fast sky-dome reflections and 2-octave ripples; "
             + "Balanced adds low-cadence planar reflections, contact SSR, 3-octave anti-tiled normals, and Beer-Lambert refraction; "
@@ -300,6 +309,12 @@ public static partial class RuntimeCVarsGodot
             + "Low: half resolution, 2 directions x 3 steps. Medium: half resolution, 3 x 3. High: half resolution, 4 x 5, "
             + "about a quarter of Full's cost at 4K. Full: full resolution, 4 x 5. Applies immediately.",
             "auto|Auto,low|Low,medium|Medium,high|High,full|Full"),
+
+        new("shaft_quality", LightingCategory, RuntimeCVarType.String, "auto",
+            "How finely light shafts are traced. Auto: 8 steps. Fine: 12 steps when the shafts run at quarter "
+            + "resolution (1440p and above, or a sun shadow map under 4096), so the lower resolution loses no detail; "
+            + "8 at half resolution. Applies immediately.",
+            "auto|Auto,fine|Fine"),
 
         new("baked_ao_enabled", LightingCategory, RuntimeCVarType.Bool, "true",
             "Enable Baked Ambient Occlusion (pre-baked model self-AO and cropped GPU ground contact AO) in Modern mode."),

@@ -3,10 +3,10 @@
 
 // Scene-referred RGBA16F volumetric light-shaft raymarch pass (Engine_PostFxEffect).
 //
-// Evaluates dynamic omni/spot/synthetic-flame volumetric scattering at half resolution with:
+// Evaluates dynamic omni/spot/synthetic-flame volumetric scattering at half or quarter resolution with:
 //   1. Conservative 2x2 hardware depth stopping (`t_scene`) so solid walls never bleed indoor light.
 //   2. 8x8 workgroup tile light culling (instant early-out when 0 lights intersect the tile).
-//   3. Unified RAY_STEPS-step (8) IGN-jittered raymarch across the union light chord [t_enter, t_exit].
+//   3. Unified IGN-jittered raymarch of 8 steps (12 at quarter resolution with shaft_quality fine) across the union light chord [t_enter, t_exit].
 //   4. Hybrid occlusion: 512x512 octahedral static shadow atlas (`fable_static_shadow_atlas`
 //      Texture2DArray) * analytic moving character capsules (`V = V_static * V_dynamic`).
 //   5. Exact `Engine_ModernMist` 2-octave procedural gradient noise inside ground mist volumes.
@@ -36,7 +36,8 @@ layout(push_constant, std430) uniform Push {
 	// The projection's centre shift in NDC (Engine_PostFxEffect.ShaftCentre): TAA/FSR 2 jitter.
 	float centre_x;
 	float centre_y;
-	float pad0;
+	// March step count (Engine_PostFxEffect.ResolveShaftSteps): 8, or 12 with shaft_quality fine at quarter resolution.
+	int ray_steps;
 } push;
 
 const int BASE_LIGHTS = 10;
@@ -46,7 +47,6 @@ const int MIST_STRIDE = 4;
 const int BASE_CAPSULES = 394;
 const int CAPSULE_STRIDE = 2;
 
-const int RAY_STEPS = 8;
 const float MAX_RAY_DIST = 80.0;
 const float INV_FOUR_PI = 0.07957747154;
 
@@ -396,7 +396,8 @@ void main() {
 	}
 
 	float span = t_exit - t_enter;
-	float dt = span / float(RAY_STEPS);
+	int steps = clamp(push.ray_steps, 1, 16);
+	float dt = span / float(steps);
 
 	// Temporally animated interleaved gradient noise.
 	float ign = fract(52.9829189 * fract(dot(vec2(coord), vec2(0.06711056, 0.00583715))));
@@ -420,7 +421,7 @@ void main() {
 	float scatter_t_sum = 0.0;
 	bool any_dynamic_caster = false;
 
-	for (int s = 0; s < RAY_STEPS; s++) {
+	for (int s = 0; s < steps; s++) {
 		float t = t_enter + (float(s) + jitter) * dt;
 		vec3 sample_pos = cam_origin + ray_dir * t;
 

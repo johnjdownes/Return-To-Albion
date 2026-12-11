@@ -295,6 +295,7 @@ public static partial class Engine_LevelLights
 		"sun_light_scale",
 		"gi_half_resolution",
 		"sdfgi_enabled",
+		"sdfgi_quality",
 		Refii.Models.Engine_ShaderSpecialisation.ShadowlessKey,
 	};
 

@@ -36,8 +36,9 @@ public static class GraphicsPresets
     /// Current unified revision (above legacy desktop rev 6 and legacy Android rev 21). 32: temporal
     /// AA in desktop High and Ultra, and `ssao_quality` in every desktop preset, reach saved named presets.
     /// 33: texture_compression_quality (BC7 colour maps) in desktop Ultra reaches saved named presets.
+    /// 34: shaft_quality and sdfgi_quality (auto) in every desktop preset.
     /// </summary>
-    public const int Revision = 33;
+    public const int Revision = 34;
 
     private const int LowRamTierRevision = 21;
     private const int PromotedLosslessDefaultsRevision = 24;
@@ -167,6 +168,8 @@ public static class GraphicsPresets
             // Every preset states `taa` and `ssao_quality`, so switching presets always sets them.
             ["taa"] = "false",
             ["ssao_quality"] = "auto",
+            ["shaft_quality"] = "auto",
+            ["sdfgi_quality"] = "auto",
             [Refii.Fx.Engine_FxDepthReads.HardAllKey] = "false",
             ["sdfgi_enabled"] = "false",
             ["gi_half_resolution"] = "true",
