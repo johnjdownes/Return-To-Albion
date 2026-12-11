@@ -69,4 +69,78 @@ public sealed class GameInputTouchTests
             if (savedTouch) Engine_UiInputMode.Touch = true;
         }
     }
+
+    /// <summary>The cursor is captured in play whichever device is used, when nothing else takes it.</summary>
+    [TestCase]
+    public void MouseCapturedInPlayForEitherDevice()
+    {
+        AssertThat(GameInput.ShouldCaptureMouse(mouseInput: true, mouseLock: true, devices: true, playing: true, mapHasMouse: false, overlay: false, keyboardMouse: true, blocksInput: false, keyboardCaptured: false, touch: false)).IsTrue();
+        AssertThat(GameInput.ShouldCaptureMouse(mouseInput: true, mouseLock: true, devices: true, playing: true, mapHasMouse: false, overlay: false, keyboardMouse: false, blocksInput: false, keyboardCaptured: false, touch: false)).IsTrue();
+    }
+
+    /// <summary>An overlay (RT spell blade, wheel) keeps the cursor hidden with a controller, and frees it for the mouse.</summary>
+    [TestCase]
+    public void OverlayFreesCursorOnlyForKeyboardMouse()
+    {
+        AssertThat(GameInput.ShouldCaptureMouse(mouseInput: true, mouseLock: true, devices: true, playing: true, mapHasMouse: false, overlay: true, keyboardMouse: false, blocksInput: false, keyboardCaptured: false, touch: false)).IsTrue();
+        AssertThat(GameInput.ShouldCaptureMouse(mouseInput: true, mouseLock: true, devices: true, playing: true, mapHasMouse: false, overlay: true, keyboardMouse: true, blocksInput: false, keyboardCaptured: false, touch: false)).IsFalse();
+    }
+
+    /// <summary>Touch, a blocking dev menu, its keyboard, and the disabled mouse, lock or devices all release the cursor.</summary>
+    [TestCase]
+    public void MouseReleasedWhenSomethingElseTakesIt()
+    {
+        AssertThat(GameInput.ShouldCaptureMouse(mouseInput: true, mouseLock: true, devices: true, playing: true, mapHasMouse: false, overlay: false, keyboardMouse: true, blocksInput: false, keyboardCaptured: false, touch: true)).IsFalse();
+        AssertThat(GameInput.ShouldCaptureMouse(mouseInput: true, mouseLock: true, devices: true, playing: true, mapHasMouse: false, overlay: false, keyboardMouse: true, blocksInput: true, keyboardCaptured: false, touch: false)).IsFalse();
+        AssertThat(GameInput.ShouldCaptureMouse(mouseInput: true, mouseLock: true, devices: true, playing: true, mapHasMouse: false, overlay: false, keyboardMouse: true, blocksInput: false, keyboardCaptured: true, touch: false)).IsFalse();
+        AssertThat(GameInput.ShouldCaptureMouse(mouseInput: false, mouseLock: true, devices: true, playing: true, mapHasMouse: false, overlay: false, keyboardMouse: true, blocksInput: false, keyboardCaptured: false, touch: false)).IsFalse();
+        AssertThat(GameInput.ShouldCaptureMouse(mouseInput: true, mouseLock: false, devices: true, playing: true, mapHasMouse: false, overlay: false, keyboardMouse: true, blocksInput: false, keyboardCaptured: false, touch: false)).IsFalse();
+        AssertThat(GameInput.ShouldCaptureMouse(mouseInput: true, mouseLock: true, devices: false, playing: true, mapHasMouse: false, overlay: false, keyboardMouse: true, blocksInput: false, keyboardCaptured: false, touch: false)).IsFalse();
+    }
+
+    /// <summary>Outside play the cursor is captured only for a guest map the mouse drives.</summary>
+    [TestCase]
+    public void MouseCapturedOutsidePlayOnlyForMap()
+    {
+        AssertThat(GameInput.ShouldCaptureMouse(mouseInput: true, mouseLock: true, devices: true, playing: false, mapHasMouse: false, overlay: false, keyboardMouse: true, blocksInput: false, keyboardCaptured: false, touch: false)).IsFalse();
+        AssertThat(GameInput.ShouldCaptureMouse(mouseInput: true, mouseLock: true, devices: true, playing: false, mapHasMouse: true, overlay: false, keyboardMouse: true, blocksInput: false, keyboardCaptured: false, touch: false)).IsTrue();
+    }
+
+    /// <summary>A trigger rest or a light touch at or below the game's 30/255 press threshold keeps the device.</summary>
+    [TestCase]
+    public void LightTriggerBelowThresholdDoesNotSwitchToPad()
+    {
+        AssertThat(GameInput.AxisSwitchesToPad(axis: JoyAxis.TriggerRight, value: 0f)).IsFalse();
+        AssertThat(GameInput.AxisSwitchesToPad(axis: JoyAxis.TriggerRight, value: 0.10f)).IsFalse();
+        AssertThat(GameInput.AxisSwitchesToPad(axis: JoyAxis.TriggerRight, value: 30f / 255f)).IsFalse();
+    }
+
+    /// <summary>A trigger just past the press threshold makes the controller the device, on either trigger.</summary>
+    [TestCase]
+    public void TriggerPastThresholdSwitchesToPad()
+    {
+        AssertThat(GameInput.AxisSwitchesToPad(axis: JoyAxis.TriggerRight, value: 0.125f)).IsTrue();
+        AssertThat(GameInput.AxisSwitchesToPad(axis: JoyAxis.TriggerLeft, value: 0.2f)).IsTrue();
+    }
+
+    /// <summary>Sticks still need a deliberate push past half travel, in either direction.</summary>
+    [TestCase]
+    public void SticksNeedADeliberatePush()
+    {
+        AssertThat(GameInput.AxisSwitchesToPad(axis: JoyAxis.LeftX, value: 0.3f)).IsFalse();
+        AssertThat(GameInput.AxisSwitchesToPad(axis: JoyAxis.LeftX, value: -0.6f)).IsTrue();
+        AssertThat(GameInput.AxisSwitchesToPad(axis: JoyAxis.RightY, value: 0.49f)).IsFalse();
+    }
+
+    /// <summary>The pad is the device no later than the guest counts the right trigger as held (the spell blade).</summary>
+    [TestCase]
+    public void PadIsTheDeviceNoLaterThanTheTriggerCountsAsHeld()
+    {
+        for (var b = 0; b <= 255; b++)
+        {
+            var value = b / 255f;
+            if (Mathf.RoundToInt(value * 255f) > 30)
+                AssertThat(GameInput.AxisSwitchesToPad(axis: JoyAxis.TriggerRight, value: value)).IsTrue();
+        }
+    }
 }
