@@ -188,6 +188,17 @@ public sealed class HudTextBlockTests
 		AssertThat(now).IsEqual(lift);
 	}
 
+	/// <summary>A raise is cut so the raised piece's top stays inside the safe zone, and is whole when there is room.</summary>
+	[TestCase]
+	public void ARaiseStaysOnScreen()
+	{
+		var span = new Rect2(-100f, 0f, 200f, 200f);
+		AssertThat(Engine_HudTextBlock.KeepLiftOnScreen(span, 50f, 720f, 1f)).IsEqual(50f);
+		float top = (0.5f - Engine_HudTextBlock.BottomMargin) * 720f;
+		AssertThat(Engine_HudTextBlock.KeepLiftOnScreen(span, 500f, 720f, 1f)).IsEqual(top - 200f);
+		AssertThat(Engine_HudTextBlock.KeepLiftOnScreen(new Rect2(0f, 200f, 10f, 400f), 40f, 720f, 1f)).IsEqual(0f);
+	}
+
 	/// <summary>
 	/// The subtitle line is the WINDOW'S (one subtitler for the screen, 0x82293b48): Fable 2 lays it once instead of
 	/// each half showing a copy, and the look-at prompt rides it; Fable 3 lays its subtitles its own way.
@@ -201,7 +212,11 @@ public sealed class HudTextBlockTests
 		AssertThat(f2.SharedOnSplit(Piece("text.Subtitles.Text"))).IsFalse();
 		AssertThat(f2.SharedOnSplit(Piece("slidefader2.Subtitles.Subtitles"))).IsTrue();
 		AssertThat(f2.RidesSubtitle(Piece("group.LookAt.LookAt"))).IsTrue();
+		AssertThat(f2.RidesSubtitle(Piece("group.QuestBox.TopBox"))).IsTrue();
+		AssertThat(f2.RidesSubtitle(Piece("group.TargetedQuery.TargetedQuery"))).IsTrue();
 		AssertThat(f2.RidesSubtitle(Piece("meter.SubtitlesY.dpad"))).IsFalse();
+		AssertThat(Refii.Titles.Fable3.Fable3HudLayout.Instance.RidesSubtitle(Piece("group.QuestBox.TopBox"))).IsFalse();
+		AssertThat(Refii.Titles.Fable3.Fable3HudLayout.Instance.RidesSubtitle(Piece("group.TargetedQuery.TargetedQuery"))).IsFalse();
 		AssertThat(Refii.Titles.Fable3.Fable3HudLayout.Instance.TextBlock(Piece("text.Subtitles.Text"))).IsNull();
 		AssertThat(Refii.Titles.Fable3.Fable3HudLayout.Instance.RidesSubtitle(Piece("group.LookAt.LookAt"))).IsFalse();
 	}
