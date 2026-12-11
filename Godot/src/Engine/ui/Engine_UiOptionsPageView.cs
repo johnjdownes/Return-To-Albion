@@ -222,6 +222,7 @@ public sealed partial class Engine_UiOptionsPageView : Node3D
 				// the lowest value shown, on a page whose own placements reach into that slot (Audio's).
 				float y = Mathf.Min(_layout.LabelY(model.Page, slots), lowestValue - _layout.PickDrop);
 				_description.Position = new Vector3(_layout.X(model.Page, slots), y, 0f);
+				FitToClip();
 				float room = y - _layout.DescriptionBottom;
 				int size = DescriptionSize(model.Description, room);
 				if (size != _descriptionShownSize)
@@ -332,7 +333,7 @@ public sealed partial class Engine_UiOptionsPageView : Node3D
 	/// Restates a cloned label's text layout for the explanation: smaller, wrapped to the explanation's
 	/// width, hanging from its place (top-aligned) so a second line goes down the page, not up into a row.
 	/// </summary>
-	private static float DescriptionText(MeshInstance3D node, Engine_UiOptionsPageLayout layout, int size)
+	internal static float DescriptionText(MeshInstance3D node, Engine_UiOptionsPageLayout layout, int size)
 	{
 		Vector2 box = node.HasMeta("text_box") ? (Vector2)node.GetMeta("text_box") : Vector2.Zero;
 		// The layout's width is the leaf's; the box is the mesh's, under the clone's authored basis.
@@ -345,6 +346,55 @@ public sealed partial class Engine_UiOptionsPageView : Node3D
 		node.SetMeta("text_valign", 0);
 		node.SetMeta("text_truncate", 0);
 		return width;
+	}
+
+	/// <summary>
+	/// Keeps the explanation's wrap width inside the window it is clipped to. The clone carries the
+	/// `clip_rect` of the label art it was cloned from (the book's page mask), and a clip band
+	/// narrower than <see cref="Engine_UiOptionsPageLayout.DescriptionWidth"/> shaves the first and last
+	/// glyphs of every wrapped line at both edges (a short row label never reaches the band's edges, a
+	/// full-width explanation does). The band's WIDTH is used, not where the text stands in it, so the
+	/// wrap does not change while a page slides past the mask.
+	/// </summary>
+	private void FitToClip()
+	{
+		if (_description is not { } node || !node.IsInsideTree() || _layout.DescriptionWidth <= 0f ||
+			node.MaterialOverride is not ShaderMaterial material)
+		{
+			return;
+		}
+
+		Variant clip = material.GetShaderParameter("clip_rect");
+		if (clip.VariantType != Variant.Type.Vector4)
+		{
+			return;
+		}
+
+		float width = ClippedWidth(clip.AsVector4(), Engine_UiSeats.LayoutTransform(node).Basis.X.Length(), _layout.DescriptionWidth / ScaleOf(node));
+		if (Mathf.Abs(width - _descriptionWidth) > 0.5f)
+		{
+			Vector2 box = node.HasMeta("text_box") ? (Vector2)node.GetMeta("text_box") : Vector2.Zero;
+			node.SetMeta("text_box", new Vector2(width, box.Y));
+			_descriptionWidth = width;
+			_shownDescription = "\u0001";
+		}
+	}
+
+	/// <summary>
+	/// The wrap width, in the text node's own units, that stands inside a clip band: the width wanted,
+	/// cut to the band's width less a margin for the outline's pad. The wanted width when the band is
+	/// unset (the shaders' open default), degenerate, or already wider.
+	/// </summary>
+	internal static float ClippedWidth(Vector4 clip, float layoutScale, float wanted)
+	{
+		const float Margin = 6f;
+		float band = clip.Z - clip.X;
+		if (!float.IsFinite(band) || band <= Margin * 2f || band >= 1e8f || layoutScale <= 0f)
+		{
+			return wanted;
+		}
+
+		return Mathf.Min(wanted, (band - Margin) / layoutScale);
 	}
 
 	/// <summary>
@@ -371,6 +421,12 @@ public sealed partial class Engine_UiOptionsPageView : Node3D
 		}
 
 		return _descriptionSmallest;
+	}
+
+	private static float ScaleOf(Node3D node)
+	{
+		float unit = Mathf.Abs(node.Transform.Basis.Scale.X);
+		return unit > 0f ? unit : 1f;
 	}
 
 	/// <summary>Whether <paramref name="text"/> at <paramref name="size"/> stands within <paramref name="room"/>.</summary>
