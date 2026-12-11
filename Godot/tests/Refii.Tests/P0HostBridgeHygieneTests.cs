@@ -67,13 +67,20 @@ public sealed class P0HostBridgeHygieneTests
     }
 
     [TestCase]
-    public void AppearanceAndPlayerStoreHelpers_AreSafeWithoutNativeBridge()
+    public void AppearanceAndPlayerStoreHelpers_AreSafeWithOrWithoutTheNativeBridge()
     {
+        // Both paths are checked: CI has no bridge, and a dev tree with a native build has one.
+        uint before = HostBridge.GetPlayerStoreGeneration();
         HostBridge.SetRendererMode(classic: false);
         HostBridge.ForgetEntityTextureLayers(0x84001234u);
         HostBridge.ClearEntityTextureLayers();
-        AssertThat(HostBridge.GetPlayerStoreGeneration()).IsEqual(0u);
+        AssertThat(HostBridge.GetPlayerStoreGeneration()).IsEqual(before);
+        // No guest is booted in the test host, so there are no active layers either way.
         AssertThat(HostBridge.GetActiveLayers().Length).IsEqual(0);
+        if (HostBridge.TryGetAbiVersion() is null)
+        {
+            AssertThat(before).IsEqual(0u);
+        }
     }
 
     [TestCase]

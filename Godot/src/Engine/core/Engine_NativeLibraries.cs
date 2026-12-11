@@ -287,7 +287,10 @@ public static partial class Engine_NativeLibraries
 
 	/// <summary>
 	/// The Godot project directory. From the engine when one is running; otherwise — the test
-	/// host, a tool — by walking up from the assembly to the folder holding project.godot. A
+	/// host, a tool — by walking up from the assembly to the game project (project.godot beside
+	/// refii-launcher.csproj; the test project has its own project.godot, and the game's staged
+	/// libraries live beside the game's project, so the first project.godot alone is the wrong
+	/// folder there). A
 	/// Godot API call with no engine behind it is a native crash, not an exception, so the engine
 	/// is asked only when this process IS the engine (its main module, never dotnet's test host).
 	/// </summary>
@@ -315,15 +318,34 @@ public static partial class Engine_NativeLibraries
 			}
 		}
 
-		string? at = AppContext.BaseDirectory;
+		return FindProjectDirectory(AppContext.BaseDirectory);
+	}
+
+	/// <summary>The game project's marker beside project.godot (the test project has no such file).</summary>
+	private const string GameProjectFile = "refii-launcher.csproj";
+
+	/// <summary>
+	/// Walks up from <paramref name="start"/> (at most 12 levels) to the game project: the first
+	/// folder holding both project.godot and refii-launcher.csproj. Failing that, the first folder
+	/// holding project.godot; null when there is none.
+	/// </summary>
+	internal static string? FindProjectDirectory(string? start)
+	{
+		string? at = start;
+		string? firstGodot = null;
 		for (int i = 0; i < 12 && at is not null; i++)
 		{
 			if (File.Exists(Path.Combine(at, "project.godot")))
-				return at;
+			{
+				if (File.Exists(Path.Combine(at, GameProjectFile)))
+					return at;
+				firstGodot ??= at;
+			}
+
 			at = Path.GetDirectoryName(at);
 		}
 
-		return null;
+		return firstGodot;
 	}
 
 	private static IEnumerable<string> CandidateDirectories()
