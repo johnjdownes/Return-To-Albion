@@ -8,6 +8,8 @@
 Values are JSON when they parse (true, 3, 1.5, null, "text", [1,2]) and plain strings otherwise.
 A `.path` argument picks fields out of the reply: `.fps`, `.phases.frame_total.avgMs`,
 `.viewports[0].size`, `.passes[].pass` (`[]` maps over a list). Several paths print one per line.
+`timeout=<seconds>` in any request adds to the wait for its reply; `tangentframe` (a walk of the
+whole scene) always waits 30 s.
 
 Shell-only commands: `set key=value ...` (render levers), `levers`, `watch`, `raw {json}`,
 `ops`, `help`, `quit`. The port comes from the handshake file on every request
@@ -29,7 +31,7 @@ KNOWN_OPS = [
     "ping", "state", "rows", "frontend", "wait", "peek", "gdb", "threads", "objects", "perf",
     "exports", "cvars", "cvar-set", "vfs", "sockets", "menu", "action", "call", "lua",
     "call-result", "poke", "heap", "probe", "guestlog", "mark", "lights", "fx", "fxlayer",
-    "render", "entity", "twins", "casters", "doubles", "lodcensus", "gpuprofile", "capture",
+    "render", "entity", "twins", "casters", "doubles", "lodcensus", "tangentframe", "gpuprofile", "capture",
     "metrics", "input-record", "input-replay", "achievements", "elements", "log", "hud", "watch",
     "alpha", "camera", "shot", "flicker", "press", "coop",
 ]
@@ -100,7 +102,7 @@ def show(reply, paths, compact=False):
 def send(op, args, compact=False):
     request, paths = build_request(op, args)
     # `wait` holds its reply until the condition holds; `capture` replays a frame.
-    timeout = 5.0 + float(request.get("timeout", 0) or 0) + (120 if op == "capture" else 0)
+    timeout = 5.0 + float(request.get("timeout", 0) or 0) + (120 if op == "capture" else 25 if op == "tangentframe" else 0)
     return show(channel.ask(request, timeout=timeout), paths, compact)
 
 
