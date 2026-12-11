@@ -31,6 +31,9 @@ public partial class SettingsPanel : VBoxContainer
 	private LineEdit _filterEdit = null!;
 	private MenuButton _actionsMenu = null!;
 	private HFlowContainer _tabBar = null!;
+
+	/// <summary>The bar of tab buttons (for tests).</summary>
+	internal HFlowContainer TabBar => _tabBar;
 	private PanelContainer _searchBanner = null!;
 	private Label _searchBannerLabel = null!;
 	private static bool ShowsConfigPath => !SettingMetadata.IsTouchLayout;
@@ -1219,7 +1222,7 @@ public partial class SettingsPanel : VBoxContainer
 	private static string AdvancedHeader(bool expanded, SettingsTab tab, int count) =>
 		LauncherText.Format("settings.advanced_header", expanded ? "\u25BE" : "\u25B8", SettingMetadata.TabFullName(tab), count);
 
-	private void AddWindowModeRow(VBoxContainer parent)
+	internal void AddWindowModeRow(VBoxContainer parent)
 	{
 		var row = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
 		row.AddThemeConstantOverride("separation", 6);
@@ -1248,6 +1251,7 @@ public partial class SettingsPanel : VBoxContainer
 			FitToLongestItem = false,
 			TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
 			CustomMinimumSize = new Vector2(ControlColumnWidth, 0),
+			SizeFlagsVertical = SizeFlags.ShrinkCenter,
 		};
 		StyleDropdown(opt);
 		opt.AddItem("Windowed", 0);
@@ -1282,15 +1286,22 @@ public partial class SettingsPanel : VBoxContainer
 	/// <param name="text">The name to show.</param>
 	/// <param name="tooltip">The tooltip of the name.</param>
 	/// <param name="badges">Badges to show under the name, in order; null ones are skipped.</param>
-	internal Control BuildSettingLabelColumn(string text, string tooltip, params Control?[] badges)
+	/// <param name="indent">Left indent in pixels (before scaling) for the whole name and badge row; 0 for none.
+	/// A real margin is used because autowrap trims leading spaces off wrapped lines.</param>
+	/// <returns>The control to add to the row: the name and badge column, or a margin around it when indented.</returns>
+	internal Control BuildSettingLabelColumn(string text, string tooltip, int indent, params Control?[] badges)
 	{
+		bool indented = indent > 0;
 		var column = new VBoxContainer
 		{
 			SizeFlagsHorizontal = SizeFlags.ExpandFill,
 			SizeFlagsVertical = SizeFlags.ShrinkCenter,
-			// An autowrapped label has no minimum width, so keep the column from collapsing next to wide controls.
-			CustomMinimumSize = new Vector2(LauncherScale.Px(120), 0),
 		};
+		if (!indented)
+		{
+			// An autowrapped label has no minimum width, so keep the column from collapsing next to wide controls.
+			column.CustomMinimumSize = new Vector2(LauncherScale.Px(120), 0);
+		}
 		column.AddThemeConstantOverride("separation", 0);
 
 		Label name = MakeLabel(text);
@@ -1320,10 +1331,23 @@ public partial class SettingsPanel : VBoxContainer
 			badgeRow.AddChild(badge);
 		}
 
-		return column;
+		if (!indented)
+		{
+			return column;
+		}
+
+		var margin = new MarginContainer
+		{
+			SizeFlagsHorizontal = SizeFlags.ExpandFill,
+			SizeFlagsVertical = SizeFlags.ShrinkCenter,
+			CustomMinimumSize = new Vector2(LauncherScale.Px(120), 0),
+		};
+		margin.AddThemeConstantOverride("margin_left", LauncherScale.Px(indent));
+		margin.AddChild(column);
+		return margin;
 	}
 
-	private void AddModernSettingRow(VBoxContainer parent, RuntimeCVarDefinition definition)
+	internal void AddModernSettingRow(VBoxContainer parent, RuntimeCVarDefinition definition)
 	{
 		SettingPresentation meta = SettingMetadata.Classify(definition);
 		bool isContextualChild = meta.ContextualParentKey is not null && string.IsNullOrWhiteSpace(_model.Filter);
@@ -1332,10 +1356,11 @@ public partial class SettingsPanel : VBoxContainer
 		row.AddThemeConstantOverride("separation", 6);
 		parent.AddChild(row);
 
-		string displayLabel = isContextualChild ? "  \u21B3 " + meta.Label : meta.Label;
+		string displayLabel = isContextualChild ? "\u21B3 " + meta.Label : meta.Label;
 		row.AddChild(BuildSettingLabelColumn(
 			displayLabel,
 			BuildTooltip(definition, meta),
+			isContextualChild ? 16 : 0,
 			MakeOwnerTitleBadge(definition.OwnerTitle),
 			MakeCostBadge(definition.Name)));
 
@@ -1389,6 +1414,7 @@ public partial class SettingsPanel : VBoxContainer
 		var group = new HBoxContainer
 		{
 			CustomMinimumSize = new Vector2(ControlColumnWidth, 0),
+			SizeFlagsVertical = SizeFlags.ShrinkCenter,
 		};
 		group.AddThemeConstantOverride("separation", LauncherScale.Px(6));
 		row.AddChild(group);
@@ -1419,6 +1445,7 @@ public partial class SettingsPanel : VBoxContainer
 		var group = new HBoxContainer
 		{
 			CustomMinimumSize = new Vector2(ControlColumnWidth, 0),
+			SizeFlagsVertical = SizeFlags.ShrinkCenter,
 		};
 		group.AddThemeConstantOverride("separation", LauncherScale.Px(6));
 		row.AddChild(group);
@@ -1486,6 +1513,7 @@ public partial class SettingsPanel : VBoxContainer
 		var group = new HBoxContainer
 		{
 			CustomMinimumSize = new Vector2(ControlColumnWidth, 0),
+			SizeFlagsVertical = SizeFlags.ShrinkCenter,
 		};
 		group.AddThemeConstantOverride("separation", LauncherScale.Px(6));
 		group.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
@@ -1545,6 +1573,7 @@ public partial class SettingsPanel : VBoxContainer
 			var toggleBox = new HBoxContainer
 			{
 				CustomMinimumSize = new Vector2(ControlColumnWidth, 0),
+				SizeFlagsVertical = SizeFlags.ShrinkCenter,
 			};
 			toggleBox.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
 
@@ -1578,6 +1607,7 @@ public partial class SettingsPanel : VBoxContainer
 				Step = 1,
 				Value = RuntimeSettingsModel.ParseInt(current, definition.DefaultValue),
 				CustomMinimumSize = new Vector2(ControlColumnWidth, 0),
+				SizeFlagsVertical = SizeFlags.ShrinkCenter,
 			};
 			Apply(spin);
 			spin.ValueChanged += v =>
@@ -1598,6 +1628,7 @@ public partial class SettingsPanel : VBoxContainer
 				Step = 0.05,
 				Value = RuntimeSettingsModel.ParseDouble(current, definition.DefaultValue),
 				CustomMinimumSize = new Vector2(ControlColumnWidth, 0),
+				SizeFlagsVertical = SizeFlags.ShrinkCenter,
 			};
 			Apply(spin);
 			spin.ValueChanged += v =>
@@ -1613,6 +1644,7 @@ public partial class SettingsPanel : VBoxContainer
 		{
 			Text = current,
 			CustomMinimumSize = new Vector2(ControlColumnWidth, 0),
+			SizeFlagsVertical = SizeFlags.ShrinkCenter,
 		};
 		Apply(edit);
 		StyleSearchBox(edit);
@@ -1639,6 +1671,7 @@ public partial class SettingsPanel : VBoxContainer
 		var box = new HBoxContainer
 		{
 			CustomMinimumSize = new Vector2(ControlColumnWidth, 0),
+			SizeFlagsVertical = SizeFlags.ShrinkCenter,
 		};
 		box.AddThemeConstantOverride("separation", LauncherScale.Px(8));
 
@@ -1791,6 +1824,7 @@ public partial class SettingsPanel : VBoxContainer
 			FitToLongestItem = false,
 			TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
 			CustomMinimumSize = new Vector2(ControlColumnWidth, 0),
+			SizeFlagsVertical = SizeFlags.ShrinkCenter,
 		};
 		StyleDropdown(option);
 
@@ -1834,6 +1868,7 @@ public partial class SettingsPanel : VBoxContainer
 			Disabled = !visible,
 			Modulate = visible ? Colors.White : Colors.Transparent,
 			CustomMinimumSize = new Vector2(LauncherScale.Px(22), 0),
+			SizeFlagsVertical = SizeFlags.ShrinkCenter,
 			TooltipText = LauncherText.Format("settings.reset_tooltip", defaultDisplay),
 		};
 		Apply(btn);

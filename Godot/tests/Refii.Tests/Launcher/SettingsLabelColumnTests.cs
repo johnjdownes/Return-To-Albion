@@ -49,7 +49,7 @@ public sealed class SettingsLabelColumnTests
 			const string text = "Cloth & Banner Wind Distance";
 			var badgeA = new Label { Text = "CPU" };
 			var badgeB = new Label { Text = "GPU" };
-			var column = (VBoxContainer)panel.BuildSettingLabelColumn(text, "tip", badgeA, null, badgeB);
+			var column = (VBoxContainer)panel.BuildSettingLabelColumn(text, "tip", 0, badgeA, null, badgeB);
 			holder.AddChild(column);
 
 			Label name = column.GetChildren().OfType<Label>().Single();
@@ -59,9 +59,8 @@ public sealed class SettingsLabelColumnTests
 			AssertThat(name.TooltipText).IsEqual("tip");
 
 			HBoxContainer badgeRow = column.GetChildren().OfType<HBoxContainer>().Single();
-			AssertThat(badgeRow.GetParent()).IsEqual(column);
+			AssertThat(badgeRow.GetIndex()).OverrideFailureMessage("badges are not under the name").IsGreater(name.GetIndex());
 			AssertThat(badgeRow.GetChildren().Cast<Node>().ToArray()).IsEqual(new Node[] { badgeA, badgeB });
-			AssertThat(name.GetParent()).OverrideFailureMessage("badges are not on the name's line").IsEqual(column);
 		}
 		finally
 		{
@@ -77,8 +76,8 @@ public sealed class SettingsLabelColumnTests
 		try
 		{
 			SettingsPanel panel = await Open(tree, holder);
-			Control none = panel.BuildSettingLabelColumn("Name", "tip");
-			Control onlyNull = panel.BuildSettingLabelColumn("Name", "tip", null, null);
+			Control none = panel.BuildSettingLabelColumn("Name", "tip", 0);
+			Control onlyNull = panel.BuildSettingLabelColumn("Name", "tip", 0, null, null);
 			foreach (Control column in new[] { none, onlyNull })
 			{
 				AssertThat(column.GetChildCount()).IsEqual(1);
@@ -100,13 +99,152 @@ public sealed class SettingsLabelColumnTests
 		try
 		{
 			SettingsPanel panel = await Open(tree, holder);
-			HFlowContainer tabBar = Descendants(panel).OfType<HFlowContainer>().First();
+			HFlowContainer tabBar = panel.TabBar;
 			List<Button> buttons = tabBar.GetChildren().OfType<Button>().Where(b => !b.IsQueuedForDeletion()).ToList();
 			AssertThat(buttons.Count).IsGreater(1);
 			foreach (Button button in buttons)
 			{
 				AssertThat(button.ClipText).OverrideFailureMessage($"tab '{button.Text}' clips").IsFalse();
 			}
+		}
+		finally
+		{
+			holder.QueueFree();
+		}
+	}
+
+	private static Label FindLabel(Node root, string text) =>
+		Descendants(root).OfType<Label>().First(l => l.Text == text);
+
+	private static void AssertWrapsWithoutTrimming(Label name)
+	{
+		AssertThat(name.TextOverrunBehavior).IsEqual(TextServer.OverrunBehavior.NoTrimming);
+		AssertThat(name.AutowrapMode).IsNotEqual(TextServer.AutowrapMode.Off);
+	}
+
+	/// <summary>The row's children other than its name column must not stretch to the taller row.</summary>
+	private static void AssertSiblingsShrinkCenter(HBoxContainer row, Control nameControl)
+	{
+		List<Control> others = row.GetChildren().OfType<Control>().Where(c => c != nameControl).ToList();
+		AssertThat(others.Count).IsGreater(0);
+		foreach (Control other in others)
+		{
+			AssertThat(other.SizeFlagsVertical)
+				.OverrideFailureMessage($"{other.GetType().Name} in the row stretches vertically")
+				.IsEqual(Control.SizeFlags.ShrinkCenter);
+		}
+	}
+
+	[TestCase, RequireGodotRuntime]
+	public async Task ACostedSettingsRowWrapsItsNameAndKeepsItsControlsCentered()
+	{
+		var tree = (SceneTree)Engine.GetMainLoop();
+		var holder = new Control { Size = new Vector2(900, 700) };
+		try
+		{
+			SettingsPanel panel = await Open(tree, holder);
+			RuntimeCVarDefinition def = RuntimeCVarSet.All.First(d =>
+				d.Name is not ("lighting_preset" or "hdr_output" or "texture_upscaling_weights")
+				&& SettingMetadata.CostOf(d.Name) is { Any: true }
+				&& SettingMetadata.Classify(d).ContextualParentKey is null);
+			var card = new VBoxContainer();
+			holder.AddChild(card);
+			panel.AddModernSettingRow(card, def);
+
+			var row = (HBoxContainer)card.GetChild(0);
+			Label name = FindLabel(row, SettingMetadata.Classify(def).Label);
+			AssertWrapsWithoutTrimming(name);
+			var column = (VBoxContainer)name.GetParent();
+			AssertThat(column.GetParent()).IsEqual(row);
+			HBoxContainer badgeRow = column.GetChildren().OfType<HBoxContainer>().Single();
+			AssertThat(badgeRow.GetIndex()).IsGreater(name.GetIndex());
+			AssertSiblingsShrinkCenter(row, column);
+		}
+		finally
+		{
+			holder.QueueFree();
+		}
+	}
+
+	[TestCase, RequireGodotRuntime]
+	public async Task AKeybindingRowWrapsItsNameAndKeepsItsControlsCentered()
+	{
+		var tree = (SceneTree)Engine.GetMainLoop();
+		var holder = new Control { Size = new Vector2(900, 700) };
+		try
+		{
+			SettingsPanel panel = await Open(tree, holder);
+			RuntimeCVarDefinition def = RuntimeCVarSet.All.First(d => d.Name == "key_move_forward");
+			var card = new VBoxContainer();
+			holder.AddChild(card);
+			panel.AddKeybindingRowForDefinition(card, def);
+
+			var row = (HBoxContainer)card.GetChild(0);
+			Label name = FindLabel(row, SettingMetadata.Classify(def).Label);
+			AssertWrapsWithoutTrimming(name);
+			var column = (VBoxContainer)name.GetParent();
+			AssertThat(column.GetParent()).IsEqual(row);
+			AssertSiblingsShrinkCenter(row, column);
+			HBoxContainer slotGroup = row.GetChildren().OfType<HBoxContainer>().Single();
+			foreach (Button slot in slotGroup.GetChildren().OfType<Button>())
+			{
+				AssertThat(slot.SizeFlagsVertical).IsEqual(Control.SizeFlags.ShrinkCenter);
+			}
+		}
+		finally
+		{
+			holder.QueueFree();
+		}
+	}
+
+	[TestCase, RequireGodotRuntime]
+	public async Task TheWindowModeRowWrapsItsNameAndKeepsItsControlsCentered()
+	{
+		var tree = (SceneTree)Engine.GetMainLoop();
+		var holder = new Control { Size = new Vector2(900, 700) };
+		try
+		{
+			SettingsPanel panel = await Open(tree, holder);
+			var card = new VBoxContainer();
+			holder.AddChild(card);
+			panel.AddWindowModeRow(card);
+
+			var row = (HBoxContainer)card.GetChild(0);
+			Label name = row.GetChildren().OfType<Label>().Single();
+			AssertWrapsWithoutTrimming(name);
+			AssertThat(row.GetChildren().OfType<OptionButton>().Count()).IsEqual(1);
+			AssertSiblingsShrinkCenter(row, name);
+		}
+		finally
+		{
+			holder.QueueFree();
+		}
+	}
+
+	[TestCase, RequireGodotRuntime]
+	public async Task AContextualChildRowIsIndentedWithAMarginNotSpaces()
+	{
+		var tree = (SceneTree)Engine.GetMainLoop();
+		var holder = new Control { Size = new Vector2(900, 700) };
+		try
+		{
+			SettingsPanel panel = await Open(tree, holder);
+			RuntimeCVarDefinition def = RuntimeCVarSet.All.First(d => d.Name == "fsr_quality");
+			AssertThat(SettingMetadata.Classify(def).ContextualParentKey).IsNotNull();
+			var card = new VBoxContainer();
+			holder.AddChild(card);
+			panel.AddModernSettingRow(card, def);
+
+			var row = (HBoxContainer)card.GetChild(0);
+			var margin = row.GetChildren().OfType<MarginContainer>().Single();
+			AssertThat(margin.SizeFlagsHorizontal).IsEqual(Control.SizeFlags.ExpandFill);
+			AssertThat(margin.SizeFlagsVertical).IsEqual(Control.SizeFlags.ShrinkCenter);
+			AssertThat(margin.GetThemeConstant("margin_left")).IsGreater(0);
+			Label name = Descendants(margin).OfType<Label>().First();
+			AssertThat(name.Text.StartsWith(' ')).IsFalse();
+			AssertThat(name.Text.StartsWith("\u21B3 ")).IsTrue();
+			AssertWrapsWithoutTrimming(name);
+			AssertSiblingsShrinkCenter(row, margin);
 		}
 		finally
 		{

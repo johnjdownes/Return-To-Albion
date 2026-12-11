@@ -289,7 +289,7 @@ namespace Refii.Launcher
 			}
 		}
 
-		private void AddKeybindingRowForDefinition(VBoxContainer parent, RuntimeCVarDefinition definition)
+		internal void AddKeybindingRowForDefinition(VBoxContainer parent, RuntimeCVarDefinition definition)
 		{
 			SettingPresentation meta = SettingMetadata.Classify(definition);
 			bool isModBinding = definition.Category.StartsWith(RuntimeCVarsGodot.ControlsCategory + ": ", StringComparison.Ordinal);
@@ -347,6 +347,7 @@ namespace Refii.Launcher
 			row.AddChild(BuildSettingLabelColumn(
 				meta.Label,
 				BuildTooltip(definition, meta),
+				0,
 				MakeOwnerTitleBadge(definition.OwnerTitle)));
 
 			string defaultHint = isModBinding
@@ -365,6 +366,7 @@ namespace Refii.Launcher
 			var slotGroup = new HBoxContainer
 			{
 				CustomMinimumSize = new Vector2(ControlColumnWidth, 0),
+				SizeFlagsVertical = SizeFlags.ShrinkCenter,
 			};
 			slotGroup.AddThemeConstantOverride("separation", LauncherScale.Px(6));
 			slotGroup.AddChild(BuildSlotButton(definition, 0, primaryCaption, isModBinding, meta.Label));
@@ -386,6 +388,7 @@ namespace Refii.Launcher
 				ClipText = true,
 				SizeFlagsHorizontal = SizeFlags.ExpandFill,
 				CustomMinimumSize = new Vector2(LauncherScale.Px(76), 0),
+				SizeFlagsVertical = SizeFlags.ShrinkCenter,
 				TooltipText = LauncherText.Format(
 					"settings.keys.slot_tooltip",
 					actionLabel,
