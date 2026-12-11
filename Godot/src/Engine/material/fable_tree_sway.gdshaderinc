@@ -23,6 +23,26 @@ global uniform vec4 fable_tree_wind;
 // x = the clock the trees run on, y = their integrated phase.
 global uniform vec2 fable_tree_clock;
 
+#ifdef FABLE_TREE_MOTION
+// The motion-vector build (standard_material_tree_motion.gdshader, Engine_TreeMotion): x, y = how
+// fast fable_tree_clock's two terms ran over the last frame, per second; z = the renderer's TIME
+// this frame as Engine_TreeMotion mirrors it; w = TIME's rollover. Godot draws the previous frame's
+// position by running vertex() again with the previous frame's TIME, but a global holds one value
+// for both runs, so without this a swaying tree reports no motion and temporal AA smears it.
+global uniform vec4 fable_tree_clock_rate;
+
+/// The tree clock at `time`: the frame's own clock in its own pass, the previous frame's clock in
+/// the previous-frame pass. A mirror that has drifted more than half a second from TIME is not
+/// trusted: the clock then stays the frame's own, as the static build draws it.
+vec2 fable_tree_motion_clock(float time) {
+	float lag = time - fable_tree_clock_rate.z;
+	float rollover = max(fable_tree_clock_rate.w, 1.0);
+	lag -= rollover * round(lag / rollover);
+	lag = abs(lag) > 0.5 ? 0.0 : lag;
+	return fable_tree_clock + fable_tree_clock_rate.xy * lag;
+}
+#endif
+
 // `prop_sway_far_metres` (Engine_TreeSwayFar): past it a copy stands still. 0 is off.
 global uniform float fable_tree_sway_far;
 
@@ -55,8 +75,8 @@ vec3 fable_tree_guest(vec3 v) {
 	return vec3(-v.x, v.z, v.y);
 }
 
-/// The swayed vertex, in the model's own (Godot) axes.
-vec3 fable_tree_sway(vec3 model_vertex, vec4 weights, mat4 model) {
+/// The swayed vertex, in the model's own (Godot) axes, at the frame's clock.
+vec3 fable_tree_sway_at(vec3 model_vertex, vec4 weights, mat4 model, vec2 clock) {
 	float speed = fable_tree_wind.w;
 	if (speed <= 0.0) {
 		return model_vertex;
@@ -67,8 +87,8 @@ vec3 fable_tree_sway(vec3 model_vertex, vec4 weights, mat4 model) {
 	vec2 wind = vec2(
 		dot(fable_tree_wind.xyz, axis_x) / max(dot(axis_x, axis_x), 1e-12),
 		dot(fable_tree_wind.xyz, axis_y) / max(dot(axis_y, axis_y), 1e-12));
-	float t = fable_tree_clock.x + fable_tree_seed(fable_tree_guest(model[3].xyz));
-	float p = fable_tree_clock.y * 0.025;
+	float t = clock.x + fable_tree_seed(fable_tree_guest(model[3].xyz));
+	float p = clock.y * 0.025;
 
 	float flex = weights.r;
 	float flutter = weights.g;
@@ -92,4 +112,9 @@ vec3 fable_tree_sway(vec3 model_vertex, vec4 weights, mat4 model) {
 		-(0.25 * along * along + 0.5 * (fx * fx + fy * fy)));
 	// File (x, y, z) is model (x, z, -y).
 	return model_vertex + vec3(shift.x, shift.z, -shift.y);
+}
+
+/// The swayed vertex at the frame's own clock.
+vec3 fable_tree_sway(vec3 model_vertex, vec4 weights, mat4 model) {
+	return fable_tree_sway_at(model_vertex, weights, model, fable_tree_clock);
 }

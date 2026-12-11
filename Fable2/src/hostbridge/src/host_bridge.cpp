@@ -49,6 +49,44 @@ std::string ReadGuestString(const uint8_t* base, uint32_t handle, std::size_t ca
     return out;
 }
 
+uint32_t EncodeUtf16BmpUnit(uint16_t unit, char out[3]) {
+    if (unit == 0u || (unit >= 0xD800u && unit <= 0xDFFFu)) {
+        return 0u;
+    }
+    if (unit < 0x80u) {
+        out[0] = static_cast<char>(unit);
+        return 1u;
+    }
+    if (unit < 0x800u) {
+        out[0] = static_cast<char>(0xC0u | (unit >> 6));
+        out[1] = static_cast<char>(0x80u | (unit & 0x3Fu));
+        return 2u;
+    }
+    out[0] = static_cast<char>(0xE0u | (unit >> 12));
+    out[1] = static_cast<char>(0x80u | ((unit >> 6) & 0x3Fu));
+    out[2] = static_cast<char>(0x80u | (unit & 0x3Fu));
+    return 3u;
+}
+
+uint32_t DecodeGuestUtf16Be(const uint8_t* base, uint32_t chars, uint32_t max_units, char* out,
+                            uint32_t max_bytes) {
+    if (base == nullptr || out == nullptr || max_bytes == 0u) {
+        return 0u;
+    }
+    uint32_t written = 0u;
+    for (uint32_t c = 0u; c < max_units; ++c) {
+        const uint16_t unit = GuestHalfAt(base, chars + (c * 2u));
+        char encoded[3];
+        const uint32_t bytes = EncodeUtf16BmpUnit(unit, encoded);
+        if (bytes == 0u || written + bytes > max_bytes) {
+            break;
+        }
+        std::memcpy(out + written, encoded, bytes);
+        written += bytes;
+    }
+    return written;
+}
+
 /// A guest WIDE string handle. The game has TWO string classes and they are not
 /// interchangeable:
 ///
@@ -94,20 +132,12 @@ std::string ReadGuestWideString(const uint8_t* base, uint32_t handle, uint32_t c
     std::string out;
     for (uint32_t c = 0; c < length; ++c) {
         const uint16_t unit = GuestHalfAt(base, characters + (c * 2u));
-        if (unit == 0) {
+        char encoded[3];
+        const uint32_t bytes = EncodeUtf16BmpUnit(unit, encoded);
+        if (bytes == 0u) {
             break;
         }
-
-        if (unit < 0x80u) {
-            out.push_back(static_cast<char>(unit));
-        } else if (unit < 0x800u) {
-            out.push_back(static_cast<char>(0xC0u | (unit >> 6)));
-            out.push_back(static_cast<char>(0x80u | (unit & 0x3Fu)));
-        } else {
-            out.push_back(static_cast<char>(0xE0u | (unit >> 12)));
-            out.push_back(static_cast<char>(0x80u | ((unit >> 6) & 0x3Fu)));
-            out.push_back(static_cast<char>(0x80u | (unit & 0x3Fu)));
-        }
+        out.append(encoded, bytes);
     }
 
     return out;
@@ -171,7 +201,15 @@ uint32_t PlayerEntityForKey(const uint8_t* base, uint32_t wanted) {
 
 /// One component off an entity by id, or 0 (core/entity_component.h).
 uint32_t EntityComponent(const uint8_t* base, uint32_t entity, uint32_t id) {
-    return refii::fable2::EntityComponentAt(base, entity, id);
+    if (base == nullptr || !refii::walk::PlausibleAddress(entity)) {
+        return 0u;
+    }
+    const GuestReader reader{base};
+    const GuestSpan<0x24u, 0x90u> header(reader, entity);
+    const auto field = [&header](uint32_t offset) { return header.Word(offset); };
+    const auto word = [base](uint32_t at) { return GuestWordAt(base, at); };
+    const auto byte = [base](uint32_t at) { return GuestByteAt(base, at); };
+    return refii::fable2::ComponentOf(id, field, word, byte);
 }
 
 /// Encodes the guest LHString whose HANDLE sits at `at` as NUL-terminated UTF-8 into `out`.
@@ -212,36 +250,7 @@ uint32_t write_guest_wide_string(const uint8_t* base, uint32_t at, char* out,
         const uint32_t chars = read32(rep);
         const uint32_t length = read32(rep + 4u);
         if (plausible(chars) && length > 0u && length < 512u) {
-            for (uint32_t c = 0; c < length; ++c) {
-                const uint16_t unit = GuestHalfAt(base, chars + (c * 2u));
-                if (unit == 0) {
-                    break;
-                }
-
-                char encoded[3];
-                uint32_t bytes = 0;
-                if (unit < 0x80u) {
-                    encoded[0] = static_cast<char>(unit);
-                    bytes = 1;
-                } else if (unit < 0x800u) {
-                    encoded[0] = static_cast<char>(0xC0u | (unit >> 6));
-                    encoded[1] = static_cast<char>(0x80u | (unit & 0x3Fu));
-                    bytes = 2;
-                } else {
-                    encoded[0] = static_cast<char>(0xE0u | (unit >> 12));
-                    encoded[1] = static_cast<char>(0x80u | ((unit >> 6) & 0x3Fu));
-                    encoded[2] = static_cast<char>(0x80u | (unit & 0x3Fu));
-                    bytes = 3;
-                }
-
-                if (written + bytes + 1u >= capacity) {
-                    break;
-                }
-
-                for (uint32_t b = 0; b < bytes; ++b) {
-                    out[written++] = encoded[b];
-                }
-            }
+            written = DecodeGuestUtf16Be(base, chars, length, out, capacity - 1u);
         }
     }
 
@@ -332,15 +341,12 @@ uint32_t Fable2PollDrunkPlayers() {
     uint32_t bits = 0u;
     for (uint32_t player = 1u; player <= 2u; ++player) {
         const uint32_t hero = PlayerEntityForKey(base, player);
-        const uint32_t drink = hero >= 0x10000u && hero < 0xC0000000u ? EntityComponent(base, hero, 157u) : 0u;
-        if (drink < 0x10000u || drink >= 0xC0000000u) {
+        const uint32_t drink = PlausibleGuestAddress(hero) ? EntityComponent(base, hero, 157u) : 0u;
+        if (!PlausibleGuestAddress(drink)) {
             continue;
         }
-        const uint32_t level = GuestWordAt(base, drink + 12u);
-        const uint32_t limit = GuestWordAt(base, drink + 36u);
-        float a = 0.0f, b = 0.0f;
-        std::memcpy(&a, &level, sizeof(a));
-        std::memcpy(&b, &limit, sizeof(b));
+        const float a = GuestFloatAt(base, drink + 12u);
+        const float b = GuestFloatAt(base, drink + 36u);
         if (a >= b) {
             bits |= 1u << (player - 1u);
         }
@@ -446,9 +452,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetSimTick(void) {
         return 0;
     }
 
-    uint32_t raw;
-    raw = __builtin_bswap32(GuestWordAt(base, refii::guest::Address(0x83319650u)));
-    return __builtin_bswap32(raw);
+    return GuestWordAt(base, refii::guest::Address(0x83319650u));
 }
 
 /// The guest's own simulation clock, in seconds, and its game-tick counter.

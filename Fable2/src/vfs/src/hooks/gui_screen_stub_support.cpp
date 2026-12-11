@@ -38,6 +38,10 @@ using refii::mods::StoreU32;
 
 bool Plausible(uint32_t at) { return at >= 0x10000u && at < 0xC0000000u; }
 
+uint32_t LoadVia(uint8_t* base, uint32_t pointer, uint32_t offset) {
+  return Plausible(pointer) ? LoadU32(base, pointer + offset) : 0u;
+}
+
 uint8_t Load8(uint8_t* base, uint32_t at) { return base[at]; }
 
 /// `G = *(0x83496B08)` (disc 0x834968A4).
@@ -230,9 +234,11 @@ void HighlightedRow(PPCContext& ctx, uint8_t* base, uint32_t frame, uint32_t row
   MakeString(ctx, base, frame, row + 12u, chars, "");
   PPCContext ask = ctx;
   ask.r1.u32 = frame;
-  ask.r3.u32 = LoadU32(base, LoadU32(base, Gui(base) + 28u) + 60u);
+  ask.r3.u32 = LoadVia(base, LoadVia(base, Gui(base), 28u), 60u);
   ask.r4.u32 = row;
-  rex_lhGuiMenu_GetHighlightedItemData(ask, base);
+  if (Plausible(ask.r3.u32)) {
+    rex_lhGuiMenu_GetHighlightedItemData(ask, base);
+  }
   *type = LoadU32(base, row);
   *id = LoadU32(base, row + 4u);
   DropString(ctx, base, frame, row + 12u);

@@ -139,8 +139,8 @@ REX_EXTERN(rex_lhGuiQuestCompletionScreen_HandleAction) {
   }
   if (player != 1u) {
     const uint32_t root = LoadU32(base, Address(0x83496AB8u));
-    const uint32_t net = LoadU32(base, LoadU32(base, root + 12u) + 0x8Cu);
-    if (Load8(base, net + 0x34u) != 0u && Load8(base, net + 0x35u) != 0u) {
+    const uint32_t net = LoadVia(base, LoadVia(base, root, 12u), 0x8Cu);
+    if (Plausible(net) && Load8(base, net + 0x34u) != 0u && Load8(base, net + 0x35u) != 0u) {
       return;
     }
   }
@@ -177,8 +177,8 @@ REX_EXTERN(rex_lhGuiNextEpisodeScreen_HandleAction) {
   }
   if (ctx.r5.u32 != 1u) {
     const uint32_t root = LoadU32(base, Address(0x83496AB8u));
-    const uint32_t net = LoadU32(base, LoadU32(base, root + 12u) + 0x8Cu);
-    if (Load8(base, net + 0x34u) != 0u && Load8(base, net + 0x35u) != 0u) {
+    const uint32_t net = LoadVia(base, LoadVia(base, root, 12u), 0x8Cu);
+    if (Plausible(net) && Load8(base, net + 0x34u) != 0u && Load8(base, net + 0x35u) != 0u) {
       return;
     }
   }

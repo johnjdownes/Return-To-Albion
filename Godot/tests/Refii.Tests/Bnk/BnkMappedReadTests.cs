@@ -563,4 +563,28 @@ public class BnkMappedReadTests
 		BinaryPrimitives.WriteUInt32BigEndian(word, value);
 		stream.Write(word);
 	}
+
+	[TestCase]
+	public void CorruptMappedSliceFailsCleanlyAndAllowsRangeDisposal()
+	{
+		byte[] garbage = Pattern(256, 9);
+		string dir = NewTempDir();
+		try
+		{
+			string path = Path.Combine(dir, "garbage.bin");
+			File.WriteAllBytes(path, garbage);
+			using var fs = new FileStream(path, System.IO.FileMode.Open, System.IO.FileAccess.Read, FileShare.ReadWrite);
+			AssertThat(BnkMappedRange.TryMapFile(fs, out BnkMappedRange? range)).IsTrue();
+			using (range!)
+			{
+				AssertThat(BnkArchive.TryOpenMapped("corrupt.bnk", range!, out BnkArchive? bad, out string err)).IsFalse();
+				AssertThat(bad).IsNull();
+				AssertThat(err.Length > 0).IsTrue();
+			}
+		}
+		finally
+		{
+			Directory.Delete(dir, true);
+		}
+	}
 }

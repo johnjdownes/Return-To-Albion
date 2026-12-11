@@ -53,9 +53,6 @@ public partial class GameWindow : Node
 	/// <summary>The live session, once <see cref="_Ready"/> has run.</summary>
 	public GameSession? Session => _session;
 
-	/// <summary>Whether the title UI node has attached.</summary>
-	public bool HasUi => _ui is not null;
-
 	/// <summary>Whether any title UI node (including titles without an <see cref="IGameTitleUi"/> wrapper) is live.</summary>
 	public bool HasActiveUi => _uiNode is not null && IsInstanceValid(_uiNode);
 
@@ -105,6 +102,7 @@ public partial class GameWindow : Node
 
 	private bool _windowFocused = true;
 	private int _appliedMaxFps = -1;
+	private readonly Engine_FocusPause _focusPause = new();
 
 	public override void _Notification(int what)
 	{
@@ -115,6 +113,17 @@ public partial class GameWindow : Node
 		else if (what == NotificationWMWindowFocusOut || what == NotificationApplicationFocusOut)
 		{
 			_windowFocused = false;
+		}
+
+		// The one focus handler (9B-3 AAA-31): mute_unfocused reads it as the frame cap does, and
+		// pause_on_focus_loss (9B-6a AAA-36) pauses an offline single-player game on the way out.
+		Refii.Audio.Engine_AudioMixer.SetFocused(PlatformHost?.ManagesNativeWindow == true || _windowFocused);
+		Engine_TitleGame title = Engine_TitleGame.Active;
+		if (_focusPause.Changed(_windowFocused, _windowSettings.PauseOnFocusLoss, PlatformHost?.ManagesNativeWindow == true,
+				title.LocalCoop || title.OnlineClient || title.PeerJoined, GameInput.Playing))
+		{
+			GD.Print("[window] focus lost: pausing (pause_on_focus_loss)");
+			PauseIfIdleInWorld();
 		}
 	}
 
@@ -198,8 +207,8 @@ public partial class GameWindow : Node
 		// native — which is the whole reason to prefer this over resizing the window.
 		Viewport view = GetViewport();
 		Engine_RenderStats.Track(view);
-		_windowSettings = settings;
-		ApplyViewportQualityAndVsync(root, view, settings, initialWindowSize, scheduleMailboxSettle: true);
+		_windowSettings = PrepareDynamicResolution(settings);
+		ApplyViewportQualityAndVsync(root, view, _windowSettings, initialWindowSize, scheduleMailboxSettle: true);
 		_onRootSizeChanged = () =>
 		{
 			if (IsInstanceValid(root) && IsInstanceValid(view))
@@ -216,6 +225,13 @@ public partial class GameWindow : Node
 			}
 		};
 		Engine_RefiiConfig.OnConfigChanged += _onConfigChanged;
+
+		// The colour-blind correction stands over the whole window, hidden while it is off.
+		Refii.Ui.Engine_ColorblindFilter.Ensure();
+		Refii.Audio.Engine_AudioMixer.Ensure();
+		// pause_on_pad_disconnect: player one's controller gone in play opens the pause menu, as an idle return does.
+		GameInput.PlayerPadLost -= PauseIfIdleInWorld;
+		GameInput.PlayerPadLost += PauseIfIdleInWorld;
 
 		// Godot renders this window; the guest never draws into it.
 		IGamePlatformHost? platform = PlatformHost;
@@ -272,6 +288,7 @@ public partial class GameWindow : Node
 		// Last, so it draws over the video too. Hidden until F5 or `perf_overlay = true`.
 		AddChild(new GamePerfOverlay { Name = "GamePerfOverlay" });
 		AddChild(new GameFpsCounter { Name = "GameFpsCounter" });
+		AddChild(new GameBatteryBadge { Name = "GameBatteryBadge" });
 		_idlePower = new GameIdlePower
 		{
 			Name = "GameIdlePower",
@@ -502,6 +519,7 @@ public partial class GameWindow : Node
 		PlatformHost?.OnWindowProcess(delta);
 		UpdateEffectiveMaxFps();
 		SyncRoot3DQualityWithWorldState();
+		StepDynamicResolution(delta);
 		Refii.Level.Engine_PropFarShading.Tick(this);
 		Refii.Level.Engine_TreeCards.Tick(this);
 		Refii.Entities.Engine_CharacterLevers.Tick(this);
@@ -859,7 +877,7 @@ public partial class GameWindow : Node
 
 	private (bool, Engine_UiModel.FrontEndScreen, uint, bool, uint) _lastFrontEnd;
 
-	private static readonly System.Collections.Generic.HashSet<string> RelevantWindowConfigKeys =
+	internal static readonly System.Collections.Generic.HashSet<string> RelevantWindowConfigKeys =
 		new(System.StringComparer.OrdinalIgnoreCase)
 		{
 			"graphics_preset",
@@ -875,7 +893,9 @@ public partial class GameWindow : Node
 			"vsync_mode",
 			"max_fps",
 			"unfocused_max_fps",
+			Engine_FocusPause.Key,
 			"draw_latency_ticks",
+			Refii.Core.Engine_LowLatency.Key,
 			"mesh_lod_pixels",
 			GameWindowSettings.SunShadowMapKey,
 			"sun_shadow_filter",
@@ -888,6 +908,10 @@ public partial class GameWindow : Node
 			"texture_mipmap_bias",
 			"screen_space_aa",
 			"taa",
+			Engine_DynamicResolution.EnabledKey,
+			Engine_DynamicResolution.TargetKey,
+			Engine_DynamicResolution.MinKey,
+			Engine_DynamicResolution.MaxKey,
 			"anisotropic_filtering",
 			"debanding",
 			"hdr_output",
@@ -912,15 +936,52 @@ public partial class GameWindow : Node
 	/// and the active rendering driver. Explicitly honours <see cref="DisplayServer.VSyncMode.Disabled"/>
 	/// whenever <c>!settings.Vsync</c> (<c>vsync_mode = "off"</c>) on both Vulkan and D3D12.
 	/// </summary>
-	public static DisplayServer.VSyncMode ResolveVsyncMode(GameWindowSettings settings, bool isD3d12) =>
+	/// <remarks>
+	/// MAILBOX IS ASKED FOR ON DIRECT3D 12 TOO. Plain vsync with Godot's frame queue can hold a
+	/// finished frame for up to the queue's depth in refreshes before it is shown; mailbox, where the
+	/// driver provides it, shows the newest finished frame at each refresh without tearing. Whether a
+	/// driver provides it is the driver's: Vulkan may fall back to plain vsync (<see cref="SettleVsync"/>
+	/// then tries adaptive), and how Godot's Direct3D 12 driver presents a mailbox request was not
+	/// verified here, so the mode the swap chain settled on is logged on both. Direct3D 12 has no
+	/// adaptive mode, so that stays plain vsync, and so does mailbox on an Intel Arc or Xe adapter
+	/// (<see cref="IsIntelArc"/>), whose drivers have latched stale presentation surfaces across
+	/// unfocused load transitions.
+	/// </remarks>
+	public static DisplayServer.VSyncMode ResolveVsyncMode(GameWindowSettings settings, bool isD3d12,
+		string adapterName = "", string adapterVendor = "") =>
 		!settings.Vsync
 			? DisplayServer.VSyncMode.Disabled
 			: settings.VsyncMode switch
 			{
 				"on" => DisplayServer.VSyncMode.Enabled,
 				"adaptive" => isD3d12 ? DisplayServer.VSyncMode.Enabled : DisplayServer.VSyncMode.Adaptive,
-				_ => isD3d12 ? DisplayServer.VSyncMode.Enabled : DisplayServer.VSyncMode.Mailbox,
+				_ => isD3d12 && IsIntelArc(adapterName, adapterVendor)
+					? DisplayServer.VSyncMode.Enabled
+					: DisplayServer.VSyncMode.Mailbox,
 			};
+
+	/// <summary>
+	/// Whether the adapter is an Intel GPU of the Arc and Xe driver family, by Godot's adapter name and
+	/// vendor: a discrete or integrated Arc ("Intel(R) Arc(TM) A770 Graphics", "Intel(R) Arc(TM)
+	/// Graphics"), an Iris Xe ("Intel(R) Iris(R) Xe Graphics"), or the newer integrated parts that
+	/// name themselves plainly "Intel(R) Graphics". Older UHD and HD parts are not matched.
+	/// </summary>
+	public static bool IsIntelArc(string? adapterName, string? adapterVendor)
+	{
+		string name = adapterName ?? string.Empty;
+		bool intel = name.Contains("Intel", System.StringComparison.OrdinalIgnoreCase) ||
+			(adapterVendor ?? string.Empty).Contains("Intel", System.StringComparison.OrdinalIgnoreCase);
+		if (!intel)
+		{
+			return false;
+		}
+
+		const System.Text.RegularExpressions.RegexOptions IgnoreCase =
+			System.Text.RegularExpressions.RegexOptions.IgnoreCase;
+		return System.Text.RegularExpressions.Regex.IsMatch(name, @"\bArc\b", IgnoreCase) ||
+			System.Text.RegularExpressions.Regex.IsMatch(name, @"\bIris\b(\(R\))?\s*Xe\b", IgnoreCase) ||
+			System.Text.RegularExpressions.Regex.IsMatch(name.Trim(), @"^Intel(\(R\))?\s+Graphics$", IgnoreCase);
+	}
 
 	private void ApplyViewportQualityAndVsync(
 		Window root,
@@ -930,7 +991,10 @@ public partial class GameWindow : Node
 		bool scheduleMailboxSettle)
 	{
 		System.Collections.Generic.IReadOnlyDictionary<string, string> config = Engine_RefiiConfig.Read(out _);
-		Refii.Core.Engine_TickClock.Pin = settings.DrawLatencyTicks;
+		// The drawn world's latency lever: the shared playhead's margin cap (Engine_LowLatency).
+		// Engine_TickClock's own latency is a diagnostic only and keeps following the display.
+		Refii.Core.Engine_TickClock.Pair.MarginCapTicks =
+			Refii.Core.Engine_LowLatency.MarginCapTicks(settings.LowLatencyMode, settings.DrawLatencyTicks);
 		GameEntities.ApplyPoseFullRateRadius();
 		Refii.Physics.Engine_ClothLand.Apply(config);
 		if (_idlePower is not null && IsInstanceValid(_idlePower))
@@ -1011,12 +1075,14 @@ public partial class GameWindow : Node
 		{
 			bool isD3d12 = RenderingServer.GetCurrentRenderingDriverName()
 				.Contains("d3d12", System.StringComparison.OrdinalIgnoreCase);
-			DisplayServer.VSyncMode wanted = ResolveVsyncMode(settings, isD3d12);
+			DisplayServer.VSyncMode wanted = ResolveVsyncMode(settings, isD3d12,
+				RenderingServer.GetVideoAdapterName(), RenderingServer.GetVideoAdapterVendor());
 			DisplayServer.WindowSetVsyncMode(wanted, (int)DisplayServer.MainWindowId);
 
-			if (scheduleMailboxSettle && !isD3d12 && wanted == DisplayServer.VSyncMode.Mailbox)
+			if (scheduleMailboxSettle && wanted == DisplayServer.VSyncMode.Mailbox)
 			{
-				_triedAdaptive = false;
+				// Direct3D 12 has no adaptive mode to fall back to: there the settle only logs.
+				_triedAdaptive = isD3d12;
 				GetTree().CreateTimer(1.0).Timeout += SettleVsync;
 			}
 		}
@@ -1039,6 +1105,80 @@ public partial class GameWindow : Node
 			GameWorld.HasActiveWorld, GameWorld.CoverHeld, GameWorld.ReadyForWarmupAndSettle);
 		_appliedActiveWorld = activeWorld;
 		ApplyRoot3DQuality(view, _windowSettings, physicalSize, activeWorld, canvasLayout, stretch);
+	}
+
+	private Engine_DynamicResolution? _drs;
+
+	private bool _drsIdle = true;
+
+	/// <summary>
+	/// DYNAMIC RESOLUTION (9B-4 AAA-29): the controller for <paramref name="settings"/>, kept while its target and
+	/// range stand (a change elsewhere in the file does not reset the scale), and the settings with its scale.
+	/// Off, or on the Mobile renderer, there is none and the render scale is the player's.
+	/// </summary>
+	private GameWindowSettings PrepareDynamicResolution(GameWindowSettings settings)
+	{
+		if (!settings.DrsEnabled || Engine_Platform.IsMobileRenderer)
+		{
+			if (_drs is not null)
+			{
+				GD.Print("[window] dynamic resolution off");
+			}
+
+			_drs = null;
+			return settings;
+		}
+
+		int target = Engine_DynamicResolution.ResolveTargetFps(
+			settings.DrsTargetFps, settings.MaxFps, DisplayServer.ScreenGetRefreshRate());
+		(int min, int max) = Engine_DynamicResolution.ClampRange(settings.DrsMinScale, settings.DrsMaxScale);
+		if (_drs is null || _drs.TargetFps != target || _drs.MinPercent != min || _drs.MaxPercent != max)
+		{
+			_drs = new Engine_DynamicResolution(target, min, max);
+			_drsIdle = true;
+			GD.Print($"[window] dynamic resolution on: {target} fps, {min}-{max}%");
+		}
+
+		return settings with { DynamicScalePercent = _drs.Percent };
+	}
+
+	/// <summary>
+	/// One frame for the controller while a world is drawn: its length and the root view's GPU time. A change
+	/// re-applies the 3D quality at the new scale (Godot rebuilds the buffers). Without a world the measuring
+	/// pauses and starts afresh when the world returns. No allocation.
+	/// </summary>
+	private void StepDynamicResolution(double delta)
+	{
+		if (_drs is null)
+		{
+			return;
+		}
+
+		double now = Time.GetTicksUsec() / 1_000_000.0;
+		if (!_appliedActiveWorld)
+		{
+			_drsIdle = true;
+			return;
+		}
+
+		if (_drsIdle)
+		{
+			_drs.Hold(now);
+			_drsIdle = false;
+		}
+
+		Viewport view = GetViewport();
+		Engine_RenderStats.Sample render = Engine_RenderStats.Of(view);
+		if (!_drs.Feed(now, delta * 1000.0, render.Sampled ? render.GpuMs : double.NaN))
+		{
+			return;
+		}
+
+		_windowSettings = _windowSettings with { DynamicScalePercent = _drs.Percent };
+		if (GetTree()?.Root is { } root && IsInstanceValid(root))
+		{
+			SyncViewportQuality(root, view);
+		}
 	}
 
 	private void SyncRoot3DQualityWithWorldState()
@@ -1085,6 +1225,9 @@ public partial class GameWindow : Node
 		view.MeshLodThreshold = lodThreshold;
 		view.ScreenSpaceAA = ssaaMode;
 		view.UseTaa = useTaa;
+		// The world's AA, not the root's of this moment: a load cover turns AA off, and the trees
+		// built under it are the ones the world draws.
+		Refii.Models.Engine_TreeMotion.Temporal = settings.TemporalInWorld(Refii.Core.Engine_Platform.IsMobileRenderer);
 		view.TextureMipmapBias = GameWindowSettings.ResolveTextureMipmapBias(
 			settings.MipmapBias, scaling3D, scalingMode, useTaa);
 		if (actualWindowSize.X > 0 && actualWindowSize.Y > 0)
@@ -1231,7 +1374,7 @@ public partial class GameWindow : Node
 			return;
 		}
 
-		_windowSettings = GameWindowSettings.Load();
+		_windowSettings = PrepareDynamicResolution(GameWindowSettings.Load());
 		ApplyViewportQualityAndVsync(root, view, _windowSettings, root.Size, scheduleMailboxSettle: true);
 	}
 

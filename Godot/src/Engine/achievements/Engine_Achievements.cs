@@ -32,6 +32,37 @@ public static class Engine_Achievements
 {
 	public const string FileName = "achievements.refii";
 
+	/// <summary>
+	/// A copy of the title's XDBF beside the store (9B-6a AAA-36), so the launcher can list the
+	/// achievements, their pictures and the unlocks without the game running.
+	/// </summary>
+	public const string DefinitionsFileName = "achievements.xdbf";
+
+	/// <summary>Where the XDBF copy lives for a store at <paramref name="storePath"/>.</summary>
+	public static string DefinitionsPathFor(string storePath) =>
+		System.IO.Path.Combine(System.IO.Path.GetDirectoryName(storePath) ?? string.Empty, DefinitionsFileName);
+
+	/// <summary>Writes the XDBF copy when it is missing or differs; a failure only means the launcher cannot list them.</summary>
+	private static void KeepDefinitionsCopy(byte[] xdbf)
+	{
+		string path = DefinitionsPathFor(StorePath);
+		try
+		{
+			if (System.IO.File.Exists(path) && new System.IO.FileInfo(path).Length == xdbf.Length &&
+				System.IO.File.ReadAllBytes(path).AsSpan().SequenceEqual(xdbf))
+			{
+				return;
+			}
+
+			System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
+			Refii.Launcher.Core.AtomicFile.WriteAllBytes(path, xdbf);
+		}
+		catch (Exception exception) when (exception is System.IO.IOException or UnauthorizedAccessException)
+		{
+			GD.PushWarning($"[achievements] could not keep the definitions for the launcher at {path}: {exception.Message}");
+		}
+	}
+
 	private static Engine_XdbfDatabase? _database;
 	private static Engine_AchievementStore? _store;
 	private static Engine_AchievementCharacters? _characters;
@@ -371,9 +402,11 @@ public static class Engine_Achievements
 				// The resource exists only once the module has launched; ask again once per second
 				// rather than every frame — the copy is the whole XDBF.
 				_xdbfNextPollTick = now + System.Diagnostics.Stopwatch.Frequency;
-				if (Engine_XdbfDatabase.TryParse(Engine_UiSource.Current.GetTitleXdbf()) is { } database)
+				byte[]? xdbf = Engine_UiSource.Current.GetTitleXdbf();
+				if (Engine_XdbfDatabase.TryParse(xdbf) is { } database)
 				{
 					_database = database;
+					KeepDefinitionsCopy(xdbf!);
 					Refii.Core.Engine_TitleIcon.Adopt(database);
 					BuildDefinitions(database);
 					ChangeGeneration++;
@@ -664,21 +697,10 @@ public static class Engine_Achievements
 		_byId.Clear();
 		_icons.Clear();
 
-		uint language = database.DefaultLanguage;
-		if (!database.HasLanguage(language))
+		foreach (AchievementDefinition definition in Engine_AchievementFilter.DefinitionsOf(database))
 		{
-			language = Engine_XdbfDatabase.LanguageEnglish;
-		}
-
-		foreach (Engine_XdbfDatabase.Achievement entry in database.Achievements)
-		{
-			var definition = new AchievementDefinition(
-				entry.Id, entry.ImageId, entry.Gamerscore, entry.Flags,
-				database.String(language, entry.LabelId),
-				database.String(language, entry.DescriptionId),
-				database.String(language, entry.UnachievedId));
 			_definitions.Add(definition);
-			_byId[entry.Id] = definition;
+			_byId[definition.Id] = definition;
 		}
 	}
 }

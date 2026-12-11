@@ -284,9 +284,7 @@ public sealed class Engine_SaveProfiles
 			text.Append("\n[[profile]]\nid = ").Append(Quote(profile.Id)).Append("\nfolder = ").Append(Quote(profile.Folder)).Append('\n');
 		}
 
-		string temporary = FilePath + ".tmp";
-		File.WriteAllText(temporary, text.ToString(), new UTF8Encoding(false));
-		File.Move(temporary, FilePath, overwrite: true);
+		Refii.Launcher.Core.AtomicFile.WriteAllText(FilePath, text.ToString(), new UTF8Encoding(false));
 	}
 
 	/// <summary>The id in a folder's <c>.profile</c>, or null when it is not a profile.</summary>
@@ -341,7 +339,7 @@ public sealed class Engine_SaveProfiles
 	public static void WriteIdFile(string directory, string id, bool provisional)
 	{
 		Directory.CreateDirectory(directory);
-		File.WriteAllText(Path.Combine(directory, Engine_SaveLayout.ProfileIdFileName),
+		Refii.Launcher.Core.AtomicFile.WriteAllText(Path.Combine(directory, Engine_SaveLayout.ProfileIdFileName),
 			"# This folder is a Refii save profile; the id keeps it the same profile if the folder is renamed.\n" +
 			"id = " + Quote(id) + "\n" + (provisional ? "provisional = true\n" : string.Empty),
 			new UTF8Encoding(false));

@@ -36,7 +36,8 @@ uniform mat4 reflection_reproj_second = mat4(1.0);
 uniform bool has_reflection_reproj = false;
 
 // Interactive hero/dog/NPC wader wake impulse ring buffer (Balanced = wader0 + 2 slots, High = 4 slots, Ultra = 8 slots + wader0/1).
-uniform sampler2D foam_tex : hint_default_black, filter_linear_mipmap, repeat_enable;
+// Anisotropic: foam is read at grazing angles across the water; the level follows `anisotropic_filtering`.
+uniform sampler2D foam_tex : hint_default_black, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform mat4 w_ripples_a = mat4(0.0);
 uniform mat4 w_ripples_b = mat4(0.0);
 uniform vec4 w_wader0 = vec4(0.0);

@@ -83,6 +83,7 @@
 #include "refii_host.h"
 
 #include "host_abi.h"
+#include "core/guest_memory.h"
 #include "guest_span.h"
 #include "host_core.h"
 
@@ -372,8 +373,20 @@ bool StoreGuestBytesGuarded(uint8_t* target, const void* value, std::size_t size
 /// Copies `size` guest bytes at `address` into `out`, or zero-fills and returns false when
 /// they are not readable. The one read primitive everything else here is built on.
 bool CopyGuest(const uint8_t* base, uint32_t address, void* out, std::size_t size) {
+    if (size == 0u) {
+        return true;
+    }
+    if (out == nullptr) {
+        return false;
+    }
     if (base == nullptr) {
         std::memset(out, 0, size);
+        return false;
+    }
+    // Past the guest's 4 GiB the host pointer runs off the reservation: refused, never read.
+    if (!GuestRangeFits(address, size)) {
+        std::memset(out, 0, size);
+        ReportUnreadableGuestRead(address, size);
         return false;
     }
 
@@ -416,34 +429,71 @@ uint8_t GuestByteAt(const uint8_t* base, uint32_t address) {
 uint32_t GuestWordAt(const uint8_t* base, uint32_t address) {
     uint32_t value = 0;
     CopyGuest(base, address, &value, sizeof(value));
-    return __builtin_bswap32(value);
+    return refii::guestmem::ByteSwap32(value);
 }
 
 /// One guest halfword, big-endian, or 0 when it is not readable.
 uint16_t GuestHalfAt(const uint8_t* base, uint32_t address) {
     uint16_t value = 0;
     CopyGuest(base, address, &value, sizeof(value));
-    return __builtin_bswap16(value);
+    return refii::guestmem::ByteSwap16(value);
 }
 
 /// One guest doubleword, big-endian, or 0 when it is not readable.
 uint64_t GuestWord64At(const uint8_t* base, uint32_t address) {
     uint64_t value = 0;
     CopyGuest(base, address, &value, sizeof(value));
-    return __builtin_bswap64(value);
+    return refii::guestmem::ByteSwap64(value);
+}
+
+/// One guest 32-bit big-endian float, or 0.0f when it is not readable.
+float GuestFloatAt(const uint8_t* base, uint32_t address) {
+    const uint32_t bits = GuestWordAt(base, address);
+    float value = 0.0f;
+    std::memcpy(&value, &bits, sizeof(value));
+    return value;
+}
+
+/// Reads `count` big-endian 32-bit floats at `address` into `out`, zero-filling when `base` is null or `address` is implausible.
+void ReadGuestFloats(const uint8_t* base, uint32_t address, float* out, uint32_t count) {
+    if (out == nullptr || count == 0u) {
+        return;
+    }
+    if (base == nullptr || !PlausibleGuestAddress(address)) {
+        std::memset(out, 0, static_cast<std::size_t>(count) * sizeof(float));
+        return;
+    }
+    uint32_t words[64];
+    uint32_t offset = 0u;
+    const GuestReader reader{base};
+    while (offset < count) {
+        const uint32_t chunk = (count - offset) < 64u ? (count - offset) : 64u;
+        ReadGuestWords(reader, address + offset * 4u, words, chunk);
+        std::memcpy(out + offset, words, chunk * sizeof(float));
+        offset += chunk;
+    }
 }
 
 /// Stores `size` bytes into guest memory, or returns false when the page is not there. The
 /// few host-side writes are latches on objects the guest handed over, so a miss is a stale
 /// pointer, not a reason to fault.
 bool StoreGuest(uint8_t* base, uint32_t address, const void* value, std::size_t size) {
-    if (base == nullptr) {
+    if (size == 0u) {
+        return true;
+    }
+    if (base == nullptr || value == nullptr) {
+        return false;
+    }
+    if (!GuestRangeFits(address, size)) {
+        ReportUnreadableGuestRead(address, size);
         return false;
     }
 
 #ifdef _WIN32
     ++g_guarded_guest_reads;
+    rex::runtime::EnterHostProbe();
     const bool ok = StoreGuestBytesGuarded(base + address, value, size);
+    rex::runtime::LeaveHostProbe();
     --g_guarded_guest_reads;
 #else
     const bool ok = StoreGuestBytesGuarded(base + address, value, size);

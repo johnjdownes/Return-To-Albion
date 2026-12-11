@@ -62,7 +62,11 @@ public partial class GamePhotoMode
     private void StatePanel()
     {
         PanelShown = Active && !_capturing && _controls is { Visible: true } && _nativeControls is not null;
-        Rect2? rect = PanelShown ? PanelRectFor(GetViewport().GetVisibleRect().Size, _nativeControls!.HelpOpen) : null;
+        Vector2 size = GetViewport().GetVisibleRect().Size;
+        // The gallery fills the screen: every tap on it is its own (browse, or back).
+        Rect2? rect = !PanelShown ? null
+            : _nativeControls!.GalleryOpen ? new Rect2(Vector2.Zero, size)
+            : PanelRectFor(size, _nativeControls.HelpOpen);
         PanelRect = rect;
     }
 

@@ -38,14 +38,12 @@ public static class Engine_TickClock
 
 	/// <summary>
 	/// How far behind the newest sample the world is drawn, in ticks. Slewed toward
-	/// <see cref="StatedLatencyTicks"/>, the guest's own display-derived draw point, and pinned
-	/// by <see cref="Pin"/> (`draw_latency_ticks`) when set. Under this, timelines starve — the
+	/// <see cref="StatedLatencyTicks"/>, the guest's own display-derived draw point. A diagnostic:
+	/// the drawn world follows <see cref="Pair"/>, whose margin `low_latency_mode` and
+	/// `draw_latency_ticks` cap (Engine_LowLatency). Under this, timelines starve — the
 	/// draw point passes the newest sample and holds — and <see cref="Starved"/> counts it.
 	/// </summary>
 	public static double DrawLatencyTicks { get; private set; } = 1.0;
-
-	/// <summary>`draw_latency_ticks`: a fixed latency; 0 or less follows <see cref="StatedLatencyTicks"/>.</summary>
-	public static double Pin;
 
 	/// <summary>
 	/// The most the latency may move when adding latency, as a fraction of elapsed real time.
@@ -125,7 +123,7 @@ public static class Engine_TickClock
 
 		// Slewed against elapsed time, not per frame: the latency's rate of change is a speed
 		// error applied to the whole world, held here at a fixed fraction at any frame rate.
-		double target = Pin > 0.0 ? Pin : StatedLatencyTicks();
+		double target = StatedLatencyTicks();
 
 		double latencyMoved;
 		if (first || elapsedUsec <= 0.0)
@@ -860,7 +858,6 @@ public static class Engine_TickClock
 		_rateRealTicks = 0.0;
 		PlayheadVsNewest = double.NaN;
 		DrawLatencyTicks = 1.0;
-		Pin = 0.0;
 		StatedLive = false;
 		_statedAnchorTicks = double.NaN;
 		_statedAnchorUsec = double.NaN;

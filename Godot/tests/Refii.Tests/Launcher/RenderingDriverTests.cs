@@ -127,6 +127,25 @@ public class RenderingDriverTests
     }
 
     [TestCase]
+    public void TestUltraLowLatencyDrawsOnTheMainThread()
+    {
+        var ultra = new Dictionary<string, string>
+        {
+            ["render_thread"] = "true",
+            ["low_latency_mode"] = "ultra",
+        };
+        var low = new Dictionary<string, string>
+        {
+            ["render_thread"] = "true",
+            ["low_latency_mode"] = "low",
+        };
+
+        AssertThat(GameChildProcess.ShouldUseSeparateRenderThread(ultra, "d3d12")).IsFalse();
+        AssertThat(GameChildProcess.ShouldUseSeparateRenderThread(ultra, "vulkan")).IsFalse();
+        AssertThat(GameChildProcess.ShouldUseSeparateRenderThread(low, "d3d12")).IsTrue();
+    }
+
+    [TestCase]
     public void TestRotateExistingLogFilePreservesPriorLogWithoutOverwriting()
     {
         string tempDir = System.IO.Path.Combine(Refii.Tests.TestTemp.Root, "log_rotate_" + System.Guid.NewGuid().ToString("N"));

@@ -43,6 +43,9 @@ public partial class GameWorld
 		float[]? offset = _cameraOffsetOneCached;
 		transform = Refii.Camera.Engine_CameraViews.Offset(transform, offset);
 		fov = Refii.Camera.Engine_CameraViews.OffsetFov(fov, offset);
+		// The player's camera comfort (view, distance): the picture only, like the offset above.
+		(transform, fov) = Refii.Camera.Engine_CameraComfort.ForPlayer(1, transform, fov,
+			ComfortSituation(1, HostAimActive));
 		if (_cameraDirty || !_lastCameraTransform.IsEqualApprox(transform))
 		{
 			_camera.GlobalTransform = transform;
@@ -64,6 +67,12 @@ public partial class GameWorld
 
 		_cameraDirty = false;
 	}
+
+	/// <summary>Where player <paramref name="player"/>'s camera is, for the comfort offsets.</summary>
+	internal static Refii.Camera.Engine_CameraComfort.Situation ComfortSituation(int player, bool aiming) => new(
+		Refii.Camera.Engine_CutsceneShot.IsShot(Refii.Camera.Engine_CutsceneShot.NormalMode(player)),
+		Refii.Lighting.Engine_LightingFrame.CurrentInterior,
+		aiming);
 
 	private void EndHostAim(bool forwardResidualDelta)
 	{
@@ -141,6 +150,8 @@ public partial class GameWorld
 		}
 
 		MouseLookMode = _mouseLook.Mode;
+		MouseLookFreeCamera = look.FreeCamera;
+		MouseLookRotateSpeed = look.RotateSpeed;
 		MouseLookPivot = _mouseLook.PivotOffsets;
 		MouseLookAbsorbed = _mouseLook.Absorbed;
 		MouseLookAbsorbedPitch = _mouseLook.AbsorbedPitch;

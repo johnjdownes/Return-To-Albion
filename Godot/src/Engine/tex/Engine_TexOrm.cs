@@ -432,5 +432,158 @@ public static class Engine_TexOrm
 	/// wrong answer for a reason nobody wrote down is worse than no cache.
 	/// </remarks>
 	public static string CacheId(float powerMin, float powerMax) =>
-		$"orm-v4-{powerMin:R}-{powerMax:R}";
+		$"orm-v5{(UsesBc7 ? "-bc7" : string.Empty)}-{powerMin:R}-{powerMax:R}";
+
+	/// <summary>
+	/// Packed ORM maps that carry height (BC3 until now) are stored as BC7: the same size, and the
+	/// four unrelated channels no longer bleed into each other. Not on Android, whose GPUs do not
+	/// decode BPTC; ORM maps without height stay BC1, since BC7 would double them.
+	/// </summary>
+	public static bool UsesBc7 => !Refii.Core.Engine_Platform.IsMobileOs;
+
+	/// <summary>
+	/// Toksvig: widens each mip level's roughness (G) by how far the normal map's normals spread
+	/// under that texel, so a bumpy surface seen from afar reads as rough instead of sparkling.
+	/// </summary>
+	/// <remarks>
+	/// A mip of a normal map averages normals; the average is shorter than one where they disagree,
+	/// and a shader that renormalises it throws that away, leaving a smooth, sharp highlight on what
+	/// is really a field of bumps — the 4K shimmer the screen-space term (fable_specular_aa_power)
+	/// only partly catches. The lost length is the variance: sigma^2 = (1 - |N|) / |N|, added to the
+	/// lobe's alpha^2 (alpha = roughness^2). <paramref name="orm"/> must be RGBA8 with its mips;
+	/// <paramref name="normal"/> is resampled to twice the ORM's size, the pack size before
+	/// HalvePackedOrm, so level 0 keeps the variance the halving averaged away.
+	/// </remarks>
+	public static void ApplyToksvig(Image orm, Image? normal)
+	{
+		if (normal is null || orm.GetFormat() != Image.Format.Rgba8 || !orm.HasMipmaps())
+		{
+			return;
+		}
+
+		int width = orm.GetWidth();
+		int height = orm.GetHeight();
+		using var work = (Image)normal.Duplicate();
+		work.ClearMipmaps();
+		if (work.IsCompressed())
+		{
+			work.Decompress();
+		}
+
+		work.Convert(Image.Format.Rgba8);
+		work.Resize(width * 2, height * 2, Image.Interpolation.Bilinear);
+		byte[] chain = orm.GetData();
+		int levels = orm.GetMipmapCount() + 1;
+		var offsets = new int[levels];
+		for (int level = 0; level < levels; ++level)
+		{
+			offsets[level] = (int)orm.GetMipmapOffset(level);
+		}
+
+		ToksvigChain(chain, offsets, width, height, work.GetData(), width * 2, height * 2);
+		orm.SetData(width, height, true, Image.Format.Rgba8, chain);
+	}
+
+	/// <summary>
+	/// The Toksvig pass over an RGBA8 chain (<paramref name="offsets"/> per level, base
+	/// <paramref name="width"/> x <paramref name="height"/>) from RGBA8 normal texels (R = x, G = y)
+	/// at <paramref name="normalWidth"/> x <paramref name="normalHeight"/>. Only G changes. Pure.
+	/// </summary>
+	internal static void ToksvigChain(
+		byte[] chain, int[] offsets, int width, int height,
+		byte[] normalTexels, int normalWidth, int normalHeight)
+	{
+		int fw = normalWidth;
+		int fh = normalHeight;
+		var field = new float[fw * fh * 3];
+		for (int i = 0; i < fw * fh; ++i)
+		{
+			float x = (normalTexels[i * 4] / 255f * 2f) - 1f;
+			float y = (normalTexels[(i * 4) + 1] / 255f * 2f) - 1f;
+			float z = MathF.Sqrt(MathF.Max(0f, 1f - (x * x) - (y * y)));
+			float inv = 1f / MathF.Max(1e-6f, MathF.Sqrt((x * x) + (y * y) + (z * z)));
+			field[i * 3] = x * inv;
+			field[(i * 3) + 1] = y * inv;
+			field[(i * 3) + 2] = z * inv;
+		}
+
+		for (int level = 0; level < offsets.Length; ++level)
+		{
+			int lw = Math.Max(1, width >> level);
+			int lh = Math.Max(1, height >> level);
+			field = BoxDown(field, fw, fh, lw, lh);
+			fw = lw;
+			fh = lh;
+			int at = offsets[level];
+			for (int i = 0; i < lw * lh; ++i)
+			{
+				int g = at + (i * 4) + 1;
+				if (g >= chain.Length)
+				{
+					return;
+				}
+
+				float length = MathF.Sqrt(
+					(field[i * 3] * field[i * 3]) + (field[(i * 3) + 1] * field[(i * 3) + 1]) +
+					(field[(i * 3) + 2] * field[(i * 3) + 2]));
+				chain[g] = ToksvigRoughness(chain[g], length);
+			}
+		}
+	}
+
+	/// <summary>Roughness (0..255) widened by the variance a normal of <paramref name="length"/> implies. Pure.</summary>
+	internal static byte ToksvigRoughness(byte roughness, float length)
+	{
+		float len = Math.Clamp(length, 1e-3f, 1f);
+		float variance = Math.Clamp((1f - len) / len, 0f, 1f);
+		if (variance <= 0f)
+		{
+			return roughness;
+		}
+
+		float r = roughness / 255f;
+		float alpha2 = r * r * r * r;
+		float widened = MathF.Sqrt(MathF.Sqrt(Math.Min(1f, alpha2 + variance)));
+		return (byte)Math.Clamp(MathF.Round(widened * 255f), roughness, 255f);
+	}
+
+	/// <summary>Box-averages a 3-float field down to <paramref name="toWidth"/> x <paramref name="toHeight"/> (no renormalising). Pure.</summary>
+	private static float[] BoxDown(float[] field, int width, int height, int toWidth, int toHeight)
+	{
+		if (toWidth == width && toHeight == height)
+		{
+			return field;
+		}
+
+		var result = new float[toWidth * toHeight * 3];
+		for (int y = 0; y < toHeight; ++y)
+		{
+			int y0 = y * height / toHeight;
+			int y1 = Math.Max(y0 + 1, (y + 1) * height / toHeight);
+			for (int x = 0; x < toWidth; ++x)
+			{
+				int x0 = x * width / toWidth;
+				int x1 = Math.Max(x0 + 1, (x + 1) * width / toWidth);
+				float sx = 0f, sy = 0f, sz = 0f;
+				for (int yy = y0; yy < y1; ++yy)
+				{
+					for (int xx = x0; xx < x1; ++xx)
+					{
+						int s = ((yy * width) + xx) * 3;
+						sx += field[s];
+						sy += field[s + 1];
+						sz += field[s + 2];
+					}
+				}
+
+				float inv = 1f / ((x1 - x0) * (y1 - y0));
+				int d = ((y * toWidth) + x) * 3;
+				result[d] = sx * inv;
+				result[d + 1] = sy * inv;
+				result[d + 2] = sz * inv;
+			}
+		}
+
+		return result;
+	}
 }

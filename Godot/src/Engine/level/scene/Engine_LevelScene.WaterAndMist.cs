@@ -1130,21 +1130,6 @@ public static partial class Engine_LevelScene
         return root;
     }
 
-    /// <summary>
-    /// Every .water the .engine_level states (type 5, `sub_82AB9818` per record), into the one
-    /// `Water` container. A body samples the grid of the landscape that shares its file's stem.
-    /// </summary>
-    private static void AddWater(
-        LevelEntry level,
-        StatedWorld stated,
-        Func<string, byte[]?>? source,
-        Func<string, string?>? findByName,
-        Node3D root,
-        List<(StatedLandscape Landscape, GhfHeights? Grid)>? predecodedGrids = null)
-    {
-        AttachWaterContainer(root, BuildWaterContainer(level, stated, source, findByName, predecodedGrids));
-    }
-
     private static Node3D? BuildWaterContainer(
         LevelEntry level,
         StatedWorld stated,

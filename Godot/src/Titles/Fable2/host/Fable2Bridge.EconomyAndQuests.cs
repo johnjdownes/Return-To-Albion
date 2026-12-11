@@ -75,14 +75,16 @@ public static partial class Fable2Bridge
 		foreach (string line in Encoding.UTF8.GetString(_properties, 0, (int)written).Split('\n'))
 		{
 			string[] p = line.Split('\t');
+			var inv = System.Globalization.CultureInfo.InvariantCulture;
 			if (p.Length >= 7 &&
-				ulong.TryParse(p[0], System.Globalization.NumberStyles.HexNumber, null, out ulong uid) &&
-				uint.TryParse(p[2], out uint flags) && int.TryParse(p[3], out int income) &&
-				int.TryParse(p[4], out int value) &&
-				float.TryParse(p[5], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float condition) &&
-				int.TryParse(p[6], out int cost))
+				ulong.TryParse(p[0], System.Globalization.NumberStyles.HexNumber, inv, out ulong uid) &&
+				uint.TryParse(p[2], System.Globalization.NumberStyles.Integer, inv, out uint flags) &&
+				int.TryParse(p[3], System.Globalization.NumberStyles.Integer, inv, out int income) &&
+				int.TryParse(p[4], System.Globalization.NumberStyles.Integer, inv, out int value) &&
+				float.TryParse(p[5], System.Globalization.NumberStyles.Float, inv, out float condition) &&
+				int.TryParse(p[6], System.Globalization.NumberStyles.Integer, inv, out int cost))
 			{
-				int bought = p.Length >= 8 && int.TryParse(p[7], out int paid) ? paid : 0;
+				int bought = p.Length >= 8 && int.TryParse(p[7], System.Globalization.NumberStyles.Integer, inv, out int paid) ? paid : 0;
 				list.Add(new Property(uid, p[1], flags, income, value, condition, cost, bought));
 			}
 		}
@@ -266,9 +268,18 @@ public static partial class Fable2Bridge
 
 		for (uint index = 0; index < total; ++index)
 		{
-			RefiiHostGetCompletedQuests(
+			conclusion[0] = 0;
+			uint liveTotal = RefiiHostGetCompletedQuests(
 				index, out uint record, out int money, out int renown,
 				conclusion, (uint)conclusion.Length);
+			if (index >= liveTotal)
+			{
+				break;
+			}
+			if (record == 0u)
+			{
+				continue;
+			}
 			quests.Add(new CompletedQuest(record, money, renown, Utf8(conclusion)));
 		}
 

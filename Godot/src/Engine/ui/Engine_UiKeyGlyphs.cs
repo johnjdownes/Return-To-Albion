@@ -584,6 +584,7 @@ public static partial class Engine_UiKeyGlyphs
 			hash.Add(PadFamily);
 			hash.Add(GlyphPlayer);
 			hash.Add(Engine_PadRemap.Generation);
+			hash.Add(Engine_ControllerOptions.Generation);
 		}
 
 		int signature = hash.ToHashCode();
@@ -1004,7 +1005,7 @@ public static partial class Engine_UiKeyGlyphs
 
 		PadInput? shown = Engine_PadRemap.For(DrawnPlayer).Shown(game);
 		unbound = shown is null;
-		return shown;
+		return Engine_ControllerOptions.SwappedPrompt(shown, Engine_ControllerOptions.Current.ConfirmSwap, DrawnFamily);
 	}
 
 	/// <summary>Whether the pad prompt for <paramref name="button"/> is the shipped Xbox art.</summary>

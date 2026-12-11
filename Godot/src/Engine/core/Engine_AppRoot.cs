@@ -217,6 +217,15 @@ public static partial class Engine_AppRoot
 	private static string? _profileFor;
 	private static string? _profile;
 
+	/// <summary>Forgets the active profile's folder, read again next time: the Saves tab switched profile.</summary>
+	public static void ForgetProfile()
+	{
+		lock (Gate)
+		{
+			_profile = null;
+		}
+	}
+
 	/// <summary>
 	/// The active save profile's folder, <c>assets/saves/&lt;profile&gt;</c>: the guest's user_data_root,
 	/// holding the RexNet identity and one folder per game (<see cref="Engine_Title.SaveDirectory"/>).

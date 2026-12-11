@@ -439,8 +439,10 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetPlayerTwoTargetedQuery(uint32_t* out_
 
     // Gift and axis, behind the driver's gate (0x82176c10..0x82176c28).
     uint32_t axis = 0u;
-    const uint32_t game = word(word(refii::guest::Address(0x83496AB8u)) + 12u);
-    const uint32_t players = plausible(game) ? word(word(game + 88u) + 4u) : 0u;
+    const uint32_t root = word(refii::guest::Address(0x83496AB8u));
+    const uint32_t game = plausible(root) ? word(root + 12u) : 0u;
+    const uint32_t holder88 = plausible(game) ? word(game + 88u) : 0u;
+    const uint32_t players = plausible(holder88) ? word(holder88 + 4u) : 0u;
     const uint32_t gate_object = plausible(players) ? word(players + 104u) : 0u;
     const bool gate = plausible(gate_object) && GuestByteAt(base, gate_object + 75u) == 0u &&
                       GuestByteAt(base, gate_object + 73u) != 0u;

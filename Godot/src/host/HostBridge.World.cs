@@ -544,12 +544,12 @@ public static partial class HostBridge
 	/// <param name="PitchLimit">For the aim mode: the camera's elevation bound, degrees.</param>
 	/// <param name="Aim">For the aim mode: the ranged aim object whose reticule turns with the view.</param>
 	/// <param name="HeadGuest">For the aim mode: hero head pivot in guest world space.</param>
-	/// <param name="Flags">Flag bits: bit 0 LookInverted, bit 1 HostAimApplied, bit 2 HasHead.</param>
+	/// <param name="Flags">Flag bits: bit 0 LookInverted, bit 1 HostAimApplied, bit 2 HasHead, bit 3 FreeCamera.</param>
 	public readonly record struct MouseLookState(
 		uint Sequence, uint Tick, double Posted, double Taken, double Absorbed,
 		double PostedPitch, double TakenPitch, double AbsorbedPitch, float Factor,
 		Vector3 Pivot, int Mode, uint Flicks, float PitchLimit, uint Aim,
-		Vector3 HeadGuest = default, uint Flags = 0u)
+		Vector3 HeadGuest = default, uint Flags = 0u, float RotateSpeed = 0f)
 	{
 		/// <summary>The focus distance along the level line of sight (the orbit mode's pivot).</summary>
 		public float PivotMetres => Pivot.X;
@@ -557,9 +557,16 @@ public static partial class HostBridge
 		public bool LookInverted => (Flags & 1u) != 0u;
 		public bool HostAimApplied => (Flags & 2u) != 0u;
 		public bool HasHead => (Flags & 4u) != 0u;
+
+		/// <summary>
+		/// The free third-person camera takes look input and holds no target lock (kFlagFreeCamera,
+		/// mouse_look_common.h): a turn posted now would turn it, even while <see cref="Mode"/> is
+		/// none because the last one was refused.
+		/// </summary>
+		public bool FreeCamera => (Flags & 8u) != 0u;
 	}
 
-	private const int MouseLookValues = 19;
+	private const int MouseLookValues = 20;
 
 	[ThreadStatic]
 	private static double[]? _mouseLookScratch;
@@ -579,7 +586,7 @@ public static partial class HostBridge
 			sequence, (uint)v[0], v[1], v[2], v[3], v[4], v[5], v[6], (float)v[7],
 			new Vector3((float)v[8], (float)v[9], (float)v[10]), (int)v[11], (uint)v[12],
 			(float)v[13], (uint)v[14], new Vector3((float)v[15], (float)v[16], (float)v[17]),
-			(uint)v[18]);
+			(uint)v[18], (float)v[19]);
 	}
 
 	/// <summary>The live rings, empty slots dropped.</summary>

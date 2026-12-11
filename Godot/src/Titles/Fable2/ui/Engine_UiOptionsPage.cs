@@ -126,16 +126,37 @@ public static class Engine_UiOptionsPage
 			},
 		};
 
+		int cursor = open ? Engine_UiOptionsPending.Row : 0;
 		return new Engine_UiOptionsPageModel
 		{
 			Page = page,
 			Heading = Say(HeadingTag(page)),
 			Count = page == "Game" && playerTwo ? 1 : rows.Length,
 			Row = row => rows[row],
-			Cursor = open ? Engine_UiOptionsPending.Row : 0,
+			Cursor = cursor,
 			Open = open,
+			Description = open && DescriptionKey(page, cursor) is { Length: > 0 } key
+				? Refii.Text.Engine_OwnWords.Say(key)
+				: string.Empty,
 		};
 	}
+
+	/// <summary>The key of a guest row's explanation (ours: the game states none), by page and row.</summary>
+	public static string DescriptionKey(string page, int row) => (page, row) switch
+	{
+		("Game", 0) => "REFII_F2_OPTIONS_SUBTITLES_DESC",
+		("Game", 1) => "REFII_F2_OPTIONS_BREADCRUMB_DESC",
+		("Game", 2) => "REFII_F2_OPTIONS_TUTORIALS_DESC",
+		("Game", 3) => "REFII_F2_OPTIONS_ORBS_DESC",
+		("Game", 4) => "REFII_F2_OPTIONS_JOINABLE_DESC",
+		("Controls", 0) => "REFII_F2_OPTIONS_INVERT_DESC",
+		("Video", 0) => "REFII_F2_OPTIONS_GAMMA_DESC",
+		("Audio", 0) => "REFII_F2_OPTIONS_SOUNDS_DESC",
+		("Audio", 1) => "REFII_F2_OPTIONS_MUSIC_DESC",
+		("Audio", 2) => "REFII_F2_OPTIONS_VOICE_DESC",
+		("Audio", 3) => "REFII_F2_OPTIONS_SPEAKERS_DESC",
+		_ => string.Empty,
+	};
 
 	/// <summary>
 	/// A pickbox's caption at its index; blank when unstated or past its table. A two-state row

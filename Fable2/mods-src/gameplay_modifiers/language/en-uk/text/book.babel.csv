@@ -1,0 +1,9 @@
+key,value
+GAMEPLAY_MODIFIERS_MOD_NAME,Gameplay Modifiers
+GAMEPLAY_MODIFIERS_MOD_DESCRIPTION,"Each hero's own scales for damage dealt, damage taken, experience earned and gold found. Everything starts at 100%."
+GAMEPLAY_MODIFIERS,Gameplay Modifiers
+GAMEPLAY_MODIFIERS_DAMAGE_DEALT,Damage dealt
+GAMEPLAY_MODIFIERS_DAMAGE_TAKEN,Damage taken
+GAMEPLAY_MODIFIERS_EXPERIENCE,Experience earned
+GAMEPLAY_MODIFIERS_GOLD,Gold found
+GAMEPLAY_MODIFIERS_RESET,Reset all to 100%

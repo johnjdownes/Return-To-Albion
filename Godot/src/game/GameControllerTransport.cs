@@ -183,20 +183,6 @@ public sealed class SinglePlayerControllerMailbox
         }
     }
 
-    /// <summary>Returns bounded transport evidence; a selection remains distinct from native consumption.</summary>
-    /// <returns>Current phase, actual receipt, backlog and cancellation/expiry counters.</returns>
-    internal object DescribeReceipts()
-    {
-        lock (_gate) return new
-        {
-            phase_token = _currentToken, native_read_receipt = _lastReadReceipt,
-            acknowledged_token = _lastAcknowledgedToken, pending_phases = _phases.Count,
-            phase_waiting = _active != null, physical_context_epoch = _epoch,
-            retained_physical_buttons = _active?.Buttons ?? _settledPhysical,
-            overflows = _overflows, expired = _expired
-        };
-    }
-
     private void ResetPhysical()
     {
         _phases.Clear(); _active = null;

@@ -42,6 +42,8 @@ public sealed class Engine_UiVibrationOptions : Engine_UiHostOptionsPage
 	public override string Caption(int row, int index) =>
 		Refii.Text.Engine_OwnWords.Say(index != 0 ? "REFII_DISPLAY_ON" : "REFII_DISPLAY_OFF");
 
+	public override string Description(int row) => Refii.Text.Engine_OwnWords.Say("REFII_F2_VIBRATION_DESC");
+
 	/// <summary>The switch as the guest's setter last stated it; the game's default (on) until it runs.</summary>
 	public static bool GuestEnabled()
 	{

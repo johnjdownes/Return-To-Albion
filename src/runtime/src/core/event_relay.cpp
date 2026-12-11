@@ -233,6 +233,7 @@ bool ReceiveRoute(std::string_view message) {
     }
   }
   if (epoch == 0) {
+    RefreshRouteWorkLocked(s);
     return true;
   }
   if (epoch != s.peer_epoch) {

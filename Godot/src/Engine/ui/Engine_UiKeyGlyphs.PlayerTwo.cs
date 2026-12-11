@@ -220,6 +220,7 @@ public static partial class Engine_UiKeyGlyphs
 		hash.Add(StyleTwo);
 		hash.Add(PadFamilyTwo);
 		hash.Add(Engine_PadRemap.Generation);
+		hash.Add(Engine_ControllerOptions.Generation);
 		int signature = hash.ToHashCode();
 		if (_drawnOnceTwo && signature == _drawnSignatureTwo)
 		{

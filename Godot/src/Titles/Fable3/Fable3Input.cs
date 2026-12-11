@@ -259,9 +259,10 @@ public sealed class Fable3Input : GameTitleInput
 		// performance overlay and its Backspace is the Back button here. The key is player one's (the
 		// keyboard is player one's device); each also takes a pad chord, unbound by default, which acts
 		// for the player whose pad pressed it (GameInput.PadActions.cs).
-		new("quick_save", "F9", "Save the game now, where the game allows a save.")
-			{ Press = KeyPress.HostAction, HostAction = Fable3PcExtras.QuickSave(Fable3ActingPlayer.One), When = KeyContext.Play,
-				PadBindable = true, HostActionFor = Fable3PcExtras.QuickSave },
+		// The shared quicksave key (AAA-35), posting Fable III's own PC quicksave.
+		GameInput.QuickSaveAction with
+			{ Description = "Save the game now, where the game allows a save.", Press = KeyPress.HostAction,
+				HostAction = Fable3PcExtras.QuickSave(Fable3ActingPlayer.One), PadBindable = true, HostActionFor = Fable3PcExtras.QuickSave },
 		new("safety_mode", "G", "Turn the safety on or off: with it on, your attacks cannot hurt the innocent.")
 			{ Press = KeyPress.HostAction, HostAction = Fable3PcExtras.Safety(Fable3ActingPlayer.One), When = KeyContext.Play,
 				PadBindable = true, HostActionFor = Fable3PcExtras.Safety },
@@ -269,6 +270,8 @@ public sealed class Fable3Input : GameTitleInput
 		new(Fable3LitePause.Action, "P", "Pause the game where it stands (not online). Press again to go on.")
 			{ Press = KeyPress.None, PadBindable = true },
 		new("photo_mode", "F11", "Open or close Photo Mode (L3 + R3 on controller).") { Press = KeyPress.PhotoMode },
+		GameInput.PerfOverlayAction,
+		GameInput.ScreenshotAction,
 		new("pause", "Escape", "The Sanctuary (Start). Escape is back in menus.") { Press = KeyPress.Pause },
 		// Fable III PC: F1 right, F2 left, F3 down, F4 up (`GUIRightPC` 59, `GUILeftPC` 60, `GUIDownPC` 61,
 		// `GUIUpPC` 62); the potion is F1 (manual).

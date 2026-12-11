@@ -47,6 +47,12 @@ public abstract class Engine_UiHostOptionsPage
 	/// </summary>
 	public virtual string Caption(int row, int index, string commitButton) => Caption(row, index);
 
+	/// <summary>
+	/// What <paramref name="row"/> does, in the language in force: one or two short sentences saying what
+	/// changes in the game and what each choice costs. Empty for a row that needs none.
+	/// </summary>
+	public virtual string Description(int row) => string.Empty;
+
 	/// <summary>Every row's index as the committed values put it — the page's seed on entry and its preview at the list level.</summary>
 	public abstract int[] Read();
 
@@ -94,6 +100,7 @@ public abstract class Engine_UiHostOptionsPage
 		Row = row => Engine_UiOptionsRow.Pick(RowTitle(row), Caption(row, index(row))),
 		Cursor = open ? cursor : 0,
 		Open = open,
+		Description = open ? Description(cursor) : string.Empty,
 	};
 
 	/// <summary>The page at its committed indices — the list level's preview of a highlighted row's page.</summary>
@@ -154,5 +161,14 @@ public abstract class Engine_UiHostOptionsPage
 		Register(Refii.Mods.ModSettingsUi.OpenCommandPrefix, Refii.Mods.ModSettingsUi.PageFor);
 		Register(Engine_UiControlsPage.OpenCommand, _ => Engine_UiControlsPage.Page);
 		Register(Engine_UiDisplayOptions.OpenCommand, _ => Engine_UiDisplayOptions.Page);
+		Register(Engine_UiGraphicsOptions.OpenCommand, _ => Engine_UiGraphicsOptions.Page);
+		Register(Engine_UiHdrCalibration.OpenCommand, _ => Engine_UiHdrCalibration.Page);
+		Register(Engine_UiCameraOptions.OpenCommand, _ => Engine_UiCameraOptions.Page);
+		Register(Engine_UiControllerOptions.OpenCommand, _ => Engine_UiControllerOptions.Page);
+		Register(Engine_UiAudioOptions.OpenCommand, _ => Engine_UiAudioOptions.Page);
+		Register(Engine_UiAccessibilityOptions.OpenCommand, _ => Engine_UiAccessibilityOptions.Page);
+		Register(Engine_UiBenchmarkPage.OpenCommand, _ => Engine_UiBenchmarkPage.Page);
+		Register(Engine_UiSaveOptions.OpenCommand, _ => Engine_UiSaveOptions.Page);
+		Register(Engine_UiGameplayOptions.OpenCommand, _ => Engine_UiGameplayOptions.Page);
 	}
 }

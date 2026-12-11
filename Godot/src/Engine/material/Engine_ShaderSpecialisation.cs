@@ -641,9 +641,6 @@ public static class Engine_ShaderSpecialisation
         GD.Print($"[shader] {DebugViewsDefine} enabled: rebuilt {baseShaders.Count + specShaders.Count} lite shader(s) with debug views");
     }
 
-    /// <summary>Sets debug-view compile state directly; intended for unit tests.</summary>
-    internal static void SetDebugViewsForTests(bool enabled) => _debugViews = enabled;
-
     /// <summary>
     /// <paramref name="code"/> with <paramref name="word"/> added to the end of its render mode
     /// (one made after `shader_type spatial;` when it has none); unchanged when the mode names it

@@ -344,6 +344,9 @@ int32_t refii_bridge_mouse_look_host_aim(float* out_fwd_x, float* out_fwd_y, flo
 // - whether the mouse is the player's look device (the host's device switch): nonzero while the
 //   keyboard and mouse were touched last;
 int32_t refii_bridge_mouse_look_device(void);
+// - state the free camera's RotateSpeed, degrees a second at full stick push (SACCamera's own,
+//   120 as shipped), so the host's display-rate pad turn matches the camera it stands in for;
+void refii_bridge_mouse_look_rotate_speed(float degrees_per_second);
 // - take every mouse-wheel notch the host posted since the last take, rightward positive (a
 //   notch down +1, up -1);
 int32_t refii_bridge_mouse_look_take_wheel(void);

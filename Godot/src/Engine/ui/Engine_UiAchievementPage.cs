@@ -152,11 +152,29 @@ public static class Engine_UiAchievementPage
 				Command: ViewPrefix + (partner ? "own" : "partner")));
 		}
 
-		foreach (AchievementDefinition definition in Engine_Achievements.Definitions)
+		// The list's filter, order and spoiler rows (9B-6a AAA-36), each stepping on A.
+		foreach (string control in Engine_AchievementFilter.Controls)
+		{
+			(string label, string value) = Engine_AchievementFilter.Words(control);
+			rows.Add(new Engine_UiMenuSources.Row(
+				Name: ControlRowPrefix + control,
+				Label: Refii.Text.Engine_OwnWords.Say(label, Refii.Text.Engine_OwnWords.Say(value)),
+				Icon: string.Empty,
+				EventType: EventType,
+				Id: 0,
+				Rating: 0,
+				Committable: false,
+				Command: Engine_AchievementFilter.ControlPrefix + control));
+		}
+
+		foreach (Engine_AchievementFilter.Entry entry in Engine_AchievementFilter.Current(Entries()))
 		{
 			// Locked or earned is the tab face — slate for a locked row, leather for an earned one
 			// (Engine_FrontEndMenuView.LockedRowsSlate).
-			string name = definition.Name.Length == 0 ? Refii.Text.Engine_OwnWords.Say("REFII_ACH_NUMBERED", definition.Id) : definition.Name;
+			AchievementDefinition definition = entry.Definition;
+			string name = Engine_AchievementFilter.Hidden(entry, Engine_AchievementFilter.Spoilers)
+				? Refii.Text.Engine_OwnWords.Say("REFII_ACH_SECRET")
+				: definition.Name.Length == 0 ? Refii.Text.Engine_OwnWords.Say("REFII_ACH_NUMBERED", definition.Id) : definition.Name;
 			rows.Add(new Engine_UiMenuSources.Row(
 				Name: $"Achievement:{definition.Id}",
 				Label: name,
@@ -165,10 +183,32 @@ public static class Engine_UiAchievementPage
 				Id: definition.Id,
 				Rating: 0,
 				Committable: false,
-				Ghosted: !Shows(definition.Id)));
+				Ghosted: !entry.Unlocked));
 		}
 
 		return rows;
+	}
+
+	/// <summary>The control rows' names: <c>AchievementsList:show</c>, <c>:sort</c>, <c>:spoilers</c>.</summary>
+	public const string ControlRowPrefix = "AchievementsList:";
+
+	/// <summary>The shown hero's entries in the title's order.</summary>
+	private static List<Engine_AchievementFilter.Entry> Entries() =>
+		Engine_AchievementFilter.Entries(Engine_Achievements.Definitions, Shows,
+			id => Partner is null && _peer is null ? Engine_Achievements.UnlockedAt(Opener, id) : null);
+
+	/// <summary>A control row's verb: steps that control and stands the page again.</summary>
+	public static Engine_UiCommandResult StepList(string argument, Engine_UiCommandContext context)
+	{
+		string control = context.Command.StartsWith(Engine_AchievementFilter.ControlPrefix, System.StringComparison.Ordinal)
+			? context.Command[Engine_AchievementFilter.ControlPrefix.Length..]
+			: argument;
+		if (!Engine_AchievementFilter.Step(control))
+		{
+			return Engine_UiCommandResult.Refused($"no achievements list control '{control}' (show, sort or spoilers)");
+		}
+
+		return Stand(ScreenId, context.Player, context);
 	}
 
 	/// <summary>True for the folder row and every achievement row under it.</summary>
@@ -201,9 +241,9 @@ public static class Engine_UiAchievementPage
 		}
 
 		bool unlocked = Shows(definition.Id);
-		string text = unlocked || definition.LockedDescription.Length == 0
-			? definition.UnlockedDescription
-			: definition.LockedDescription;
+		var entry = new Engine_AchievementFilter.Entry(definition, unlocked, null);
+		bool hidden = Engine_AchievementFilter.Hidden(entry, Engine_AchievementFilter.Spoilers);
+		string text = hidden ? Refii.Text.Engine_OwnWords.Say("REFII_ACH_SECRET_DESC") : Engine_AchievementFilter.TextOf(entry);
 		// Our own words in the game's language; the date ISO, language-neutral (as Fable 3's page).
 		string status = unlocked
 			? Partner is null && Engine_Achievements.UnlockedAt(Opener, definition.Id) is { } when
@@ -212,7 +252,7 @@ public static class Engine_UiAchievementPage
 				: Refii.Text.Engine_OwnWords.Say("REFII_ACH_UNLOCKED")
 			: Refii.Text.Engine_OwnWords.Say("REFII_ACH_LOCKED");
 
-		values[Title] = definition.Name;
+		values[Title] = hidden ? Refii.Text.Engine_OwnWords.Say("REFII_ACH_SECRET") : definition.Name;
 		// Two lines, not one joined by a middle dot: the shipped bitmap font draws U+00B7 as `»`.
 		values[Description] = $"{text}\n\n{definition.Gamerscore} G\n{status}";
 		return values;
@@ -266,7 +306,10 @@ public static class Engine_UiAchievementPage
 	/// <summary>The picture, the achievement's PNG through the host registry; none, no picture.</summary>
 	public static IReadOnlyDictionary<string, uint> Textures(Engine_UiExpandableMenu.Item? row)
 	{
+		// A secret one still hidden shows no picture: the picture would give it away.
 		if (!Owns(row) || DefinitionOf(row!) is not { } definition ||
+			Engine_AchievementFilter.Hidden(new Engine_AchievementFilter.Entry(definition, Shows(definition.Id), null),
+				Engine_AchievementFilter.Spoilers) ||
 			Engine_Achievements.Icon(definition.Id) is not { } icon)
 		{
 			return NoTextures;

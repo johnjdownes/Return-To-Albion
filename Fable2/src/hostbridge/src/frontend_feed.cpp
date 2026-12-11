@@ -146,36 +146,9 @@ uint32_t Fable2GetLanguages(uint32_t* out_current, char* names, uint32_t capacit
         // a surrogate pair would be a language name outside it, which none of the shipped
         // locales are, and emitting a lone surrogate is worse than stopping at it.
         if (plausible(wide)) {
-            for (uint32_t c = 0; c < 128u; ++c) {
-                const uint16_t unit = GuestHalfAt(base, wide + (c * 2u));
-                if (unit == 0) {
-                    break;
-                }
-
-                char encoded[3];
-                uint32_t length = 0;
-                if (unit < 0x80u) {
-                    encoded[0] = static_cast<char>(unit);
-                    length = 1;
-                } else if (unit < 0x800u) {
-                    encoded[0] = static_cast<char>(0xC0u | (unit >> 6));
-                    encoded[1] = static_cast<char>(0x80u | (unit & 0x3Fu));
-                    length = 2;
-                } else {
-                    encoded[0] = static_cast<char>(0xE0u | (unit >> 12));
-                    encoded[1] = static_cast<char>(0x80u | ((unit >> 6) & 0x3Fu));
-                    encoded[2] = static_cast<char>(0x80u | (unit & 0x3Fu));
-                    length = 3;
-                }
-
-                if (written + length + 1u >= capacity) {
-                    break;
-                }
-
-                for (uint32_t b = 0; b < length; ++b) {
-                    names[written++] = encoded[b];
-                }
-            }
+            const uint32_t max_bytes =
+                (written + 2u < capacity) ? (capacity - written - 2u) : 0u;
+            written += DecodeGuestUtf16Be(base, wide, 128u, names + written, max_bytes);
         }
 
         if (written + 1u < capacity) {

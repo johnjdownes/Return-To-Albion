@@ -16,6 +16,7 @@
 #include <rex/logging.h>
 
 #include "core/guest_build.h"
+#include "core/guest_memory.h"
 #include "core/host_asset_reader.h"
 #include "core/payload_bridge.h"
 #include "core/refii_mod.h"
@@ -372,11 +373,7 @@ void RetainNode(uint8_t* base, uint32_t node, uint32_t head, bool system, int de
   const uint32_t object = LoadU32(base, node + 16u);
   const uint32_t block = LoadU32(base, node + 20u);
   if (Plausible(object) && Plausible(block)) {
-    auto* word = reinterpret_cast<std::atomic<uint32_t>*>(base + block);
-    uint32_t seen = word->load(std::memory_order_relaxed);
-    while (!word->compare_exchange_weak(seen, __builtin_bswap32(__builtin_bswap32(seen) + 1u),
-                                        std::memory_order_acq_rel)) {
-    }
+    refii::guestmem::AtomicIncrementGuestU32(base, block);
     g_retained.push_back(Retained{object, block, 0u, system});
     g_retained_count.store(static_cast<uint32_t>(g_retained.size()), std::memory_order_relaxed);
   }

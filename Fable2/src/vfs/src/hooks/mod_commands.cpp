@@ -213,6 +213,7 @@
 #include <vector>
 
 #include "core/guest_build.h"
+#include "core/guest_memory.h"
 #include "core/mod_values.h"
 #include "core/refii_mod.h"
 
@@ -489,9 +490,19 @@ bool Answer(PPCContext& ctx, uint8_t* base, const std::vector<std::string>& w, c
     const int32_t count = refii_mod_vortex_held(base, U(w, 3), held, 16);
     ok = count >= 0;
     int length = std::snprintf(fields, sizeof(fields), "count=%d", count < 0 ? 0 : count);
-    for (int32_t i = 0; i < 16 && length > 0 && static_cast<size_t>(length) < sizeof(fields); ++i) {
-      length += std::snprintf(fields + length, sizeof(fields) - static_cast<size_t>(length), ",v%d=%u", i + 1,
-                              i < count ? refii_mod_handle(held[i]) : 0u);
+    if (length < 0) {
+      length = 0;
+    } else if (static_cast<size_t>(length) >= sizeof(fields)) {
+      length = static_cast<int>(sizeof(fields) - 1u);
+    }
+    for (int32_t i = 0; i < 16 && static_cast<size_t>(length) + 1u < sizeof(fields); ++i) {
+      const int wrote = std::snprintf(fields + length, sizeof(fields) - static_cast<size_t>(length), ",v%d=%u", i + 1,
+                                      i < count ? refii_mod_handle(held[i]) : 0u);
+      if (wrote <= 0) {
+        break;
+      }
+      const int avail = static_cast<int>(sizeof(fields) - 1u - static_cast<size_t>(length));
+      length += wrote < avail ? wrote : avail;
     }
   } else if (what == "spell_balance") {
     refii_mod_cast_balance balance{};
@@ -612,13 +623,23 @@ bool Answer(PPCContext& ctx, uint8_t* base, const std::vector<std::string>& w, c
       if (!plausible(item)) {
         continue;
       }
-      ++count;
       // u: the item's own UsableFromInventory test, what Refii.inventory's `usable` answers.
-      at += std::snprintf(list + at, sizeof(list) - static_cast<size_t>(at), ",d%d='0x%08x',n%d=%d,c%d=%d,v%d=%d,u%d=%d", count,
-                          LoadU32(base, item + 0x04u), count, static_cast<int32_t>(LoadU32(base, item + 0x0Cu)), count,
-                          static_cast<int32_t>(LoadU32(base, item + 0x10u)), count,
-                          refii::mods::LoadU8(base, item + 0x14u) != 0u ? 1 : 0, count,
+      const int k = count + 1;
+      const size_t room = sizeof(list) - static_cast<size_t>(at);
+      const int wrote = std::snprintf(list + at, room, ",d%d='0x%08x',n%d=%d,c%d=%d,v%d=%d,u%d=%d", k,
+                          LoadU32(base, item + 0x04u), k, static_cast<int32_t>(LoadU32(base, item + 0x0Cu)), k,
+                          static_cast<int32_t>(LoadU32(base, item + 0x10u)), k,
+                          refii::mods::LoadU8(base, item + 0x14u) != 0u ? 1 : 0, k,
                           refii_mod_inventory_usable(&ctx, base, hero, total) != 0 ? 1 : 0);
+      if (wrote <= 0 || static_cast<size_t>(wrote) >= room) {
+        // An entry that did not fit whole is taken back and asked for again from here. The walk
+        // goes on, so `total` still counts every stack rather than stopping at this one.
+        list[at] = '\0';
+        next = total;
+        continue;
+      }
+      count = k;
+      at += wrote;
     }
     std::snprintf(fields, sizeof(fields), "total=%d,offset=%d,next=%d,count=%d%s", total, offset, next >= 0 ? next : total,
                   count, list);
@@ -633,11 +654,15 @@ bool Answer(PPCContext& ctx, uint8_t* base, const std::vector<std::string>& w, c
     char list[1700] = {0};
     int at = 0;
     for (int32_t i = 0; ok && i < 60 && refii_mod_expression(base, player, i, &record, &uses) != 0; ++i) {
-      at += std::snprintf(list + at, sizeof(list) - static_cast<size_t>(at), ",e%d='0x%08x',u%d=%d", i + 1, record, i + 1, uses);
-      ++count;
-      if (static_cast<size_t>(at) >= sizeof(list) - 32) {
+      const size_t room = sizeof(list) - static_cast<size_t>(at);
+      const int wrote = std::snprintf(list + at, room, ",e%d='0x%08x',u%d=%d", i + 1, record, i + 1, uses);
+      if (wrote <= 0 || static_cast<size_t>(wrote) >= room) {
+        // Counted only once written whole, so `count` never names an entry the reply cut off.
+        list[at] = '\0';
         break;
       }
+      ++count;
+      at += wrote;
     }
     std::snprintf(fields, sizeof(fields), "count=%d%s", count, list);
   } else if (what == "spells_known") {
@@ -701,15 +726,26 @@ bool Answer(PPCContext& ctx, uint8_t* base, const std::vector<std::string>& w, c
     constexpr int32_t kNearMax = 2048;
     constexpr int32_t kNearPage = 100;
     static uint32_t found[kNearMax];
-    const int32_t total = refii_mod_entities_near(&ctx, base, xyz, F(w, 6), I(w, 7), found, kNearMax);
+    const int32_t raw_total = refii_mod_entities_near(&ctx, base, xyz, F(w, 6), I(w, 7), found, kNearMax);
+    const int32_t total = std::clamp(raw_total, 0, kNearMax);
     int32_t offset = I(w, 8);
     offset = offset < 0 ? 0 : (offset > total ? total : offset);
     const int32_t count = total - offset < kNearPage ? total - offset : kNearPage;
     ok = true;
     int at = std::snprintf(fields, sizeof(fields), "total=%d,offset=%d,count=%d", total, offset, count);
-    for (int32_t i = 0; i < count && at > 0 && static_cast<size_t>(at) < sizeof(fields) - 24; ++i) {
-      at += std::snprintf(fields + at, sizeof(fields) - static_cast<size_t>(at), ",e%d=%u", i + 1,
-                          refii_mod_handle(found[offset + i]));
+    if (at < 0) {
+      at = 0;
+    } else if (static_cast<size_t>(at) >= sizeof(fields)) {
+      at = static_cast<int>(sizeof(fields) - 1u);
+    }
+    for (int32_t i = 0; i < count && static_cast<size_t>(at) < sizeof(fields) - 24; ++i) {
+      const int wrote = std::snprintf(fields + at, sizeof(fields) - static_cast<size_t>(at), ",e%d=%u", i + 1,
+                                      refii_mod_handle(found[offset + i]));
+      if (wrote <= 0) {
+        break;
+      }
+      const int avail = static_cast<int>(sizeof(fields) - 1u - static_cast<size_t>(at));
+      at += wrote < avail ? wrote : avail;
     }
   } else if (what == "line_of_sight") {
     const float from[3] = {F(w, 3), F(w, 4), F(w, 5)};
@@ -984,11 +1020,7 @@ uint32_t Instance(uint8_t* base, uint32_t holder) {
 
 /// The count word of a guest smart pointer's block, raised the way the game raises it (lwarx/stwcx.).
 void Retain(uint8_t* base, uint32_t block) {
-  auto* word = reinterpret_cast<std::atomic<uint32_t>*>(base + block);
-  uint32_t seen = word->load(std::memory_order_relaxed);
-  while (!word->compare_exchange_weak(seen, __builtin_bswap32(__builtin_bswap32(seen) + 1u),
-                                      std::memory_order_acq_rel)) {
-  }
+  refii::guestmem::AtomicIncrementGuestU32(base, block);
 }
 
 void Release(const PPCContext& frame, uint8_t* base, uint32_t ref) {

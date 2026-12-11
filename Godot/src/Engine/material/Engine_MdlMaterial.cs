@@ -252,6 +252,7 @@ public static partial class Engine_MdlMaterial
         LoadShared(Engine_ShaderFamily.StandardCutoutCulledPath);
         LoadShared(Engine_ShaderFamily.StandardWindPath);
         LoadShared(Engine_ShaderFamily.StandardTreePath);
+        LoadShared(Engine_ShaderFamily.StandardTreeMotionPath);
         LoadShared(Engine_ShaderFamily.StandardTranslucentPath);
         LoadShared(Engine_ShaderFamily.StandardTranslucentCulledPath);
         LoadShared(Engine_ShaderFamily.TreeCanopyPath);
@@ -278,11 +279,50 @@ public static partial class Engine_MdlMaterial
         return LoadShared(Engine_ShaderFamily.StandardWindPath);
     }
 
-    /// <summary>The two-sided shader moved by the title's tree wind (fable_tree_sway.gdshaderinc).</summary>
+    /// <summary>
+    /// The two-sided shader moved by the title's tree wind (fable_tree_sway.gdshaderinc); its
+    /// motion-vector build while temporal AA is on (<see cref="Engine_TreeMotion"/>).
+    /// </summary>
     private static Shader? SharedTree()
     {
-        return LoadShared(Engine_ShaderFamily.StandardTreePath);
+        return LoadShared(Engine_TreeMotion.Enabled
+            ? Engine_ShaderFamily.StandardTreeMotionPath
+            : Engine_ShaderFamily.StandardTreePath);
     }
+
+    /// <summary>
+    /// What a shadow proxy casts a kept tree surface with: the material itself, or for the motion
+    /// build a copy on the static-clock build, which a lamp's cached map does not count as animated.
+    /// Any thread.
+    /// </summary>
+    internal static Material ShadowCasterFor(Material material)
+    {
+        if (material is not ShaderMaterial shaded ||
+            Engine_ShaderSpecialisation.PathOf(shaded.Shader) != Engine_ShaderFamily.StandardTreeMotionPath)
+        {
+            return material;
+        }
+
+        lock (StaticTreeCasters)
+        {
+            if (StaticTreeCasters.TryGetValue(shaded, out ShaderMaterial? cached))
+            {
+                return cached;
+            }
+
+            if (LoadShared(Engine_ShaderFamily.StandardTreePath) is not { } still ||
+                shaded.Duplicate() is not ShaderMaterial copy)
+            {
+                return material;
+            }
+
+            copy.Shader = still;
+            StaticTreeCasters.AddOrUpdate(shaded, copy);
+            return copy;
+        }
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ShaderMaterial, ShaderMaterial> StaticTreeCasters = new();
 
     /// <summary>The standard shader with back faces culled, or the two-sided one when `cull_back_faces` is off.</summary>
     private static Shader? SharedCulled()

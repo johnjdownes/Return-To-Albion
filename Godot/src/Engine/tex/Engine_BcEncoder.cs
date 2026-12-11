@@ -11,7 +11,7 @@ namespace Refii.Textures;
 internal static class Engine_BcEncoder
 {
     internal static byte[]? Encode(
-        byte[] rgba, int width, int height, TexSurfaceFormat format)
+        byte[] rgba, int width, int height, TexSurfaceFormat format, bool refined = false)
     {
         int size = EncodedBytes(width, height, format);
         if (size == 0)
@@ -20,7 +20,7 @@ internal static class Engine_BcEncoder
         }
 
         var output = new byte[size];
-        return EncodeInto(rgba, width, height, format, output, 0) ? output : null;
+        return EncodeInto(rgba, width, height, format, output, 0, refined) ? output : null;
     }
 
     /// <summary>Block bytes for one level, or 0 for a format this encoder does not write.</summary>
@@ -40,9 +40,15 @@ internal static class Engine_BcEncoder
     };
 
     /// <summary>Encodes one level into <paramref name="output"/> at <paramref name="offset"/>.</summary>
-    /// <remarks>Reads a span so a mip chain is encoded level by level without copying each level out.</remarks>
+    /// <remarks>
+    /// Reads a span so a mip chain is encoded level by level without copying each level out.
+    /// <paramref name="refined"/> asks for <see cref="Bc1BlockRefined"/> on colour blocks. Only work
+    /// whose result is kept on disk asks: the refined fit costs several times the bounds fit, and the hero
+    /// composite and terrain arrays re-encode during play.
+    /// </remarks>
     internal static bool EncodeInto(
-        ReadOnlySpan<byte> rgba, int width, int height, TexSurfaceFormat format, byte[] output, int offset)
+        ReadOnlySpan<byte> rgba, int width, int height, TexSurfaceFormat format, byte[] output, int offset,
+        bool refined = false)
     {
         int blocksW = Math.Max(1, (width + 3) / 4);
         int blocksH = Math.Max(1, (height + 3) / 4);
@@ -67,7 +73,7 @@ internal static class Engine_BcEncoder
                 switch (format)
                 {
                     case TexSurfaceFormat.Bc1:
-                        WriteBlock(target, cursor, Bc1Block(texels));
+                        WriteBlock(target, cursor, Bc1Block(texels, refined));
                         break;
 
                     case TexSurfaceFormat.Bc4:
@@ -76,7 +82,7 @@ internal static class Engine_BcEncoder
 
                     case TexSurfaceFormat.Bc3:
                         WriteBlock(target, cursor, Bc4Block(texels[3..], 4));
-                        WriteBlock(target, cursor + 8, Bc1Block(texels));
+                        WriteBlock(target, cursor + 8, Bc1Block(texels, refined));
                         break;
 
                     case TexSurfaceFormat.Bc5:
@@ -120,7 +126,192 @@ internal static class Engine_BcEncoder
         }
     }
 
-    private static ulong Bc1Block(ReadOnlySpan<byte> texels)
+    private static ulong Bc1Block(ReadOnlySpan<byte> texels, bool refined) =>
+        refined ? Bc1BlockRefined(texels) : Bc1BlockBounds(texels);
+
+    /// <summary>
+    /// A BC1 block from the colours' PRINCIPAL AXIS rather than their bounding box: the box's
+    /// corners lie off a diagonal gradient (red-to-green moss, a sky ramp), so every texel lands
+    /// between palette entries and the block bands. The axis is the covariance's dominant
+    /// eigenvector (power iteration), the endpoints the texels' extremes along it inset by a
+    /// sixteenth of the range, then one least-squares fit of the endpoints to the chosen indices.
+    /// The block with the lower squared error, this or <see cref="Bc1BlockBounds"/>, is the one
+    /// kept, so no block is worse than before. Pure.
+    /// </summary>
+    internal static ulong Bc1BlockRefined(ReadOnlySpan<byte> texels)
+    {
+        ulong bounds = Bc1BlockBounds(texels);
+        long boundsError = Bc1Error(texels, bounds);
+        if (boundsError == 0)
+        {
+            return bounds;
+        }
+
+        double mr = 0, mg = 0, mb = 0;
+        for (int i = 0; i < 16; ++i)
+        {
+            mr += texels[(i * 4) + 0];
+            mg += texels[(i * 4) + 1];
+            mb += texels[(i * 4) + 2];
+        }
+
+        mr /= 16; mg /= 16; mb /= 16;
+        double crr = 0, cgg = 0, cbb = 0, crg = 0, crb = 0, cgb = 0;
+        for (int i = 0; i < 16; ++i)
+        {
+            double r = texels[(i * 4) + 0] - mr, g = texels[(i * 4) + 1] - mg, b = texels[(i * 4) + 2] - mb;
+            crr += r * r; cgg += g * g; cbb += b * b; crg += r * g; crb += r * b; cgb += g * b;
+        }
+
+        double ar = 0.9, ag = 1.0, ab = 0.7;
+        for (int k = 0; k < 8; ++k)
+        {
+            double nr = (crr * ar) + (crg * ag) + (crb * ab);
+            double ng = (crg * ar) + (cgg * ag) + (cgb * ab);
+            double nb = (crb * ar) + (cgb * ag) + (cbb * ab);
+            double len = Math.Sqrt((nr * nr) + (ng * ng) + (nb * nb));
+            if (len < 1e-9)
+            {
+                return bounds;
+            }
+
+            ar = nr / len; ag = ng / len; ab = nb / len;
+        }
+
+        double lo = double.MaxValue, hi = double.MinValue;
+        for (int i = 0; i < 16; ++i)
+        {
+            double t = ((texels[(i * 4) + 0] - mr) * ar) + ((texels[(i * 4) + 1] - mg) * ag) + ((texels[(i * 4) + 2] - mb) * ab);
+            lo = Math.Min(lo, t);
+            hi = Math.Max(hi, t);
+        }
+
+        double inset = (hi - lo) / 16.0;
+        lo += inset;
+        hi -= inset;
+        ulong axis = Bc1FromEndpoints(texels,
+            Pack565(Channel(mr + (ar * hi)), Channel(mg + (ag * hi)), Channel(mb + (ab * hi))),
+            Pack565(Channel(mr + (ar * lo)), Channel(mg + (ag * lo)), Channel(mb + (ab * lo))));
+        ulong fitted = Bc1LeastSquares(texels, axis);
+
+        ulong best = bounds;
+        long bestError = boundsError;
+        foreach (ulong candidate in new[] { axis, fitted })
+        {
+            long error = Bc1Error(texels, candidate);
+            if (error < bestError)
+            {
+                best = candidate;
+                bestError = error;
+            }
+        }
+
+        return best;
+    }
+
+    private static int Channel(double v) => (int)Math.Clamp(Math.Round(v), 0, 255);
+
+    /// <summary>A four-colour block on two packed endpoints, ordered and indexed. Pure.</summary>
+    private static ulong Bc1FromEndpoints(ReadOnlySpan<byte> texels, ushort high, ushort low)
+    {
+        if (high < low)
+        {
+            (high, low) = (low, high);
+        }
+
+        uint indices = 0;
+        if (high != low)
+        {
+            Unpack565(high, out int r0, out int g0, out int b0);
+            Unpack565(low, out int r1, out int g1, out int b1);
+            indices = Bc1Indices(
+                texels,
+                Vector128.Create(r0, r1, ((2 * r0) + r1) / 3, (r0 + (2 * r1)) / 3),
+                Vector128.Create(g0, g1, ((2 * g0) + g1) / 3, (g0 + (2 * g1)) / 3),
+                Vector128.Create(b0, b1, ((2 * b0) + b1) / 3, (b0 + (2 * b1)) / 3));
+        }
+
+        return high | ((ulong)low << 16) | ((ulong)indices << 32);
+    }
+
+    /// <summary>
+    /// The endpoints that best fit <paramref name="block"/>'s indices in least squares (each
+    /// texel is w0·e0 + w1·e1 with weights 1/0, 0/1, 2/3·1/3, 1/3·2/3), re-indexed. Pure.
+    /// </summary>
+    private static ulong Bc1LeastSquares(ReadOnlySpan<byte> texels, ulong block)
+    {
+        uint indices = (uint)(block >> 32);
+        if ((ushort)block == (ushort)(block >> 16))
+        {
+            return block;
+        }
+
+        double aa = 0, bb = 0, ab = 0;
+        double ar = 0, ag = 0, abl = 0, br = 0, bg = 0, bbl = 0;
+        for (int i = 0; i < 16; ++i)
+        {
+            int index = (int)((indices >> (i * 2)) & 3);
+            double w0 = index switch { 0 => 1.0, 1 => 0.0, 2 => 2.0 / 3.0, _ => 1.0 / 3.0 };
+            double w1 = 1.0 - w0;
+            aa += w0 * w0; bb += w1 * w1; ab += w0 * w1;
+            int r = texels[(i * 4) + 0], g = texels[(i * 4) + 1], b = texels[(i * 4) + 2];
+            ar += w0 * r; ag += w0 * g; abl += w0 * b;
+            br += w1 * r; bg += w1 * g; bbl += w1 * b;
+        }
+
+        double det = (aa * bb) - (ab * ab);
+        if (Math.Abs(det) < 1e-9)
+        {
+            return block;
+        }
+
+        double inv = 1.0 / det;
+        ushort e0 = Pack565(
+            Channel(((ar * bb) - (br * ab)) * inv), Channel(((ag * bb) - (bg * ab)) * inv), Channel(((abl * bb) - (bbl * ab)) * inv));
+        ushort e1 = Pack565(
+            Channel(((br * aa) - (ar * ab)) * inv), Channel(((bg * aa) - (ag * ab)) * inv), Channel(((bbl * aa) - (abl * ab)) * inv));
+        return Bc1FromEndpoints(texels, e0, e1);
+    }
+
+    /// <summary>A BC1 block's squared RGB error against its 16 texels, decoded as the GPU decodes it. Pure.</summary>
+    internal static long Bc1Error(ReadOnlySpan<byte> texels, ulong block)
+    {
+        ushort c0 = (ushort)block;
+        ushort c1 = (ushort)(block >> 16);
+        uint indices = (uint)(block >> 32);
+        Unpack565(c0, out int r0, out int g0, out int b0);
+        Unpack565(c1, out int r1, out int g1, out int b1);
+        Span<int> pr = stackalloc int[4];
+        Span<int> pg = stackalloc int[4];
+        Span<int> pb = stackalloc int[4];
+        pr[0] = r0; pg[0] = g0; pb[0] = b0;
+        pr[1] = r1; pg[1] = g1; pb[1] = b1;
+        if (c0 > c1)
+        {
+            pr[2] = ((2 * r0) + r1) / 3; pg[2] = ((2 * g0) + g1) / 3; pb[2] = ((2 * b0) + b1) / 3;
+            pr[3] = (r0 + (2 * r1)) / 3; pg[3] = (g0 + (2 * g1)) / 3; pb[3] = (b0 + (2 * b1)) / 3;
+        }
+        else
+        {
+            pr[2] = (r0 + r1) / 2; pg[2] = (g0 + g1) / 2; pb[2] = (b0 + b1) / 2;
+            pr[3] = 0; pg[3] = 0; pb[3] = 0;
+        }
+
+        long error = 0;
+        for (int i = 0; i < 16; ++i)
+        {
+            int index = (int)((indices >> (i * 2)) & 3);
+            int dr = texels[(i * 4) + 0] - pr[index];
+            int dg = texels[(i * 4) + 1] - pg[index];
+            int db = texels[(i * 4) + 2] - pb[index];
+            error += (dr * dr) + (dg * dg) + (db * db);
+        }
+
+        return error;
+    }
+
+    /// <summary>The bounding-box block: the per-channel minimum and maximum as endpoints. Pure.</summary>
+    internal static ulong Bc1BlockBounds(ReadOnlySpan<byte> texels)
     {
         int minR = 255, minG = 255, minB = 255;
         int maxR = 0, maxG = 0, maxB = 0;

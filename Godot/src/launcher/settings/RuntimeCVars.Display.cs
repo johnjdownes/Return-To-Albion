@@ -57,16 +57,27 @@ public static partial class RuntimeCVarsGodot
             + "waits for every refresh, so a frame that misses one shows at half the rate; "
             + "'adaptive' waits when the frame is fast and tears when it is slow; 'off' "
             + "draws as fast as it can and may tear. Where the driver has no mailbox it falls "
-            + "back to 'adaptive', and to 'on' only if that is missing too.",
+            + "back to 'adaptive', and to 'on' only if that is missing too. Direct3D 12 has no "
+            + "'adaptive' (it is 'on' there), and uses 'on' for 'mailbox' on Intel Arc GPUs.",
             "mailbox|Mailbox,on|On,adaptive|Adaptive,off|Off",
             Capabilities: SettingCapabilities.DesktopWindow),
 
+        new(Refii.Core.Engine_LowLatency.Key, DisplayCategory, RuntimeCVarType.String,
+            Refii.Core.Engine_LowLatency.Standard,
+            "How close the picture is drawn to the game's simulation. The world is drawn between "
+            + "the simulation's last two steps, and when a step arrives late a small margin "
+            + "absorbs it so motion keeps gliding. 'Standard' allows up to 27 ms of margin; "
+            + "'Low' 13 ms; 'Ultra' 7 ms, and from the next launch also draws on the main thread, "
+            + "saving up to one more frame where the processor has headroom (it overrides "
+            + "render_thread). With less margin a late step is not absorbed: motion carries on "
+            + "along its last direction for up to half a step (33 ms) and holds only past that. "
+            + "Costs nothing while steps arrive on time.",
+            "standard|Standard,low|Low,ultra|Ultra"),
         new("draw_latency_ticks", DisplayCategory, RuntimeCVarType.Double, "0",
-            "How far behind the game's simulation the picture is drawn, in 1/15 s ticks. "
-            + "The 360 drew half a tick behind. 0 follows the frame time: half a tick plus "
-            + "one frame, so a faster display draws closer to the simulation. A fixed value "
-            + "below what the frame time allows makes motion hold and step instead of "
-            + "gliding; above 1.5 adds lag for nothing."),
+            "Overrides low_latency_mode's margin: the most the picture may trail the newest "
+            + "simulation step to absorb a late one, in 1/15 s ticks, at most 0.4. 0 follows "
+            + "low_latency_mode. With lower values a late step carries motion on along its last "
+            + "direction for up to half a step, then holds, instead of gliding through it."),
 
         new("rendering_driver", DisplayCategory, RuntimeCVarType.String,
             OperatingSystem.IsWindows() ? "d3d12" : "vulkan",
@@ -79,7 +90,8 @@ public static partial class RuntimeCVarsGodot
         new("render_thread", DisplayCategory, RuntimeCVarType.Bool, "true",
             "Run Godot's renderer on its own thread, so the frame costs the longer of the "
             + "game update and the draw rather than their sum. Godot marks this mode "
-            + "experimental; off follows Godot's default. Takes effect at the next launch.",
+            + "experimental; off follows Godot's default. low_latency_mode 'ultra' turns it off "
+            + "whatever this says. Takes effect at the next launch.",
             Capabilities: SettingCapabilities.DesktopWindow,
             ApplyTiming: SettingApplyTiming.NextLaunch),
 
@@ -93,8 +105,30 @@ public static partial class RuntimeCVarsGodot
         new("perf_overlay", DisplayCategory, RuntimeCVarType.Bool, "false",
             "Show the live performance overlay from the start: frame rate, frame time, the "
             + "main thread, the render thread's CPU and GPU time, draw calls, video memory, "
-            + "and Godot's per-pass GPU split when gpu_profile is on. F3 toggles it in game "
-            + "either way. Costs nothing measurable; it redraws its text four times a second."),
+            + "and Godot's per-pass GPU split when gpu_profile is on. F5 (key_perf_overlay) "
+            + "toggles it in game either way. Costs nothing measurable; it redraws its text four "
+            + "times a second."),
+
+        new(Refii.Game.GamePerfOverlay.ModeKey, DisplayCategory, RuntimeCVarType.String, Refii.Game.GamePerfOverlay.Detailed,
+            "What the performance overlay shows. 'compact' is one line: frame rate, frame time "
+            + "and the 1% low. 'detailed' is every reading. 'graph' is the frame time over the "
+            + "last seconds with the average, 1% low and 0.1% low frame rates. Applies at once.",
+            "compact|Compact,detailed|Detailed,graph|Graph"),
+
+        new(Refii.Game.GamePerfOverlay.CornerKey, DisplayCategory, RuntimeCVarType.String, Refii.Game.GamePerfOverlay.TopLeft,
+            "The screen corner the performance overlay stands in, inside the display's safe "
+            + "area. Applies at once.",
+            "top_left|Top Left,top_right|Top Right,bottom_left|Bottom Left,bottom_right|Bottom Right"),
+
+        new(Refii.Core.Engine_Handheld.BatteryBadgeKey, DisplayCategory, RuntimeCVarType.Bool, "false",
+            "Shows the battery's charge in the top right corner while playing, on a machine with a "
+            + "battery. The first run turns it on for a Steam Deck, ROG Ally, Legion Go or MSI Claw. "
+            + "Applies at once."),
+
+        // The launcher's own size, a launcher setting: the game never reads it.
+        new(LauncherScale.UserScaleKey, DisplayCategory, RuntimeCVarType.Int, "100",
+            "How big the launcher's text and controls are, 85 to 150 percent. 100% fits the window; raise it on "
+            + "a large or high-DPI screen. Only the launcher uses it: the game itself ignores it. Applies at once."),
 
         new("renderdoc", DisplayCategory, RuntimeCVarType.Bool, "false",
             "Arm RenderDoc's Vulkan capture layer for the game: F12 or the debug channel's "
@@ -113,6 +147,29 @@ public static partial class RuntimeCVarsGodot
             "Renders the 3D world at this percentage of the window and scales it up, "
             + "leaving the UI and text at full resolution. Below 100 buys frame rate on a "
             + "GPU-bound machine; above 100 is supersampling."),
+
+        new(Refii.Core.Engine_DynamicResolution.EnabledKey, DisplayCategory, RuntimeCVarType.Bool, "false",
+            "Dynamic resolution: lowers the 3D render scale, 5% at a time and at most once every two "
+            + "seconds, when the GPU cannot hold the target frame rate, and raises it again when it has "
+            + "room. While it is on it sets the scale between drs_min_scale and drs_max_scale in place of "
+            + "render_scale_percent and the FSR quality mode. Menus and text stay sharp. Forward+ only.",
+            Capabilities: SettingCapabilities.ForwardPlus),
+
+        new(Refii.Core.Engine_DynamicResolution.TargetKey, DisplayCategory, RuntimeCVarType.Int, "0",
+            "The frame rate dynamic resolution holds. Auto (0) uses the frame limit (max_fps) when "
+            + "there is one, else the display's refresh rate.",
+            "0|Auto,30|30,40|40,45|45,50|50,60|60,72|72,75|75,90|90,100|100,120|120,144|144,165|165,180|180,200|200,240|240",
+            Capabilities: SettingCapabilities.ForwardPlus),
+
+        new(Refii.Core.Engine_DynamicResolution.MinKey, DisplayCategory, RuntimeCVarType.Int, "70",
+            "The lowest 3D render scale dynamic resolution goes to, in percent of the screen (50-100). "
+            + "Above drs_max_scale it is lowered to it.",
+            Capabilities: SettingCapabilities.ForwardPlus),
+
+        new(Refii.Core.Engine_DynamicResolution.MaxKey, DisplayCategory, RuntimeCVarType.Int, "100",
+            "The highest 3D render scale dynamic resolution goes to, in percent of the screen (70-100). "
+            + "It starts here and comes back here when the GPU has room.",
+            Capabilities: SettingCapabilities.ForwardPlus),
 
         new("msaa", DisplayCategory, RuntimeCVarType.Int, "0",
             "Multisample anti-aliasing on the 3D world. Costs memory bandwidth rather than "

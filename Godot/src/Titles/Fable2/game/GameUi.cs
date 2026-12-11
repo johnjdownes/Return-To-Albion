@@ -4229,6 +4229,12 @@ public partial class GameUi : Node, IGameTitleUi
 		// the name — the spell charges' fader (`PlayerSpellCharger`) and charge levels
 		// (`PlayerSpellcharge1..5`), the health and experience faders. What the host states by
 		// name below (the TopBox, the timing meter, the natives) is laid over them.
+		//
+		// REGISTRY 10 IS VERBATIM — no shift. `sub_828421F8` hands the published integer straight
+		// to the slide player, and registry 9 reaches that same call through `sub_82426CA8` with 1
+		// or 2, so the toggle's +1 is the toggle's and not the channel's. Nothing clamps: an index
+		// the owner has no slide for simply finds nothing. The TargetedQuery readout's love / fear /
+		// ugly slide (`axis + 1`, 0x82176f10) arrives here, as the guest writes it.
 		foreach ((int registry, uint hash, int slide) in _hud.Values.RegistrySlides)
 		{
 			if (Engine_UiHudRegistryWrites.SlideKind(registry) is not { } kind)
@@ -4260,18 +4266,6 @@ public partial class GameUi : Node, IGameTitleUi
 			foreach (int ordinal in bindings.Elements(Engine_UiBindings.Kind.SlideFader2, hash))
 			{
 				Fold(ordinal, slide + 1, _hud.Values.RegistryPlayed(3, hash));
-			}
-		}
-
-		// REGISTRY 10 IS VERBATIM — no shift. `sub_828421F8` hands the published integer
-		// straight to the slide player, and registry 9 reaches that same call through
-		// `sub_82426CA8` with 1 or 2, so the toggle's +1 is the toggle's and not the channel's.
-		// Nothing clamps: an index the owner has no slide for simply finds nothing.
-		foreach ((uint hash, int slide) in _hud.Values.SlideSets)
-		{
-			foreach (int ordinal in bindings.Elements(Engine_UiBindings.Kind.SlideSet, hash))
-			{
-				Fold(ordinal, slide, _hud.Values.RegistryPlayed(10, hash));
 			}
 		}
 
@@ -6473,6 +6467,12 @@ public partial class GameUi : Node, IGameTitleUi
 					continue;
 				}
 
+			// 9B-6b AAA-41: the host's join code (kept for a rejoin) and co-op text chat (Engine_CoopNet).
+			if (Refii.Net.Engine_CoopNet.Take(message))
+			{
+				continue;
+			}
+
 			// The players' mod values (core/player_state.h): the peer's statement of the player it
 			// plays, or its writes to the one this machine plays.
 			if (HostBridge.PlayerStateReceive(message))
@@ -6607,6 +6607,16 @@ public partial class GameUi : Node, IGameTitleUi
 			}
 		}
 		}
+
+		// 9B-6b AAA-41: the join code restated to a partner, the rejoin offer after a drop, and chat.
+		bool onlinePartner = CoopSession.PeerStanding && !CoopSession.LocalCoop;
+		Refii.Net.Engine_CoopNet.Pump(
+			Time.GetTicksMsec(),
+			hosting: !CoopSession.IsClient && CoopSession.State is CoopSession.Phase.Hosting or CoopSession.Phase.PeerJoined,
+			joinedAsClient: CoopSession.IsClient && onlinePartner,
+			peerStanding: onlinePartner,
+			partnerName: onlinePartner ? PartnerName() : null,
+			send: HostBridge.CoopSend);
 
 		// THE MODS MUST AGREE. Checked every frame once a peer stands; a mismatch is refused on
 		// this machine whichever side it is.
@@ -8668,6 +8678,92 @@ public partial class GameUi : Node, IGameTitleUi
 						: "That is not a friend code.\n\nCopy the whole REXN- code and try again.");
 				}
 
+				break;
+
+			// 9B-6b AAA-41: the co-op rows (Engine_UiNetworkSource.AddCoopRows). Every answer on the page.
+			case "link":
+				Engine_UiNetworkSource.Say(Engine_UiNetworkSource.ActionDetail(Engine_UiNetworkSource.LinkRow));
+				break;
+
+			case "joincode":
+				if (Engine_UiNetworkSource.HostsSession && NetBridge.JoinCode() is { Length: > 0 } joinCode)
+				{
+					DisplayServer.ClipboardSet(joinCode);
+					Engine_UiNetworkSource.MarkJoinCodeCopied();
+				}
+				else
+				{
+					Engine_UiNetworkSource.Say(Refii.Text.Engine_OwnWords.Say("REFII_MP_JOINCODE_NONE"));
+				}
+
+				break;
+
+			case "joinpaste":
+				// THE SAME TWO PRESSES AS A FRIEND CODE: the first reads the clipboard and says what it
+				// holds, the second joins.
+				if (Engine_UiNetworkSource.PendingJoin is { Length: > 0 } pendingJoin)
+				{
+					bool joining = NetBridge.JoinByCode(pendingJoin);
+					Engine_UiNetworkSource.SetJoinState(Refii.Text.Engine_OwnWords.Say(
+						joining ? "REFII_MP_JOINPASTE_JOINING" : "REFII_MP_JOINPASTE_REFUSED"));
+					break;
+				}
+
+				(Refii.Net.Engine_JoinCode.Kind kind, string code) = Refii.Net.Engine_JoinCode.Read(DisplayServer.ClipboardGet());
+				Engine_UiNetworkSource.SetJoinState(kind switch
+				{
+					Refii.Net.Engine_JoinCode.Kind.JoinCode => Refii.Text.Engine_OwnWords.Say("REFII_MP_JOINPASTE_CONFIRM"),
+					Refii.Net.Engine_JoinCode.Kind.Empty => Refii.Text.Engine_OwnWords.Say("REFII_MP_JOINPASTE_EMPTY"),
+					Refii.Net.Engine_JoinCode.Kind.FriendCode => Refii.Text.Engine_OwnWords.Say("REFII_MP_JOINPASTE_FRIEND_CODE"),
+					_ => Refii.Text.Engine_OwnWords.Say("REFII_MP_JOINPASTE_INVALID"),
+				}, kind == Refii.Net.Engine_JoinCode.Kind.JoinCode ? code : string.Empty);
+				break;
+
+			case "rejoin":
+				if (Refii.Net.Engine_CoopRejoin.Shared.TakeOffer(Time.GetTicksMsec()) is { } offer)
+				{
+					Answer(NetBridge.JoinByCode(offer.Code),
+						Refii.Text.Engine_OwnWords.Say("REFII_MP_JOINPASTE_JOINING"),
+						Refii.Text.Engine_OwnWords.Say("REFII_MP_REJOIN_REFUSED"));
+					Engine_UiNetworkSource.Invalidate();
+				}
+
+				break;
+
+			case "chat":
+				if (!Engine_UiPlatformKeyboard.Ask(
+					Refii.Text.Engine_OwnWords.Say("REFII_MP_CHAT_ROW"),
+					Refii.Text.Engine_OwnWords.Say("REFII_MP_CHAT_ENTRY"),
+					Refii.Net.Engine_CoopChat.MaxChars,
+					text =>
+					{
+						if (text is { Length: > 0 } && !Refii.Net.Engine_CoopNet.Say(text))
+						{
+							Engine_UiNetworkSource.Say(Refii.Text.Engine_OwnWords.Say("REFII_MP_CHAT_NOT_SENT"));
+						}
+					}))
+				{
+					Engine_UiNetworkSource.Say(Refii.Text.Engine_OwnWords.Say("REFII_MP_CHAT_NOT_SENT"));
+				}
+
+				break;
+
+			case "block":
+				if (Refii.Net.Engine_BlockList.Shared.Block(argument, Engine_UiNetworkSource.NameOf(argument)))
+				{
+					Engine_UiNetworkSource.Say(Refii.Text.Engine_OwnWords.Say("REFII_MP_BLOCKED_NOW", Engine_UiNetworkSource.NameOf(argument)));
+				}
+
+				Engine_UiNetworkSource.Invalidate();
+				break;
+
+			case "unblock":
+				if (Refii.Net.Engine_BlockList.Shared.Unblock(argument))
+				{
+					Engine_UiNetworkSource.Say(Refii.Text.Engine_OwnWords.Say("REFII_MP_UNBLOCKED_NOW"));
+				}
+
+				Engine_UiNetworkSource.Invalidate();
 				break;
 
 			case "status":

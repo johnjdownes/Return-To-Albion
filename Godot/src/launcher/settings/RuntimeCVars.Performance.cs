@@ -8,7 +8,7 @@ public static partial class RuntimeCVarsGodot
     [
         new("mesh_auto_lod", DisplayCategory, RuntimeCVarType.Bool, "true",
             "Generate medium-detail mesh LODs automatically for models that shipped without any. "
-            + "Reduces geometry load with negligible visual difference (skipped automatically on Direct3D 12). "
+            + "Reduces geometry load with negligible visual difference, on Direct3D 12 and Vulkan alike. "
             + "Applies at the next launch.",
             ApplyTiming: SettingApplyTiming.NextLaunch),
 
@@ -21,7 +21,9 @@ public static partial class RuntimeCVarsGodot
 
         new("prop_draw_distance_scale", DisplayCategory, RuntimeCVarType.Double, "1",
             "How far placed scenery draws, as a multiple of the distance the level data "
-            + "states for each placement. 1 is the 360's own distances."),
+            + "states for each placement. 1 is the 360's own distances. Applies at the next launch "
+            + "(Engine_PropDrawRange reads it once).",
+            ApplyTiming: SettingApplyTiming.NextLaunch),
 
         new("entity_draw_distance_scale", DisplayCategory, RuntimeCVarType.Double, "2",
             "How far characters and the props they carry or trade draw, as a multiple of the "
@@ -33,6 +35,15 @@ public static partial class RuntimeCVarsGodot
             "Multiplier on each entity's stated cloth simulation distance for blowing banners, "
             + "market awnings, flags, and character garments. 1.0 is the Xbox 360's stated range "
             + "(~20-30 m); 0 disables live cloth simulation. Hot-reloadable."),
+
+        new(Refii.Core.Engine_LevelCaches.RegionCacheBudgetKey, DisplayCategory, RuntimeCVarType.String, "auto",
+            "How much of the texture cache a region change keeps for the next region, so shared "
+            + "textures (armour, crowds, the hero) need not load again. 'auto' keeps 256 MB on "
+            + "Direct3D 12 and 512 MB on Vulkan, less when video memory is short; 0 clears it at "
+            + "every region change. Between regions the cache also gives memory back whenever the "
+            + "graphics card nears its limit. Applies at the next level load.",
+            "auto|Auto,0|Off (clear at each region),256|256 MB,512|512 MB,1024|1 GB,2048|2 GB",
+            ApplyTiming: SettingApplyTiming.NextLevelLoad),
 
         new("corpse_lifetime_seconds", DisplayCategory, RuntimeCVarType.Int, "45",
             "How long fallen physical enemy and creature corpses remain on the ground before fading out, in seconds. "
@@ -57,7 +68,7 @@ public static partial class RuntimeCVarsGodot
 
         new("terrain_lod", DisplayCategory, RuntimeCVarType.Bool, "true",
             "Generate coarser levels for terrain chunks and distant landscape meshes. "
-            + "Reduces ground geometry cost (skipped automatically on Direct3D 12). Applies at the next launch.",
+            + "Reduces ground geometry cost, on Direct3D 12 and Vulkan alike. Applies at the next launch.",
             ApplyTiming: SettingApplyTiming.NextLaunch),
 
         new("terrain_lod_bias", DisplayCategory, RuntimeCVarType.Double, "1",
@@ -241,10 +252,6 @@ public static partial class RuntimeCVarsGodot
         new("entity_still_reconcile_scale", DisplayCategory, RuntimeCVarType.Int, "4",
             "CPU: still scenery the entity walk has not seen change is "
             + "re-checked against the game this many times less often (1 to 8). Live."),
-
-        new("loh_compaction_defer_seconds", DisplayCategory, RuntimeCVarType.Int, "0",
-            "Memory: the compaction of the app's large memory blocks after a load waits until the pause menu is open, "
-            + "the next loading screen, or after this many seconds of play. 0 runs it at the end of the loading screen."),
 
         new("hero_texture_sources_mb", DisplayCategory, RuntimeCVarType.Int, "0",
             "Memory: how many MB of decoded textures are kept for building characters' layered "

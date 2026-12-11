@@ -128,7 +128,6 @@ public static class Engine_LevelBakedLighting
 	// Lazily cached StringNames so touching Engine_LevelBakedLighting in headless .NET testhost
 	// never invokes native Godot StringName constructors before the engine is up.
 	private static StringName? _probeMetaName;
-	private static StringName? _probeAtMetaName;
 	private static StringName? _bakeModeMetaName;
 	private static StringName? _bakeKeyMetaName;
 	private static StringName? _instanceBakedAoMetaName;
@@ -147,7 +146,6 @@ public static class Engine_LevelBakedLighting
 	public const string InstanceBakedAoMeta = "instance_baked_ao";
 
 	public static StringName ProbeMetaName => _probeMetaName ??= ProbeMeta;
-	public static StringName ProbeAtMetaName => _probeAtMetaName ??= "probe_at";
 	public static StringName BakeModeMetaName => _bakeModeMetaName ??= "bake_mode";
 	public static StringName BakeKeyMetaName => _bakeKeyMetaName ??= "bake_key";
 	public static StringName InstanceBakedAoMetaName => _instanceBakedAoMetaName ??= InstanceBakedAoMeta;

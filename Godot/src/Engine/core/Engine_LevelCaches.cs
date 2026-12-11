@@ -20,8 +20,43 @@ namespace Refii.Core;
 /// </remarks>
 public static class Engine_LevelCaches
 {
-	/// <summary>Default cross-region texture cache budget in MB when <c>region_cache_budget_mb</c> is unset.</summary>
+	/// <summary>The setting: how much of the texture cache a region change keeps for the next region.</summary>
+	public const string RegionCacheBudgetKey = "region_cache_budget_mb";
+
+	/// <summary>The least <c>auto</c> keeps however short video memory is, so a region change still finds its shared textures.</summary>
+	public const long AutoFloorBytes = 64L << 20;
+
+	/// <summary>Default cross-region texture cache budget in MB when <c>region_cache_budget_mb</c> is <c>auto</c>.</summary>
 	public static int ResolveDefaultRegionCacheBudgetMb(bool isD3d12) => isD3d12 ? 256 : 512;
+
+	/// <summary>
+	/// What a region change keeps of the texture cache (9B-1b AAA-27). <c>auto</c> (or anything that is
+	/// not a number) is <paramref name="defaultMb"/> — 256 MB on Direct3D 12 and on Medium-RAM systems,
+	/// 512 MB on Vulkan — capped at half the video memory the GPU has free now, and never under
+	/// <see cref="AutoFloorBytes"/>; a GPU whose memory is not known keeps the default. A number is
+	/// megabytes, as stated; 0 (or less) keeps nothing.
+	/// </summary>
+	/// <remarks>
+	/// A String with <c>auto</c>, not an Int: the config file states every setting, so an Int's
+	/// default would be written out and pin one driver's figure for the other.
+	/// </remarks>
+	public static long ResolveRegionCacheBudgetBytes(string? setting, int defaultMb, GpuMemoryInfo gpu)
+	{
+		string text = (setting ?? string.Empty).Trim();
+		if (int.TryParse(text, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out int statedMb))
+		{
+			return statedMb <= 0 ? 0 : (long)statedMb << 20;
+		}
+
+		long bytes = (long)System.Math.Max(0, defaultMb) << 20;
+		if (gpu.Known && gpu.UsageBytes > 0)
+		{
+			long free = System.Math.Max(0, gpu.PlanBytes - gpu.UsageBytes);
+			bytes = System.Math.Min(bytes, System.Math.Max(AutoFloorBytes, free / 2));
+		}
+
+		return bytes;
+	}
 
 	/// <summary>Drops every region-scoped cache. Idempotent.</summary>
 	public static void ReleaseRegion() => ReleaseRegion(Engine_MemoryTier.IsLowRam);
@@ -43,24 +78,25 @@ public static class Engine_LevelCaches
 			int defaultBudgetMb = Engine_MemoryTier.EffectiveTier == MemoryTier.Medium
 				? 256
 				: ResolveDefaultRegionCacheBudgetMb(Refii.Textures.Engine_TextureUpload.IsD3D12Driver);
-			int budgetMb = defaultBudgetMb;
+			string setting = "auto";
 			try
 			{
-				budgetMb = Refii.Core.Engine_RefiiConfig.Int(
-					Refii.Core.Engine_RefiiConfig.Read(out _), "region_cache_budget_mb", defaultBudgetMb);
+				setting = Refii.Core.Engine_RefiiConfig.String(
+					Refii.Core.Engine_RefiiConfig.Read(out _), RegionCacheBudgetKey, "auto");
 			}
 			catch (System.Exception)
 			{
-				budgetMb = defaultBudgetMb;
+				setting = "auto";
 			}
 
-			if (budgetMb <= 0)
+			long budgetBytes = ResolveRegionCacheBudgetBytes(setting, defaultBudgetMb, Engine_GpuMemory.Refresh());
+			if (budgetBytes <= 0)
 			{
 				Refii.Textures.Engine_TexLibrary.Clear();
 			}
 			else
 			{
-				Refii.Textures.Engine_TexLibrary.TrimToBudget((long)budgetMb * 1024L * 1024L);
+				Refii.Textures.Engine_TexLibrary.TrimToBudget(budgetBytes);
 			}
 		}
 		Refii.Level.Engine_LevelFx.ClearCaches();
@@ -109,7 +145,17 @@ public static class Engine_LevelCaches
 			// Keep global spell recipe textures/meshes warm across desktop region swaps so first-cast VFX don't stall.
 			Refii.Fx.Engine_FxRecipePieces.Clear();
 		}
-		Refii.Fx.Engine_ModernDecals.ClearTextures();
+		// Fable 2 keeps its decal textures for the next region (scorch and blood marks repeat), bounded;
+		// every other title, and a low-RAM clear, drops them all as before.
+		if (Refii.Fx.Engine_ModernDecalMath.KeepsTexturesAcrossRegions(
+			Engine_TitleGame.Active.KeepsDecalTexturesAcrossRegions, lowRamClear))
+		{
+			Refii.Fx.Engine_ModernDecals.ReleaseRegion(keep: true);
+		}
+		else
+		{
+			Refii.Fx.Engine_ModernDecals.ClearTextures();
+		}
 		Engine_NodeNames.Clear();
 		Refii.Lighting.Engine_LevelLights.ClearHostRecords();
 		Refii.Models.Engine_ClassicFxBoneRoots.Clear();

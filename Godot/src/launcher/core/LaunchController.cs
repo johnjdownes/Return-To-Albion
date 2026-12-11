@@ -83,6 +83,21 @@ public sealed class LaunchController
         arguments.Insert(0, System.IO.Path.Combine(logs, "godot.log"));
         arguments.Insert(0, "--log-file");
 
+        // AAA-18: a changed patch set backs the saves up before the game runs with it.
+        try
+        {
+            foreach (string backup in Refii.Save.Engine_SaveBackups.BeforePatchIfChanged(
+                         Refii.Core.Engine_AppRoot.SavesDirectory, _patches.GetPatchLaunchConfig(), System.DateTime.Now))
+            {
+                Godot.GD.Print("[saves] the patch set changed: saves backed up to " + backup);
+            }
+        }
+        catch (System.Exception exception) when (exception is System.IO.IOException or System.IO.InvalidDataException
+                                                     or System.UnauthorizedAccessException)
+        {
+            Godot.GD.PushWarning("[saves] pre-patch backup failed: " + exception.Message);
+        }
+
         if (!Platform.LaunchProcess(
                 Installer.GetInstallBasePath(),
                 executablePath,

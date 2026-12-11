@@ -389,8 +389,10 @@ public sealed class WaterMeshAndQualityTests
 		AssertThat(skyDomeClean.Contains("half_texel, 1.0 - half_texel", StringComparison.Ordinal)).IsTrue();
 		AssertThat(skyDomeClean.Contains("half_v, 1.0 - half_v", StringComparison.Ordinal)).IsTrue();
 
-		// GPU fast-paths: isotropic trilinear foam_tex, distance-gated horizon_sky, deduplicated depth helper, and Balanced wakes.
-		AssertThat(clean.Contains("uniform sampler2D foam_tex : hint_default_black, filter_linear_mipmap, repeat_enable;", StringComparison.Ordinal)).IsTrue();
+		// GPU fast-paths: distance-gated horizon_sky, deduplicated depth helper, and Balanced wakes. foam_tex is
+		// anisotropic (graphics audit 8): it is read at grazing angles across the water, and its cost follows
+		// the `anisotropic_filtering` setting each preset already scales (2 on mobile Balanced).
+		AssertThat(clean.Contains("uniform sampler2D foam_tex : hint_default_black, filter_linear_mipmap_anisotropic, repeat_enable;", StringComparison.Ordinal)).IsTrue();
 		AssertThat(clean.Contains("linear_depth_from_raw(", StringComparison.Ordinal)).IsTrue();
 		AssertThat(clean.Contains("if (has_dome && (dist > 55.0 || ocean_mode))", StringComparison.Ordinal)).IsTrue();
 

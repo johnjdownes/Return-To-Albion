@@ -77,15 +77,6 @@ inline uint32_t ScreenManagerField(uint32_t tu1_offset) {
   return Current() == Build::kUnpatched && tu1_offset >= 132u ? tu1_offset - 4u : tu1_offset;
 }
 
-/// The offset of TU1 screen id `tu1_id`'s slot in the screen manager, or 0 when the running
-/// build has no such screen (TU1's id 13, the DLC "next episode" screen).
-inline uint32_t ScreenManagerSlot(uint32_t tu1_id) {
-  if (Current() == Build::kUnpatched && tu1_id == 13u) {
-    return 0u;
-  }
-  return 12u + 4u * ScreenId(tu1_id);
-}
-
 /// The in-game GUI owner, `*(GUI + 28)`. A byte per screen id sits at +4, so the flag bytes
 /// after that block -- TU1 +34 to +38: the expression wheel's open flag at +35, the spell
 /// menus' at +36 and +37 -- are one lower unpatched. +40 and up agree.

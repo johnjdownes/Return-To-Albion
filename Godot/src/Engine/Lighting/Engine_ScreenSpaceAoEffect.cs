@@ -28,7 +28,7 @@ public partial class Engine_ScreenSpaceAoEffect : CompositorEffect
 	public const string GlobalTextureSecondName = "fable_ssao_tex_second";
 	public const string GlobalValidName = "fable_ssao_valid";
 
-	private const int TraceParamsBytes = 2 * 16 * 4 + 4 * 16; // 2 mat4 + 4 vec4 = 192 bytes
+	private const int TraceParamsBytes = 2 * 16 * 4 + 5 * 16; // 2 mat4 + 5 vec4 = 208 bytes
 	private const int BlurParamsBytes = 1 * 16 * 4 + 2 * 16;  // 1 mat4 + 2 vec4 = 96 bytes
 
 	private static bool _globalsRegistered;
@@ -100,10 +100,60 @@ public partial class Engine_ScreenSpaceAoEffect : CompositorEffect
 	/// <list type="bullet">
 	/// <item><description><c>&lt;= 2048</c> (Low / Ultra-Low): half-res trace (upsampled via 3x3 cross-bilateral filter), 2 directions x 3 steps.</description></item>
 	/// <item><description><c>4096</c> (Balanced): half-res trace (upsampled via 3x3 cross-bilateral filter), 3 directions x 3 steps (9 horizon pairs).</description></item>
-	/// <item><description><c>&gt;= 8192</c> (High / Quality): 1:1 full-res trace, 4 directions x 5 steps (20 horizon pairs).</description></item>
+	/// <item><description><c>&gt;= 8192</c> (Ultra, the only preset at 8192): 1:1 full-res trace, 4 directions x 5 steps (20 horizon pairs).</description></item>
 	/// </list>
 	/// </summary>
 	public static (Vector2I TraceSize, Vector2I OutSize, int Directions, int Steps) ResolveQualityTier(
+		Vector2I fullSize,
+		int terrainAoResolution) =>
+		ResolveQualityTier(fullSize, terrainAoResolution, QualityAuto);
+
+	/// <summary>The `ssao_quality` key.</summary>
+	public const string QualityKey = "ssao_quality";
+
+	/// <summary>`ssao_quality` values: auto follows `terrain_ao_resolution` as GTAO always did.</summary>
+	public const string QualityAuto = "auto";
+	public const string QualityLow = "low";
+	public const string QualityMedium = "medium";
+	public const string QualityHigh = "high";
+	public const string QualityFull = "full";
+
+	/// <summary>A known `ssao_quality` value, or auto. Pure.</summary>
+	public static string CanonicalQuality(string? value)
+	{
+		string v = (value ?? string.Empty).Trim().Trim('"').ToLowerInvariant();
+		return v is QualityLow or QualityMedium or QualityHigh or QualityFull ? v : QualityAuto;
+	}
+
+	/// <summary>
+	/// The trace tier for `ssao_quality` <paramref name="quality"/>, decoupled from the ground AO
+	/// bake: low = half-res 2 x 3, medium = half-res 3 x 3, high = half-res 4 x 5 (Ultra's rays at a
+	/// quarter of the pixels; the cross-bilateral upsample keeps edges), full = full-res 4 x 5. Auto
+	/// keeps the old coupling to <paramref name="terrainAoResolution"/>.
+	/// </summary>
+	public static (Vector2I TraceSize, Vector2I OutSize, int Directions, int Steps) ResolveQualityTier(
+		Vector2I fullSize,
+		int terrainAoResolution,
+		string quality)
+	{
+		Vector2I full = new(Math.Max(1, fullSize.X), Math.Max(1, fullSize.Y));
+		Vector2I halfSize = new(Math.Max(1, (full.X + 1) / 2), Math.Max(1, (full.Y + 1) / 2));
+		switch (CanonicalQuality(quality))
+		{
+			case QualityLow:
+				return (halfSize, full, 2, 3);
+			case QualityMedium:
+				return (halfSize, full, 3, 3);
+			case QualityHigh:
+				return (halfSize, full, 4, 5);
+			case QualityFull:
+				return (full, full, 4, 5);
+		}
+
+		return ResolveAutoTier(full, terrainAoResolution);
+	}
+
+	private static (Vector2I TraceSize, Vector2I OutSize, int Directions, int Steps) ResolveAutoTier(
 		Vector2I fullSize,
 		int terrainAoResolution)
 	{
@@ -425,7 +475,7 @@ public partial class Engine_ScreenSpaceAoEffect : CompositorEffect
 		}
 
 		(Vector2I traceSize, Vector2I outSize, int numDirs, int numSteps) =
-			ResolveQualityTier(fullSize, Engine_LevelAmbientOcclusion.TerrainAoResolution);
+			ResolveQualityTier(fullSize, Engine_LevelAmbientOcclusion.TerrainAoResolution, Engine_LevelAmbientOcclusion.SsaoQuality);
 
 		EnsureTargets(traceSize, outSize);
 		if (Engine_RdHealth.IsDeviceLost || !_rawTraceTex.IsValid || !_outAoTex.IsValid)
@@ -435,6 +485,12 @@ public partial class Engine_ScreenSpaceAoEffect : CompositorEffect
 
 		Projection proj = EnsureReversedZeroToOne(scene.GetCamProjection());
 		Projection invProj = proj.Inverse();
+		if (!HasSeparableInverse(in invProj))
+		{
+			// An oblique or skewed projection: the trace's reconstruction assumes the usual shape.
+			SetInactive();
+			return;
+		}
 
 		int tAt = 0;
 		WriteProjection(_traceFloats, ref tAt, in invProj);
@@ -443,6 +499,8 @@ public partial class Engine_ScreenSpaceAoEffect : CompositorEffect
 		WriteVec4(_traceFloats, ref tAt, 1.0f / traceSize.X, 1.0f / traceSize.Y, 1.0f / fullSize.X, 1.0f / fullSize.Y);
 		WriteVec4(_traceFloats, ref tAt, 0.24f, 0.95f, 55.0f, 85.0f);
 		WriteVec4(_traceFloats, ref tAt, numDirs, numSteps, 0.035f, 1.15f);
+		Vector2 turn = NoiseRotation(Refii.Models.Engine_TreeMotion.Temporal, _traceFrame++);
+		WriteVec4(_traceFloats, ref tAt, turn.X, turn.Y, 0f, 0f);
 		Buffer.BlockCopy(_traceFloats, 0, _traceBytes, 0, TraceParamsBytes);
 		if (!_traceParamsUploaded || !_traceBytes.AsSpan().SequenceEqual(_lastTraceBytes))
 		{
@@ -643,5 +701,40 @@ public partial class Engine_ScreenSpaceAoEffect : CompositorEffect
 		_traceParamsUploaded = false;
 		_blurParamsUploaded = false;
 		_rd = null;
+	}
+
+	private uint _traceFrame;
+
+	/// <summary>
+	/// The turn of the trace's noise this frame: none without temporal AA, where a moving pattern
+	/// would flicker; under TAA or FSR 2 an R2 sequence over 16 frames, which the resolve averages
+	/// into more directions and steps than one frame traces. Pure.
+	/// </summary>
+	internal static Vector2 NoiseRotation(bool temporal, uint frame)
+	{
+		if (!temporal)
+		{
+			return Vector2.Zero;
+		}
+
+		uint n = frame & 15u;
+		const float A1 = 0.7548776662f;
+		const float A2 = 0.5698402910f;
+		return new Vector2((n * A1) % 1f, (n * A2) % 1f);
+	}
+
+	/// <summary>
+	/// Whether <paramref name="inverse"/> has the shape the trace's reconstruction relies on: view x
+	/// from ndc x and depth, y from ndc y and depth, z and w from depth alone. True for perspective,
+	/// off-axis or jittered frusta and orthographic cameras; false for an oblique or skewed one. Pure.
+	/// </summary>
+	internal static bool HasSeparableInverse(in Projection inverse)
+	{
+		const float Eps = 1e-5f;
+		float scale = Math.Max(1f, Math.Max(Math.Abs(inverse.X.X), Math.Abs(inverse.Y.Y)));
+		bool Zero(float v) => Math.Abs(v) <= Eps * scale;
+		return Zero(inverse.Y.X) && Zero(inverse.X.Y) &&
+			Zero(inverse.X.Z) && Zero(inverse.Y.Z) &&
+			Zero(inverse.X.W) && Zero(inverse.Y.W);
 	}
 }

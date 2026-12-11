@@ -36,9 +36,22 @@ namespace Refii.Models;
 /// of their own (or a single (0, 0) pass under Forward+ or pinned light counts), each copy in a
 /// cell the next cell's lights cannot reach. Light shadows, sizes and projectors stay off: the
 /// placed fixtures have size 0 and no projector, and a shadow map is not part of the receiver's key.</para>
-/// <para>NOT COVERED: decals and reflection probes (their bits in the key are left as play finds
-/// them), effect layers (RenderingServer instances of their own), and the shadow and depth
-/// passes, whose keys carry no light counts and which the load's real draws already compile.</para>
+/// <para>ALSO DRAWN (W-8). Decals: Mobile keys every colour pipeline on whether any decal reaches
+/// the instance (`decals`, one bit, never pinned by the fillers), so under the modern renderer a
+/// second round draws each copy again inside a small test decal of its own cell. Forward+ keeps
+/// decals in its clusters and needs no round. Shadow passes: each copy casts shadows when its
+/// source does, so the sun's shadow pass compiles its caster pipeline; and one shadowed omni
+/// light (cube, as the shadow budget sets them) stands over a batch, so a point light's shadow
+/// pass does too: over every batch where light counts are pinned (Forward+ or fillers), in a
+/// round of its own otherwise, one batch alive at a time so its light counts in no neighbour's
+/// copy. Effects: the particle batches' shader builds (Refii.Fx.FableFx.WarmMaterials), each on a
+/// quad in their own vertex format, drawn as sources in the world under every light combination,
+/// and the additive and displacement layers' builds drawn once in those layers' own worlds while
+/// the layers are up. The depth prepass (Forward+) draws the same opaque copies, so it is covered.</para>
+/// <para>NOT COVERED: reflection probes (none is placed anywhere in either title, so their count is
+/// always 0), dual-paraboloid omni shadows (the budget only makes cube ones), the soft-shadow and
+/// projector bits (fixtures have size 0 and no projector), and displaced meshes
+/// (Engine_DisplacementMeshes: any prop's own vertex format, drawn on the displacement layer).</para>
 /// <para>BOUNDED: one copy per distinct (shader chain, surface format, primitive, skin, mirror,
 /// transparency, multimesh format) the level holds, times the light combinations it can meet
 /// (no spot combinations in a level without spot lights, or one combination on Forward+ / pinned
@@ -99,6 +112,27 @@ public static class Engine_PipelineWarmup
         new Vector3((Columns - 1) * 0.5f, (Rows - 1) * 0.5f, (2 * Slabs - 1) * 0.5f).Length() * CellSpacing +
         LightRange + CopySize * 0.5f;
 
+    /// <summary>The decal round's own cap: the decal bit doubles every combination.</summary>
+    public const int MaxDecalDraws = MaxDraws / 2;
+
+    /// <summary>The shadow round's own cap (only where light counts are not pinned).</summary>
+    public const int MaxShadowDraws = MaxDraws / 2;
+
+    /// <summary>The test decal's box edge: inside its cell, reaching no neighbour.</summary>
+    private const float DecalSize = 0.1f;
+
+    /// <summary>
+    /// The batch's shadowed light's reach: every copy of one batch's block, its corner copy whole.
+    /// </summary>
+    internal static readonly float BlockRadius =
+        new Vector3((Columns - 1) * 0.5f, (Rows - 1) * 0.5f, (Slabs - 1) * 0.5f).Length() * CellSpacing + CopySize;
+
+    /// <summary>Metres between cells (for the tests: a test decal must not reach a neighbour).</summary>
+    internal const float Spacing = CellSpacing;
+
+    /// <summary>The test decal's box edge (for the tests).</summary>
+    internal const float DecalEdge = DecalSize;
+
     private static readonly (int Omni, int Spot)[] Combos =
     {
         (0, 0), (1, 0), (2, 0), (0, 1), (1, 1), (2, 1), (0, 2), (1, 2), (2, 2),
@@ -115,7 +149,14 @@ public static class Engine_PipelineWarmup
         public bool Mirror;
         public float Transparency;
         public uint Layers;
+        public bool CastsShadows;
     }
+
+    /// <summary>
+    /// One copy to draw: its source, the test lights in its cell, whether a test decal reaches it,
+    /// and whether it belongs to the shadow round (a batch with one shadowed light over it).
+    /// </summary>
+    private readonly record struct Draw(Source Source, int Omni, int Spot, bool Decal, bool ShadowRound);
 
     private static bool _holding;
     private static bool _enabled;
@@ -123,7 +164,7 @@ public static class Engine_PipelineWarmup
     private static bool _done;
     private static bool _pinned;
     private static string _renderingMethod = string.Empty;
-    private static readonly List<(Source Source, int Omni, int Spot)> _draws = new();
+    private static readonly List<Draw> _draws = new();
     private static readonly Queue<(int Frame, List<Rid> Rids)> _live = new();
     private static readonly List<Light3D> _lights = new();
     private static int _litFrames;
@@ -132,6 +173,14 @@ public static class Engine_PipelineWarmup
     private static int _kinds;
     private static Rid _omni;
     private static Rid _spot;
+    private static Rid _decal;
+    private static Rid _shadowLight;
+    private static ImageTexture? _decalTexture;
+    private static ArrayMesh? _fxQuad;
+    private static readonly List<Rid> _layerRids = new();
+    private static readonly List<(Refii.Fx.Engine_FxWarmShaders.WarmLayer Layer, ShaderMaterial Material)> _layerMaterials = new();
+    private static int _layerUntil;
+    private static string _extras = string.Empty;
     private static long _startTicks;
     private static double _specialisationsAtStart;
     private static double _surfacesAtStart;
@@ -176,8 +225,27 @@ public static class Engine_PipelineWarmup
             RenderingServer.FreeRid(_spot);
         }
 
+        if (_decal.IsValid)
+        {
+            RenderingServer.FreeRid(_decal);
+        }
+
+        if (_shadowLight.IsValid)
+        {
+            RenderingServer.FreeRid(_shadowLight);
+        }
+
+        Free(_layerRids);
+        _layerRids.Clear();
+        _layerMaterials.Clear();
+        _layerUntil = 0;
         _omni = default;
         _spot = default;
+        _decal = default;
+        _shadowLight = default;
+        _decalTexture = null;
+        _fxQuad = null;
+        _extras = string.Empty;
         ReleaseSkins();
         _draws.Clear();
         _lights.Clear();
@@ -256,13 +324,42 @@ public static class Engine_PipelineWarmup
             Free(_live.Dequeue().Rids);
         }
 
+        if (_layerRids.Count != 0)
+        {
+            if (_frame > _layerUntil)
+            {
+                Free(_layerRids);
+                _layerRids.Clear();
+            }
+            else
+            {
+                // The layers render only on a frame something on them asked for.
+                Refii.Fx.Engine_FxAdditiveLayer.NotifyActive();
+                Refii.Fx.Engine_FxAdditiveLayer.NotifyDirty();
+                Refii.Fx.Engine_FxDisplacement.NotifyActive();
+            }
+        }
+
         if (_next < _draws.Count)
         {
-            Place(camera.GlobalTransform, Clear(camera), world3D.Scenario);
+            if (_draws[_next].ShadowRound && !_pinned && _live.Count != 0)
+            {
+                // A shadow-round batch's light would reach the other live batch and change its counts.
+                return $"{_draws.Count - _next} pipeline warm draw(s)";
+            }
+
+            Transform3D eye = camera.GlobalTransform;
+            float distance = Clear(camera);
+            if (_layerUntil == 0)
+            {
+                PlaceLayers(eye, distance);
+            }
+
+            Place(eye, distance, world3D.Scenario);
             return $"{_draws.Count - _next} pipeline warm draw(s)";
         }
 
-        if (_live.Count != 0)
+        if (_live.Count != 0 || _layerRids.Count != 0)
         {
             return "the last pipeline warm draws";
         }
@@ -279,7 +376,7 @@ public static class Engine_PipelineWarmup
         double surfaces = Performance.GetMonitor(Performance.Monitor.PipelineCompilationsSurface) - _surfacesAtStart;
         GD.Print($"[pipeline-warmup] {_draws.Count} draw(s) for {_kinds} surface kind(s) compiled " +
             $"{specialisations:0} specialisation and {surfaces:0} surface pipeline(s) in {seconds:0.00} s " +
-            $"over {_frame} frame(s)" +
+            $"over {_frame} frame(s)" + _extras +
             (_litFrames != 0 ? $"; {_litFrames} frame(s) had a real light over the grid, their counts shifted" : ""));
         ReleaseSkins();
         _done = true;
@@ -292,10 +389,10 @@ public static class Engine_PipelineWarmup
     /// </summary>
     private static void ReleaseSkins()
     {
-        foreach ((Source source, _, _) in _draws)
+        foreach (Draw draw in _draws)
         {
-            source.Skin?.Dispose();
-            source.Skin = null;
+            draw.Source.Skin?.Dispose();
+            draw.Source.Skin = null;
         }
     }
 
@@ -346,17 +443,60 @@ public static class Engine_PipelineWarmup
             Consider(cards, cardMesh, cardMulti, kinds, sources, null);
         }
 
-        _kinds = kinds.Count;
+        int effects = AddEffectSources(sources);
+        _kinds = kinds.Count + effects;
+        bool mobile = string.Equals(_renderingMethod, "mobile", StringComparison.Ordinal);
         foreach ((int o, int s) in CombosFor(omni, spot, _pinned))
         {
             foreach (Source source in sources)
             {
                 if (_draws.Count < MaxDraws)
                 {
-                    _draws.Add((source, o, s));
+                    _draws.Add(new Draw(source, o, s, false, false));
                 }
             }
         }
+
+        int baseDraws = _draws.Count;
+        if (HasDecalRound(_renderingMethod, Refii.Core.Engine_RendererMode.ClassicActive))
+        {
+            foreach ((int o, int s) in CombosFor(omni, spot, _pinned))
+            {
+                foreach (Source source in sources)
+                {
+                    // The modern renderer's decals reach anything but the classic particles' layer.
+                    if (_draws.Count - baseDraws < MaxDecalDraws &&
+                        (source.Layers & ~Refii.Fx.Engine_FxSystem.ClassicParticleLayer) != 0u)
+                    {
+                        _draws.Add(new Draw(source, o, s, true, false));
+                    }
+                }
+            }
+
+            CreateDecal();
+        }
+
+        int decalDraws = _draws.Count - baseDraws;
+        bool shadows = HasShadowLight(sources.Exists(source => source.CastsShadows), omni, spot, _pinned);
+        int shadowDraws = 0;
+        if (shadows)
+        {
+            CreateShadowLight();
+            if (!_pinned)
+            {
+                foreach (Source source in sources)
+                {
+                    if (source.CastsShadows && shadowDraws < MaxShadowDraws)
+                    {
+                        _draws.Add(new Draw(source, 0, 0, false, true));
+                        ++shadowDraws;
+                    }
+                }
+            }
+        }
+
+        _extras = $"; {effects} effect build(s), {decalDraws} decal draw(s), " +
+            (!shadows ? "no shadowed light" : _pinned ? "a shadowed light over every batch" : $"{shadowDraws} shadow-round draw(s)");
 
         if (omni && !_pinned)
         {
@@ -371,12 +511,126 @@ public static class Engine_PipelineWarmup
             RenderingServer.LightSetParam(_spot, RenderingServer.LightParam.SpotAngle, 45.0f);
         }
 
-        bool mobile = string.Equals(_renderingMethod, "mobile", StringComparison.Ordinal);
         GD.Print($"[pipeline-warmup] {_kinds} surface kind(s) on {sources.Count} source(s), " +
             $"{(omni ? "omni" : "no omni")} and {(spot ? "spot" : "no spot")} lights" +
             (_pinned ? (mobile ? " (counts pinned, one combination)" : " (clustered lighting, one combination)") : "") +
             $": {_draws.Count} draw(s){(_draws.Count == MaxDraws ? $" (capped at {MaxDraws})" : "")}" +
-            (Refii.Level.Engine_PropFarShading.Active ? "; " + Refii.Level.Engine_PropFarShading.Census() : ""));
+            (Refii.Level.Engine_PropFarShading.Active ? "; " + Refii.Level.Engine_PropFarShading.Census() : "") + _extras);
+    }
+
+    /// <summary>
+    /// Whether a second round draws each copy inside a test decal: Mobile keys its colour
+    /// pipelines on a decal reaching the instance, and only the modern renderer places decals.
+    /// Forward+ keeps decals in its clusters.
+    /// </summary>
+    internal static bool HasDecalRound(string renderingMethod, bool classic) =>
+        string.Equals(renderingMethod, "mobile", StringComparison.Ordinal) && !classic;
+
+    /// <summary>
+    /// Whether a shadowed test light is placed: some copy casts, and the level has point or spot
+    /// lights for the shadow budget to shadow (one omni stands for both: a spot's shadow pass is the
+    /// same pass). Unpinned, its copies count one omni, a combination only a level with omni lights meets.
+    /// </summary>
+    internal static bool HasShadowLight(bool casters, bool omni, bool spot, bool pinned) =>
+        casters && (omni || spot) && (pinned || omni);
+
+    /// <summary>
+    /// The particle batches' shader builds drawn in the world, as sources on the batches' own
+    /// quad; the layers' builds wait for <see cref="PlaceLayers"/>. Returns how many there are.
+    /// Classic mode draws its effects with its own materials, which the load already compiles.
+    /// </summary>
+    private static int AddEffectSources(List<Source> sources)
+    {
+        _layerMaterials.Clear();
+        if (Refii.Core.Engine_RendererMode.ClassicActive)
+        {
+            return 0;
+        }
+
+        _fxQuad = Refii.Fx.Engine_FxSystem.WarmQuad();
+        Aabb bounds = _fxQuad.GetAabb();
+        int added = 0;
+        foreach ((Refii.Fx.Engine_FxWarmShaders.WarmLayer layer, ShaderMaterial material) in Refii.Fx.FableFx.WarmMaterials())
+        {
+            ++added;
+            if (layer != Refii.Fx.Engine_FxWarmShaders.WarmLayer.World)
+            {
+                _layerMaterials.Add((layer, material));
+                continue;
+            }
+
+            sources.Add(new Source
+            {
+                Base = _fxQuad,
+                Surfaces = new Material?[] { material },
+                Bounds = bounds,
+                // The batches' surface node: layer 1, no shadow (FableFx).
+                Layers = 1u,
+            });
+        }
+
+        return added;
+    }
+
+    /// <summary>
+    /// The additive and displacement layers' builds, once, in those layers' own worlds where the
+    /// layer is up, at the grid's place (each layer's camera follows the view's). Kept a few
+    /// frames, the layers told each frame that something on them wants drawing.
+    /// </summary>
+    private static void PlaceLayers(Transform3D camera, float distance)
+    {
+        _layerUntil = _frame + KeepFrames + 1;
+        if (_fxQuad is null)
+        {
+            return;
+        }
+
+        Basis facing = camera.Basis.Orthonormalized();
+        var at = new Transform3D(facing, camera * new Vector3(0f, 0f, -distance));
+        foreach ((Refii.Fx.Engine_FxWarmShaders.WarmLayer layer, ShaderMaterial material) in _layerMaterials)
+        {
+            bool additive = layer == Refii.Fx.Engine_FxWarmShaders.WarmLayer.Additive;
+            Rid scenario = additive
+                ? Refii.Fx.Engine_FxAdditiveLayer.Present ? Refii.Fx.Engine_FxAdditiveLayer.Scenario : default
+                : Refii.Fx.Engine_FxDisplacement.Scenario;
+            if (!scenario.IsValid)
+            {
+                continue;
+            }
+
+            Rid copy = RenderingServer.InstanceCreate2(_fxQuad.GetRid(), scenario);
+            RenderingServer.InstanceSetSurfaceOverrideMaterial(copy, 0, material.GetRid());
+            RenderingServer.InstanceGeometrySetCastShadowsSetting(copy, RenderingServer.ShadowCastingSetting.Off);
+            RenderingServer.InstanceSetLayerMask(copy,
+                additive ? Refii.Fx.Engine_FxAdditiveLayer.LayerMask : Refii.Fx.Engine_FxDisplacement.LayerMask);
+            RenderingServer.InstanceSetTransform(copy, at);
+            _layerRids.Add(copy);
+        }
+
+        _extras += $"; {_layerRids.Count} effect-layer draw(s)";
+    }
+
+    /// <summary>The test decal: a small box with a faint albedo texture, instanced into a cell per decal draw.</summary>
+    private static void CreateDecal()
+    {
+        Image image = Image.CreateEmpty(4, 4, false, Image.Format.Rgba8);
+        image.Fill(new Color(1f, 1f, 1f, 0.01f));
+        _decalTexture = ImageTexture.CreateFromImage(image);
+        _decal = RenderingServer.DecalCreate();
+        RenderingServer.DecalSetSize(_decal, new Vector3(DecalSize, DecalSize, DecalSize));
+        RenderingServer.DecalSetTexture(_decal, RenderingServer.DecalTexture.Albedo, _decalTexture.GetRid());
+        RenderingServer.DecalSetCullMask(_decal, ~Refii.Fx.Engine_FxSystem.ClassicParticleLayer);
+    }
+
+    /// <summary>The batch's shadowed light: an omni with a cube shadow, as the shadow budget makes them.</summary>
+    private static void CreateShadowLight()
+    {
+        _shadowLight = RenderingServer.OmniLightCreate();
+        RenderingServer.LightSetParam(_shadowLight, RenderingServer.LightParam.Range, BlockRadius);
+        RenderingServer.LightSetParam(_shadowLight, RenderingServer.LightParam.Energy, 0.01f);
+        RenderingServer.LightSetParam(_shadowLight, RenderingServer.LightParam.Size, 0.0f);
+        RenderingServer.LightOmniSetShadowMode(_shadowLight, RenderingServer.LightOmniShadowMode.Cube);
+        RenderingServer.LightSetShadow(_shadowLight, true);
     }
 
     private static void Configure(Rid light)
@@ -466,6 +720,7 @@ public static class Engine_PipelineWarmup
             Mirror = mirror,
             Transparency = instance.Transparency,
             Layers = instance.Layers,
+            CastsShadows = instance.CastShadow != GeometryInstance3D.ShadowCastingSetting.Off,
         });
     }
 
@@ -535,9 +790,18 @@ public static class Engine_PipelineWarmup
         // other. A copy behind another is still drawn (no occlusion culling): its pipeline is
         // asked for at the draw, whatever the depth test then keeps of it.
         int slabBase = (_frame & 1) * Slabs;
-        for (int cell = 0; cell < CellsPerFrame && _next < _draws.Count; ++cell, ++_next)
+        bool shadowRound = _draws[_next].ShadowRound;
+        if (_shadowLight.IsValid && (shadowRound || _pinned))
         {
-            (Source source, int omni, int spot) = _draws[_next];
+            var block = new Vector3(0f, 0f, -distance + (slabBase + (Slabs - 1) * 0.5f - (2 * Slabs - 1) * 0.5f) * CellSpacing);
+            rids.Add(Light(_shadowLight, new Transform3D(facing, camera * block), scenario));
+        }
+
+        // A batch is all of one round: a shadow round's light is over every copy of its batch.
+        for (int cell = 0; cell < CellsPerFrame && _next < _draws.Count && _draws[_next].ShadowRound == shadowRound;
+            ++cell, ++_next)
+        {
+            (Source source, int omni, int spot, bool decal, _) = _draws[_next];
             int slab = slabBase + cell / (Columns * Rows);
             int face = cell % (Columns * Rows);
             var local = new Vector3(
@@ -574,7 +838,8 @@ public static class Engine_PipelineWarmup
             }
 
             RenderingServer.InstanceSetCustomAabb(copy, source.Bounds);
-            RenderingServer.InstanceGeometrySetCastShadowsSetting(copy, RenderingServer.ShadowCastingSetting.Off);
+            RenderingServer.InstanceGeometrySetCastShadowsSetting(copy,
+                source.CastsShadows ? RenderingServer.ShadowCastingSetting.On : RenderingServer.ShadowCastingSetting.Off);
             RenderingServer.InstanceGeometrySetTransparency(copy, source.Transparency);
             RenderingServer.InstanceSetLayerMask(copy, source.Layers);
             RenderingServer.InstanceSetTransform(copy, new Transform3D(basis, centre - basis * source.Bounds.GetCenter()));
@@ -589,6 +854,11 @@ public static class Engine_PipelineWarmup
             {
                 // Behind the copy and facing away from the camera, so the cone holds it.
                 rids.Add(Light(_spot, new Transform3D(facing, centre + facing.Z * (CopySize * 0.5f)), scenario));
+            }
+
+            if (decal && _decal.IsValid)
+            {
+                rids.Add(Light(_decal, new Transform3D(facing, centre), scenario));
             }
         }
 

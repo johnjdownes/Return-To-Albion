@@ -120,11 +120,11 @@ REX_EXTERN(rex_lhGuiWorldMapScreen_OnEnter) {
   Call(ctx, base, s.frame, 0x82990610u, {h + 0x2Cu, pages, Address(0x8349B0E0u), pres, 1u});
 
   const uint32_t root = LoadU32(base, Address(0x83496AB8u));
-  const uint32_t players = LoadU32(base, LoadU32(base, LoadU32(base, root + 12u) + 0x58u) + 4u);
-  const uint32_t entry = LoadU32(base, players);
-  const uint32_t holder = LoadU32(base, entry + 0x6Cu);
+  const uint32_t players = LoadVia(base, LoadVia(base, LoadVia(base, root, 12u), 0x58u), 4u);
+  const uint32_t entry = LoadVia(base, players, 0u);
+  const uint32_t holder = LoadVia(base, entry, 0x6Cu);
   uint32_t hero = 0u;
-  if (holder != 0u) {
+  if (Plausible(holder)) {
     hero = LoadU32(base, holder);
     if (hero == 0u) {
       Call(ctx, base, s.frame, 0x82193E38u, {entry + 0x68u});

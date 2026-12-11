@@ -1,4 +1,6 @@
 using System;
+using System.Buffers;
+using System.Text;
 
 namespace Refii.Core;
 
@@ -52,14 +54,34 @@ public static class Engine_GameHash
 		foreach (char c in value)
 		{
 			if (c >= 0x80)
-			{
-				return Fnv1(System.Text.Encoding.UTF8.GetBytes(value.ToArray()));
-			}
+				return Fnv1Utf8(value);
 
 			h = (h * Fnv1Prime) ^ c;
 		}
 
 		return h;
+	}
+
+	private static uint Fnv1Utf8(ReadOnlySpan<char> value)
+	{
+		const int StackBytes = 256;
+		int maxBytes = Encoding.UTF8.GetMaxByteCount(value.Length);
+		byte[]? rented = null;
+		Span<byte> buffer = maxBytes <= StackBytes
+			? stackalloc byte[StackBytes]
+			: (rented = ArrayPool<byte>.Shared.Rent(maxBytes));
+		try
+		{
+			int written = Encoding.UTF8.GetBytes(value, buffer);
+			return Fnv1(buffer[..written]);
+		}
+		finally
+		{
+			if (rented is not null)
+			{
+				ArrayPool<byte>.Shared.Return(rented);
+			}
+		}
 	}
 
 	/// <summary>
@@ -68,21 +90,11 @@ public static class Engine_GameHash
 	/// "gui_back" and "GUI_BACK" are different keys.
 	/// </summary>
 	/// <remarks>
-	/// Encoded into the stack for a short value (the HUD hashes a few element names every
-	/// frame); a long one still gets a byte array.
+	/// ASCII inputs and short UTF-8 values stay stack-only without heap allocation; long non-ASCII
+	/// inputs rent from <see cref="ArrayPool{T}.Shared"/>.
 	/// </remarks>
-	public static uint Fnv1(string value)
-	{
-		const int StackBytes = 256;
-		if (value.Length <= StackBytes / 3)
-		{
-			Span<byte> buffer = stackalloc byte[StackBytes];
-			int written = System.Text.Encoding.UTF8.GetBytes(value, buffer);
-			return Fnv1(buffer[..written]);
-		}
-
-		return Fnv1(System.Text.Encoding.UTF8.GetBytes(value));
-	}
+	public static uint Fnv1(string? value) =>
+		string.IsNullOrEmpty(value) ? Fnv1Basis : Fnv1(value.AsSpan());
 
 	/// <summary>FNV-1 with ASCII case folding, mirroring LHUtil_FNVHashLower.</summary>
 	public static uint Fnv1Lower(string value) => Fnv1(value.ToLowerInvariant());

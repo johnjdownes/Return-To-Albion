@@ -25,18 +25,18 @@ public static class Engine_UiWeatherOptions
 	/// </summary>
 	public const string Description = """
 		{
-		  "dynamic_sky_and_weather":       { "label": "{REFII_WEATHER_ENABLE}", "type": "toggle", "default": false },
-		  "dynamic_sky_volumetric_clouds": { "label": "{REFII_WEATHER_VOLUMETRIC_CLOUDS}", "type": "toggle", "default": false },
-		  "dynamic_sky_cloud_shadows":     { "label": "{REFII_WEATHER_CLOUD_SHADOWS}", "type": "toggle", "default": false },
-		  "dynamic_sky_weather": { "label": "{REFII_WEATHER_WEATHER_OVERRIDE}", "type": "choice", "default": "theme", "options": [
+		  "dynamic_sky_and_weather":       { "label": "{REFII_WEATHER_ENABLE}", "description": "{REFII_WEATHER_ENABLE_DESC}", "type": "toggle", "default": false },
+		  "dynamic_sky_volumetric_clouds": { "label": "{REFII_WEATHER_VOLUMETRIC_CLOUDS}", "description": "{REFII_WEATHER_VOLUMETRIC_CLOUDS_DESC}", "type": "toggle", "default": false },
+		  "dynamic_sky_cloud_shadows":     { "label": "{REFII_WEATHER_CLOUD_SHADOWS}", "description": "{REFII_WEATHER_CLOUD_SHADOWS_DESC}", "type": "toggle", "default": false },
+		  "dynamic_sky_weather": { "label": "{REFII_WEATHER_WEATHER_OVERRIDE}", "description": "{REFII_WEATHER_WEATHER_OVERRIDE_DESC}", "type": "choice", "default": "theme", "options": [
 		    { "value": "theme", "label": "{REFII_WEATHER_AUTO}" }, { "value": "clear", "label": "{REFII_WEATHER_CLEAR}" },
 		    { "value": "partlycloudy", "label": "{REFII_WEATHER_PARTLY_CLOUDY}" }, { "value": "cloudy", "label": "{REFII_WEATHER_CLOUDY}" },
 		    { "value": "overcast", "label": "{REFII_WEATHER_OVERCAST}" }, { "value": "rain", "label": "{REFII_WEATHER_RAIN}" },
 		    { "value": "storm", "label": "{REFII_WEATHER_STORM}" }, { "value": "snow", "label": "{REFII_WEATHER_SNOW}" },
 		    { "value": "fog", "label": "{REFII_WEATHER_FOG}" }, { "value": "lightrain", "label": "{REFII_WEATHER_LIGHT_RAIN}" },
 		    { "value": "lightsnow", "label": "{REFII_WEATHER_LIGHT_SNOW}" }, { "value": "blizzard", "label": "{REFII_WEATHER_BLIZZARD}" } ] },
-		  "dynamic_sky_lighting_override": { "label": "{REFII_WEATHER_LIGHTING_OVERRIDE}", "type": "toggle", "default": false },
-		  "dynamic_sky_time_of_day": { "label": "{REFII_WEATHER_TIME_OVERRIDE}", "type": "choice", "default": "auto", "options": [
+		  "dynamic_sky_lighting_override": { "label": "{REFII_WEATHER_LIGHTING_OVERRIDE}", "description": "{REFII_WEATHER_LIGHTING_OVERRIDE_DESC}", "type": "toggle", "default": false },
+		  "dynamic_sky_time_of_day": { "label": "{REFII_WEATHER_TIME_OVERRIDE}", "description": "{REFII_WEATHER_TIME_OVERRIDE_DESC}", "type": "choice", "default": "auto", "options": [
 		    { "value": "auto", "label": "{REFII_WEATHER_AUTO}" },
 		    { "value": "0", "label": "00:00" }, { "value": "1", "label": "01:00" }, { "value": "2", "label": "02:00" },
 		    { "value": "3", "label": "03:00" }, { "value": "4", "label": "04:00" }, { "value": "5", "label": "05:00" },
@@ -46,11 +46,11 @@ public static class Engine_UiWeatherOptions
 		    { "value": "15", "label": "15:00" }, { "value": "16", "label": "16:00" }, { "value": "17", "label": "17:00" },
 		    { "value": "18", "label": "18:00" }, { "value": "19", "label": "19:00" }, { "value": "20", "label": "20:00" },
 		    { "value": "21", "label": "21:00" }, { "value": "22", "label": "22:00" }, { "value": "23", "label": "23:00" } ] },
-		  "dynamic_sky_aurora": { "label": "{REFII_WEATHER_AURORA}", "type": "choice", "default": "auto", "options": [
+		  "dynamic_sky_aurora": { "label": "{REFII_WEATHER_AURORA}", "description": "{REFII_WEATHER_AURORA_DESC}", "type": "choice", "default": "auto", "options": [
 		    { "value": "auto", "label": "{REFII_WEATHER_AUTO_AURORA}" },
 		    { "value": "on", "label": "{GUI_CONTROLS_ON}", "aliases": [ "true", "1" ] },
 		    { "value": "off", "label": "{GUI_CONTROLS_OFF}", "aliases": [ "false", "0" ] } ] },
-		  "dynamic_sky_surface_weather": { "label": "{REFII_WEATHER_SURFACE_WEATHER}", "type": "toggle", "default": false }
+		  "dynamic_sky_surface_weather": { "label": "{REFII_WEATHER_SURFACE_WEATHER}", "description": "{REFII_WEATHER_SURFACE_WEATHER_DESC}", "type": "toggle", "default": false }
 		}
 		""";
 

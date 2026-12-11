@@ -231,6 +231,9 @@ public sealed class SwfSceneClip : IPubClip
         _scene.TintGeneration++;
     }
 
+    /// <summary>The colour-transform shader every tinted pub game clip draws with, for the boot warm-up.</summary>
+    internal static Shader TintShaderForWarmup => TintShader;
+
     private static readonly Shader TintShader = new()
     {
         Code = """

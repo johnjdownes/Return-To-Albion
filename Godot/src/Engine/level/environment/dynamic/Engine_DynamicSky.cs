@@ -719,8 +719,10 @@ public sealed class Engine_DynamicSkyDriver
             _lastAuroraWritten = _aurora;
             material.SetShaderParameter(DynamicSkyNames.aurora_strength, _aurora);
         }
-        precipitation?.AdvanceMotion(delta, _lightning);
-        Engine_DynamicSky.ApplyClock(_time, _lightning, _strikeDir, material);
+        // Fewer screen flashes (reduce_screen_flashes) dims what is shown, not the storm's own clock.
+        float shownLightning = _lightning * Refii.Core.Engine_Accessibility.FlashScale;
+        precipitation?.AdvanceMotion(delta, shownLightning);
+        Engine_DynamicSky.ApplyClock(_time, shownLightning, _strikeDir, material);
     }
 
     private void TickLightning(float delta)

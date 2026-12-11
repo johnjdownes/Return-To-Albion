@@ -39,6 +39,7 @@ public sealed class Fable2Input : GameTitleInput
 		if (pad == 0)
 		{
 			PublishHolds(seen.Buttons);
+			published = TurnCameraWithPad(published);
 		}
 
 		// Player two's save picker on the co-op screen, off player two's own pad.
@@ -62,6 +63,33 @@ public sealed class Fable2Input : GameTitleInput
 		}
 
 		return published;
+	}
+
+	private readonly Engine_PadHostCamera _padCamera = new();
+
+	/// <summary>
+	/// Player one's right stick as a display-rate camera turn (<see cref="Engine_PadHostCamera"/>):
+	/// while the pad is the device in use, the world has the input and the free third-person camera
+	/// takes a turn with no target lock, the stick's sideways push is posted as the mouse's turn is
+	/// and leaves the packet. The guest still receives the vertical, and the whole stick everywhere else.
+	/// </summary>
+	private Published TurnCameraWithPad(Published published)
+	{
+		GameControllerPacket packet = published.Packet;
+		// Not while the dev menu holds input, a stated pause is latched or the loading cover is
+		// up: a turn posted then would land on the camera when play resumes.
+		bool eligible = GamepadHostCamera && !Engine_UiInputMode.KeyboardMouse && WorldHasInput &&
+			GameWorld.MouseLookFreeCamera && !GameWorld.HostAimActive && !Engine_UiPlatformKeyboard.IsOpen &&
+			!GameDevMenu.BlocksInput && !Engine_StatedPause.Latched && !GameWorld.CoverHeld;
+		int rightX = _padCamera.Route(packet.RightX, eligible, FrameDelta, GameWorld.MouseLookRotateSpeed,
+			out double rightDegrees);
+		PadTurnsCamera = _padCamera.Engaged;
+		if (rightDegrees != 0.0)
+		{
+			HostBridge.PostMouseLook((float)rightDegrees, 0f);
+		}
+
+		return rightX == packet.RightX ? published : published with { Packet = packet with { RightX = rightX } };
 	}
 
 	public override object? Describe() => new
@@ -706,20 +734,11 @@ public sealed class Fable2Input : GameTitleInput
 
 		// The deadzone is ours here: `page.lua` reads `GUI.State.RightThumbStickY` raw (page.dis
 		// main.1 pc18..21) because the guest has already dead-zoned it before firing the contract
-		// event, and our page reads the pad instead. XInput's right-thumb constant is 8689 of
-		// 32767, rescaled so travel starts at zero on the deadzone edge.
-		const float RightThumbDeadzone = 8689f;
-		float magnitude = System.Math.Abs(rightY);
-		RightStickY = magnitude <= RightThumbDeadzone
-			? 0f
-			: System.Math.Sign(rightY) *
-				((magnitude - RightThumbDeadzone) / (32767f - RightThumbDeadzone));
-
-		float sideways = System.Math.Abs(rightX);
-		RightStickX = sideways <= RightThumbDeadzone
-			? 0f
-			: System.Math.Sign(rightX) *
-				((sideways - RightThumbDeadzone) / (32767f - RightThumbDeadzone));
+		// event, and our page reads the pad instead. The stick arrives shaped per axis for the
+		// guest's right-thumb deadzone (8689), so the same decode the guest and the pad camera use
+		// gives back the player's own travel, their deadzone and curve included.
+		RightStickY = (float)Engine_StickShaping.PastGuestDeadzone(rightY, Engine_StickShaping.GuestRightDeadzone);
+		RightStickX = (float)Engine_StickShaping.PastGuestDeadzone(rightX, Engine_StickShaping.GuestRightDeadzone);
 
 		int direction = 0;
 		if ((buttons & DpadUp) != 0)

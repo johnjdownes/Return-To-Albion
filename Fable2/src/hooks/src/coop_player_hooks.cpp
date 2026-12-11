@@ -37,6 +37,7 @@
 #include <rex/ppc/context.h>
 #include <rex/ppc/func.h>
 
+#include "core/entity_component.h"
 #include "core/guest_state.h"
 #include "core/refii_coop_role.h"
 #include "core/payload_bridge_fable2.h"
@@ -562,24 +563,9 @@ REX_EXTERN(rex_lhCoop_ArmHenchmanWeapons) {
 }
 
 namespace {
-/// One component off an entity by id, or 0: the presence bitmask (eight dwords at `+0x24`),
-/// then the sorted stride-8 `{s32 id, u32 ptr}` vector at `+0x48..+0x4C`. The bridge's walk,
-/// without its accelerator hop.
+/// One component off an entity by id, or 0 (shared core/entity_component.h).
 uint32_t ComponentOf(uint8_t* base, uint32_t entity, uint32_t id) {
-  using refii::vfs::LoadGuestU32;
-  if (!Plausible(entity) || id >= 256u) return 0u;
-  const uint32_t present = LoadGuestU32(base, entity + 0x24u + (id / 32u) * 4u);
-  if (((present >> (id % 32u)) & 1u) == 0u) return 0u;
-  const uint32_t pairs = LoadGuestU32(base, entity + 0x48u);
-  const uint32_t pairs_end = LoadGuestU32(base, entity + 0x4Cu);
-  if (!Plausible(pairs) || pairs_end < pairs || (pairs_end - pairs) > 8u * 512u) return 0u;
-  for (uint32_t at = pairs; at + 8u <= pairs_end; at += 8u) {
-    if (LoadGuestU32(base, at) == id) {
-      const uint32_t component = LoadGuestU32(base, at + 4u);
-      return Plausible(component) ? component : 0u;
-    }
-  }
-  return 0u;
+  return refii::fable2::EntityComponentAt(base, entity, id);
 }
 
 /// The item entities a CECCarrying (component 24) holds: entries of 12 bytes at `+16..+20`,

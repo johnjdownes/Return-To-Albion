@@ -199,6 +199,7 @@ public static class Engine_LevelLighting
 		_sunScale = null;
 		_giHalfResolution = null;
 		_sdfgiEnabled = null;
+		_sdfgiQuality = null;
 		SunShadowMap = ReadSunShadowMap();
 	}
 
@@ -686,7 +687,82 @@ public static class Engine_LevelLighting
 		set => _sdfgiEnabled = value;
 	}
 
+	private static string? _sdfgiQuality;
+
+	/// <summary>`sdfgi_quality` ("auto", "low", "medium", "high" or "ultra"); see <see cref="Engine_SdfgiTuning"/>.</summary>
+	public static string SdfgiQuality
+	{
+		get
+		{
+			if (_sdfgiQuality is null)
+			{
+				try
+				{
+					_sdfgiQuality = Refii.Core.Engine_RefiiConfig.Read(out _)
+						.TryGetValue(Engine_SdfgiTuning.Key, out string? v) ? v.Trim().Trim('"').ToLowerInvariant() : "auto";
+				}
+				catch (System.Exception)
+				{
+					_sdfgiQuality = "auto";
+				}
+			}
+
+			return _sdfgiQuality;
+		}
+		set => _sdfgiQuality = value;
+	}
+
+	private static Engine_SdfgiTuning.Tier? _sdfgiTuningLast;
+
 	public const int DefaultSdfgiCascades = 4;
+
+	/// <summary>
+	/// Writes the renderer-wide SDFGI ray count, convergence and light update rate when `sdfgi_quality`
+	/// changes. Auto after a tier restores the project's values (Godot's documented defaults when absent);
+	/// auto from the start never calls the renderer.
+	/// </summary>
+	private static void ApplySdfgiTuning()
+	{
+		if (!string.Equals(RenderingServer.GetCurrentRenderingMethod(), "forward_plus", StringComparison.Ordinal))
+		{
+			return;
+		}
+
+		Engine_SdfgiTuning.Tier? want = Engine_SdfgiTuning.Resolve(SdfgiQuality);
+		Engine_SdfgiTuning.Action action = Engine_SdfgiTuning.Decide(want, _sdfgiTuningLast);
+		if (action == Engine_SdfgiTuning.Action.None)
+		{
+			return;
+		}
+
+		Engine_SdfgiTuning.Tier tier = want ?? new Engine_SdfgiTuning.Tier(
+			(RenderingServer.EnvironmentSdfgiRayCount)ProjectInt("rendering/global_illumination/sdfgi/probe_ray_count", GodotDefaultSdfgiRayCount),
+			(RenderingServer.EnvironmentSdfgiFramesToConverge)ProjectInt("rendering/global_illumination/sdfgi/frames_to_converge", GodotDefaultSdfgiFramesToConverge),
+			(RenderingServer.EnvironmentSdfgiFramesToUpdateLight)ProjectInt("rendering/global_illumination/sdfgi/frames_to_update_lights", GodotDefaultSdfgiFramesToUpdateLight));
+		RenderingServer.EnvironmentSetSdfgiRayCount(tier.RayCount);
+		RenderingServer.EnvironmentSetSdfgiFramesToConverge(tier.FramesToConverge);
+		RenderingServer.EnvironmentSetSdfgiFramesToUpdateLight(tier.FramesToUpdateLight);
+		_sdfgiTuningLast = want;
+	}
+
+	// Godot 4.7.1's own values for rendering/global_illumination/sdfgi/probe_ray_count (Count8),
+	// frames_to_converge (In30Frames) and frames_to_update_lights (In4Frames), read from its
+	// ProjectSettings. Used when the project does not state them.
+	private const int GodotDefaultSdfgiRayCount = 1;
+	private const int GodotDefaultSdfgiFramesToConverge = 5;
+	private const int GodotDefaultSdfgiFramesToUpdateLight = 2;
+
+	private static int ProjectInt(string setting, int fallback)
+	{
+		try
+		{
+			return ProjectSettings.HasSetting(setting) ? (int)ProjectSettings.GetSetting(setting) : fallback;
+		}
+		catch (System.Exception)
+		{
+			return fallback;
+		}
+	}
 
 	private static void ConfigureGlobalIllumination(Godot.Environment environment, bool unified, bool hasSky)
 	{
@@ -698,6 +774,8 @@ public static class Engine_LevelLighting
 			_giHalfApplied = half;
 			_giHalfEverApplied = true;
 		}
+
+		ApplySdfgiTuning();
 
 		// A rebuild in progress holds it off for a frame or two; see Engine_GiRefresh.
 		bool enableGi = unified && SdfgiEnabled;

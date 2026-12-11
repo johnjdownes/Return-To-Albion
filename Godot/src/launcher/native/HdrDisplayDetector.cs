@@ -1,7 +1,6 @@
 using System;
 using System.Globalization;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using Godot;
 
@@ -28,104 +27,12 @@ public readonly record struct HdrDisplayInfo(
 
 /// <summary>
 /// Cross-platform display query utility for detecting HDR state and hardware peak luminance.
-/// - On Windows: queries DXGI 1.6 (<c>IDXGIOutput6::GetDesc1</c>).
+/// - On Windows: queries DXGI 1.6 (<c>IDXGIOutput6::GetDesc1</c>) through <see cref="DxgiInterop"/>.
 /// - On Linux: inspects DRM sysfs connectors (/sys/class/drm/*/edid) for CTA-861 HDR metadata,
 ///   Gamescope HDR environment flags, and KDE Plasma 6 display configurations.
 /// </summary>
 public static class HdrDisplayDetector
 {
-    [Guid("7b7166ec-21c7-44ae-b21a-c9ae321ae369"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IDXGIFactory1
-    {
-        int SetPrivateData(ref Guid name, uint dataSize, IntPtr pData);
-        int SetPrivateDataInterface(ref Guid name, IntPtr pUnknown);
-        int GetPrivateData(ref Guid name, ref uint pDataSize, IntPtr pData);
-        int GetParent(ref Guid riid, out IntPtr ppParent);
-        int EnumAdapters(uint adapter, out IntPtr ppAdapter);
-        int MakeWindowAssociation(IntPtr windowHandle, uint flags);
-        int GetWindowAssociation(out IntPtr pWindowHandle);
-        int CreateSwapChain(IntPtr pDevice, IntPtr pDesc, out IntPtr ppSwapChain);
-        int CreateSoftwareAdapter(IntPtr module, out IntPtr ppAdapter);
-        int EnumAdapters1(uint adapter, out IntPtr ppAdapter);
-        int IsCurrent();
-    }
-
-    [Guid("29038f61-3839-4626-91fd-086879011a05"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IDXGIAdapter1
-    {
-        int SetPrivateData(ref Guid name, uint dataSize, IntPtr pData);
-        int SetPrivateDataInterface(ref Guid name, IntPtr pUnknown);
-        int GetPrivateData(ref Guid name, ref uint pDataSize, IntPtr pData);
-        int GetParent(ref Guid riid, out IntPtr ppParent);
-        int EnumOutputs(uint output, out IntPtr ppOutput);
-    }
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct RECT
-    {
-        public int Left;
-        public int Top;
-        public int Right;
-        public int Bottom;
-    }
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct DXGI_OUTPUT_DESC1
-    {
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
-        public string DeviceName;
-        public RECT DesktopCoordinates;
-        public int AttachedToDesktop;
-        public int Rotation;
-        public IntPtr Monitor;
-        public uint BitsPerColor;
-        public int ColorSpace;
-        public float RedPrimary0, RedPrimary1;
-        public float GreenPrimary0, GreenPrimary1;
-        public float BluePrimary0, BluePrimary1;
-        public float WhitePoint0, WhitePoint1;
-        public float MinLuminance;
-        public float MaxLuminance;
-        public float MaxFullFrameLuminance;
-    }
-
-    [Guid("068346e8-aaec-4b84-add7-137f513f77a1"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IDXGIOutput6
-    {
-        int SetPrivateData(ref Guid name, uint dataSize, IntPtr pData);
-        int SetPrivateDataInterface(ref Guid name, IntPtr pUnknown);
-        int GetPrivateData(ref Guid name, ref uint pDataSize, IntPtr pData);
-        int GetParent(ref Guid riid, out IntPtr ppParent);
-        int GetDesc(IntPtr pDesc);
-        int GetDisplayModeList(int enumFormat, uint flags, ref uint pNumModes, IntPtr pDesc);
-        int FindClosestMatchingMode(IntPtr pModeToMatch, IntPtr pClosestMatch, IntPtr pConcernedDevice);
-        int WaitForVBlank();
-        int TakeOwnership(IntPtr pDevice, int exclusive);
-        void ReleaseOwnership();
-        int GetGammaControlCapabilities(IntPtr pGammaCaps);
-        int SetGammaControl(IntPtr pArray);
-        int GetGammaControl(out IntPtr pArray);
-        int SetDisplaySurface(IntPtr pScanoutSurface);
-        int GetDisplaySurfaceData(IntPtr pDestination);
-        int GetFrameStatistics(out IntPtr pStats);
-        int GetDisplayModeList1(int enumFormat, uint flags, ref uint pNumModes, IntPtr pDesc);
-        int FindClosestMatchingMode1(IntPtr pModeToMatch, IntPtr pClosestMatch, IntPtr pConcernedDevice);
-        int GetDisplaySurfaceData1(IntPtr pDestination);
-        int DuplicateOutput(IntPtr pDevice, out IntPtr ppOutputDuplication);
-        int SupportsOverlays();
-        int CheckOverlaySupport(int enumFormat, IntPtr pConcernedDevice, out uint pFlags);
-        int CheckOverlayColorSpaceSupport(int enumFormat, int colorSpace, IntPtr pConcernedDevice, out uint pFlags);
-        int DuplicateOutput1(IntPtr pDevice, uint flags, uint supportedFormatsCount, IntPtr pSupportedFormats, out IntPtr ppOutputDuplication);
-        int GetDesc1(out DXGI_OUTPUT_DESC1 pDesc);
-        int CheckHardwareCompositionSupport(out uint pFlags);
-    }
-
-    [DllImport("dxgi.dll")]
-    private static extern int CreateDXGIFactory1([In] ref Guid riid, out IDXGIFactory1 ppFactory);
-
-    // DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020 = 12
-    private const int DxgiColorSpaceRgbFullG2084NoneP2020 = 12;
-
     /// <summary>
     /// Queries the primary display for HDR capabilities and peak luminance.
     /// Supports Windows (DXGI 1.6) and Linux (DRM sysfs CTA-861 EDID + compositor detection).
@@ -150,65 +57,10 @@ public static class HdrDisplayDetector
     {
         try
         {
-            Guid factoryGuid = typeof(IDXGIFactory1).GUID;
-            if (CreateDXGIFactory1(ref factoryGuid, out IDXGIFactory1 factory) != 0)
+            // The first output DXGI 1.6 describes is the primary display's.
+            foreach (DxgiOutputDesc desc in DxgiInterop.Outputs())
             {
-                return new HdrDisplayInfo(false, false, 0f, 0f, "Failed to initialize DXGI factory");
-            }
-
-            uint adapterIndex = 0;
-            while (factory.EnumAdapters1(adapterIndex++, out IntPtr pAdapter) == 0)
-            {
-                var adapter = (IDXGIAdapter1)Marshal.GetObjectForIUnknown(pAdapter);
-                uint outputIndex = 0;
-                while (adapter.EnumOutputs(outputIndex++, out IntPtr pOutput) == 0)
-                {
-                    Guid output6Guid = typeof(IDXGIOutput6).GUID;
-                    if (Marshal.QueryInterface(pOutput, in output6Guid, out IntPtr pOutput6) == 0)
-                    {
-                        var output6 = (IDXGIOutput6)Marshal.GetObjectForIUnknown(pOutput6);
-                        if (output6.GetDesc1(out DXGI_OUTPUT_DESC1 desc) == 0)
-                        {
-                            bool isHdr = desc.ColorSpace == DxgiColorSpaceRgbFullG2084NoneP2020;
-                            float peak = desc.MaxLuminance;
-                            float min = desc.MinLuminance;
-                            Marshal.Release(pOutput6);
-                            Marshal.Release(pOutput);
-                            Marshal.Release(pAdapter);
-
-                            if (isHdr)
-                            {
-                                float reportedPeak = peak > 0f ? peak : 1000f;
-                                return new HdrDisplayInfo(
-                                    true,
-                                    true,
-                                    reportedPeak,
-                                    min,
-                                    $"Detected {Math.Round(reportedPeak)} nits (Windows HDR Active)");
-                            }
-
-                            if (peak > 120f)
-                            {
-                                return new HdrDisplayInfo(
-                                    true,
-                                    false,
-                                    peak,
-                                    min,
-                                    $"Detected {Math.Round(peak)} nits (HDR capable, but Windows HDR is disabled in Windows Settings)");
-                            }
-
-                            return new HdrDisplayInfo(
-                                false,
-                                false,
-                                0f,
-                                0f,
-                                "Display is currently in SDR mode (Enable 'Use HDR' in Windows Settings)");
-                        }
-                        Marshal.Release(pOutput6);
-                    }
-                    Marshal.Release(pOutput);
-                }
-                Marshal.Release(pAdapter);
+                return Classify(desc);
             }
         }
         catch (Exception ex)
@@ -218,6 +70,38 @@ public static class HdrDisplayDetector
         }
 
         return new HdrDisplayInfo(false, false, 0f, 0f, "No connected HDR displays found via DXGI");
+    }
+
+    /// <summary>What one DXGI output's description says about HDR: on (HDR10 colour space), capable (over 120 nits) or SDR.</summary>
+    public static HdrDisplayInfo Classify(DxgiOutputDesc desc)
+    {
+        if (desc.ColorSpace == DxgiInterop.ColorSpaceHdr10)
+        {
+            float reportedPeak = desc.MaxLuminance > 0f ? desc.MaxLuminance : 1000f;
+            return new HdrDisplayInfo(
+                true,
+                true,
+                reportedPeak,
+                desc.MinLuminance,
+                $"Detected {Math.Round(reportedPeak)} nits (Windows HDR Active)");
+        }
+
+        if (desc.MaxLuminance > 120f)
+        {
+            return new HdrDisplayInfo(
+                true,
+                false,
+                desc.MaxLuminance,
+                desc.MinLuminance,
+                $"Detected {Math.Round(desc.MaxLuminance)} nits (HDR capable, but Windows HDR is disabled in Windows Settings)");
+        }
+
+        return new HdrDisplayInfo(
+            false,
+            false,
+            0f,
+            0f,
+            "Display is currently in SDR mode (Enable 'Use HDR' in Windows Settings)");
     }
 
     private static HdrDisplayInfo QueryLinuxDisplay()

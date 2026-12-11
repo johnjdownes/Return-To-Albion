@@ -47,6 +47,15 @@ set(REFII_LIBRARY_OUTPUT_DIR
     "Directory where Refii runtime libraries and import/static libraries are emitted"
     FORCE
 )
+# Beside the other output dirs, before src/extractor, Fable2/src/lua and src/shader place
+# their tools in it: set after them, it is empty on a fresh configure and every tool lands
+# in its own source subdirectory (and loses its $ORIGIN/../lib RPATH) until a second configure.
+set(REFII_TOOL_OUTPUT_DIR
+    "${REFII_PACKAGE_OUTPUT_DIR}/tools"
+    CACHE STRING
+    "Output directory for optional lightweight tool executables"
+    FORCE
+)
 set(REFII_RUNTIME_DATA_DIR "${REFII_RUNTIME_OUTPUT_DIR}/assets")
 set(REFII_LONG_PATHS_MANIFEST
     "${CMAKE_CURRENT_SOURCE_DIR}/packaging/windows/refii_long_paths.manifest")
@@ -167,6 +176,12 @@ unset(_REFII_DEFAULT_PACKAGE_OUTPUT_DIR)
 set(REFII_PACKAGE_STAMP_DIR "${CMAKE_BINARY_DIR}/package/stamps")
 
 include(CMakeDependentOption)
+# Declared before src/extractor, Fable2/src/lua and src/shader, which read it: an option
+# declared after them is undefined on a fresh configure and silently skips their tools.
+option(REFII_BUILD_TOOLS
+    "Build optional lightweight test tool executables (bnk extractor, decompiler, shader utilities)"
+    ON
+)
 set(REFII_SDL3_WINDOW_SUPPORTED OFF)
 if((UNIX AND NOT APPLE) OR WIN32)
     set(REFII_SDL3_WINDOW_SUPPORTED ON)
@@ -456,16 +471,13 @@ option(REFII_BUILD_VFS_HOOKS "Build the native VFS runtime and hook sources" ON)
 #
 # Turning it ON here also fails outright: ncnn vendors its own glslang and the ReXGlue SDK
 # already defines SPIRV, glslang and OSDependent, so configure dies on duplicate targets. That
-# collision is a reason not to merge the two builds, not a problem to solve.
+# collision is a reason not to merge the two builds, not a problem to solve. Releases get the
+# library through REFII_PACKAGE_UPSCALER (cmake/refii_upscaler_package.cmake) instead.
 option(REFII_BUILD_UPSCALER "Build the Real-ESRGAN texture upscaler (ncnn + Vulkan)" OFF)
 
 # The C ABI Godot P/Invokes to host the guest in its own process, rather than spawning
 # `refii` as a child. Cheap to build and it links only the runtime.
 option(REFII_BUILD_HOST_BRIDGE "Build the Godot host bridge over the guest runtime" ON)
-option(REFII_BUILD_TOOLS
-    "Build optional lightweight test tool executables (bnk extractor, decompiler, shader utilities)"
-    ON
-)
 
 
 # The shader pipeline's input/output/workspace/translator cache knobs used to
@@ -475,12 +487,6 @@ option(REFII_BUILD_TOOLS
 # remaining shader jobs are compiling the tools and seeding the launcher's
 # default target list.
 
-set(REFII_TOOL_OUTPUT_DIR
-    "${REFII_PACKAGE_OUTPUT_DIR}/tools"
-    CACHE STRING
-    "Output directory for optional lightweight tool executables"
-    FORCE
-)
 if(APPLE)
     set(REFII_SHADER_DEFAULT_VALIDATION_TARGETS "vulkan,metal")
 elseif(WIN32)
@@ -515,23 +521,6 @@ unset(REFII_SHADER_DEFAULT_VALIDATION_TARGETS)
 
 set(REFII_VFS_LIBRARIES)
 set(REFII_HOOK_OBJECTS)
-
-# OFF: the Fable2AssetBrowser submodule is reference source, not part of the game build.
-# Its XMA decoder — the one thing Godot actually needed from it — is now served by
-# src/xmadecode via FFmpeg. What remains is the .mdl -> glTF converter, which its own
-# shadow/assetbrowser-sdk/abi/README.md still describes as "not yet buildable in-tree".
-#
-# It also does not currently compile with clang on ANY architecture: wmaprodata.h is
-# #included inside `namespace Xma { namespace { ... } }` and pulls in <stddef.h>, whose
-# clang version declares `namespace std { ... nullptr_t; }` — so a nested
-# Xma::(anonymous namespace)::std swallows every later std::array/std::once_flag (20
-# errors, verified identical on x86_64 and ARM64). No compile flag works around it; the
-# fix belongs upstream, moving that include out of the namespace.
-option(REFII_BUILD_ASSETBROWSER
-       "Build the Fable2AssetBrowser native library (reference; see comment above)" OFF)
-if(REFII_BUILD_ASSETBROWSER)
-    add_subdirectory(src/assetbrowser)
-endif()
 
 if(REFII_BUILD_UPSCALER)
     add_subdirectory(src/upscaler)
@@ -796,6 +785,10 @@ unset(_refii_origin_rpath_target)
 # earlier it silently missed refii-stage-external-libs (defined further down) and would have
 # packaged a build without them.
 refii_define_godot_export_target()
+
+# Desktop releases carry refii_upscaler, built as its own CMake project (see the module).
+include(cmake/refii_upscaler_package.cmake)
+refii_add_upscaler_package()
 
 # Optional private module and semantic tests. These consume external generated
 # source; a distributable Android runtime never needs a user's game image.

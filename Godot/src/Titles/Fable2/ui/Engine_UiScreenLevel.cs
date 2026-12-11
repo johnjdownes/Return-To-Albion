@@ -78,7 +78,8 @@ public sealed class Engine_UiScreenLevel
 	// The pointer steps the same record the keys do.
 	// Hovering a row walks the cursor to it; a click or drag on a slider steps it to the point
 	// under the pointer; a pickbox steps back on its left half and forward on its right; the
-	// wheel over a value row steps it; the page's A and B prompts commit and cancel. Every other
+	// wheel over a value row steps it, and anywhere else walks the cursor; the page's A and B
+	// prompts commit and cancel. Every other
 	// click is taken, so a stray one cannot commit the page.
 
 	/// <summary>One frame of the pointer on the open page the options template draws in <paramref name="view"/>.</summary>
@@ -112,13 +113,17 @@ public sealed class Engine_UiScreenLevel
 			return;
 		}
 
-		if (Engine_UiHostOptionsPage.Current is { } host && wheel != 0)
+		int row = view.RowAt(at);
+
+		// The wheel walks the cursor on a host page, and on a guest page anywhere but over a value
+		// row (which it steps): the only way a mouse reaches a row below the window, as the Game
+		// page's fifth while its description takes the last slot.
+		if (wheel != 0 && (Engine_UiHostOptionsPage.Current is not null || row < 0))
 		{
-			WalkTo(System.Math.Clamp(Engine_UiOptionsPending.Row - wheel, 0, host.Count - 1));
+			WalkTo(WheelRow(Engine_UiOptionsPending.Row, wheel, Engine_UiOptionsPending.Rows));
 			return;
 		}
 
-		int row = view.RowAt(at);
 		if (row < 0)
 		{
 			return;
@@ -158,6 +163,10 @@ public sealed class Engine_UiScreenLevel
 			}
 		}
 	}
+
+	/// <summary>The row a wheel turn walks the cursor to: up a notch is up a row, kept on the page.</summary>
+	public static int WheelRow(int row, int wheel, int rows) =>
+		System.Math.Clamp(row - wheel, 0, System.Math.Max(0, rows - 1));
 
 	/// <summary>Starts walking the cursor to <paramref name="row"/>.</summary>
 	private void WalkTo(int row)

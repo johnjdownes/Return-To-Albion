@@ -55,6 +55,8 @@ struct Output {
     size_t staged = 0;           ///< Samples converted and not yet released.
     double phase = 0.0;          ///< Where the next output sample reads, in guest samples, within staged.
     uint32_t step_calls = 0;     ///< Which pair this process call is, within the step.
+    uint32_t step_pairs = 1;     ///< The pair count, read once at the step's first pair.
+    double step_ratio = 1.0;     ///< The resampling ratio, read once at the step's first pair.
     bool heard_guest = false;    ///< A pop has succeeded, so an empty ring is an underrun.
     alignas(16) float raw[refii::vfs::kGuestAudioFloatsPerFrame];
 };
@@ -74,17 +76,18 @@ double Ratio(const Output& o) {
 
 /// Guest samples a step of `count` output samples reads through the interpolation, from the
 /// current phase: the last index touched plus its neighbour.
-size_t Needed(const Output& o, size_t count) {
-    const double last = o.phase + static_cast<double>(count) * Ratio(o);
+size_t Needed(const Output& o, size_t count, double ratio) {
+    const double last = o.phase + static_cast<double>(count) * ratio;
     return static_cast<size_t>(last) + 2;
 }
 
 /// Makes `count` converted samples available at the front of the staging buffer.
-void Fill(Output& o, size_t count) {
-    const uint32_t channels = ChannelsForPairs(o.pairs.load(std::memory_order_relaxed));
+void Fill(Output& o, size_t count, uint32_t pairs) {
+    const uint32_t channels = ChannelsForPairs(pairs);
     if (channels != o.stride) {
         o.stride = channels;
         o.staged = 0;
+        o.phase = 0.0;
         o.channels.store(channels, std::memory_order_relaxed);
     }
 
@@ -135,21 +138,28 @@ void Release(Output& o, size_t count) {
 
 /// One pair's share of one mix step. `src` and `dst` are Godot AudioFrames: two floats each.
 void Process(const float* src, float* dst, int32_t frame_count) {
-    Output& o = Out();
-    const uint32_t pairs = std::max(1u, o.pairs.load(std::memory_order_relaxed));
-    if (o.step_calls >= pairs) {
-        o.step_calls = 0;
-    }
-    const uint32_t pair = o.step_calls++;
     if (frame_count <= 0 || src == nullptr || dst == nullptr) {
         return;
     }
+    Output& o = Out();
+    // ONE SNAPSHOT A STEP. The device's pairs and rate are stored from the main thread when the
+    // output changes; read per call, a change landing between a step's pairs would have pair 1
+    // read a stride or a ratio pair 0 did not fill for. The step's first pair reads both, once.
+    if (o.step_calls >= o.step_pairs) {
+        o.step_calls = 0;
+    }
+    if (o.step_calls == 0) {
+        o.step_pairs = std::max(1u, o.pairs.load(std::memory_order_relaxed));
+        o.step_ratio = Ratio(o);
+    }
+    const uint32_t pairs = o.step_pairs;
+    const double ratio = o.step_ratio;
+    const uint32_t pair = o.step_calls++;
     const size_t count = static_cast<size_t>(frame_count);
-    const double ratio = Ratio(o);
-    const size_t needed = Needed(o, count);
+    const size_t needed = Needed(o, count, ratio);
 
     if (pair == 0) {
-        Fill(o, needed);
+        Fill(o, needed, pairs);
     }
 
     // Stage 2 (per-voice playback) owns the sound: the mix is still pulled, so the clock

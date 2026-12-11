@@ -134,4 +134,33 @@ public class HudRegistryWritesTests
 		values.Read();
 		AssertThat(values.Text(title)).IsEqual(string.Empty);
 	}
+
+	/// <summary>
+	/// Player one's targeted readout takes its love / fear / ugly slide from the guest's own
+	/// registry-10 write (`@Gui.Slide 10 TargetedQuery axis+1`), on the same name the readout's
+	/// statements use; nothing restates it by name. The generic registry fold carries it to the
+	/// element, verbatim and unclamped.
+	/// </summary>
+	[TestCase]
+	public void TheTargetedReadoutsSlideSetArrivesThroughTheRegistryWrite()
+	{
+		var values = new Engine_HudValues();
+		uint readout = Refii.Core.Engine_GameHash.Fnv1("TargetedQuery");
+
+		values.StateRegistrySlide(9, readout, 2, true);
+		values.StateRegistrySlide(10, readout, 2, true);
+		Engine_UiHudTargetedQuery.Refresh(values);
+
+		AssertThat(Engine_UiHudTargetedQuery.Present).IsTrue();
+		AssertThat(Engine_UiHudTargetedQuery.SlideSet).IsEqual(2);
+		AssertThat(Engine_UiHudRegistryWrites.SlideKind(10)).IsEqual(Engine_UiBindings.Kind.SlideSet);
+		AssertThat(new List<(int, uint, int)>(values.RegistrySlides)).Contains((10, readout, 2));
+		AssertThat(values.RegistryPlayed(10, readout)).IsTrue();
+
+		// An axis the element has no slide for is stated as the guest wrote it, not clamped.
+		values.StateRegistrySlide(10, readout, 5, true);
+		Engine_UiHudTargetedQuery.Refresh(values);
+		AssertThat(Engine_UiHudTargetedQuery.SlideSet).IsEqual(5);
+		AssertThat(values.RegistrySlide(10, readout)).IsEqual(5);
+	}
 }

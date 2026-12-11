@@ -51,6 +51,38 @@ public static class Engine_UiGameTemplates
               "eventType": 72
             },
             {
+              "name": "Display",
+              "tag": "REFII_DISPLAY",
+              "command": "options:display",
+              "hostOnly": true,
+              "icon": "Art\\GUI\\WheelIcons\\Abilities\\icon_logbook.tga",
+              "counted": false
+            },
+            {
+              "name": "Graphics",
+              "tag": "REFII_GRAPHICS",
+              "command": "options:graphics",
+              "hostOnly": true,
+              "icon": "Art\\GUI\\WheelIcons\\Abilities\\icon_logbook.tga",
+              "counted": false
+            },
+            {
+              "name": "HdrCalibration",
+              "tag": "REFII_HDR_CAL",
+              "command": "options:hdr_calibration",
+              "hostOnly": true,
+              "icon": "Art\\GUI\\WheelIcons\\Abilities\\icon_logbook.tga",
+              "counted": false
+            },
+            {
+              "name": "Benchmark",
+              "tag": "REFII_BENCHMARK",
+              "command": "options:benchmark",
+              "hostOnly": true,
+              "icon": "Art\\GUI\\WheelIcons\\Abilities\\icon_logbook.tga",
+              "counted": false
+            },
+            {
               "name": "DynamicSkyAndWeather",
               "tag": "REFII_F2_DYNAMIC_SKY",
               "command": "options:weather",
@@ -91,6 +123,30 @@ public static class Engine_UiGameTemplates
               "counted": false
             },
             {
+              "name": "ControllerSticks",
+              "tag": "REFII_F2_STICKS_TITLE",
+              "command": "options:controller-sticks",
+              "hostOnly": true,
+              "icon": "Art\\GUI\\WheelIcons\\Abilities\\icon_logbook.tga",
+              "counted": false
+            },
+            {
+              "name": "Camera",
+              "tag": "REFII_CAMERA",
+              "command": "options:camera",
+              "hostOnly": true,
+              "icon": "Art\\GUI\\WheelIcons\\Abilities\\icon_logbook.tga",
+              "counted": false
+            },
+            {
+              "name": "Controller",
+              "tag": "REFII_CONTROLLER",
+              "command": "options:controller",
+              "hostOnly": true,
+              "icon": "Art\\GUI\\WheelIcons\\Abilities\\icon_logbook.tga",
+              "counted": false
+            },
+            {
               "name": "ControllerAndKeyboard",
               "tag": "REFII_CONTROLS_TITLE",
               "command": "options:input",
@@ -101,11 +157,52 @@ public static class Engine_UiGameTemplates
           ]
         },
         {
-          "name": "Audio",
-          "tag": "GUI_SCREEN_OPTIONS_AUDIO",
-          "command": "OptionsPage:Audio",
+          "name": "Accessibility",
+          "tag": "REFII_ACCESSIBILITY",
+          "command": "options:accessibility",
+          "hostOnly": true,
           "icon": "Art\\GUI\\WheelIcons\\Abilities\\icon_logbook.tga",
-          "eventType": 73
+          "counted": false
+        },
+        {
+          "name": "Saves",
+          "tag": "REFII_SAVES",
+          "command": "options:saves",
+          "hostOnly": true,
+          "icon": "Art\\GUI\\WheelIcons\\Abilities\\icon_logbook.tga",
+          "counted": false
+        },
+        {
+          "name": "Gameplay",
+          "tag": "REFII_GAMEPLAY",
+          "command": "options:gameplay",
+          "hostOnly": true,
+          "icon": "Art\\GUI\\WheelIcons\\Abilities\\icon_logbook.tga",
+          "counted": false
+        },
+        {
+          "name": "AudioSettings",
+          "tag": "GUI_SCREEN_OPTIONS_AUDIO",
+          "hostOnly": true,
+          "icon": "Art\\GUI\\WheelIcons\\Abilities\\icon_logbook.tga",
+          "counted": false,
+          "children": [
+            {
+              "name": "Audio",
+              "tag": "GUI_SCREEN_OPTIONS_AUDIO",
+              "command": "OptionsPage:Audio",
+              "icon": "Art\\GUI\\WheelIcons\\Abilities\\icon_logbook.tga",
+              "eventType": 73
+            },
+            {
+              "name": "AudioOutput",
+              "tag": "REFII_AUDIO_OUTPUT",
+              "command": "options:audio",
+              "hostOnly": true,
+              "icon": "Art\\GUI\\WheelIcons\\Abilities\\icon_logbook.tga",
+              "counted": false
+            }
+          ]
         }
       ]
     },

@@ -248,8 +248,6 @@ public partial class Engine_PostFxEffect
         }
 
         Vector2I size = buffers.GetInternalSize();
-        Vector2I target = buffers.GetTargetSize();
-        _renderBuffers.Publish(size.X, size.Y, target.X, target.Y, buffers.GetViewCount(), DateTime.UtcNow);
         if (size.X <= 0 || size.Y <= 0)
         {
             return;
@@ -752,6 +750,10 @@ public partial class Engine_PostFxEffect
             return false;
         }
 
+        // The projection's centre shift (TAA/FSR 2 jitter, any off-axis frustum), in NDC: the
+        // depth the rays stop at was drawn through it, so the rays are cast through it too.
+        _shaftCentre = ShaftCentre(projection);
+
         RenderingDevice rd = _rd!;
         shadowAtlas = Engine_LevelShadowMaps.ActiveAtlasRdRid;
         int atlasRes = Engine_LevelShadowMaps.ActiveAtlasSize;
@@ -884,7 +886,9 @@ public partial class Engine_PostFxEffect
         BitConverter.TryWriteBytes(pushShaft.Slice(24, 4), capsuleCount);
         BitConverter.TryWriteBytes(pushShaft.Slice(28, 4), (int)(_frameIndex & 0x7FFFFFFF));
         BitConverter.TryWriteBytes(pushShaft.Slice(32, 4), Engine_PostFxParams.VolumetricShaftScale);
-        BitConverter.TryWriteBytes(pushShaft.Slice(36, 4), 0.0f);
+        BitConverter.TryWriteBytes(pushShaft.Slice(36, 4), _shaftCentre.X);
+        BitConverter.TryWriteBytes(pushShaft.Slice(40, 4), _shaftCentre.Y);
+        BitConverter.TryWriteBytes(pushShaft.Slice(44, 4), ResolveShaftSteps(_shaftDiv, Engine_PostFxParams.ShaftQuality));
 
         Dispatch(
             _volShaftsPipeline,

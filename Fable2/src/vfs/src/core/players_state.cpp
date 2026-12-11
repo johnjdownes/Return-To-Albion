@@ -25,19 +25,13 @@
 #include <cstring>
 
 #include "core/guest_build.h"
+#include "core/guest_span.h"
+#include "core/payload_bridge.h"
 #include "core/payload_bridge_fable2.h"
 
 namespace {
 
 std::atomic<uint32_t> g_heroes[2] = {0u, 0u};
-
-bool Plausible(uint32_t at) { return at >= 0x10000u && at < 0xC0000000u; }
-
-uint32_t Word(const uint8_t* base, uint32_t at) {
-  uint32_t be = 0u;
-  std::memcpy(&be, base + at, sizeof(be));
-  return __builtin_bswap32(be);
-}
 
 }  // namespace
 
@@ -81,21 +75,24 @@ extern "C" uint32_t refii_bridge_local_hero(const uint8_t* base, uint32_t* key) 
   if (base == nullptr) {
     return 0u;
   }
-  const uint32_t root = Word(base, refii::guest::Address(0x83496AB8u));
-  const uint32_t game = Plausible(root) ? Word(base, root + 12u) : 0u;
-  if (!Plausible(game)) {
+  using refii::hostcore::GuestMemoryView;
+  const GuestMemoryView mem{base, refii_bridge_guarded_copy_fn()};
+  const uint32_t root = mem.Word(refii::guest::Address(0x83496AB8u));
+  const uint32_t game = GuestMemoryView::PlausibleAddr(root) ? mem.Word(root + 12u) : 0u;
+  if (!GuestMemoryView::PlausibleAddr(game)) {
     return 0u;
   }
-  uint32_t net = Word(base, refii::guest::Address(0x83497490u));
-  if (!Plausible(net)) {
-    net = Word(base, game + 0x8Cu);
+  uint32_t net = mem.Word(refii::guest::Address(0x83497490u));
+  if (!GuestMemoryView::PlausibleAddr(net)) {
+    net = mem.Word(game + 0x8Cu);
   }
-  if (!Plausible(net)) {
+  if (!GuestMemoryView::PlausibleAddr(net)) {
     return 0u;
   }
-  const bool menus_for_two = refii_bridge_menu_owner_two() != 0 && Word(base, game + 0x11Cu) == 2u;
-  const bool host = base[net + 0x34u] != 0u && base[net + 0x35u] != 0u;
-  const bool in_session = base[net + 0x34u] != 0u && base[net + 0x36u] != 0u;
+  const bool menus_for_two = refii_bridge_menu_owner_two() != 0 && mem.Word(game + 0x11Cu) == 2u;
+  const uint8_t flag34 = mem.Byte(net + 0x34u);
+  const bool host = flag34 != 0u && mem.Byte(net + 0x35u) != 0u;
+  const bool in_session = flag34 != 0u && mem.Byte(net + 0x36u) != 0u;
   const uint32_t wanted = menus_for_two || !host ? 2u : 1u;
   if (key != nullptr) {
     *key = wanted;

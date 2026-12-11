@@ -109,7 +109,7 @@ public static class Engine_CameraFeed
 
 	/// <summary>A rebuilt block in the shell's camera shape.</summary>
 	public static HostBridge.GuestCamera? AsGuestCamera(Engine_CameraRig.Block? block) =>
-		block is { Known: true } b
+		block is { Known: true } known && Engine_CameraComfort.Calmed(known, Engine_CameraComfort.Current.ShakeScale) is var b
 			? new HostBridge.GuestCamera(b.Position, b.Up, b.Forward, b.HorizontalFov, b.Cut)
 			: null;
 

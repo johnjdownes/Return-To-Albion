@@ -1264,6 +1264,49 @@ REFII_HOST_ABI_EXPORT int RefiiNetJoinSession(const char* peer_text, uint32_t ti
 #endif
 }
 
+/// Our game's join code as the node writes it (REXJ4: base64url, at most 127 characters), for
+/// the player to copy and hand to someone; 0 when we host no session or the node is down. The
+/// same code Discord's Join button carries (RexNet::JoinSecret).
+REFII_HOST_ABI_EXPORT uint32_t RefiiNetJoinSecret(char* out, uint32_t capacity) {
+#if defined(REXGLUE_ENABLE_REXNET)
+    rex::net::RexNet* net = Net();
+    if (net == nullptr) {
+        return 0;
+    }
+
+    const std::string secret = net->JoinSecret();
+    if (secret.empty()) {
+        return 0;
+    }
+    return Emit(secret, out, capacity);
+#else
+    (void)out;
+    (void)capacity;
+    return 0;
+#endif
+}
+
+/// Joins the game a pasted join code names (REXJ4, REXJ3/REXJ2 or the first cut's
+/// peer|title|session): RexNet::JoinFromSecret, the one join path Discord and an invite also
+/// take, so the node checks the title and dials, arms, searches and befriends as for those.
+/// 1 when the join is under way (or already pending), 0 when the code is refused or the node is
+/// down.
+REFII_HOST_ABI_EXPORT int RefiiNetJoinFromSecret(const char* secret) {
+#if defined(REXGLUE_ENABLE_REXNET)
+    rex::net::RexNet* net = Net();
+    if (net == nullptr || secret == nullptr || secret[0] == '\0') {
+        return 0;
+    }
+
+    const int done = net->JoinFromSecret(std::string(secret)) ? 1 : 0;
+    REXLOG_INFO("RefiiNetJoinFromSecret: pasted join code {}", done == 1 ? "accepted" : "refused");
+    return done;
+#else
+    (void)secret;
+    return 0;
+#endif
+}
+
 /// What Discord shows for us: the two lines, and whether a joiner is admitted right now
 /// (-1 = whenever a local session exists). The node owns the Discord connection, the party and
 /// the join secret; this only states the text.

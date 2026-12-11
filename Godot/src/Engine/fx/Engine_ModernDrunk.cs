@@ -56,6 +56,12 @@ public static class Engine_ModernDrunk
     public static void Pump(Node context)
     {
         Refii.Host.HostBridge.GetDrunkState(out _, out uint drunkMask);
+        // Fewer screen flashes (reduce_screen_flashes) also drops the drunk screen warp.
+        if (!Refii.Core.Engine_Accessibility.DrunkWarp)
+        {
+            drunkMask = 0u;
+        }
+
         if (drunkMask != 0u)
         {
             Engine_FxDisplacement.Ensure(context);

@@ -130,6 +130,12 @@ public static class Engine_RemasterMagicCircle
 	private static Shader? _ringShader;
 	private static Shader? _moteProcessShader;
 	private static Shader? _moteRenderShader;
+
+	/// <summary>The shared mote process shader, made on first use; the shader warm-up runs it before play.</summary>
+	public static Shader MoteProcessShaderForWarmup() => _moteProcessShader ??= new Shader { Code = MoteProcessShaderCode };
+
+	/// <summary>The shared mote render shader, made on first use; the shader warm-up draws it before play.</summary>
+	public static Shader MoteRenderShaderForWarmup() => _moteRenderShader ??= new Shader { Code = MoteRenderShaderCode };
 	private static QuadMesh? _moteQuad;
 
 	private const string MoteProcessShaderCode = """
@@ -1258,8 +1264,8 @@ public static class Engine_RemasterMagicCircle
 			return null;
 		}
 
-		_moteProcessShader ??= new Shader { Code = MoteProcessShaderCode };
-		_moteRenderShader ??= new Shader { Code = MoteRenderShaderCode };
+		MoteProcessShaderForWarmup();
+		MoteRenderShaderForWarmup();
 		_moteQuad ??= new QuadMesh { Size = Vector2.One };
 
 		Texture2D? trailTex = Engine_FxRecipePieces.LoadTexture("fxt_spell_circle_trail");

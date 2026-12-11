@@ -155,6 +155,9 @@ uint32_t MenuRowItem(uint32_t index, char* out_icon, size_t icon_capacity, int32
 namespace refii::fable2::bridge {
 
 std::string ReadGuestString(const uint8_t* base, uint32_t handle, std::size_t cap = 256);
+uint32_t EncodeUtf16BmpUnit(uint16_t unit, char out[3]);
+uint32_t DecodeGuestUtf16Be(const uint8_t* base, uint32_t chars, uint32_t max_units, char* out,
+                            uint32_t max_bytes);
 std::string ReadGuestWideString(const uint8_t* base, uint32_t handle, uint32_t cap = 256);
 uint32_t write_guest_wide_string(const uint8_t* base, uint32_t at, char* out, uint32_t capacity);
 uint32_t RefiiFnv1(const std::string& text);

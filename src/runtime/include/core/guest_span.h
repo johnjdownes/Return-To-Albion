@@ -17,14 +17,27 @@
 #include <cstdint>
 #include <cstring>
 
+#include "guest_memory.h"
+
 namespace refii::hostcore {
 
 constexpr uint32_t kGuestSpanPage = 0x1000u;
 
-/// `copy(address, out, size)` once per 4 KiB page the range touches, in order.
+/// Whether `size` bytes at `address` lie inside the 4 GiB guest address space, with no wrap.
+inline bool GuestRangeFits(uint32_t address, std::size_t size) {
+    return static_cast<uint64_t>(size) <= 0x100000000ull - static_cast<uint64_t>(address);
+}
+
+/// `copy(address, out, size)` once per 4 KiB page the range touches, in order. Bytes past the end
+/// of the guest's 4 GiB are zeroed, as an unreadable page's are, never read from its start.
 template <typename Copy>
 void ForEachGuestPage(uint32_t address, void* out, std::size_t size, Copy&& copy) {
     auto* bytes = static_cast<uint8_t*>(out);
+    if (!GuestRangeFits(address, size)) {
+        const std::size_t fits = static_cast<std::size_t>(0x100000000ull - static_cast<uint64_t>(address));
+        std::memset(bytes + fits, 0, size - fits);
+        size = fits;
+    }
     while (size != 0u) {
         const std::size_t room = kGuestSpanPage - (address & (kGuestSpanPage - 1u));
         const std::size_t chunk = size < room ? size : room;
@@ -39,7 +52,7 @@ void ForEachGuestPage(uint32_t address, void* out, std::size_t size, Copy&& copy
 inline uint32_t GuestBlockWord(const void* block, std::size_t index) {
     uint32_t value;
     std::memcpy(&value, static_cast<const uint8_t*>(block) + (index * 4u), sizeof(value));
-    return __builtin_bswap32(value);
+    return refii::guestmem::ByteSwap32(value);
 }
 
 /// `count` big-endian words at `address`, in one copy, into host order.
@@ -47,7 +60,7 @@ template <typename Memory>
 void ReadGuestWords(const Memory& memory, uint32_t address, uint32_t* out, std::size_t count) {
     memory.Copy(address, out, count * 4u);
     for (std::size_t i = 0; i < count; ++i) {
-        out[i] = __builtin_bswap32(out[i]);
+        out[i] = refii::guestmem::ByteSwap32(out[i]);
     }
 }
 
@@ -68,7 +81,7 @@ struct GuestSpan {
     uint32_t Word(uint32_t offset) const {
         uint32_t value;
         std::memcpy(&value, bytes + (offset - First), sizeof(value));
-        return __builtin_bswap32(value);
+        return refii::guestmem::ByteSwap32(value);
     }
 
     void Words(uint32_t offset, uint32_t* out, uint32_t count) const {
@@ -92,8 +105,20 @@ struct GuestMemoryView {
                (address >= 0xA0000000u && address < 0xC0000000u);
     }
 
+    static bool PlausibleRange(uint32_t address, std::size_t size) {
+        if (size == 0u) {
+            return true;
+        }
+        if (size > 0xC0000000u) {
+            return false;
+        }
+        const uint64_t end = static_cast<uint64_t>(address) + static_cast<uint64_t>(size);
+        return (address >= 0x10000u && end <= 0x84000000ull) ||
+               (address >= 0xA0000000u && end <= 0xC0000000ull);
+    }
+
     uint32_t Word(uint32_t address) const {
-        if (base == nullptr || !PlausibleAddr(address)) {
+        if (base == nullptr || !PlausibleRange(address, sizeof(uint32_t))) {
             return 0u;
         }
         uint32_t value = 0u;
@@ -104,7 +129,7 @@ struct GuestMemoryView {
         } else {
             std::memcpy(&value, base + address, sizeof(value));
         }
-        return __builtin_bswap32(value);
+        return refii::guestmem::ByteSwap32(value);
     }
 
     uint8_t Byte(uint32_t address) const {
@@ -120,7 +145,7 @@ struct GuestMemoryView {
 
     void Copy(uint32_t address, void* out, std::size_t size) const {
         if (size == 0u) return;
-        if (base == nullptr || !PlausibleAddr(address)) {
+        if (base == nullptr || !PlausibleRange(address, size)) {
             std::memset(out, 0, size);
             return;
         }

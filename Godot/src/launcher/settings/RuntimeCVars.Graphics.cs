@@ -23,8 +23,20 @@ public static partial class RuntimeCVarsGodot
             "Textures enhanced at once; 0 picks half the CPU cores. Clamped to 1-4 — measured to stop scaling past four."),
 
         new("texture_upscaling_weights", Category, RuntimeCVarType.String, "realesr-general-x4v3",
-            "Base name of the neural weights beside the build (.param/.bin). The scale is "
+            "Base name of the neural weights (.param/.bin), looked for in the upscaler-models folder "
+            + "and then beside the build. Use Manage Models... to download or add one. The scale is "
             + "read from this name."),
+
+        new("texture_compression_quality", Category, RuntimeCVarType.String, "standard",
+            "How enhanced textures are compressed. Standard keeps BC1 for opaque colour maps and BC3 "
+            + "for ones with alpha. High stores both as BC7, which keeps smooth gradients and fine "
+            + "colour detail without blocky banding, at twice the video memory for opaque colour maps "
+            + "and a slower first build of the texture cache. Only affects enhanced textures "
+            + "(texture_upscaling_enabled); normal maps and material maps are unchanged. Not used on "
+            + "phones and tablets. Applies at the next level load, to textures built after the change.",
+            "standard|Standard,high|High (BC7)",
+            Capabilities: SettingCapabilities.ForwardPlus,
+            ApplyTiming: SettingApplyTiming.NextLevelLoad),
 
         new("texture_upscaling_when", Category, RuntimeCVarType.String, "boot",
             "When textures are enhanced — all of them: props, UI and terrain alike. "
@@ -206,6 +218,15 @@ public static partial class RuntimeCVarsGodot
             + "saving significant GPU frame time on integrated GPUs.",
             Capabilities: SettingCapabilities.ForwardPlus),
 
+        new("sdfgi_quality", LightingCategory, RuntimeCVarType.String, "auto",
+            "How hard real-time global illumination works. Auto: the engine's defaults (8 rays, settles over 30 frames, lights update every 4). "
+            + "Low: 8 rays, settles over 30 frames, lights update every 8. Medium: 16 rays, 20 frames, every 4. "
+            + "High: 32 rays, 15 frames, every 2. Ultra: 64 rays, 10 frames, every frame. "
+            + "Higher settles faster with less noise and costs more GPU time. Only matters with Global Illumination on. "
+            + "Applies immediately.",
+            "auto|Auto,low|Low,medium|Medium,high|High,ultra|Ultra",
+            Capabilities: SettingCapabilities.ForwardPlus),
+
         new("water_quality", LightingCategory, RuntimeCVarType.String, "balanced",
             "Water rendering fidelity in Modern mode: Low uses fast sky-dome reflections and 2-octave ripples; "
             + "Balanced adds low-cadence planar reflections, contact SSR, 3-octave anti-tiled normals, and Beer-Lambert refraction; "
@@ -282,6 +303,18 @@ public static partial class RuntimeCVarsGodot
 
         new("screen_space_ao", LightingCategory, RuntimeCVarType.Bool, "true",
             "Enable GTAO (Screen-Space Ambient Occlusion / SSAO) contact & crevice darkening in Modern mode."),
+
+        new("ssao_quality", LightingCategory, RuntimeCVarType.String, "auto",
+            "GTAO trace quality in Modern mode. Auto follows Ground AO Bake Resolution (2048 and 4096 trace at half resolution, 8192 at full). "
+            + "Low: half resolution, 2 directions x 3 steps. Medium: half resolution, 3 x 3. High: half resolution, 4 x 5, "
+            + "about a quarter of Full's cost at 4K. Full: full resolution, 4 x 5. Applies immediately.",
+            "auto|Auto,low|Low,medium|Medium,high|High,full|Full"),
+
+        new("shaft_quality", LightingCategory, RuntimeCVarType.String, "auto",
+            "How finely light shafts are traced. Auto: 8 steps. Fine: 12 steps when the shafts run at quarter "
+            + "resolution (1440p and above, or a sun shadow map under 4096), so the lower resolution loses no detail; "
+            + "8 at half resolution. Applies immediately.",
+            "auto|Auto,fine|Fine"),
 
         new("baked_ao_enabled", LightingCategory, RuntimeCVarType.Bool, "true",
             "Enable Baked Ambient Occlusion (pre-baked model self-AO and cropped GPU ground contact AO) in Modern mode."),

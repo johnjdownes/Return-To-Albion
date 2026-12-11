@@ -49,6 +49,9 @@ public static partial class RuntimeCVarsGodot
     /// <summary>Co-op, beside the runtime's RexNet settings: the panel lists both as one group.</summary>
     public const string MultiplayerCategory = "Multiplayer";
 
+    /// <summary>The HUD's size, the camera's comfort, colour, flashes, hold-to-toggle and subtitles.</summary>
+    public const string AccessibilityCategory = "Accessibility";
+
     /// <summary>
     /// The pub games are Fable 2's (the SWF stack is <c>Titles/Fable2/pubgames</c>; Fable 3's disc
     /// has no .swf): their raster settings are read by the shared texture settings for that stack only.
@@ -68,6 +71,7 @@ public static partial class RuntimeCVarsGodot
             ..ShaderDefinitions(),
             ..PerformanceDefinitions(),
             ..PlatformDefinitions(),
+            ..AudioDefinitions(),
             new("decorate_mode_enabled", ControlsCategory, RuntimeCVarType.Bool, "false",
                 "Enable free furniture placement through an owned home's Redecorate option. Furniture layouts are kept with the character's save.",
                 // Read only by Titles/Fable2/game/GameDecorate.cs (Engine_DecorateCatalog.Setting).
@@ -86,6 +90,32 @@ public static partial class RuntimeCVarsGodot
                 + "press that started it does not also end it."),
             new(Refii.Game.GameStartup.SkipVideosKey, VideoCategory, RuntimeCVarType.Bool, "false",
                 "Skip the logo videos when the game starts."),
+            new(Refii.Save.Engine_SaveBackups.Key, "Gameplay", RuntimeCVarType.Int, "3",
+                "How many backups of each save to keep (0-10). Each time the game saves, a copy of that save "
+                + "goes to Backups beside it and the oldest beyond this many is dropped. 0 takes no new backups "
+                + "and keeps the ones already taken. The Saves page restores one."),
+            new(Refii.Core.Engine_PhotoMode.SupersampleKey, "Gameplay", RuntimeCVarType.Int, "1",
+                "How many times the screen's size Photo Mode renders a photo at (1, 2 or 4): 2 turns a 1080p "
+                + "screen into a 4K photo. Capped at 8K on a desktop and 4K on a phone. Photo Mode's Photo size row sets it too.",
+                "1|1x,2|2x,4|4x"),
+            new(Refii.Core.Engine_FocusPause.Key, "Gameplay", RuntimeCVarType.Bool, "false",
+                "Pause the game when its window loses focus (another window is clicked, or Alt+Tab), as if Start "
+                + "were pressed. Offline single-player only: a co-op or online game never pauses. Desktop only.",
+                Capabilities: SettingCapabilities.DesktopWindow),
+            new(Refii.Core.Engine_Screenshot.HideHudKey, "Gameplay", RuntimeCVarType.Bool, "false",
+                "Take screenshots (the Screenshot key, F12) without the HUD and menus. Photo Mode's photos never show them."),
+            new(Refii.Ui.Engine_AchievementToastMode.Key, "Gameplay", RuntimeCVarType.String,
+                Refii.Ui.Engine_AchievementToastMode.Full,
+                "What an achievement unlock shows: the toast and a chime, the toast alone, or nothing. "
+                + "Unlocks are kept and listed on the Achievements page either way.",
+                Refii.Ui.Engine_AchievementToastMode.AllowedValues),
+            new(Refii.Ui.Engine_UiGameplayOptions.AutoRepairKey, "Gameplay", RuntimeCVarType.Bool, "false",
+                "Repair your worn buildings automatically, as the world map's Repair All does: cheapest first while "
+                + "your gold lasts, with the same notice. Fable II only.",
+                OwnerTitle: Refii.Core.Engine_Title.Fable2.Folder),
+            new(Refii.Net.Engine_CoopChat.Key, "Gameplay", RuntimeCVarType.Bool, "false",
+                "Text chat with your online co-op partner: a Send a message row on the Multiplayer page, and their "
+                + "messages shown as notices. Both players need it on. Blocked players' messages are never shown."),
             new(Refii.Launcher.LauncherApp.SkipLauncherKey, VideoCategory, RuntimeCVarType.Bool, "false",
                 "Skip the launcher window on startup when a ready installation exists and launch directly into the game."),
             new("fx_weapon_augment_always_active", "Gameplay", RuntimeCVarType.Bool, "true",
@@ -134,13 +164,85 @@ public static partial class RuntimeCVarsGodot
             new("camera_invert_x", ControlsCategory, RuntimeCVarType.Bool, "false",
                 "Invert the camera's left and right, on the stick and the mouse. The game has no " +
                 "setting of its own for this."),
+            new(Refii.Camera.Engine_CameraComfort.FovKey, AccessibilityCategory, RuntimeCVarType.Double, "0",
+                "Widens (up to +20) or narrows (down to -10) the view in play, in degrees. Scripted shots and "
+                + "cutscenes keep their own framing. Moves the picture only: the game's camera is unchanged."),
+            new(Refii.Camera.Engine_CameraComfort.DistanceKey, AccessibilityCategory, RuntimeCVarType.Double, "0",
+                "Pulls the camera back (up to 3 m) or brings it in (down to -1 m) in play. Indoors, while "
+                + "aiming and in cutscenes it does not pull back, as nothing stops it at a wall."),
+            new(Refii.Camera.Engine_CameraComfort.ShakeKey, AccessibilityCategory, RuntimeCVarType.Int, "100",
+                "How much of the game's camera shake is shown, 0 to 100 percent."),
+            new(Refii.Core.Engine_Accessibility.HudScaleKey, AccessibilityCategory, RuntimeCVarType.Int, "100",
+                "The HUD's size, 75 to 150 percent. Each piece grows or shrinks about its own corner or edge."),
+            new(Refii.Core.Engine_Accessibility.HudSafeZoneKey, AccessibilityCategory, RuntimeCVarType.Int, "100",
+                "How much of the screen the HUD may use, 80 to 100 percent: lower pulls every piece in from "
+                + "the edges, for a TV that crops its picture."),
+            new(Refii.Core.Engine_Accessibility.ColorblindModeKey, AccessibilityCategory, RuntimeCVarType.String, "off",
+                "Colour-blind correction over the whole screen: shifts colours so those a colour vision "
+                + "deficiency confuses are easier to tell apart.",
+                "off|Off,protanopia|Protanopia (red),deuteranopia|Deuteranopia (green),tritanopia|Tritanopia (blue)"),
+            new(Refii.Core.Engine_Accessibility.ColorblindStrengthKey, AccessibilityCategory, RuntimeCVarType.Int, "100",
+                "How strongly the colour-blind correction shifts colours, 0 to 100 percent."),
+            new(Refii.Core.Engine_Accessibility.ReduceFlashesKey, AccessibilityCategory, RuntimeCVarType.Bool, "false",
+                "Fewer screen flashes: no drunk screen warp, and lightning flashes at a quarter of their brightness."),
+            new(Refii.Core.Engine_Accessibility.HoldToggleSprintKey, AccessibilityCategory, RuntimeCVarType.Bool, "false",
+                "Press the sprint key once to start running and again to stop. Keyboard only: a controller's "
+                + "sprint button is also its confirm button."),
+            new(Refii.Core.Engine_Accessibility.HoldToggleLockOnKey, AccessibilityCategory, RuntimeCVarType.Bool, "false",
+                "Press the target lock (left trigger, right mouse button) once to lock on and again to let go."),
+            new(Refii.Core.Engine_Accessibility.HoldToggleAimKey, AccessibilityCategory, RuntimeCVarType.Bool, "false",
+                "Press the first-person aim view (left bumper, middle mouse button) once to enter and again to leave."),
+            new(Refii.Core.Engine_Accessibility.HoldToggleWheelsKey, AccessibilityCategory, RuntimeCVarType.Bool, "false",
+                "Press the expression wheel or spell menu (Back, right trigger) once to open and again to close."),
+            new(Refii.Core.Engine_Accessibility.SubtitleSizeKey, AccessibilityCategory, RuntimeCVarType.String, "default",
+                "How large subtitles are drawn.",
+                "small|Small,default|Default,large|Large,larger|Larger"),
+            new(Refii.Core.Engine_Accessibility.SubtitleBackdropKey, AccessibilityCategory, RuntimeCVarType.String, "light",
+                "The box behind subtitles: none, the HUD's see-through panel, or a nearly solid one.",
+                "off|Off,light|See-through,solid|Solid"),
             new("controller_vibration", ControlsCategory, RuntimeCVarType.Bool, "true",
                 "Rumble the controller as the console did: hits taken and landed, blocks, shots, " +
                 "spells, landings and the near-death heartbeat."),
             new(Refii.Game.GameInput.VibrationStrengthKey, ControlsCategory, RuntimeCVarType.Int,
                 Refii.Core.Engine_Platform.IsMobileOs ? "50" : "100",
-                "How strong vibration is, as a percentage of what the game asks for, on a controller or handheld vibrator. "
-                + "controller_vibration turns it off."),
+                "How strong vibration is, as a percentage of what the game asks for, on a controller or handheld vibrator "
+                + "(0-200; past 100 weak effects are felt harder). controller_vibration turns it off."),
+            new(Refii.Core.Engine_ControllerOptions.GyroModeKey, ControlsCategory, RuntimeCVarType.String, "off",
+                "Turns the camera by turning a controller that has a gyro: never, only while aiming, or always.",
+                "off|Off,aim|While aiming,always|Always"),
+            new(Refii.Core.Engine_ControllerOptions.GyroSensitivityKey, ControlsCategory, RuntimeCVarType.Double, "1",
+                "Degrees the camera turns for each degree the controller turns (0.1-4)."),
+            new(Refii.Core.Engine_ControllerOptions.LightbarKey, ControlsCategory, RuntimeCVarType.String, "health",
+                "What a controller's light shows (DualSense, DualShock 4): the hero's health, their morality, or nothing.",
+                "off|Off,health|Health,morality|Morality"),
+            new(Refii.Core.Engine_ControllerOptions.SouthpawKey, ControlsCategory, RuntimeCVarType.Bool, "false",
+                "Swaps the sticks: the right stick moves and the left stick turns the camera."),
+            new(Refii.Core.Engine_ControllerOptions.ConfirmSwapKey, ControlsCategory, RuntimeCVarType.Bool, "false",
+                "On a Nintendo controller, the button printed A confirms (the game reads the south button by default)."),
+            new(Refii.Core.Engine_ControllerOptions.PauseOnDisconnectKey, ControlsCategory, RuntimeCVarType.Bool, "true",
+                "Opens the pause menu when player one's controller goes away during play."),
+            new(Refii.Game.GameInput.GamepadHostCameraKey, ControlsCategory, RuntimeCVarType.Bool, "true",
+                "Turn the camera with the controller's right stick at the display's frame rate, the "
+                + "way the mouse turns it: the turn shows the frame you push the stick, with no easing. "
+                + "On while the controller is the device in use and the free camera is up; a target "
+                + "lock, aiming, first person and menus keep the console's stick. Off keeps the "
+                + "console's camera, which reads the stick 15 times a second and eases into turns.",
+                // Engine_PadHostCamera posts SACCamera's turn: Fable 2's camera, read only there.
+                OwnerTitle: Refii.Core.Engine_Title.Fable2.Folder),
+            new(Refii.Game.GameInput.LeftDeadzoneKey, ControlsCategory, RuntimeCVarType.Int, "0",
+                "The left stick's dead zone, in percent of its travel. 0 keeps the game's own (24%). "
+                + "Lower makes small pushes count on a pad that rests near the centre; full travel "
+                + "still reaches full speed.",
+                // Shaped onto the guest deadzones only Fable 2 states (Engine_TitleGame.GuestStickDeadzones).
+                OwnerTitle: Refii.Core.Engine_Title.Fable2.Folder),
+            new(Refii.Game.GameInput.RightDeadzoneKey, ControlsCategory, RuntimeCVarType.Int, "0",
+                "The right stick's dead zone, in percent of its travel. 0 keeps the game's own (27%). "
+                + "Lower lets the camera answer smaller pushes.",
+                OwnerTitle: Refii.Core.Engine_Title.Fable2.Folder),
+            new(Refii.Game.GameInput.CameraCurveKey, ControlsCategory, RuntimeCVarType.Double, "1.0",
+                "The right stick's response curve. 1.0 is linear, as the console; higher values turn "
+                + "slowly for small pushes and fast at full push, for finer aiming.",
+                OwnerTitle: Refii.Core.Engine_Title.Fable2.Folder),
             new("mouse_sensitivity", ControlsCategory, RuntimeCVarType.Double, "1.0",
                 "How far the camera turns for a given mouse movement. 1.0 is the default; 2.0 " +
                 "turns twice as far."),

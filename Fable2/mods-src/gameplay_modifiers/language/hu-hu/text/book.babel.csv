@@ -1,0 +1,9 @@
+key,value
+GAMEPLAY_MODIFIERS_MOD_NAME,Játékmódosítók
+GAMEPLAY_MODIFIERS_MOD_DESCRIPTION,"Minden hős saját szorzói: okozott és elszenvedett sebzés, szerzett tapasztalat és talált arany. Minden 100%-ról indul."
+GAMEPLAY_MODIFIERS,Játékmódosítók
+GAMEPLAY_MODIFIERS_DAMAGE_DEALT,Okozott sebzés
+GAMEPLAY_MODIFIERS_DAMAGE_TAKEN,Elszenvedett sebzés
+GAMEPLAY_MODIFIERS_EXPERIENCE,Szerzett tapasztalat
+GAMEPLAY_MODIFIERS_GOLD,Talált arany
+GAMEPLAY_MODIFIERS_RESET,Minden vissza 100%-ra

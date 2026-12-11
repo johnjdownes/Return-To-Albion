@@ -233,6 +233,11 @@ public class CameraRigTests
 			S(Call.ShakePosition, depth: 1, values: new[] { 0.01f, -0.02f, 0.03f }),
 			End());
 		Near(rig.Components[Comp].Position, new Vector3(1.01f, 0.98f, 1.03f));
+
+		// The shake is recorded on the block too, so camera_shake_scale can take it back out (9B-2a AAA-32).
+		Engine_CameraRig.Block block = rig.Components[Comp].Block;
+		Near(block.ShakeOffset, new Vector3(0.01f, -0.02f, 0.03f));
+		Near(Engine_CameraComfort.Calmed(block, 0f).Position, new Vector3(1f, 1f, 1f));
 	}
 
 	[TestCase]

@@ -43,7 +43,7 @@ namespace {
 
 std::mutex g_lock;
 
-constexpr uint32_t kMouseLookValues = 19u;
+constexpr uint32_t kMouseLookValues = 20u;
 std::atomic<uint32_t> g_snap_seq{0u};
 std::atomic<double> g_snap_values[kMouseLookValues]{};
 std::atomic<uint32_t> g_snap_state_seq{0u};
@@ -74,6 +74,8 @@ float g_head_x = 0.0f;
 float g_head_y = 0.0f;
 float g_head_z = 0.0f;
 uint32_t g_flags = 0u;
+/// The free camera's RotateSpeed (degrees a second at full push), 0 until a camera states one.
+float g_rotate_speed = 0.0f;
 
 bool g_host_aim_active = false;
 float g_host_aim_x = 0.0f;
@@ -112,6 +114,7 @@ void PublishSnapshotLocked() {
       static_cast<double>(g_head_y),
       static_cast<double>(g_head_z),
       static_cast<double>(g_flags),
+      static_cast<double>(g_rotate_speed),
   };
   for (uint32_t i = 0; i < kMouseLookValues; ++i) {
     g_snap_values[i].store(values[i], std::memory_order_relaxed);
@@ -249,6 +252,18 @@ int32_t refii_bridge_mouse_look_host_aim(float* out_fwd_x, float* out_fwd_y, flo
   if (out_fwd_y != nullptr) *out_fwd_y = g_host_aim_y;
   if (out_fwd_z != nullptr) *out_fwd_z = g_host_aim_z;
   return 1;
+}
+
+void refii_bridge_mouse_look_rotate_speed(float degrees_per_second) {
+  using namespace refii::vfs;
+  if (!(degrees_per_second > 0.0f) || !std::isfinite(degrees_per_second)) {
+    return;
+  }
+  std::lock_guard<std::mutex> guard(g_lock);
+  if (g_rotate_speed != degrees_per_second) {
+    g_rotate_speed = degrees_per_second;
+    PublishSnapshotLocked();
+  }
 }
 
 int32_t refii_bridge_mouse_look_device(void) {

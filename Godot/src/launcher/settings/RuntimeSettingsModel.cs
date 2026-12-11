@@ -40,7 +40,8 @@ public sealed class RuntimeSettingsModel
         set
         {
             Ini.SetBool(ShowAdvancedKey, value, PanelSection);
-            Ini.Save();
+            // Save warns with the path and reason; a lost preference is not worth interrupting for.
+            _ = Ini.Save();
         }
     }
 
@@ -55,7 +56,8 @@ public sealed class RuntimeSettingsModel
         set
         {
             Ini.SetBool(ShowDeveloperKey, value, PanelSection);
-            Ini.Save();
+            // Save warns with the path and reason; a lost preference is not worth interrupting for.
+            _ = Ini.Save();
         }
     }
 
@@ -68,7 +70,8 @@ public sealed class RuntimeSettingsModel
         set
         {
             Ini.SetString(ActiveTabKey, value.ToString(), PanelSection);
-            Ini.Save();
+            // Save warns with the path and reason; a lost preference is not worth interrupting for.
+            _ = Ini.Save();
         }
     }
 
@@ -100,6 +103,8 @@ public sealed class RuntimeSettingsModel
             return true;
         }
         if (definition.Name is "renderdoc" or "renderdoc_path" or "gc_heaps" or "perf_overlay"
+            or Refii.Game.GamePerfOverlay.ModeKey or Refii.Game.GamePerfOverlay.CornerKey
+            or Refii.Core.Engine_Handheld.BatteryBadgeKey
             or "gpu_profile" or "render_thread" or "android_render_thread" or "draw_latency_ticks" or "mesh_lod_pixels"
             or "prop_cull_min_pixels" or "prop_fade_fraction" or "texture_mipmap_bias"
             or "cull_back_faces" or "video_skip_after" or "debanding")
@@ -406,6 +411,16 @@ public sealed class RuntimeSettingsModel
             Values["placed_light_range"] = (parsedLr <= 1.1 ? 40.0 : parsedLr >= 1.9 ? 80.0 : 60.0).ToString("0.0", CultureInfo.InvariantCulture);
         }
 
+        // A phone offers no Ultra (Engine_LowLatency.ModesFor): a saved 'ultra' there reads as Low.
+        if (Values.TryGetValue(Refii.Core.Engine_LowLatency.Key, out string? latency))
+        {
+            string offered = Refii.Core.Engine_LowLatency.Normalize(latency, Refii.Core.Engine_Platform.IsMobileOs);
+            if (offered != Refii.Core.Engine_LowLatency.Normalize(latency))
+            {
+                Values[Refii.Core.Engine_LowLatency.Key] = offered;
+            }
+        }
+
         Values["lighting_preset"] = CurrentLightingPreset();
         ReadGraphicsPreset();
         _loadedValues = new SortedDictionary<string, string>(Values, StringComparer.Ordinal);
@@ -638,6 +653,16 @@ public sealed class RuntimeSettingsModel
             else
             {
                 Values[definition.Name] = definition.DefaultValue;
+            }
+        }
+
+        // A phone offers no Ultra (Engine_LowLatency.ModesFor): a saved 'ultra' there reads as Low.
+        if (Values.TryGetValue(Refii.Core.Engine_LowLatency.Key, out string? latency))
+        {
+            string offered = Refii.Core.Engine_LowLatency.Normalize(latency, Refii.Core.Engine_Platform.IsMobileOs);
+            if (offered != Refii.Core.Engine_LowLatency.Normalize(latency))
+            {
+                Values[Refii.Core.Engine_LowLatency.Key] = offered;
             }
         }
 
@@ -979,6 +1004,16 @@ public sealed class RuntimeSettingsModel
             return new List<RuntimeCVarOption> { new("vulkan", "Vulkan") };
         }
 
+        if (definition.Name == Refii.Core.Engine_LowLatency.Key)
+        {
+            return LowLatencyOptions(definition, Refii.Core.Engine_Platform.IsMobileOs);
+        }
+
+        if (definition.Name == Refii.Audio.Engine_AudioSettings.DeviceKey)
+        {
+            return AudioDeviceOptions(OutputDevices(), values.TryGetValue(definition.Name, out string? device) ? device : null);
+        }
+
         if (definition.Name != "display_resolution")
         {
             return ParseAllowedValues(definition.AllowedValues);
@@ -1001,6 +1036,49 @@ public sealed class RuntimeSettingsModel
         }
 
         return resolved;
+    }
+
+    /// <summary>The output devices the system lists now; just the default on a test host.</summary>
+    public static Func<IReadOnlyList<string>> OutputDevices { get; set; } = () =>
+        Refii.Core.Engine_AppRoot.IsTestHost
+            ? new[] { Refii.Audio.Engine_AudioSettings.DefaultDevice }
+            : Godot.AudioServer.GetOutputDeviceList();
+
+    /// <summary>
+    /// The output device choices (9B-3 AAA-31): the system's default first, then every device it lists, then the
+    /// stored one if it is not plugged in now, so the choice is not lost while a headset is away.
+    /// </summary>
+    public static List<RuntimeCVarOption> AudioDeviceOptions(IReadOnlyList<string> devices, string? stored)
+    {
+        string fallback = Refii.Audio.Engine_AudioSettings.DefaultDevice;
+        var options = new List<RuntimeCVarOption> { new(fallback, fallback) };
+        foreach (string device in devices)
+        {
+            if (device.Length != 0 && options.All(option => option.Value != device))
+            {
+                options.Add(new RuntimeCVarOption(device, device));
+            }
+        }
+
+        string kept = (stored ?? string.Empty).Trim().Trim('"');
+        if (kept.Length != 0 && options.All(option => option.Value != kept))
+        {
+            options.Add(new RuntimeCVarOption(kept, kept + " (not connected)"));
+        }
+
+        return options;
+    }
+
+    /// <summary>
+    /// The low latency modes <paramref name="mobileOs"/> offers (<see cref="Refii.Core.Engine_LowLatency.ModesFor"/>):
+    /// a phone has no Ultra. A platform rule, not a title's.
+    /// </summary>
+    public static List<RuntimeCVarOption> LowLatencyOptions(RuntimeCVarDefinition definition, bool mobileOs)
+    {
+        string[] offered = Refii.Core.Engine_LowLatency.ModesFor(mobileOs);
+        return ParseAllowedValues(definition.AllowedValues)
+            .Where(option => Array.IndexOf(offered, option.Value) >= 0)
+            .ToList();
     }
 
     /// <summary>

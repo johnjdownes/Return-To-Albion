@@ -119,4 +119,42 @@ public sealed class EngineMemoryTierTests
         AssertThat(Engine_MemoryTier.HeadroomBytes("MemTotal: 9 kB\nSwapFree: 24 kB\n")).IsEqual(-1L);
         AssertThat(Engine_MemoryTier.HeadroomBytes("MemAvailable: lots\n")).IsEqual(-1L);
     }
+
+    [TestCase]
+    public void ReadTotalMemoryBytesMatchesProcMeminfoWhenAvailable()
+    {
+        long procKb = Engine_MemoryTier.ReadProcMeminfoKilobytes("MemTotal:");
+        if (procKb > 0)
+        {
+            bool desktopLinux = OperatingSystem.IsLinux() && !OperatingSystem.IsAndroid();
+            long expected = Engine_MemoryTier.TotalMemoryBytes(
+                procKb * 1024L, GC.GetGCMemoryInfo().TotalAvailableMemoryBytes, desktopLinux);
+            AssertThat(Engine_MemoryTier.ReadTotalMemoryBytes()).IsEqual(expected);
+        }
+    }
+
+    [TestCase]
+    public void DesktopLinuxTakesTheSmallerOfMeminfoAndTheCgroupLimit()
+    {
+        const long Machine = 32L << 30;
+        const long Cgroup = 6L << 30;
+
+        // A container or Flatpak scope limited to 6 GiB on a 32 GiB machine is a Low-tier machine.
+        AssertThat(Engine_MemoryTier.TotalMemoryBytes(Machine, Cgroup, desktopLinux: true)).IsEqual(Cgroup);
+        AssertThat(Engine_MemoryTier.ClassifyTotalMemoryBytes(
+            Engine_MemoryTier.TotalMemoryBytes(Machine, Cgroup, desktopLinux: true))).IsEqual(MemoryTier.Low);
+
+        // Android and anywhere else keep /proc/meminfo, as before.
+        AssertThat(Engine_MemoryTier.TotalMemoryBytes(Machine, Cgroup, desktopLinux: false)).IsEqual(Machine);
+
+        // One source unread: the other.
+        AssertThat(Engine_MemoryTier.TotalMemoryBytes(-1, Cgroup, desktopLinux: true)).IsEqual(Cgroup);
+        AssertThat(Engine_MemoryTier.TotalMemoryBytes(Machine, 0, desktopLinux: true)).IsEqual(Machine);
+        AssertThat(Engine_MemoryTier.TotalMemoryBytes(-1, 0, desktopLinux: true)).IsEqual(0L);
+
+        AssertThat(Engine_MemoryTier.CombinedHeadroomBytes(10L << 30, 1L << 30, desktopLinux: true)).IsEqual(1L << 30);
+        AssertThat(Engine_MemoryTier.CombinedHeadroomBytes(10L << 30, 1L << 30, desktopLinux: false)).IsEqual(10L << 30);
+        AssertThat(Engine_MemoryTier.CombinedHeadroomBytes(-1, 1L << 30, desktopLinux: true)).IsEqual(1L << 30);
+        AssertThat(Engine_MemoryTier.CombinedHeadroomBytes(-1, -1, desktopLinux: true)).IsEqual(-1L);
+    }
 }

@@ -50,11 +50,14 @@ public static class GameChildProcess
 	/// Starts <paramref name="title"/> as a child of this launcher process, passing its own
 	/// log path, runtime config settings, <c>REFII_TITLE</c>, and <c>REFII_PAYLOAD_MODULE</c>.
 	/// </summary>
+	/// <param name="benchmark">Pass <see cref="Refii.Core.Engine_Benchmark.CommandLineFlag"/> so the built-in benchmark runs once the
+	/// world is loaded (9B-4 AAA-15).</param>
 	public static bool Spawn(
 		Refii.Core.Engine_Title title,
 		bool elevated,
 		out Refii.Launcher.Core.ProcessHandle handle,
-		out string error)
+		out string error,
+		bool benchmark = false)
 	{
 		var arguments = new List<string>();
 		if (OS.HasFeature("editor"))
@@ -98,6 +101,12 @@ public static class GameChildProcess
 
 		arguments.Add("--rendering-driver");
 		arguments.Add(driver);
+
+		// Not an engine flag: Godot hands it on to OS.GetCmdlineArgs, where GameBenchmark reads it.
+		if (benchmark)
+		{
+			arguments.Add(Refii.Core.Engine_Benchmark.CommandLineFlag);
+		}
 
 		// Godot's per-pass GPU timestamps (`RENDER_TIMESTAMP`) are captured only under
 		// `--gpu-profile`. Omit `--gpu-profile` by default on Direct3D 12 (where safe-thread command
@@ -381,8 +390,9 @@ public static class GameChildProcess
 
 	/// <summary>
 	/// Whether to pass <c>--render-thread separate</c> to the spawned game process,
-	/// honoring the <c>render_thread</c> CVar regardless of rendering driver.
+	/// honoring the <c>render_thread</c> CVar regardless of rendering driver, and off under
+	/// <c>low_latency_mode = ultra</c> (<see cref="Refii.Core.Engine_LowLatency"/>).
 	/// </summary>
 	public static bool ShouldUseSeparateRenderThread(IReadOnlyDictionary<string, string> config, string resolvedDriver) =>
-		Refii.Core.Engine_RefiiConfig.Bool(config, "render_thread", true);
+		Refii.Core.Engine_LowLatency.SeparateRenderThread(config);
 }

@@ -396,6 +396,15 @@ public partial class GameSession : Node
 			HoldGuest = AsyncGuestThread ? held => Paused = held : null,
 		});
 
+		// The built-in benchmark's driver (AAA-15): idle unless --benchmark or the in-game row arms a run.
+		AddChild(new GameBenchmark { Name = "Benchmark" });
+
+		// Rolling backups of every save the game writes (AAA-35, save_backups), every title alike.
+		AddChild(new GameSaveBackups { Name = "SaveBackups" });
+
+		// The screenshot key (9B-6a AAA-36, key_screenshot and screenshot_hide_hud), every title alike.
+		AddChild(new GameScreenshot { Name = "Screenshot" });
+
 		// Only after a successful boot: a failed init leaves the title's UI on its authored
 		// stand-in.
 		Engine_TitleGame.Active.AddSessionNodes(this, AsyncGuestThread ? held => Paused = held : null);
@@ -544,8 +553,54 @@ public partial class GameSession : Node
 	/// <summary>Written by the sweep's worker thread when it finishes; read from _Process.</summary>
 	private volatile bool _ormDone;
 
-	/// <summary>The sweep's latest status line. Reference assignment, so no lock.</summary>
-	private volatile string _ormStatus = "Preparing materials...";
+	/// <summary>
+	/// The sweep's steps, counts, time left and Skip state (AAA-07). The worker reports into it; the
+	/// screen reads it on <see cref="WarmupScreenSeconds"/>; Skip and the worker's finish race through
+	/// its one state word, so a skipped sweep never runs its blocking collection during play.
+	/// </summary>
+	private readonly Refii.Core.Engine_WarmupProgress _warmup = Refii.Core.Engine_WarmupProgress.OnWallClock();
+
+	/// <summary>Seconds since the warm-up screen's line was last rewritten (it allocates, so not every frame).</summary>
+	private double _warmupScreenAge = double.MaxValue;
+
+	/// <summary>How often the warm-up screen's line, bar and Skip offer are refreshed.</summary>
+	private const double WarmupScreenSeconds = 0.25;
+
+	/// <summary>
+	/// The warm-up screen while the sweep runs (AAA-07): the step's line with its counts and time left,
+	/// the bar, and the Skip offer, refreshed every <see cref="WarmupScreenSeconds"/>.
+	/// </summary>
+	private void ShowWarmupProgress(double delta)
+	{
+		_warmupScreenAge += delta;
+		if (_warmupScreenAge < WarmupScreenSeconds)
+		{
+			return;
+		}
+
+		_warmupScreenAge = 0.0;
+		Refii.Models.Engine_ShaderWarmup.SetStatus(_warmup.StatusLine());
+		(_, _, _, _, int total) = _warmup.Snapshot();
+		Refii.Models.Engine_ShaderWarmup.SetProgress(total > 0 ? _warmup.Fraction : -1.0);
+		Refii.Models.Engine_ShaderWarmup.OfferSkip(
+			Refii.Text.Engine_OwnWords.Say("REFII_WARMUP_SKIP"),
+			Refii.Text.Engine_OwnWords.Say("REFII_WARMUP_SKIP_DESC"),
+			_warmup.CanSkip ? SkipWarmup : null);
+	}
+
+	/// <summary>
+	/// Skip pressed (AAA-07): the boot goes ahead on the next frame and the sweep finishes behind play,
+	/// one item at a time (<see cref="Refii.Textures.Engine_TexPrebuild.Background"/>) so the game keeps the
+	/// CPU. Whatever it has not reached yet, the live path builds on demand into the same cache.
+	/// </summary>
+	private void SkipWarmup()
+	{
+		if (_warmup.TryRequestSkip())
+		{
+			Refii.Textures.Engine_TexPrebuild.Background = true;
+			GD.Print("[game] warm-up skipped: the sweep finishes during play");
+		}
+	}
 
 	public override void _Process(double delta)
 	{
@@ -696,7 +751,7 @@ public partial class GameSession : Node
 				}
 
 				_booted = true;
-				Refii.Models.Engine_ShaderWarmup.SetStatus("Preparing Albion...");
+				Refii.Models.Engine_ShaderWarmup.SetStatus(Refii.Text.Engine_OwnWords.Say("REFII_WARMUP_PREPARING"));
 				StartAsyncBoot(_bootDirectory);
 				return;
 			}
@@ -719,14 +774,14 @@ public partial class GameSession : Node
 						sharedBanks = Engine_GameAssets.Instance?.WaitForArchives();
 						return sharedBanks ?? Refii.Bnk.BnkFileSystem.Mount(directory);
 					});
+					bool boot = Refii.Textures.Engine_TexSettings.UpscaleWhen == "boot";
+					int steps = boot ? 3 : 1;
 					try
 					{
+						_warmup.Begin(Refii.Core.Engine_WarmupProgress.Step.Materials, 1, steps);
 						Refii.Textures.Engine_TexPrebuild.Progress result =
-							Refii.Textures.Engine_TexPrebuild.RunOrm(directory, progress =>
-								_ormStatus = progress.Total == 0
-									? "Preparing materials..."
-									: $"Preparing materials... {progress.Done:N0} of " +
-									  $"{progress.Total:N0}", mount: mount);
+							Refii.Textures.Engine_TexPrebuild.RunOrm(directory,
+								progress => _warmup.Report(progress.Done, progress.Total), mount: mount);
 						GD.Print($"[game] orm sweep: {result.Built} built, " +
 							$"{result.Failed} failed of {result.Total}");
 
@@ -739,23 +794,19 @@ public partial class GameSession : Node
 						// behind this same screen — so play never pays an enhancement and the
 						// terrain's synchronous build is enumerate-and-hit. "play" defers both
 						// to their live paths; "off" makes both no-ops.
-						if (Refii.Textures.Engine_TexSettings.UpscaleWhen == "boot")
+						if (boot)
 						{
+							_warmup.Begin(Refii.Core.Engine_WarmupProgress.Step.Textures, 2, steps);
 							Refii.Textures.Engine_TexPrebuild.Progress sharp =
-								Refii.Textures.Engine_TexPrebuild.RunTextures(directory, progress =>
-									_ormStatus = progress.Total == 0
-										? "Enhancing textures..."
-										: $"Enhancing textures... {progress.Done:N0} of " +
-										  $"{progress.Total:N0}", mount: mount);
+								Refii.Textures.Engine_TexPrebuild.RunTextures(directory,
+									progress => _warmup.Report(progress.Done, progress.Total), mount: mount);
 							GD.Print($"[game] texture sweep: {sharp.Built} prepared, " +
 								$"{sharp.Failed} failed of {sharp.Total}");
 
+							_warmup.Begin(Refii.Core.Engine_WarmupProgress.Step.Terrain, 3, steps);
 							Refii.Level.Engine_TerrainPrebuild.Progress ground =
-								Refii.Level.Engine_TerrainPrebuild.Run(directory, progress =>
-									_ormStatus = progress.Total == 0
-										? "Preparing terrain..."
-										: $"Preparing terrain... {progress.Done:N0} of " +
-										  $"{progress.Total:N0}", mount: mount);
+								Refii.Level.Engine_TerrainPrebuild.Run(directory,
+									progress => _warmup.Report(progress.Done, progress.Total), mount: mount);
 							GD.Print($"[game] terrain sweep: {ground.Built} enhanced, " +
 								$"{ground.Failed} unreadable of {ground.Total}");
 						}
@@ -773,9 +824,23 @@ public partial class GameSession : Node
 							mount.Value.Dispose();
 						}
 
-						System.Runtime.GCSettings.LargeObjectHeapCompactionMode =
-							System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
-						GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+						// THE BLOCKING COLLECTION ONLY BEHIND THE SCREEN (AAA-07). The sweep leaves
+						// hundreds of MB of decode buffers on the large-object heap, and compacting it
+						// here, before the guest boots, is free. After a Skip the game is being played:
+						// a full blocking, compacting collection would be a visible freeze, so the
+						// garbage is left to the ordinary background collector instead.
+						if (_warmup.TryFinishBehindScreen())
+						{
+							System.Runtime.GCSettings.LargeObjectHeapCompactionMode =
+								System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
+							GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+						}
+						else
+						{
+							GD.Print("[game] background sweep finished during play");
+						}
+
+						Refii.Textures.Engine_TexPrebuild.Background = false;
 						_ormDone = true;
 					}
 				})
@@ -787,14 +852,16 @@ public partial class GameSession : Node
 				return;
 			}
 
-			if (!_ormDone)
+			if (!_ormDone && !_warmup.Skipped)
 			{
-				Refii.Models.Engine_ShaderWarmup.SetStatus(_ormStatus);
+				ShowWarmupProgress(delta);
 				return;
 			}
 
 			_booted = true;
-			Refii.Models.Engine_ShaderWarmup.SetStatus("Preparing Albion...");
+			Refii.Models.Engine_ShaderWarmup.OfferSkip(string.Empty, string.Empty, null);
+			Refii.Models.Engine_ShaderWarmup.SetProgress(-1.0);
+			Refii.Models.Engine_ShaderWarmup.SetStatus(Refii.Text.Engine_OwnWords.Say("REFII_WARMUP_PREPARING"));
 			Boot();
 			// Only now: the guest is initialised (or Fail said why), so the videos that follow
 			// have something real behind them instead of a grey gap.

@@ -810,8 +810,6 @@ public static class Engine_CelestialElements
     private static Vector3 ToGodot(float[] direction) =>
         Refii.Level.Engine_SkyFrame.ToGodot(direction);
 
-    private static readonly StringName SlotHashMeta = "xenos_slot_hash";
-
     /// <summary>
     /// Under classic, a classic disc's texture follows the theme's live slot (`sub_821D0BA0`, the
     /// heaviest of the slot's textures), as the guest binds it each draw. Rebound only when the
@@ -819,7 +817,6 @@ public static class Engine_CelestialElements
     /// </summary>
     private static readonly StringName PsSunDiscTextureName = "ps_g_SunDiscTexture";
     private static readonly StringName PsMoonTextureName = "ps_g_MoonTexture";
-    private static readonly NodePath[] HostDrawnPaths = { Path_SunBeams, Path_SunDisc, Path_SunGlare, Path_MoonGlare, Path_Stars };
     private static readonly bool DebugEnv = OS.GetEnvironment("REFII_CELESTIAL_DEBUG").Length != 0;
     private static readonly int[] LiveElementIndex = { 65, 66, 67, 68, 69, 70, 92, 94 };
 

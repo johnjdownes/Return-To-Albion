@@ -259,8 +259,9 @@ public static class Engine_TerrainLod
     /// <summary>Terrain surfaces given generated levels since start-up.</summary>
     public static int SurfacesWithLods => Volatile.Read(ref _surfacesWithLods);
 
-    /// <summary>`terrain_lod`: generated levels for the ground's chunks and vistas. Default on everywhere
-    /// except D3D12 (where `StripSurfaceLods` handles runtime safety); read once.</summary>
+    /// <summary>`terrain_lod`: generated levels for the ground's chunks and vistas. Default on everywhere,
+    /// Direct3D 12 included; only the diagnostic `REFII_D3D12_STRIP_SURFACE_LODS=1`
+    /// (`Engine_ArrayMeshes.StripSurfaceLods`) drops them. Read once.</summary>
     internal static bool TerrainLodEnabled() => _enabled.Value;
 
     private static bool ReadEnabled()

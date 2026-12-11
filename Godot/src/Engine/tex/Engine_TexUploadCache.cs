@@ -511,7 +511,7 @@ public static class Engine_TexUploadCache
 
 		Span<byte> head = stackalloc byte[Engine_TexUploadHeader.Size];
 		using Microsoft.Win32.SafeHandles.SafeFileHandle file = File.OpenHandle(path);
-		if (RandomAccess.Read(file, head, 0) != head.Length ||
+		if (!ReadExactAt(file, head, 0) ||
 			!Engine_TexUploadHeader.TryRead(head, out Engine_TexUploadHeader header) ||
 			header.Recipe != recipe ||
 			RandomAccess.GetLength(file) != Engine_TexUploadHeader.Size + (long)header.StoredLength)
@@ -519,12 +519,14 @@ public static class Engine_TexUploadCache
 			return null;
 		}
 
-		byte[] stored = ArrayPool<byte>.Shared.Rent(header.StoredLength);
-		byte[]? unpacked = header.Packed ? ArrayPool<byte>.Shared.Rent(header.Length) : null;
+		byte[]? stored = null;
+		byte[]? unpacked = null;
 		try
 		{
+			stored = ArrayPool<byte>.Shared.Rent(header.StoredLength);
+			unpacked = header.Packed ? ArrayPool<byte>.Shared.Rent(header.Length) : null;
 			Span<byte> bytes = stored.AsSpan(0, header.StoredLength);
-			if (RandomAccess.Read(file, bytes, Engine_TexUploadHeader.Size) != bytes.Length ||
+			if (!ReadExactAt(file, bytes, Engine_TexUploadHeader.Size) ||
 				Engine_TexUploadHeader.ChecksumOf(bytes) != header.Checksum)
 			{
 				return null;
@@ -545,7 +547,17 @@ public static class Engine_TexUploadCache
 			}
 
 			var image = new Image();
-			image.SetData(header.Width, header.Height, header.Mipmaps, (Image.Format)header.Format, form);
+			try
+			{
+				image.SetData(header.Width, header.Height, header.Mipmaps, (Image.Format)header.Format, form);
+			}
+			catch
+			{
+				// A record SetData refuses (a size its format cannot hold): the image is ours to free.
+				image.Dispose();
+				throw;
+			}
+
 			if (image.IsEmpty())
 			{
 				image.Dispose();
@@ -562,9 +574,26 @@ public static class Engine_TexUploadCache
 			{
 				ArrayPool<byte>.Shared.Return(unpacked);
 			}
-
-			ArrayPool<byte>.Shared.Return(stored);
+			if (stored is not null)
+			{
+				ArrayPool<byte>.Shared.Return(stored);
+			}
 		}
+	}
+
+	private static bool ReadExactAt(Microsoft.Win32.SafeHandles.SafeFileHandle file, Span<byte> destination, long offset)
+	{
+		int read = 0;
+		while (read < destination.Length)
+		{
+			int got = RandomAccess.Read(file, destination[read..], offset + read);
+			if (got <= 0)
+			{
+				return false;
+			}
+			read += got;
+		}
+		return true;
 	}
 
 	private static void Enqueue(string path, ulong recipe, Image prepared, bool hasAlpha)

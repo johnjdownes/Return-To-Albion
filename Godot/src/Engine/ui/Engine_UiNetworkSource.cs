@@ -304,6 +304,12 @@ public static class Engine_UiNetworkSource
 
 		foreach (NetBridge.Request request in NetBridge.Requests())
 		{
+			// A BLOCKED PLAYER'S REQUEST IS NOT SHOWN (9B-6b): the node keeps it, this screen does not offer it.
+			if (Refii.Net.Engine_BlockList.Shared.IsBlocked(request.PeerId))
+			{
+				continue;
+			}
+
 			// A REQUEST IS THE ONE PLACE A STRANGER'S OWN NAME IS SHOWN (RexNet §17.3.8: without it
 			// a request is undecidable), and it is shown as theirs, self-named, not as a verified name.
 			bool selfNamed = request.DisplayName.Length != 0;
@@ -315,6 +321,7 @@ public static class Engine_UiNetworkSource
 			// the node across runs now, so it needs a way out that is not "accept".
 			rows.Add(Row(
 				$"dismiss:{request.PeerId}", Words("REFII_MP_DISMISS"), $"{CommandPrefix}dismiss:{request.PeerId}"));
+			rows.Add(BlockRow(request.PeerId));
 		}
 
 
@@ -334,20 +341,32 @@ public static class Engine_UiNetworkSource
 		PollNode(Godot.Time.GetTicksMsec());
 		foreach ((string peer, ulong _) in Engine_UiJoinAsks.Incoming(Godot.Time.GetTicksMsec()))
 		{
+			if (Refii.Net.Engine_BlockList.Shared.IsBlocked(peer))
+			{
+				continue;
+			}
+
 			rows.Add(Row(
 				$"joinreq:{peer}", Words("REFII_MP_WANTS_TO_JOIN", Named(peer)), $"{CommandPrefix}ask-allow:{peer}"));
 			rows.Add(Row(
 				$"joinreqno:{peer}", Words("REFII_MP_DECLINE"), $"{CommandPrefix}ask-deny:{peer}"));
+			rows.Add(BlockRow(peer));
 		}
 
 		foreach (NetBridge.Invite invite in NetBridge.Invites())
 		{
+			if (Refii.Net.Engine_BlockList.Shared.IsBlocked(invite.PeerId))
+			{
+				continue;
+			}
+
 			rows.Add(Row(
 				$"invite:{invite.PeerId}",
 				Words("REFII_MP_INVITED_YOU", Named(invite.PeerId)),
 				$"{CommandPrefix}accept-invite:{invite.PeerId}"));
 			rows.Add(Row(
 				$"invitedeny:{invite.PeerId}", Words("REFII_MP_DECLINE"), $"{CommandPrefix}decline-invite:{invite.PeerId}"));
+			rows.Add(BlockRow(invite.PeerId));
 		}
 
 
@@ -390,7 +409,7 @@ public static class Engine_UiNetworkSource
 
 		foreach (NetBridge.Session session in Found)
 		{
-			if (!listed.Add(session.HostPeerId))
+			if (Refii.Net.Engine_BlockList.Shared.IsBlocked(session.HostPeerId) || !listed.Add(session.HostPeerId))
 			{
 				continue;
 			}
@@ -506,8 +525,62 @@ public static class Engine_UiNetworkSource
 				$"{CommandPrefix}greet:{(i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)}"));
 		}
 
+		AddCoopRows(rows, hosting);
 		return rows;
 	}
+
+	/// <summary>The co-op rows (9B-6b AAA-41) under My game: the link, rejoin, chat, join codes, unblock.</summary>
+	private static void AddCoopRows(List<Engine_UiMenuSources.Row> rows, bool hosting)
+	{
+		ulong now = Godot.Time.GetTicksMsec();
+
+		// THE LINK TO THE PARTNER: its label is the badge, so the row says it without opening.
+		Refii.Net.Engine_CoopLink.Badge badge = CoopBadge();
+		if (badge.State != Refii.Net.Engine_CoopLink.State.None)
+		{
+			rows.Add(Row(LinkRow, Refii.Net.Engine_CoopLink.Line(badge), $"{CommandPrefix}link"));
+		}
+
+		// A DROPPED GAME, offered for a while after the drop.
+		if (Refii.Net.Engine_CoopRejoin.Shared.Offer(now) is { } offer)
+		{
+			rows.Add(Row(RejoinRow, Words("REFII_MP_REJOIN_ROW", offer.Name.Length != 0 ? offer.Name : Words("REFII_MP_CHAT_PARTNER")),
+				$"{CommandPrefix}rejoin"));
+		}
+
+		if (Refii.Net.Engine_CoopNet.ChatEnabled && Refii.Net.Engine_CoopNet.PartnerStanding)
+		{
+			rows.Add(Row(ChatRow, Words("REFII_MP_CHAT_ROW"), $"{CommandPrefix}chat"));
+		}
+
+		// GHOSTED WHEN NOT HOSTING: there is no game for a code to name.
+		rows.Add(Row(JoinCodeRow, Words("REFII_MP_JOINCODE_ROW"), $"{CommandPrefix}joincode", ghosted: !hosting));
+		rows.Add(Row(JoinPasteRow, Words("REFII_MP_JOINPASTE_ROW"), $"{CommandPrefix}joinpaste"));
+
+		foreach ((string peer, string name) in Refii.Net.Engine_BlockList.Shared.Entries())
+		{
+			rows.Add(Row($"{UnblockPrefix}{peer}", Words("REFII_MP_UNBLOCK_ROW", name.Length != 0 ? name : Short(peer)),
+				$"{CommandPrefix}unblock:{peer}"));
+		}
+	}
+
+	public const string LinkRow = "host:link";
+	public const string RejoinRow = "host:rejoin";
+	public const string ChatRow = "host:chat";
+	public const string JoinCodeRow = "host:joincode";
+	public const string JoinPasteRow = "host:joinpaste";
+	public const string BlockPrefix = "block:";
+	public const string UnblockPrefix = "unblock:";
+
+	/// <summary>The partner link's badge now (none outside a co-op game).</summary>
+	public static Refii.Net.Engine_CoopLink.Badge CoopBadge() =>
+		Refii.Net.Engine_CoopNet.PartnerStanding || HostsSession
+			? Refii.Net.Engine_CoopLink.Of(NetBridge.Network()?.Links, NetBridge.PartnerName())
+			: Refii.Net.Engine_CoopLink.NoBadge;
+
+	/// <summary>The row under a request, invitation or ask that blocks its sender.</summary>
+	private static Engine_UiMenuSources.Row BlockRow(string peer) =>
+		Row($"{BlockPrefix}{peer}", Words("REFII_MP_BLOCK_ROW"), $"{CommandPrefix}block:{peer}");
 
 	/// <summary>
 	/// The whole book's list: every subject, each row tagged with its group so
@@ -912,6 +985,9 @@ public static class Engine_UiNetworkSource
 	/// </summary>
 	public static bool TitleTellsInvites { get; set; }
 
+	/// <summary>Queues a notice of our own (a co-op chat line) for the next toast pass.</summary>
+	public static void Toast(string headline, string detail) => _toasts.Add((headline, detail));
+
 	public static List<(string Headline, string Detail)> TakeToasts()
 	{
 		var due = new List<(string Headline, string Detail)>(_toasts);
@@ -950,7 +1026,9 @@ public static class Engine_UiNetworkSource
 					// THE JOIN OPTION SAYS WHO MAY ASK: "No one" turns every ask down as it arrives,
 					// "Invites only" every ask that is not from a friend. Whatever is let through still
 					// waits for the player's answer in Invitations.
-					if (!Engine_UiJoinAsks.MayAsk(Engine_UiJoinRequests.Mode, IsFriend(peer)))
+					// A BLOCKED PLAYER'S ASK IS TURNED DOWN unheard, as an ask the join mode refuses (9B-6b).
+					if (Refii.Net.Engine_BlockList.Shared.IsBlocked(peer) ||
+						!Engine_UiJoinAsks.MayAsk(Engine_UiJoinRequests.Mode, IsFriend(peer)))
 					{
 						NetBridge.PeerAction(peer, NetBridge.Act.DeclineInvite);
 						break;
@@ -1008,7 +1086,8 @@ public static class Engine_UiNetworkSource
 		foreach (NetBridge.Invite invite in NetBridge.Invites())
 		{
 			standing.Add(invite.PeerId);
-			if (!_invitesSeen.Contains(invite.PeerId) && !TitleTellsInvites)
+			if (!_invitesSeen.Contains(invite.PeerId) && !TitleTellsInvites &&
+				!Refii.Net.Engine_BlockList.Shared.IsBlocked(invite.PeerId))
 			{
 				_toasts.Add((Words("REFII_MP_INVITED_YOU", Named(invite.PeerId)), AnswerLine()));
 				moved = true;
@@ -1089,8 +1168,62 @@ public static class Engine_UiNetworkSource
 				? "REFII_MP_CODE_COPIED"
 				: "REFII_MP_CODE_COPY")
 			: Words("REFII_MP_CODE_NONE"),
+		LinkRow => CoopBadge() is var badge && badge.State != Refii.Net.Engine_CoopLink.State.None
+			? Refii.Net.Engine_CoopLink.Line(badge) + "\n\n" + Refii.Net.Engine_CoopLink.Detail(badge)
+			: Refii.Net.Engine_CoopLink.Detail(badge),
+		RejoinRow => Words("REFII_MP_REJOIN_ABOUT"),
+		ChatRow => ChatPage(),
+		JoinCodeRow => HostsSession && NetBridge.JoinCode() is { Length: > 0 } code
+			? $"{code}\n\n" + Words(Godot.Time.GetTicksMsec() - _joinCodeCopiedAt < CopiedShownMs
+				? "REFII_MP_JOINCODE_COPIED"
+				: "REFII_MP_JOINCODE_COPY")
+			: Words("REFII_MP_JOINCODE_NONE"),
+		JoinPasteRow => _joinPending.Length != 0 || Godot.Time.GetTicksMsec() - _joinSaidAt < CopiedShownMs
+			? _joinSays
+			: Words("REFII_MP_JOINPASTE_OFFER"),
+		_ when rowName.StartsWith(BlockPrefix, System.StringComparison.Ordinal) => Words("REFII_MP_BLOCK_ABOUT"),
+		_ when rowName.StartsWith(UnblockPrefix, System.StringComparison.Ordinal) => Words("REFII_MP_UNBLOCK_ABOUT"),
 		_ => string.Empty,
 	};
+
+	private static ulong _joinCodeCopiedAt;
+	private static ulong _joinSaidAt;
+	private static string _joinSays = string.Empty;
+	private static string _joinPending = string.Empty;
+
+	/// <summary>Notes that the join code was just copied, so its page can say so.</summary>
+	public static void MarkJoinCodeCopied() => _joinCodeCopiedAt = Godot.Time.GetTicksMsec();
+
+	/// <summary>The pasted join code awaiting a confirming press, or empty.</summary>
+	public static string PendingJoin => _joinPending;
+
+	/// <summary>States what the join-by-code row's page says now, and the code it is holding.</summary>
+	public static void SetJoinState(string says, string pending = "")
+	{
+		_joinSays = says;
+		_joinPending = pending;
+		_joinSaidAt = Godot.Time.GetTicksMsec();
+	}
+
+	/// <summary>The chat row's page: the last lines, newest last.</summary>
+	private static string ChatPage()
+	{
+		IReadOnlyList<Refii.Net.Engine_CoopChat.Line> history = Refii.Net.Engine_CoopChat.Shared.History;
+		if (history.Count == 0)
+		{
+			return Words("REFII_MP_CHAT_ABOUT");
+		}
+
+		var text = new System.Text.StringBuilder();
+		string partner = Refii.Net.Engine_CoopNet.PartnerName is { Length: > 0 } name ? name : Words("REFII_MP_CHAT_PARTNER");
+		for (int i = System.Math.Max(0, history.Count - 6); i < history.Count; ++i)
+		{
+			Refii.Net.Engine_CoopChat.Line line = history[i];
+			text.Append(line.Mine ? Words("REFII_MP_CHAT_YOU") : partner).Append(": ").Append(line.Text).Append('\n');
+		}
+
+		return text.Append('\n').Append(Words("REFII_MP_CHAT_ABOUT")).ToString();
+	}
 
 	/// <summary>
 	/// What the page says about the row the player last acted on.

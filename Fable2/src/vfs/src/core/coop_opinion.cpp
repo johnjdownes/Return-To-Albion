@@ -15,6 +15,8 @@
 #include <mutex>
 #include <unordered_map>
 
+#include "core/guest_span.h"
+#include "core/payload_bridge.h"
 #include "core/payload_bridge_fable2.h"
 
 namespace {
@@ -76,14 +78,17 @@ extern "C" uint32_t refii_bridge_hero_slot_lent_here(void) {
 
 extern "C" uint32_t refii_bridge_hero_one_holder(const uint8_t* base, uint32_t players) {
   const uint32_t before = g_lend_sequence.load(std::memory_order_seq_cst);
-  uint32_t raw = 0u;
-  std::memcpy(&raw, base + players + 108u, sizeof(raw));
+  if (base == nullptr) {
+    return (before & 1u) != 0u ? g_lend_holder.load(std::memory_order_seq_cst) : 0u;
+  }
+  const uint32_t value =
+      refii::hostcore::GuestMemoryView{base, refii_bridge_guarded_copy_fn()}.Word(players + 108u);
   std::atomic_thread_fence(std::memory_order_seq_cst);
   const uint32_t after = g_lend_sequence.load(std::memory_order_seq_cst);
   if ((before & 1u) != 0u || before != after) {
     return g_lend_holder.load(std::memory_order_seq_cst);
   }
-  return __builtin_bswap32(raw);
+  return value;
 }
 
 extern "C" void refii_bridge_opinion_two_forget(uint32_t component) {

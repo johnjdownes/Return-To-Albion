@@ -1,0 +1,9 @@
+key,value
+GAMEPLAY_MODIFIERS_MOD_NAME,Модификаторы игры
+GAMEPLAY_MODIFIERS_MOD_DESCRIPTION,"Собственные множители каждого героя: наносимый и получаемый урон, получаемый опыт и находимое золото. Всё начинается со 100%."
+GAMEPLAY_MODIFIERS,Модификаторы игры
+GAMEPLAY_MODIFIERS_DAMAGE_DEALT,Наносимый урон
+GAMEPLAY_MODIFIERS_DAMAGE_TAKEN,Получаемый урон
+GAMEPLAY_MODIFIERS_EXPERIENCE,Получаемый опыт
+GAMEPLAY_MODIFIERS_GOLD,Находимое золото
+GAMEPLAY_MODIFIERS_RESET,Сбросить всё на 100%

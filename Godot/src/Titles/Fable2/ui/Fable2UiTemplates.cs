@@ -346,6 +346,46 @@ public static class Fable2UiTemplates
 				Children =
 				{
 					gamma,
+
+					// The launcher's Display and Graphics settings in game, the same pages every
+					// title shows (Engine_UiDisplayOptions, Engine_UiGraphicsOptions), the HDR calibration (Engine_UiHdrCalibration)
+					// and the built-in benchmark (Engine_UiBenchmarkPage).
+					new Engine_UiMenuEntry
+					{
+						Name = "Display",
+						Tag = "REFII_DISPLAY",
+						Icon = gamma.Icon,
+						HostOnly = true,
+						Counted = false,
+						Command = Engine_UiDisplayOptions.OpenCommand,
+					},
+					new Engine_UiMenuEntry
+					{
+						Name = "Graphics",
+						Tag = "REFII_GRAPHICS",
+						Icon = gamma.Icon,
+						HostOnly = true,
+						Counted = false,
+						Command = Engine_UiGraphicsOptions.OpenCommand,
+					},
+					new Engine_UiMenuEntry
+					{
+						Name = "HdrCalibration",
+						Tag = "REFII_HDR_CAL",
+						Icon = gamma.Icon,
+						HostOnly = true,
+						Counted = false,
+						Command = Engine_UiHdrCalibration.OpenCommand,
+					},
+					new Engine_UiMenuEntry
+					{
+						Name = "Benchmark",
+						Tag = "REFII_BENCHMARK",
+						Icon = gamma.Icon,
+						HostOnly = true,
+						Counted = false,
+						Command = Engine_UiBenchmarkPage.OpenCommand,
+					},
 					new Engine_UiMenuEntry
 					{
 						Name = "DynamicSkyAndWeather",
@@ -401,6 +441,41 @@ public static class Fable2UiTemplates
 						Counted = false,
 						Command = Engine_UiVibrationOptions.OpenCommand,
 					},
+
+					// How the sticks feel (Engine_UiControllerSticksOptions): the responsive camera,
+					// each stick's dead zone and the camera's response curve.
+					new Engine_UiMenuEntry
+					{
+						Name = Engine_UiControllerSticksOptions.PageName,
+						Tag = Engine_UiControllerSticksOptions.TitleKey,
+						Icon = controls.Icon,
+						HostOnly = true,
+						Counted = false,
+						Command = Engine_UiControllerSticksOptions.OpenCommand,
+					},
+
+					// Camera comfort (Engine_UiCameraOptions): field of view, distance and shake.
+					new Engine_UiMenuEntry
+					{
+						Name = "Camera",
+						Tag = "REFII_CAMERA",
+						Icon = controls.Icon,
+						HostOnly = true,
+						Counted = false,
+						Command = Engine_UiCameraOptions.OpenCommand,
+					},
+
+					// Controller (Engine_UiControllerOptions): vibration, gyro aiming, the controller light,
+					// southpaw sticks, the Nintendo confirm swap and the pause when the controller goes away.
+					new Engine_UiMenuEntry
+					{
+						Name = "Controller",
+						Tag = "REFII_CONTROLLER",
+						Icon = controls.Icon,
+						HostOnly = true,
+						Counted = false,
+						Command = Engine_UiControllerOptions.OpenCommand,
+					},
 					new Engine_UiMenuEntry
 					{
 						Name = Engine_UiControlsPage.PageName,
@@ -409,6 +484,72 @@ public static class Fable2UiTemplates
 						HostOnly = true,
 						Counted = false,
 						Command = Engine_UiControlsPage.OpenCommand,
+					},
+				},
+			};
+
+			// ACCESSIBILITY (Engine_UiAccessibilityOptions): HUD size and safe zone, colour-blind
+			// correction, fewer flashes, subtitle size and background, and hold-to-toggle. Its own
+			// row after Controls, so it is found without opening a fold.
+			options.Entries.Insert(controlsIndex + 1, new Engine_UiMenuEntry
+			{
+				Name = "Accessibility",
+				Tag = "REFII_ACCESSIBILITY",
+				Icon = controls.Icon,
+				HostOnly = true,
+				Counted = false,
+				Command = Engine_UiAccessibilityOptions.OpenCommand,
+			});
+
+			// SAVES (Engine_UiSaveOptions, 9B-5a): how many rolling backups each save keeps.
+			options.Entries.Insert(controlsIndex + 2, new Engine_UiMenuEntry
+			{
+				Name = "Saves",
+				Tag = Engine_UiSaveOptions.TitleKey,
+				Icon = controls.Icon,
+				HostOnly = true,
+				Counted = false,
+				Command = Engine_UiSaveOptions.OpenCommand,
+			});
+
+			// GAMEPLAY (Engine_UiGameplayOptions, 9B-6a): focus pause, screenshots, the unlock notice.
+			options.Entries.Insert(controlsIndex + 3, new Engine_UiMenuEntry
+			{
+				Name = "Gameplay",
+				Tag = Engine_UiGameplayOptions.TitleKey,
+				Icon = controls.Icon,
+				HostOnly = true,
+				Counted = false,
+				Command = Engine_UiGameplayOptions.OpenCommand,
+			});
+		}
+
+		// AUDIO (9B-3 AAA-31): the game's own Audio page (music, effects and speech) folded with the
+		// host's output page (Engine_UiAudioOptions): device, master volume, mute, mute in the background,
+		// dynamic range and mono. The guest's row keeps its name and event, so the fold's first child is
+		// the page it always was.
+		if (options is not null &&
+			options.Entries.FindIndex(entry => entry.Name == "Audio") is >= 0 and var audioIndex)
+		{
+			Engine_UiMenuEntry audio = options.Entries[audioIndex];
+			options.Entries[audioIndex] = new Engine_UiMenuEntry
+			{
+				Name = "AudioSettings",
+				Tag = audio.Tag,
+				Icon = audio.Icon,
+				HostOnly = true,
+				Counted = false,
+				Children =
+				{
+					audio,
+					new Engine_UiMenuEntry
+					{
+						Name = "AudioOutput",
+						Tag = Engine_UiAudioOptions.TitleKey,
+						Icon = audio.Icon,
+						HostOnly = true,
+						Counted = false,
+						Command = Engine_UiAudioOptions.OpenCommand,
 					},
 				},
 			};

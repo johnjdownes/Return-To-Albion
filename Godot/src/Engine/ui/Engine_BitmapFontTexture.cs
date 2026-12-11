@@ -225,10 +225,6 @@ public static class Engine_BitmapFontTexture
 		return texture;
 	}
 
-	/// <summary>Returns <paramref name="atlas"/> when it carries a packed distance field, else null.</summary>
-	public static Texture2D? DistanceFieldOf(Texture2D? atlas) =>
-		HasDistanceField(atlas) ? atlas : null;
-
 	private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Texture2D, Texture2D> PlainAtlases = new();
 
 	/// <summary>

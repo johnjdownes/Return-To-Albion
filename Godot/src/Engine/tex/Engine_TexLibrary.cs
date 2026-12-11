@@ -682,6 +682,32 @@ public static class Engine_TexLibrary
 		Refii.Core.Engine_TracedMemory.FreeAll(TracedPool);
 	}
 
+	/// <summary>The textures and ORM packs the cache holds strongly, in bytes (their upload sizes), for the VRAM-pressure trim.</summary>
+	public static long LiveBytes()
+	{
+		long bytes = 0L;
+		lock (Gate)
+		{
+			foreach (Entry entry in Live.Values)
+			{
+				if (entry.Texture is not null)
+				{
+					bytes += Math.Max(0L, entry.ApproxBytes);
+				}
+			}
+
+			foreach (OrmEntry entry in LiveOrm.Values)
+			{
+				if (entry.Texture is not null)
+				{
+					bytes += Math.Max(0L, entry.ApproxBytes);
+				}
+			}
+		}
+
+		return bytes;
+	}
+
 	/// <summary>
 	/// Drops transient failure/composite maps and trims live textures and ORMs down to
 	/// <paramref name="maxBytes"/> on a least-recently-used basis so repeated hub swaps on
@@ -1051,7 +1077,10 @@ public static class Engine_TexLibrary
 				}
 				else
 				{
-					string derivedKey = Engine_TexCache.KeyFromBaseKey(knownBaseKey, semantic, backend.Id, scale);
+					// The same id EnhanceDecoded stores under (see EnhancedCacheId): the bare backend id
+					// used here before never matched a wrapped surface's "-wrap" entry.
+					string derivedKey = Engine_TexCache.KeyFromBaseKey(
+						knownBaseKey, semantic, EnhancedCacheId(backend.Id, semantic, compress: true, Engine_TexSettings.ColourBc7), scale);
 					if (Engine_TexCache.TryLoad(derivedKey, out bool enhHasAlpha) is { } knownEnh)
 					{
 						hasAlpha = baseHasAlpha || enhHasAlpha;
@@ -1155,7 +1184,9 @@ public static class Engine_TexLibrary
 					int scale = Engine_TexSemantic.TargetScale(baseW, baseH, uiPolicy);
 					if (scale > 1)
 					{
-						string enhKey = Engine_TexCache.Key(earlySource, TexSemantic.Ui, backend.Id, scale);
+						string enhKey = Engine_TexCache.Key(
+							earlySource, TexSemantic.Ui,
+							EnhancedCacheId(backend.Id, TexSemantic.Ui, compress: true, Engine_TexSettings.ColourBc7), scale);
 						if (Engine_TexCache.TryLoad(enhKey, out _) is { } cachedEnhanced)
 						{
 							Interlocked.Add(ref _syncUiEnhancedBytesThisFrame, cachedEnhanced.GetDataSize());
@@ -1836,33 +1867,6 @@ public static class Engine_TexLibrary
 	}
 
 	/// <summary>
-	/// Probes for artist-authored ORM textures matching the material's diffuse, normal, or specular names.
-	/// </summary>
-	private static bool TryResolveAuthoredOrm(
-		string diffusePath,
-		string specularPath,
-		string normalPath,
-		Func<string, byte[]?> read,
-		out ImageTexture? texture,
-		out bool hasHeight)
-	{
-		if (!TryPrepareAuthoredOrm(diffusePath, specularPath, normalPath, read, out PreparedOrm? prep) || prep is null)
-		{
-			texture = null;
-			hasHeight = false;
-			return false;
-		}
-
-		using (prep)
-		{
-			hasHeight = prep.HasHeight;
-			texture = prep.Ready ?? Refii.Core.Engine_ServerSyncs.RunGpuUpload(
-				prep.EstimatedBytes, () => prep.CommitOnMainThread());
-			return texture is not null;
-		}
-	}
-
-	/// <summary>
 	/// Determines if an authored ORM texture contains valid height data in its alpha channel.
 	/// </summary>
 	/// <remarks>
@@ -2148,7 +2152,8 @@ public static class Engine_TexLibrary
 				{
 					HalvePackedOrm(packed);
 					packed.GenerateMipmaps();
-					CompressOrReport(packed, isNormalMap: false, "orm");
+					Engine_TexOrm.ApplyToksvig(packed, norm);
+					CompressOrReport(packed, isNormalMap: false, "orm", bc7: Engine_TexOrm.UsesBc7);
 					byte[] bytes;
 					using (var raw = new Engine_ImageBytes(packed))
 					{
@@ -2478,7 +2483,8 @@ public static class Engine_TexLibrary
 
 		HalvePackedOrm(packed);
 		packed.GenerateMipmaps();
-		CompressOrReport(packed, isNormalMap: false, "orm");
+		Engine_TexOrm.ApplyToksvig(packed, norm);
+		CompressOrReport(packed, isNormalMap: false, "orm", bc7: Engine_TexOrm.UsesBc7);
 		hasHeight = packedHeight;
 		return packed.IsEmpty() ? null : Engine_TextureUpload.CreateTexture(packed);
 	}
@@ -2721,7 +2727,8 @@ public static class Engine_TexLibrary
 
 		HalvePackedOrm(packed);
 		packed.GenerateMipmaps();
-		CompressOrReport(packed, isNormalMap: false, "orm");
+		Engine_TexOrm.ApplyToksvig(packed, normal);
+		CompressOrReport(packed, isNormalMap: false, "orm", bc7: Engine_TexOrm.UsesBc7);
 
 		// The alpha carries the derived height WHEN ONE WAS ACTUALLY SOLVED — `withHeight` is the
 		// request, `packedHeight` the outcome, and storing the request lied whenever TrySolve
@@ -2746,9 +2753,10 @@ public static class Engine_TexLibrary
 	/// ConverterVersion. One encoder everywhere is the same rule BuildOrmImage already follows
 	/// for the prebuild and the live path.
 	/// </remarks>
-	private static void CompressOrReport(Image image, bool isNormalMap, string what)
+	private static void CompressOrReport(
+		Image image, bool isNormalMap, string what, bool refined = false, bool bc7 = false, bool colourBc7 = false)
 	{
-		if (Engine_TexImage.CompressBlocks(image, isNormalMap))
+		if (Engine_TexImage.CompressBlocks(image, isNormalMap, refined: refined, bc7: bc7, colourBc7: colourBc7))
 		{
 			return;
 		}
@@ -3115,6 +3123,41 @@ public static class Engine_TexLibrary
 	}
 
 	/// <summary>
+	/// The backend part of an enhanced entry's cache key: the backend id, "-raw" when not block
+	/// compressed, "-wrap" for surfaces upscaled with wrapped borders, and "-bc7" when colour maps
+	/// are stored as BC7 (normal maps stay BC5, so they never carry it). With the setting at
+	/// standard the first two parts are exactly what the key was before, so existing entries stay.
+	/// EVERY enhanced lookup builds its key here: the fast paths used the bare id, so for wrapped
+	/// semantics (albedo, normal, specular, self-illumination) they looked under a key
+	/// <see cref="EnhanceDecoded"/> never stores and always missed.
+	/// </summary>
+	/// <param name="backendId">The upscaler backend's id (<see cref="ITexUpscaler.Id"/>).</param>
+	/// <param name="semantic">What the surface is; decides "-wrap" and whether "-bc7" can apply.</param>
+	/// <param name="compress">False for an entry kept as raw RGBA8 for a CPU sampler.</param>
+	/// <param name="colourBc7">The <see cref="Engine_TexSettings.ColourBc7"/> value read for this build.</param>
+	/// <returns>The id passed to <see cref="Engine_TexCache.Key"/> and <see cref="Engine_TexCache.KeyFromBaseKey"/>.</returns>
+	internal static string EnhancedCacheId(string backendId, TexSemantic semantic, bool compress, bool colourBc7) =>
+		backendId + (compress ? string.Empty : "-raw") + (WrapsForUpscale(semantic) ? "-wrap" : string.Empty) +
+		(compress && colourBc7 && semantic != TexSemantic.Normal ? "-bc7" : string.Empty);
+
+	/// <summary>Whether <see cref="EnhanceDecoded"/>, with its defaults, would have nothing to make.</summary>
+	private static bool EnhancementIsCached(byte[] source, int width, int height, TexSemantic semantic)
+	{
+		ITexUpscaler? backend = Engine_TexEnhance.Backend;
+		if (!Engine_TexEnhance.Enabled || backend is null)
+		{
+			return true;
+		}
+
+		int scale = Engine_TexSemantic.TargetScale(width, height, Engine_TexSemantic.For(semantic));
+		return scale <= 1 ||
+			Engine_TexCache.TryPeek(
+				Engine_TexCache.Key(
+					source, semantic, EnhancedCacheId(backend.Id, semantic, compress: true, Engine_TexSettings.ColourBc7), scale),
+				out _, out _);
+	}
+
+	/// <summary>
 	/// Enhances an image the CALLER decoded, keyed on the bytes it decoded it from.
 	/// </summary>
 	/// <remarks>
@@ -3140,20 +3183,6 @@ public static class Engine_TexLibrary
 	/// is a decode cost and a quality loss for a caller that is only going to call
 	/// <c>Decompress</c> on it — which is exactly what the SWF rasterizer's sampler does.
 	/// </param>
-	/// <summary>Whether <see cref="EnhanceDecoded"/>, with its defaults, would have nothing to make.</summary>
-	private static bool EnhancementIsCached(byte[] source, int width, int height, TexSemantic semantic)
-	{
-		ITexUpscaler? backend = Engine_TexEnhance.Backend;
-		if (!Engine_TexEnhance.Enabled || backend is null)
-		{
-			return true;
-		}
-
-		int scale = Engine_TexSemantic.TargetScale(width, height, Engine_TexSemantic.For(semantic));
-		return scale <= 1 ||
-			Engine_TexCache.TryPeek(Engine_TexCache.Key(source, semantic, backend.Id, scale), out _, out _);
-	}
-
 	public static Image? EnhanceDecoded(
 		byte[] source,
 		Image original,
@@ -3181,7 +3210,10 @@ public static class Engine_TexLibrary
 		// The compression IS part of the identity. Two callers can hand over the same bytes and the
 		// same semantic and want different artefacts back, and a cache that answered a CPU sampler
 		// with a block-compressed surface would be serving the wrong one with no way to tell.
-		string backendId = compress ? backend.Id : backend.Id + "-raw";
+		// Read ONCE: the key and the encoder must agree even if the setting is edited mid-call.
+		bool wrap = WrapsForUpscale(semantic);
+		bool colourBc7 = Engine_TexSettings.ColourBc7;
+		string backendId = EnhancedCacheId(backend.Id, semantic, compress, colourBc7);
 		string key = Engine_TexCache.Key(source, semantic, backendId, scale);
 		string? derivedKey = compress
 			? Engine_TexCache.KeyFromBaseKey(baseKey ?? Engine_TexCache.BaseKey(source), semantic, backendId, scale)
@@ -3245,10 +3277,26 @@ public static class Engine_TexLibrary
 
 		work.Convert(Image.Format.Rgba8);
 
-		if (!backend.TryUpscale(work, policy.Filter, scale, out Image? upscaled) ||
+		int pad = wrap ? WrapPad(work.GetWidth(), work.GetHeight()) : 0;
+		using Image? padded = pad > 0 ? WrapPadded(work, pad) : null;
+		if (!backend.TryUpscale(padded ?? work, policy.Filter, scale, out Image? upscaled) ||
 			upscaled is null)
 		{
 			return null;
+		}
+
+		if (pad > 0)
+		{
+			if (upscaled.GetWidth() != padded!.GetWidth() * scale || upscaled.GetHeight() != padded.GetHeight() * scale)
+			{
+				upscaled.Dispose();
+				return null;
+			}
+
+			Image cropped = upscaled.GetRegion(new Rect2I(
+				pad * scale, pad * scale, work.GetWidth() * scale, work.GetHeight() * scale));
+			upscaled.Dispose();
+			upscaled = cropped;
 		}
 
 		int expected = original.GetWidth() * scale;
@@ -3267,7 +3315,11 @@ public static class Engine_TexLibrary
 			// A Normal map IS compressed as A Normal map: BC5 keeps two channels at full
 			// precision, where DXT's 5:6:5 endpoints put visible banding into exactly the smooth
 			// gradients a normal map is made of.
-			CompressOrReport(upscaled, semantic == TexSemantic.Normal, "enhanced");
+			// texture_compression_quality = high stores colour maps (BC1 or BC3 content) as BC7;
+			// normal maps stay BC5. The same colourBc7 local built the cache key above.
+			CompressOrReport(
+				upscaled, semantic == TexSemantic.Normal,
+				colourBc7: colourBc7 && semantic != TexSemantic.Normal, what: "enhanced", refined: true);
 		}
 
 		// Enhanced: hundreds of milliseconds to rebuild, so the sweep keeps it longest.
@@ -3315,5 +3367,49 @@ public static class Engine_TexLibrary
 		}
 		return FlagsByPath.GetOrAdd(virtualPath, path =>
 			read(path) is { } bytes && TexHeader.TryParse(bytes, out TexHeader header, out _) ? header.Flags : 0);
+	}
+
+	/// <summary>
+	/// Surfaces that repeat across a mesh (world albedo, normal, specular, glow, the built ORM): their
+	/// upscale must see the opposite edge past each border, or the filter's clamp-to-edge leaves a
+	/// seam at every repeat. UI art and cube maps do not repeat. Pure.
+	/// </summary>
+	internal static bool WrapsForUpscale(TexSemantic semantic) => semantic is
+		TexSemantic.Albedo or TexSemantic.Normal or TexSemantic.Specular or TexSemantic.SelfIllumination;
+
+	/// <summary>The wrapped border a W x H surface gets before an upscale: 8 texels, less on a tiny surface; 0 below 4. Pure.</summary>
+	internal static int WrapPad(int width, int height) =>
+		Math.Min(width, height) < 4 ? 0 : Math.Min(8, Math.Min(width, height) / 2);
+
+	/// <summary>
+	/// <paramref name="source"/> (RGBA8) with <paramref name="pad"/> texels of its own opposite edges
+	/// around it, as a repeating sampler sees it, so a reconstruction filter or a tiled model reads
+	/// real neighbours across the border. The caller crops the upscale back by pad x scale.
+	/// </summary>
+	internal static Image WrapPadded(Image source, int pad)
+	{
+		int w = source.GetWidth();
+		int h = source.GetHeight();
+		byte[] dst = WrapPaddedBytes(source.GetData(), w, h, pad);
+		return Image.CreateFromData(w + (2 * pad), h + (2 * pad), false, Image.Format.Rgba8, dst);
+	}
+
+	/// <summary>The texels of <see cref="WrapPadded"/>: RGBA8 rows of (W + 2 pad) x (H + 2 pad). Pure.</summary>
+	internal static byte[] WrapPaddedBytes(byte[] src, int w, int h, int pad)
+	{
+		int pw = w + (2 * pad);
+		int ph = h + (2 * pad);
+		var dst = new byte[pw * ph * 4];
+		for (int y = 0; y < ph; ++y)
+		{
+			int sy = (((y - pad) % h) + h) % h;
+			for (int x = 0; x < pw; ++x)
+			{
+				int sx = (((x - pad) % w) + w) % w;
+				Buffer.BlockCopy(src, ((sy * w) + sx) * 4, dst, ((y * pw) + x) * 4, 4);
+			}
+		}
+
+		return dst;
 	}
 }

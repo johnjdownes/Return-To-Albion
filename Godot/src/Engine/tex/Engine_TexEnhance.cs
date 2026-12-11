@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Godot;
 
 namespace Refii.Textures;
@@ -216,10 +217,11 @@ public static class Engine_TexEnhance
 
 			case "realesrgan" or "real-esrgan" or "esrgan":
 			{
-				// FALLS BACK RATHER THAN FAILING. The native library is not built yet, and even
-				// once it is a player may have no suitable Vulkan device — asking for the neural
-				// model and getting nothing at all would be worse than getting the classical one,
-				// so the log says which arrived.
+				// FALLS BACK RATHER THAN FAILING. Desktop releases ship the native library
+				// (REFII_PACKAGE_UPSCALER), but a build may still lack it (Android, or a developer
+				// build without the ncnn submodule), no model may be installed, or the player may
+				// have no suitable Vulkan device — asking for the neural model and getting nothing
+				// at all would be worse than getting the classical one, so the log says which arrived.
 				// BESIDE THE NATIVE LIBRARY THAT LOADS THEM, resolved from the app root.
 				//
 				// NOT res://. Exported, res:// globalizes to the executable's own directory, so
@@ -229,13 +231,30 @@ public static class Engine_TexEnhance
 				// Engine_AppRoot.BinDirectory is Godot/build/<arch>/bin in the editor and
 				// <app>/bin exported: the same directory librefii_upscaler is staged into, in
 				// both layouts.
-				string weightsDirectory = Refii.Core.Engine_AppRoot.BinDirectory;
-
-				ITexUpscaler? neural = Engine_TexRealEsrgan.TryCreate(
-					weightsDirectory, Engine_TexSettings.Weights);
-				if (neural is not null)
+				// SEARCHED IN ORDER (Engine_UpscalerModels.SearchDirectories): the upscaler-models
+				// folder the launcher downloads and imports into, then BinDirectory, the developer
+				// layout. When the configured model is missing, the first model found is used
+				// instead and the log names it.
+				IReadOnlyList<string> directories = Engine_UpscalerModels.SearchDirectories;
+				string configured = Engine_TexSettings.Weights;
+				if (Engine_UpscalerModels.Locate(configured, directories) is not { } found)
 				{
-					return neural;
+					GD.Print(
+						$"[tex] no weights for '{configured}' in {string.Join(", ", directories)} " +
+						"(expected .param and .bin); neural upscaling unavailable");
+				}
+				else
+				{
+					if (!string.Equals(found.Name, configured, StringComparison.Ordinal))
+					{
+						GD.Print($"[tex] '{configured}' not found; using '{found.Name}' from {found.Directory}");
+					}
+
+					ITexUpscaler? neural = Engine_TexRealEsrgan.TryCreate(found.Directory, found.Name);
+					if (neural is not null)
+					{
+						return neural;
+					}
 				}
 
 				GD.Print("[tex] falling back to the classical resampler");

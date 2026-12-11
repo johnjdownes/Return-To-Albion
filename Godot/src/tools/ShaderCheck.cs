@@ -19,6 +19,7 @@ public partial class ShaderCheck : Node
 		Refii.Models.Engine_ShaderFamily.StandardTranslucentPath,
 		Refii.Models.Engine_ShaderFamily.StandardWindPath,
 		Refii.Models.Engine_ShaderFamily.StandardTreePath,
+		Refii.Models.Engine_ShaderFamily.StandardTreeMotionPath,
 		"res://src/Engine/material/fur_shell.gdshader",
 		"res://src/Engine/material/fur_shell_depth.gdshader",
 
@@ -43,6 +44,7 @@ public partial class ShaderCheck : Node
 		"res://src/Engine/material/tree_cards.gdshader",
 		"res://src/Engine/entities/mobile_highlight_composite.gdshader",
 		"res://src/Engine/entities/mobile_highlight_composite_tested.gdshader",
+		"res://src/Engine/ui/colorblind_filter.gdshader",
 	};
 
 	public override void _Ready()

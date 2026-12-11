@@ -159,6 +159,38 @@ public partial class GameInput
 	/// <summary>Every action of the running title, in the order the launcher and the Controls page list them.</summary>
 	public static KeyAction[] KeyActions => Engine_TitleGame.Active.Input.KeyActions;
 
+	/// <summary>
+	/// The performance overlay's key (<see cref="GamePerfOverlay"/>), F5 by default: in every title's
+	/// table, so it is rebindable as <c>key_perf_overlay</c> on the launcher and the Controls page alike.
+	/// It presses nothing on the pad; the overlay reads it (<see cref="Pressed"/>).
+	/// </summary>
+	public static readonly KeyAction PerfOverlayAction =
+		new("perf_overlay", "F5", "Show or hide the performance overlay.") { Press = KeyPress.None };
+
+	/// <summary>
+	/// Quicksave (AAA-35), F9 in every title as Fable III's PC release has it: the title saves the
+	/// game where the game allows a save and keeps a quicksave beside it. A title whose save is a
+	/// guest function of its own posts it (<see cref="KeyPress.HostAction"/>); the shell's presses
+	/// nothing on the pad and its title node reads it (<see cref="Pressed"/>).
+	/// </summary>
+	public static readonly KeyAction QuickSaveAction =
+		new("quick_save", "F9", "Save the game now and keep a quicksave, where the game allows a save.")
+			{ Press = KeyPress.None, When = KeyContext.Play };
+
+	/// <summary>Quickload (AAA-35), F8: the last quicksave back in the running game, loading screen and all.</summary>
+	public static readonly KeyAction QuickLoadAction =
+		new("quick_load", "F8", "Load the last quicksave back into the game.")
+			{ Press = KeyPress.None, When = KeyContext.Play };
+
+	/// <summary>
+	/// The screenshot key (9B-6a AAA-36), F12 in every title: the screen as a PNG in the photo folder
+	/// (<see cref="GameScreenshot"/>). While RenderDoc's capture layer holds F12, F7 takes it
+	/// (<see cref="Refii.Core.Engine_Screenshot"/>). It presses nothing on the pad.
+	/// </summary>
+	public static readonly KeyAction ScreenshotAction =
+		new("screenshot", "F12", "Save a screenshot in the photo folder (F7 while RenderDoc's capture layer has F12).")
+			{ Press = KeyPress.None };
+
 	/// <summary>The shell's table — Fable 2's: one action per game button, Fable III's 1/2/3 for the attack modes.</summary>
 	public static readonly KeyAction[] DefaultKeyActions =
 	{
@@ -188,6 +220,10 @@ public partial class GameInput
 		new("expression_wheel", "Q", "Hold for the expression wheel.") { Press = KeyPress.Back },
 		new("camera_mode", "V", "Toggle the camera mode (right stick click).") { Press = KeyPress.RightThumb },
 		new("photo_mode", "F11", "Open or close Photo Mode (on a controller: the Back wheel's top wedge).") { Press = KeyPress.PhotoMode },
+		PerfOverlayAction,
+		QuickSaveAction,
+		QuickLoadAction,
+		ScreenshotAction,
 		new("go_to_partner", "P", "Co-op: go to your partner (on a controller: the Back wheel's Go to Partner wedge).")
 			{ Press = KeyPress.None, When = KeyContext.Play },
 		new("pause", "Escape,Tab", "Pause and open the book (Start). Escape is back in menus.") { Press = KeyPress.Pause },
@@ -354,6 +390,37 @@ public partial class GameInput
 	}
 
 	public static bool PhotoModeKeyHeld => Down("photo_mode");
+
+	/// <summary>
+	/// Whether <paramref name="event"/> is a fresh press of a key or mouse button bound to
+	/// <paramref name="action"/>: its bindings once the settings are read, else its defaults.
+	/// </summary>
+	public static bool Pressed(KeyAction action, InputEvent @event)
+	{
+		if (!_bindings.TryGetValue(action.Name, out List<BoundInput>? inputs))
+		{
+			inputs = new List<BoundInput>();
+			foreach (string part in action.Defaults.Split(','))
+			{
+				if (ParseInput(part.Trim()) is { } input)
+				{
+					inputs.Add(input);
+				}
+			}
+		}
+
+		foreach (BoundInput input in inputs)
+		{
+			if (input.Key != Key.None
+				? @event is InputEventKey { Pressed: true, Echo: false } key && (key.Keycode == input.Key || key.PhysicalKeycode == input.Key)
+				: @event is InputEventMouseButton { Pressed: true } button && button.ButtonIndex == input.Mouse)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
 
 	/// <summary>
 	/// Whether the keyboard reaches the game this frame (Publish0's focus gate, the one KeyboardMouseState
@@ -718,8 +785,9 @@ public partial class GameInput
 		PostHostActions(mayRun: true);
 		foreach (KeyAction action in KeyActions)
 		{
+			// Through the player's hold-to-toggle latch where the action has one (GameHoldToggle).
 			if (action.Press is KeyPress.HostAction or KeyPress.None or KeyPress.PhotoMode or KeyPress.MeleeMode or KeyPress.RangedMode or
-				KeyPress.MagicMode || !Down(action.Name))
+				KeyPress.MagicMode || !GameHoldToggle.KeyHeld(action.Name, Down(action.Name), Playing))
 			{
 				continue;
 			}

@@ -176,6 +176,23 @@ public static class Engine_UiHostBoxes
 			}
 		}, null, null, key));
 
+	/// <summary>
+	/// Rewords the question up, when it was asked under <paramref name="key"/>: a countdown's text
+	/// (<see cref="Engine_KeepChangesPrompt"/>). Its captions and answer stay; the drawers redraw a
+	/// question whose words changed. False when that question is not up.
+	/// </summary>
+	public static bool Reword(string key, string body)
+	{
+		if (!Asking(key))
+		{
+			return false;
+		}
+
+		Question = body;
+		QuestionSaid = new Said(QuestionSaid.Title, body);
+		return true;
+	}
+
 	/// <summary>Whether the question up was asked under <paramref name="key"/>.</summary>
 	public static bool Asking(string key) => Question is not null && key.Length != 0 && _key == key;
 

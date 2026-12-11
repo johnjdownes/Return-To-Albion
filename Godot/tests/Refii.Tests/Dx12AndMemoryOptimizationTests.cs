@@ -309,11 +309,12 @@ public sealed class Dx12AndMemoryOptimizationTests
 			512, 512, Godot.Image.Format.Dxt5, true,
 			512, 512, Godot.Image.Format.Dxt5, false)).IsFalse();
 
-		AssertThat(Engine_UiBookPrebuild.Wants("pause")).IsTrue();
-		AssertThat(Engine_UiBookPrebuild.Wants("items")).IsTrue();
-		AssertThat(Engine_UiBookPrebuild.Wants("abilities")).IsFalse();
-		AssertThat(Engine_UiBookPrebuild.Wants("quests")).IsFalse();
-		AssertThat(Engine_UiBookPrebuild.Wants("logbook")).IsFalse();
+		AssertThat(Engine_UiBookPrebuild.Wants("pause", lowRam: false)).IsTrue();
+		AssertThat(Engine_UiBookPrebuild.Wants("items", lowRam: false)).IsTrue();
+		AssertThat(Engine_UiBookPrebuild.Wants("abilities", lowRam: false)).IsFalse();
+		AssertThat(Engine_UiBookPrebuild.Wants("quests", lowRam: false)).IsFalse();
+		AssertThat(Engine_UiBookPrebuild.Wants("logbook", lowRam: false)).IsFalse();
+		AssertThat(Engine_UiBookPrebuild.Wants("pause", lowRam: true)).IsFalse();
 	}
 
 	/// <summary>

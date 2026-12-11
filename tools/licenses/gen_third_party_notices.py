@@ -100,7 +100,7 @@ NATIVE = [
          files=[f"{RX}/spirv-headers/LICENSE"]),
     dict(name="SPIRV-Tools", url="https://github.com/KhronosGroup/SPIRV-Tools", spdx="Apache-2.0",
          files=[f"{RX}/spirv-tools/LICENSE"]),
-    dict(name="glslang", url="https://github.com/KhronosGroup/glslang", spdx="BSD-3-Clause AND others, see text",
+    dict(name="glslang (also in the refii_upscaler library, via ncnn)", url="https://github.com/KhronosGroup/glslang", spdx="BSD-3-Clause AND others, see text",
          files=[f"{RX}/glslang/LICENSE.txt"]),
     # --- refii ---------------------------------------------------------------------------------
     dict(name="Lua 5.1", url="https://www.lua.org", spdx="MIT", files=["Fable2/src/lua/thirdparty/lua512/COPYRIGHT"]),
@@ -117,8 +117,11 @@ NATIVE = [
          files=["src/shader/thirdparty/XenosRecomp/thirdparty/zstd/LICENSE"]),
     dict(name="extract-xiso (logic in Godot/src/xiso)", url="https://github.com/XboxDev/extract-xiso",
          spdx="BSD-4-Clause-style, see text", files=["Godot/src/xiso/extract-xiso-LICENSE.txt"]),
-    dict(name="ncnn (texture upscaler, when built)", url="https://github.com/Tencent/ncnn", spdx="BSD-3-Clause",
+    dict(name="ncnn (in the refii_upscaler library, desktop releases)", url="https://github.com/Tencent/ncnn", spdx="BSD-3-Clause",
          files=["src/thirdparty/ncnn/LICENSE.txt"]),
+    dict(name="Real-ESRGAN model realesr-general-x4v3 (downloaded on request by the launcher; not in the release)",
+         url="https://github.com/xinntao/Real-ESRGAN", spdx="BSD-3-Clause",
+         files=["tools/licenses/texts/Real-ESRGAN-LICENSE.txt"]),
     # --- the bundled C++ toolchain ---------------------------------------------------------------
     dict(name="GNU libstdc++ headers (bin/recompile/stdcxx)", url="https://gcc.gnu.org/onlinedocs/libstdc++/",
          spdx="GPL-3.0-or-later WITH GCC-exception-3.1",

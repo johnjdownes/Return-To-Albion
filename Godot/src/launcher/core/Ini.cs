@@ -171,16 +171,18 @@ public static class Ini
     public static void SetInt(string key, int value, string section) =>
         SetString(key, value.ToString(CultureInfo.InvariantCulture), section);
 
-    public static void Save()
+    /// <summary>Why the last <see cref="Save"/> did not write, or empty when it did.</summary>
+    public static string LastSaveError { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// Writes the player's values whole (<see cref="AtomicFile"/>). False, with the reason in
+    /// <see cref="LastSaveError"/>, when the file cannot be written — a locked or read-only file must
+    /// not throw out of the UI action that changed a setting.
+    /// </summary>
+    public static bool Save()
     {
         EnsureLoaded();
         string path = string.IsNullOrEmpty(_loadedPath) ? LauncherPaths.GetConfigPath() : _loadedPath;
-        string? parent = Path.GetDirectoryName(path);
-        if (!string.IsNullOrEmpty(parent))
-        {
-            Directory.CreateDirectory(parent!);
-        }
-
         var builder = new StringBuilder();
         foreach ((string section, Dictionary<string, string> bucket) in Sections)
         {
@@ -197,6 +199,20 @@ public static class Ini
             builder.Append('\n');
         }
 
-        File.WriteAllText(path, builder.ToString(), new UTF8Encoding(false));
+        try
+        {
+            AtomicFile.WriteAllText(path, builder.ToString(), new UTF8Encoding(false));
+            LastSaveError = string.Empty;
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            LastSaveError = exception.Message;
+            if (!Refii.Core.Engine_AppRoot.IsTestHost)
+            {
+                Godot.GD.PushWarning($"[launcher] settings not saved to {path}: {exception.Message}");
+            }
+            return false;
+        }
     }
 }

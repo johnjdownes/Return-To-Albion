@@ -12,6 +12,7 @@
 #include <cstring>
 #include <iterator>
 #include <limits>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -19,6 +20,7 @@
 #include "anim_batch_cache.h"
 #include "core/audio_state.h"
 #include "core/entity_walk_common.h"
+#include "core/guest_span.h"
 #include "core/gui_native_calls.h"
 #include "core/mod_values.h"
 #include "core/mouse_look_state.h"
@@ -1531,7 +1533,260 @@ void TestFxSplinesMultiEmitter324AndReconcileZombies() {
   refii_bridge_fx_ev_clear();
 }
 
+void TestStep3BugFixes() {
+  // 1. GuestMemoryView::PlausibleRange bounds & unguarded out-of-range zero-fill.
+  constexpr uint32_t kCrossXex = 0x84000000u - 2u;
+  Require(refii::hostcore::GuestMemoryView::PlausibleRange(0x82000000u, 4u),
+          "PlausibleRange accepts valid 32-bit range within 0x84000000");
+  Require(!refii::hostcore::GuestMemoryView::PlausibleRange(kCrossXex, 4u),
+          "PlausibleRange rejects range crossing 0x84000000");
+  Require(!refii::hostcore::GuestMemoryView::PlausibleRange(0xBFFFFFFEu, 4u),
+          "PlausibleRange rejects range crossing 0xC0000000");
+  Require(!refii::hostcore::GuestMemoryView::PlausibleRange(0xFFFFFFFEu, 4u),
+          "PlausibleRange rejects 32-bit wraparound");
+
+  std::vector<uint8_t> guest_mem(0x10020u, 0u);
+  guest_mem[0x10000u] = 0x12u;
+  guest_mem[0x10001u] = 0x34u;
+  guest_mem[0x10002u] = 0x56u;
+  guest_mem[0x10003u] = 0x78u;
+  const refii::hostcore::GuestMemoryView view{guest_mem.data(), nullptr};
+  Require(refii::hostcore::GuestMemoryView::PlausibleRange(0x10000u, 4u),
+          "PlausibleRange accepts 0x10000 test window");
+  Require(view.Word(0x10000u) == 0x12345678u,
+          "GuestMemoryView::Word reads valid big-endian word");
+  uint8_t copy_out[4] = {0xAAu, 0xBBu, 0xCCu, 0xDDu};
+  view.Copy(0x10000u, copy_out, 4u);
+  Require(copy_out[0] == 0x12u && copy_out[1] == 0x34u && copy_out[2] == 0x56u &&
+              copy_out[3] == 0x78u,
+          "GuestMemoryView::Copy reads valid range");
+
+  const uint32_t bad_addrs[3] = {kCrossXex, 0xBFFFFFFEu, 0xFFFFFFFEu};
+  for (uint32_t bad : bad_addrs) {
+    Require(view.Word(bad) == 0u, "out-of-range GuestMemoryView::Word returns 0");
+    std::memset(copy_out, 0xEE, sizeof(copy_out));
+    view.Copy(bad, copy_out, sizeof(copy_out));
+    Require(copy_out[0] == 0u && copy_out[1] == 0u && copy_out[2] == 0u && copy_out[3] == 0u,
+            "out-of-range GuestMemoryView::Copy zero-fills destination");
+  }
+
+  // 2. Host audio consumer detach refunds dropped queued frames and wakes full-ring writer.
+  std::atomic<uint32_t> audio_credits{0u};
+  const auto credit_fn = +[](void* ctx, uint32_t frames) {
+    static_cast<std::atomic<uint32_t>*>(ctx)->fetch_add(frames, std::memory_order_relaxed);
+  };
+  refii::vfs::SetHostAudioConsumerAttached(false);
+  refii::vfs::SetHostAudioCreditSink(credit_fn, &audio_credits);
+  audio_credits.store(0u, std::memory_order_relaxed);
+  refii::vfs::SetHostAudioConsumerAttached(true);
+  Require(refii::vfs::HostAudioQueuedFrames() == 0u, "audio ring starts empty");
+
+  std::vector<float> audio_frame(refii::vfs::kGuestAudioFloatsPerFrame, 0.0f);
+  Require(refii::vfs::PushHostAudioFrame(audio_frame.data(), 0u), "push audio frame 1");
+  Require(refii::vfs::PushHostAudioFrame(audio_frame.data(), 0u), "push audio frame 2");
+  Require(refii::vfs::HostAudioQueuedFrames() == 2u, "2 audio frames queued");
+
+  refii::vfs::SetHostAudioConsumerAttached(false);
+  Require(refii::vfs::HostAudioQueuedFrames() == 0u, "detach clears queued audio frames");
+  Require(audio_credits.load(std::memory_order_relaxed) == 2u,
+          "detach credits 2 dropped queued frames");
+
+  audio_credits.store(0u, std::memory_order_relaxed);
+  refii::vfs::SetHostAudioConsumerAttached(true);
+  for (uint32_t i = 0u; i < 64u; ++i) {
+    Require(refii::vfs::PushHostAudioFrame(audio_frame.data(), 0u), "fill audio ring frame");
+  }
+  Require(refii::vfs::HostAudioQueuedFrames() == 64u, "audio ring reaches 64-frame capacity");
+
+  std::atomic<bool> push_started{false};
+  std::atomic<bool> full_push_ok{true};
+  const auto t0 = std::chrono::steady_clock::now();
+  std::thread audio_pusher([&] {
+    push_started.store(true, std::memory_order_release);
+    full_push_ok.store(refii::vfs::PushHostAudioFrame(audio_frame.data(), 5000u),
+                       std::memory_order_release);
+  });
+  while (!push_started.load(std::memory_order_acquire)) {
+    std::this_thread::yield();
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  refii::vfs::SetHostAudioConsumerAttached(false);
+  audio_pusher.join();
+  const auto audio_wake_ms =
+      std::chrono::duration_cast<std::chrono::milliseconds>(
+          std::chrono::steady_clock::now() - t0)
+          .count();
+  Require(!full_push_ok.load(std::memory_order_acquire),
+          "detached consumer wakes blocked full-ring PushHostAudioFrame with false");
+  Require(audio_wake_ms < 2000, "full-ring PushHostAudioFrame wakes promptly on detach");
+  Require(audio_credits.load(std::memory_order_relaxed) == 64u,
+          "full-ring detach credits all 64 dropped frames");
+  Require(refii::vfs::HostAudioQueuedFrames() == 0u, "audio ring empty after full-ring detach");
+  refii::vfs::SetHostAudioCreditSink(nullptr, nullptr);
+  refii::vfs::SetHostAudioConsumerAttached(false);
+
+  // 3. refii_mod_bus_number overlapping keys & long string strtod fallback; refii_mod_bus_run near-full buffer.
+  Require(refii_mod_bus_number("a_a_a=7", 7u, "a_a") == 0.0,
+          "refii_mod_bus_number rejects non-comma-delimited suffix overlap");
+  Require(refii_mod_bus_number("a_a_a=1,a_a=7", 13u, "a_a") == 7.0,
+          "refii_mod_bus_number finds exact key after prefix overlap");
+  const std::string long_fields = "x=+42," + std::string(80u, 'y');
+  Require(refii_mod_bus_number(long_fields.data(), long_fields.size(), "x") == 42.0,
+          "refii_mod_bus_number parses strtod fallback value in >64-byte string");
+
+  const auto write_a = +[](int32_t, const char*, size_t, char* out, size_t capacity, void*) -> int32_t {
+    if (capacity < 4u) return 0;
+    std::memcpy(out, "a=1", 4u);
+    return 3;
+  };
+  const auto write_b = +[](int32_t, const char*, size_t, char* out, size_t capacity, void*) -> int32_t {
+    if (capacity < 4u) return 0;
+    std::memcpy(out, "b=2", 4u);
+    return 3;
+  };
+  refii_mod_bus_name("step3_bus", 63);
+  refii_mod_bus_subscribe("step3_bus", write_a, nullptr, 10);
+  refii_mod_bus_subscribe("step3_bus", write_b, nullptr, 0);
+
+  char near_full[5] = {};
+  const int32_t near_len = refii_mod_bus_run(63, "", 0u, near_full, sizeof(near_full));
+  Require(near_len == 3 && std::strcmp(near_full, "a=1") == 0,
+          "refii_mod_bus_run omits trailing dangling comma when buffer is nearly full");
+
+  char plenty[32] = {};
+  const int32_t full_len = refii_mod_bus_run(63, "", 0u, plenty, sizeof(plenty));
+  Require(full_len == 7 && std::strcmp(plenty, "a=1,b=2") == 0,
+          "refii_mod_bus_run merges multiple handlers when buffer fits");
+}
+
 }  // namespace
+
+// Step 5: a credit already taken by the consumer must finish before detaching the sink
+// returns, because the sink's owner (HostAudioDriver) frees itself as soon as it does.
+void TestStep5AudioCreditDetachWaitsForInFlightCredit() {
+  struct CreditProbe {
+    std::atomic<bool> in_credit{false};
+    std::atomic<bool> released{false};
+    std::atomic<uint32_t> late_credits{0u};
+  };
+  static CreditProbe probe;
+  const auto slow_credit = +[](void* ctx, uint32_t) {
+    auto* p = static_cast<CreditProbe*>(ctx);
+    p->in_credit.store(true, std::memory_order_release);
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    if (p->released.load(std::memory_order_acquire)) {
+      p->late_credits.fetch_add(1u, std::memory_order_relaxed);
+    }
+  };
+
+  refii::vfs::SetHostAudioCreditSink(nullptr, nullptr);
+  refii::vfs::SetHostAudioConsumerAttached(false);
+  Require(refii::vfs::SetHostAudioCreditSink(slow_credit, &probe), "probe takes the credit sink");
+  refii::vfs::SetHostAudioConsumerAttached(true);
+
+  std::vector<float> frame(refii::vfs::kGuestAudioFloatsPerFrame, 0.0f);
+  Require(refii::vfs::PushHostAudioFrame(frame.data(), 0u), "push frame for in-flight credit");
+
+  std::vector<float> out(refii::vfs::kGuestAudioFloatsPerFrame, 0.0f);
+  std::thread consumer([&] { refii::vfs::PopHostAudioFrames(out.data(), 1u); });
+  while (!probe.in_credit.load(std::memory_order_acquire)) {
+    std::this_thread::yield();
+  }
+
+  // The driver's teardown: detach, then the owner considers the context dead.
+  refii::vfs::SetHostAudioCreditSink(nullptr, nullptr);
+  probe.released.store(true, std::memory_order_release);
+  consumer.join();
+
+  Require(probe.late_credits.load(std::memory_order_relaxed) == 0u,
+          "no credit runs after SetHostAudioCreditSink(nullptr) has returned");
+  refii::vfs::SetHostAudioConsumerAttached(false);
+}
+
+// A handler that truncates its answer and reports the length it wanted (snprintf's convention)
+// must not lend the bus its terminating '\0'.
+void TestModBusTruncatedAnswerDropsTerminator() {
+  const auto long_answer = +[](int32_t, const char*, size_t, char* out, size_t capacity, void*) -> int32_t {
+    std::string wanted(600, 'x');
+    return static_cast<int32_t>(std::snprintf(out, capacity, "%s", wanted.c_str()));
+  };
+  refii_mod_bus_name("trunc_bus", 60);
+  refii_mod_bus_subscribe("trunc_bus", long_answer, nullptr, 0);
+  char out[1024];
+  const int32_t n = refii_mod_bus_run(60, "", 0u, out, sizeof(out));
+  Require(n == 510, "a truncated 511-capacity answer is its 510 written characters");
+  Require(std::memchr(out, '\0', static_cast<size_t>(n)) == nullptr,
+          "no terminator inside the merged answer");
+  Require(out[n] == '\0', "merged answer is terminated");
+}
+
+// Replacing the sink with another function on the same context must also wait for a credit
+// already taken with the old function, and a credit that throws must still release the count
+// so a later detach does not wait forever.
+void TestAudioSinkReplaceWaitsAndThrowingCreditReleases() {
+  struct CreditProbe {
+    std::atomic<bool> in_credit{false};
+    std::atomic<bool> replaced{false};
+    std::atomic<uint32_t> late_credits{0u};
+  };
+  static CreditProbe probe;
+  const auto slow_credit = +[](void* ctx, uint32_t) {
+    auto* p = static_cast<CreditProbe*>(ctx);
+    p->in_credit.store(true, std::memory_order_release);
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    if (p->replaced.load(std::memory_order_acquire)) {
+      p->late_credits.fetch_add(1u, std::memory_order_relaxed);
+    }
+  };
+  const auto other_credit = +[](void*, uint32_t) {};
+  const auto throwing_credit = +[](void*, uint32_t) { throw std::runtime_error("driver"); };
+
+  refii::vfs::SetHostAudioCreditSink(nullptr, nullptr);
+  refii::vfs::SetHostAudioConsumerAttached(false);
+  Require(refii::vfs::SetHostAudioCreditSink(slow_credit, &probe), "probe takes the credit sink");
+  refii::vfs::SetHostAudioConsumerAttached(true);
+
+  std::vector<float> frame(refii::vfs::kGuestAudioFloatsPerFrame, 0.0f);
+  std::vector<float> out(refii::vfs::kGuestAudioFloatsPerFrame, 0.0f);
+  Require(refii::vfs::PushHostAudioFrame(frame.data(), 0u), "push frame for in-flight credit");
+  std::thread consumer([&] { refii::vfs::PopHostAudioFrames(out.data(), 1u); });
+  while (!probe.in_credit.load(std::memory_order_acquire)) {
+    std::this_thread::yield();
+  }
+  Require(refii::vfs::SetHostAudioCreditSink(other_credit, &probe),
+          "same context may replace its own sink");
+  probe.replaced.store(true, std::memory_order_release);
+  consumer.join();
+  Require(probe.late_credits.load(std::memory_order_relaxed) == 0u,
+          "no old-function credit runs after the sink was replaced");
+
+  Require(refii::vfs::SetHostAudioCreditSink(throwing_credit, &probe),
+          "same context swaps to the throwing sink");
+  Require(refii::vfs::PushHostAudioFrame(frame.data(), 0u), "push frame for throwing credit");
+  bool threw = false;
+  try {
+    refii::vfs::PopHostAudioFrames(out.data(), 1u);
+  } catch (const std::runtime_error&) {
+    threw = true;
+  }
+  Require(threw, "the throwing credit propagates");
+
+  std::atomic<bool> detached{false};
+  std::thread detach([&] {
+    refii::vfs::SetHostAudioCreditSink(nullptr, nullptr);
+    detached.store(true, std::memory_order_release);
+  });
+  for (int i = 0; i < 200 && !detached.load(std::memory_order_acquire); ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  const bool released = detached.load(std::memory_order_acquire);
+  if (!released) {
+    std::fprintf(stderr, "FAIL: detach still waiting after a throwing credit\n");
+    std::_Exit(1);
+  }
+  detach.join();
+  refii::vfs::SetHostAudioConsumerAttached(false);
+}
 
 int main() {
   TestRendererMode();
@@ -1561,5 +1816,9 @@ int main() {
   TestStaticWorldInitialHostPositionMismatchPromotes();
   TestTextureLayersEmptyCommitSemantics();
   TestFxSplinesMultiEmitter324AndReconcileZombies();
+  TestStep3BugFixes();
+  TestStep5AudioCreditDetachWaitsForInFlightCredit();
+  TestAudioSinkReplaceWaitsAndThrowingCreditReleases();
+  TestModBusTruncatedAnswerDropsTerminator();
   return 0;
 }

@@ -7,5 +7,5 @@ public partial class Engine_UiPhotoMode
         new[] { "Left thumb  Move     Drag  Look", "Raise / Lower  Up and down",
             "D-pad  Choose and adjust a setting", "Take photo  Saves to Pictures / Refii",
             "Hide UI  A clear view; tap to bring it back", "Reset  Back to where the camera was",
-            "Back  Exit Photo Mode" };
+            "Back  Exit Photo Mode", "Gallery  Look through the photos taken" };
 }

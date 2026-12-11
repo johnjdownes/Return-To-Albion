@@ -30,6 +30,7 @@ public static class Engine_UiCommands
 					Engine_UiModMenus.RegisterVerbs(set);
 					set.Register(Engine_UiVerbs.OpenScreen, Engine_UiHostScreens.Open);
 					set.Register(Engine_UiVerbs.AchievementsView, Engine_UiAchievementPage.View);
+					set.Register(Engine_UiVerbs.AchievementsList, Engine_UiAchievementPage.StepList);
 					Engine_UiHostScreens.Register(Engine_UiAchievementPage.ScreenId, Engine_UiAchievementPage.Open);
 					_set = set;
 				}

@@ -42,25 +42,44 @@ public static class Engine_UiLoadingStill
 	{
 		Drop();
 		int asked = _asked;
-		Taking = true;
-		foreach (CanvasLayer? layer in layers)
+		// Inside the try: a layers sequence that throws part-way, or an owner already freed, must still
+		// bring back what was hidden and clear Taking, not leave the UI invisible for good.
+		try
 		{
-			if (layer is not null && GodotObject.IsInstanceValid(layer) && layer.Visible)
+			Taking = true;
+			foreach (CanvasLayer? layer in layers)
 			{
-				layer.Visible = false;
-				Hidden.Add(layer);
+				if (layer is not null && GodotObject.IsInstanceValid(layer) && layer.Visible)
+				{
+					layer.Visible = false;
+					Hidden.Add(layer);
+				}
+			}
+
+			await owner.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+			if (!Lands(asked, _asked))
+			{
+				return;
+			}
+
+			Texture2D? frame = GodotObject.IsInstanceValid(owner) ? ReadBack(owner.GetViewport()) : null;
+			ShowHidden();
+			taken(frame);
+		}
+		catch (Exception ex)
+		{
+			if (!Refii.Core.Engine_AppRoot.IsTestHost)
+			{
+				GD.PushError($"[ui] Engine_UiLoadingStill.Take failed: {ex.Message}");
 			}
 		}
-
-		await owner.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-		if (!Lands(asked, _asked))
+		finally
 		{
-			return;
+			if (Lands(asked, _asked))
+			{
+				ShowHidden();
+			}
 		}
-
-		Texture2D? frame = GodotObject.IsInstanceValid(owner) ? ReadBack(owner.GetViewport()) : null;
-		ShowHidden();
-		taken(frame);
 	}
 
 	/// <summary>Cancels the still in flight, if any, and brings its layers back.</summary>

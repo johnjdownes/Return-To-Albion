@@ -68,7 +68,11 @@ public static class Engine_ShaderFamily
     public const string StandardTreePath =
         "res://src/Engine/material/standard_material_tree.gdshader";
 
-    /// <summary>The two-sided shader with the wind bend: the only one that reads TIME, for surfaces that sway.</summary>
+    /// <summary>The tree shader that reports its sway as motion, for temporal AA (Engine_TreeMotion).</summary>
+    public const string StandardTreeMotionPath =
+        "res://src/Engine/material/standard_material_tree_motion.gdshader";
+
+    /// <summary>The two-sided shader with the wind bend, for surfaces that sway (with the tree motion build, the only ones that read TIME).</summary>
     public const string StandardWindPath =
         "res://src/Engine/material/standard_material_wind.gdshader";
 

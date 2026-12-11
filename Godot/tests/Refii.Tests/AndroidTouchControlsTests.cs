@@ -555,8 +555,8 @@ public sealed class AndroidTouchControlsTests
     public void PhotoModeLeavesThePanelItsTaps()
     {
         Rect2 panel = GamePhotoMode.PanelRectFor(Phone, help: false);
-        AssertThat(panel).IsEqual(new Rect2(20f, 64f, 460f, 592f));
-        AssertThat(GamePhotoMode.PanelRectFor(Phone, help: true)).IsEqual(new Rect2(550f, 168f, 460f, 384f));
+        AssertThat(panel).IsEqual(new Rect2(20f, 16f, 460f, 688f));
+        AssertThat(GamePhotoMode.PanelRectFor(Phone, help: true)).IsEqual(new Rect2(550f, 154f, 460f, 412f));
 
         var pad = new AndroidTouchPad();
         pad.SetLayout(TouchContext.Photo, AndroidTouchLayout.Build(Phone, 1f, TouchContext.Photo), new[] { panel });

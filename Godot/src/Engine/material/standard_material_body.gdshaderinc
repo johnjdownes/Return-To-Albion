@@ -416,10 +416,20 @@ void vertex() {
     float sway_keep = fable_tree_sway_keep(
         distance(MAIN_CAM_INV_VIEW_MATRIX[3].xyz, (MODEL_MATRIX * vec4(xr_tree_centre, 1.0)).xyz));
     if (sway_keep > 0.0) {
+#ifdef FABLE_TREE_MOTION
+        // Each of Godot's two vertex runs at its own frame's clock (Engine_TreeMotion).
+        vec2 tree_clock = fable_tree_motion_clock(TIME);
+#ifdef FABLE_WORLD_VERTEX
+        VERTEX += mat3(MODEL_MATRIX) * (fable_tree_sway_at(vec3(0.0), CUSTOM1, MODEL_MATRIX, tree_clock) * sway_keep);
+#else
+        VERTEX = mix(VERTEX, fable_tree_sway_at(VERTEX, CUSTOM1, MODEL_MATRIX, tree_clock), sway_keep);
+#endif
+#else
 #ifdef FABLE_WORLD_VERTEX
         VERTEX += mat3(MODEL_MATRIX) * (fable_tree_sway(vec3(0.0), CUSTOM1, MODEL_MATRIX) * sway_keep);
 #else
         VERTEX = mix(VERTEX, fable_tree_sway(VERTEX, CUSTOM1, MODEL_MATRIX), sway_keep);
+#endif
 #endif
     }
 #endif
@@ -804,6 +814,18 @@ void fragment() {
         vec3 weather_view = normalize(TANGENT * weather_tan.x + BINORMAL * weather_tan.y + NORMAL * weather_tan.z);
         mapped_view = normalize(mix(mapped_view, weather_view, max(weather_weights.z, weather_weights.y * 0.8)));
 #endif
+    }
+#endif
+#ifndef FABLE_LITE
+    // Specular AA (fable_specular_aa_power), after every term that sets the exponent (the map,
+    // PBR roughness, wetness). The derivatives stay outside the branch: a dFdx under a runtime
+    // condition is what D3D12 drivers mis-compile (see standard_material_phong.gdshader).
+    vec3 spec_aa_dx = dFdx(mapped_view);
+    vec3 spec_aa_dy = dFdy(mapped_view);
+    if (fable_specular_aa > 0.5) {
+        vec2 spec_aa = fable_specular_aa_power(v_specular_power, spec_aa_dx, spec_aa_dy);
+        v_specular_power = spec_aa.x;
+        v_specular *= spec_aa.y;
     }
 #endif
     FABLE_LITE_MP vec3 darken = vec3(1.0);

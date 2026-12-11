@@ -184,6 +184,10 @@ public partial class ModdingPanel : VBoxContainer
 		installUrl.Pressed += OnInstallFromUrl;
 		installRow.AddChild(installUrl);
 
+		// Loadouts, the conflict order and update checks (ModdingPanel.Tools.cs), on every platform.
+		BuildToolsRow();
+		Callable.From(MaybeCheckForUpdatesDaily).CallDeferred();
+
 		if (BuildPhoneInstallRow(installRow)) return;  // ModdingPanel.Android.cs
 
 		var row = new HBoxContainer();
@@ -557,7 +561,9 @@ public partial class ModdingPanel : VBoxContainer
 			string downloadExt = ext;
 			_ = Task.Run(async () =>
 			{
-				ModInstallResult result = await ModInstaller.DownloadAsync(url, progress, token, root, downloadExt);
+				ModInstallResult result = await Refii.Launcher.Core.BackgroundWork.Guarded(
+					() => ModInstaller.DownloadAsync(url, progress, token, root, downloadExt),
+					exception => ModInstallResult.Failed(exception.Message));
 				Callable.From(() => Finished(result)).CallDeferred();
 			});
 		}
@@ -721,13 +727,33 @@ public partial class ModdingPanel : VBoxContainer
 
 		_ = System.Threading.Tasks.Task.Run(async () =>
 		{
-			(bool ok, string error) = await EditorInstall.RunAsync(
-				status => CallDeferred(nameof(ReportEditor), status, false));
-			CallDeferred(
-				nameof(ReportEditor),
-				ok ? "The editor is installed. Press Open Editor to start it." : error,
-				true);
+			(bool ok, string error) = await Refii.Launcher.Core.BackgroundWork.Guarded(
+				() => EditorInstall.RunAsync(status => PostEditorReport(status, false)),
+				exception => (false, "The editor could not be prepared: " + exception.Message));
+			PostEditorReport(ok ? "The editor is installed. Press Open Editor to start it." : error, true);
 		});
+	}
+
+	/// <summary>
+	/// From the install worker. The panel can be freed while the install runs (the launcher closed,
+	/// or the title switched), and CallDeferred on a freed object throws on the worker instead of
+	/// doing nothing, so a report with no panel to show it is dropped.
+	/// </summary>
+	private void PostEditorReport(string message, bool finished)
+	{
+		if (!IsInstanceValid(this))
+		{
+			return;
+		}
+
+		try
+		{
+			CallDeferred(nameof(ReportEditor), message, finished);
+		}
+		catch (ObjectDisposedException)
+		{
+			// Freed between the check and the call.
+		}
 	}
 
 	private void ReportEditor(string message, bool finished)
@@ -1196,8 +1222,15 @@ public partial class ModdingPanel : VBoxContainer
 		};
 		dialog.Confirmed += () =>
 		{
-			NativeModConsent.Grant(native);
+			bool saved = NativeModConsent.Grant(native);
 			onGranted();
+			if (!saved && IsInstanceValid(this))
+			{
+				// After onGranted, whose own refresh would otherwise replace this line.
+				_statusMessage = $"'{native.ModName}' is enabled for now, but the consent could not be saved " +
+					$"({Ini.LastSaveError}); the launcher will ask again next time it starts.";
+				RefreshState();
+			}
 		};
 		dialog.VisibilityChanged += () =>
 		{

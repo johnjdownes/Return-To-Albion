@@ -8,6 +8,31 @@ namespace Refii.Launcher.Core;
 
 public static class RuntimeConfig
 {
+    /// <summary>
+    /// The file's lines, read while another process may hold it open for writing or be replacing
+    /// it. File.ReadLines shares read access only, which on Windows fails while the game or
+    /// another launcher has the file open to write.
+    /// </summary>
+    private static IEnumerable<string> ReadLinesShared(string path)
+    {
+        using var stream = new FileStream(
+            path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream, detectEncodingFromByteOrderMarks: true);
+        while (reader.ReadLine() is { } line)
+        {
+            yield return line;
+        }
+    }
+
+    /// <summary>The whole file, as <see cref="ReadLinesShared"/> opens it, line endings kept.</summary>
+    private static string ReadAllTextShared(string path)
+    {
+        using var stream = new FileStream(
+            path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream, detectEncodingFromByteOrderMarks: true);
+        return reader.ReadToEnd();
+    }
+
     public static SortedDictionary<string, string> ReadValues(string configPath)
     {
         var values = new SortedDictionary<string, string>(StringComparer.Ordinal);
@@ -17,7 +42,7 @@ public static class RuntimeConfig
         }
 
         string section = string.Empty;
-        foreach (string rawLine in File.ReadLines(configPath))
+        foreach (string rawLine in ReadLinesShared(configPath))
         {
             string line = StripTomlComment(rawLine).Trim();
             if (line.Length == 0)
@@ -123,7 +148,7 @@ public static class RuntimeConfig
 
             AppendUnrecognised(builder, values, written);
 
-            File.WriteAllText(configPath, builder.ToString(), new UTF8Encoding(false));
+            Refii.Launcher.Core.AtomicFile.WriteAllText(configPath, builder.ToString(), new UTF8Encoding(false));
             return true;
         }
         catch (Exception exception)
@@ -179,11 +204,11 @@ public static class RuntimeConfig
                 return true;
             }
 
-            string before = File.ReadAllText(configPath);
+            string before = ReadAllTextShared(configPath);
             string after = EditText(before, changing, removing, title);
             if (after != before)
             {
-                File.WriteAllText(configPath, after, new UTF8Encoding(false));
+                Refii.Launcher.Core.AtomicFile.WriteAllText(configPath, after, new UTF8Encoding(false));
             }
 
             return true;
@@ -357,6 +382,7 @@ public static class RuntimeConfig
         if (!existed)
         {
             GraphicsPresets.ApplyInitialPresetOnce(values);
+            DetectAndApplyHardwarePreset(values);
             if ((SettingMetadata.ActiveCapabilities & SettingCapabilities.ForwardPlus) != 0)
             {
                 DetectAndApplyHdrDefaults(values);
@@ -484,6 +510,98 @@ public static class RuntimeConfig
             ToGeneric(Refii.Core.Engine_AppRoot.CacheDirectory));
 
         return changed;
+    }
+
+    /// <summary>The GPU and the screen the first run and Auto-detect read; null reads the real ones (tests set it).</summary>
+    internal static Func<(Refii.Core.GpuMemoryInfo Gpu, int Width, int Height)>? HardwareProbe { get; set; }
+
+    /// <summary>What the last hardware pick chose and why, for the launcher's status line.</summary>
+    public static string LastHardwarePick { get; private set; } = string.Empty;
+
+    /// <summary>The GPU (<see cref="Refii.Core.Engine_GpuMemory"/>) and the screen the launcher is on; unknown under a test runner.</summary>
+    public static (Refii.Core.GpuMemoryInfo Gpu, int Width, int Height) ProbeHardware()
+    {
+        if (HardwareProbe is { } probe)
+        {
+            return probe();
+        }
+
+        if (Refii.Core.Engine_AppRoot.IsAnyTestRunner)
+        {
+            return (Refii.Core.GpuMemoryInfo.Unknown, 0, 0);
+        }
+
+        try
+        {
+            Godot.Vector2I screen = Godot.DisplayServer.ScreenGetSize(Godot.DisplayServer.WindowGetCurrentScreen());
+            return (Refii.Core.Engine_GpuMemory.Current, screen.X, screen.Y);
+        }
+        catch (Exception)
+        {
+            return (Refii.Core.GpuMemoryInfo.Unknown, 0, 0);
+        }
+    }
+
+    /// <summary>
+    /// The preset <see cref="ProbeHardware"/>'s GPU and screen suit (9B-1b AAA-28), or null where it
+    /// cannot tell (a phone keeps its own first preset; an unknown GPU keeps Balanced).
+    /// </summary>
+    public static string? HardwarePreset(out (Refii.Core.GpuMemoryInfo Gpu, int Width, int Height) hardware)
+    {
+        hardware = (Refii.Core.GpuMemoryInfo.Unknown, 0, 0);
+        if (SettingMetadata.IsTouchLayout)
+        {
+            return null;
+        }
+
+        hardware = ProbeHardware();
+        if (!hardware.Gpu.Known || hardware.Width <= 0 || hardware.Height <= 0)
+        {
+            LastHardwarePick = "Auto-detect could not read your graphics card's memory; kept " +
+                GraphicsPresets.Label(GraphicsPresets.DefaultPreset) + ".";
+            return null;
+        }
+
+        string preset = GraphicsPresets.ForHardware(hardware.Gpu, hardware.Width, hardware.Height, SettingMetadata.ActiveCapabilities);
+        LastHardwarePick = $"Auto-detect chose {GraphicsPresets.Label(preset)} for {hardware.Gpu.Adapter} " +
+            $"({VramEstimate.Gigabytes(hardware.Gpu.PlanBytes)} GB) at {hardware.Width}x{hardware.Height}.";
+        return preset;
+    }
+
+    /// <summary>
+    /// First run on a desktop: the preset for this GPU and screen instead of Balanced, and on a
+    /// handheld (<see cref="ApplyHandheld"/>) its screen and a 40 FPS cap.
+    /// </summary>
+    internal static void DetectAndApplyHardwarePreset(IDictionary<string, string> values)
+    {
+        if (HardwarePreset(out var hardware) is not { } preset)
+        {
+            return;
+        }
+
+        GraphicsPresets.Apply(preset, values);
+        ApplyHandheld(values, hardware.Gpu, hardware.Width, hardware.Height, Refii.Core.Engine_Handheld.Detected);
+    }
+
+    /// <summary>
+    /// On a handheld (9B-2b AAA-37): the screen <see cref="Refii.Core.Engine_Handheld.ScreenFor"/> picks for its
+    /// panel, a 40 FPS cap, and, when it is a model recognised by name, the battery badge on.
+    /// </summary>
+    internal static void ApplyHandheld(IDictionary<string, string> values, Refii.Core.GpuMemoryInfo gpu, int width, int height,
+        Refii.Core.HandheldKind kind)
+    {
+        if (!GraphicsPresets.IsHandheld(gpu, width, height, kind))
+        {
+            return;
+        }
+
+        (int screenWidth, int screenHeight) = Refii.Core.Engine_Handheld.ScreenFor(width, height);
+        values["display_resolution"] = $"{screenWidth}x{screenHeight}";
+        values["max_fps"] = GraphicsPresets.HandheldFrameCap;
+        if (kind is not (Refii.Core.HandheldKind.None or Refii.Core.HandheldKind.Gamescope))
+        {
+            values[Refii.Core.Engine_Handheld.BatteryBadgeKey] = "true";
+        }
     }
 
     private static void DetectAndApplyHdrDefaults(IDictionary<string, string> values)

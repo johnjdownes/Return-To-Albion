@@ -2130,16 +2130,7 @@ public partial class RefiiHost : Node
 	public string hash(string name) => ModRowSubject.Hex(Fnv1(name ?? string.Empty));
 
 	/// <summary>refii_mod_fnv1 over the name's UTF-8 bytes, as the game hashes a name.</summary>
-	internal static uint Fnv1(string name)
-	{
-		uint hash = 0x811C9DC5u;
-		foreach (byte b in Encoding.UTF8.GetBytes(name))
-		{
-			hash = unchecked(hash * 0x01000193u) ^ b;
-		}
-
-		return hash;
-	}
+	internal static uint Fnv1(string name) => Refii.Core.Engine_GameHash.Fnv1(name);
 
 	/// <summary>Refii.split_screen as the guest last answered (coop_state): local co-op drawn as two halves.</summary>
 	public bool split_screen() => _splitScreen;
@@ -2325,28 +2316,29 @@ public partial class RefiiHost : Node
 			return false;
 		}
 
-		lock (SnapshotLock)
-		{
-			if (_staged is not null)
-			{
-				return false;
-			}
-		}
-
 		if (CurrentSaveDirectory() is not { } directory)
 		{
 			GD.PushWarning($"[mods] load_snapshot('{key}'): no save started or written yet");
 			return false;
 		}
 
-		if (!SaveSnapshots.Stage(directory, key, out string error))
-		{
-			GD.PushWarning($"[mods] load_snapshot('{key}'): {error}");
-			return false;
-		}
-
+		// THE LOCK SPANS THE STAGE. start_game, on the guest thread, puts back a hold it finds
+		// unless a load is in flight: released between the check and the stage, it could put back
+		// the folder this stage is filling.
+		string error;
 		lock (SnapshotLock)
 		{
+			if (_staged is not null)
+			{
+				return false;
+			}
+
+			if (!SaveSnapshots.Stage(directory, key, out error))
+			{
+				GD.PushWarning($"[mods] load_snapshot('{key}'): {error}");
+				return false;
+			}
+
 			_staged = directory;
 			_stagedAt = Time.GetTicksMsec();
 		}
@@ -2384,6 +2376,13 @@ public partial class RefiiHost : Node
 	/// <summary>The game's live save profile (the emulator's user_data_root), else the active one.</summary>
 	private static string SaveRoot() =>
 		HostBridge.GetSaveRoot() is { Length: > 0 } live ? live : ModSaveGate.UserDataRoot;
+
+	/// <summary>
+	/// The folder of a save package the game names (<c>Hero000</c>, as <c>save_written</c> carries it) in
+	/// the save root the guest writes to; null when it cannot be found.
+	/// </summary>
+	public static string? SaveDirectoryOf(string save) =>
+		save.Length == 0 ? null : Refii.Core.Engine_TitleGame.Active.FindSaveDirectory(SaveRoot(), save);
 
 	private static string? CurrentSaveDirectory()
 	{

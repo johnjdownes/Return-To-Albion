@@ -59,6 +59,10 @@ using HostAudioCreditFn = void (*)(void* context, uint32_t frames);
 /// second render-driver client cannot share them: silently replacing the first would send
 /// its credits to the wrong semaphore and stall whichever client lost. The guest registers
 /// exactly one client, but "cannot happen" is not the same as "is not handled".
+///
+/// Detaching waits for any credit the consumer already took to finish running, so once it
+/// returns the old context is never called again and its owner may free it (HostAudioDriver
+/// deletes itself right after). Do not detach from inside a credit callback.
 bool SetHostAudioCreditSink(HostAudioCreditFn fn, void* context);
 
 /// Queues one frame of `kGuestAudioFloatsPerFrame` floats, planar big-endian as the guest

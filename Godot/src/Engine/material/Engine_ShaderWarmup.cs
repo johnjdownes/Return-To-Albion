@@ -16,8 +16,10 @@ namespace Refii.Models;
 /// worker: every shader in the tree is drawn for real — spatial ones on a full-attribute mesh
 /// under a shadow-casting light, canvas ones as a quad, sky ones as the warm viewport's sky —
 /// and only when the last one has rendered does <see cref="Done"/> release the guest boot.
-/// The pipeline cache still only persists on clean exit, but a killed run no longer matters:
-/// the next one warms again behind the same screen instead of starving the pump.
+/// The game child never exits cleanly (GameExit.EndChildProcess hard-exits past Godot's teardown),
+/// so the pipeline cache persists only through Godot's chunked saves, kept small on every platform
+/// in project.godot (`pipeline_cache/save_chunk_size_mb`). Whatever a run did not save, the next
+/// one warms again behind the same screen instead of starving the pump.
 /// </summary>
 public partial class Engine_ShaderWarmup : Node
 {
@@ -39,6 +41,10 @@ public partial class Engine_ShaderWarmup : Node
 	private static Engine_ShaderWarmup? _instance;
 
 	private readonly List<string> _paths = new();
+	// Shaders the game builds in code (the FX_HARD particle builds, spell recipe glow, magic-circle
+	// motes, the UI glint quad): no file scan finds them, so each is named here and made lazily.
+	private readonly List<(string Name, System.Func<Shader?> Make)> _built = new();
+	private int Total => _paths.Count + _built.Count;
 	private int _next;
 	private bool _batchShown;
 	private int _settle = SettleFrames;
@@ -57,6 +63,13 @@ public partial class Engine_ShaderWarmup : Node
 	private Control _canvasRoot = null!;
 	private Label _label = null!;
 	private SpinnerArc? _spinner;
+	// AAA-07: the step's bar and the Skip offer (a background sweep only; see Engine_WarmupProgress).
+	private ProgressStrip? _bar;
+	private Button? _skip;
+	private Label? _skipNote;
+	private System.Action? _onSkip;
+	// The shader step's own tracker: progress and time left while the pipelines compile.
+	private readonly Refii.Core.Engine_WarmupProgress _shaderProgress = Refii.Core.Engine_WarmupProgress.OnWallClock();
 	private ArrayMesh _mesh = null!;
 	private QuadMesh _quadMesh = null!;
 	private ArrayMesh _uiIconQuadMesh = null!;
@@ -110,6 +123,76 @@ public partial class Engine_ShaderWarmup : Node
 		}
 	}
 
+	/// <summary>
+	/// The bar under the status line (AAA-07): <paramref name="fraction"/> 0..1 of the current step, or
+	/// below 0 to hide it.
+	/// </summary>
+	public static void SetProgress(double fraction)
+	{
+		if (_instance is { } warm && IsInstanceValid(warm) && warm._bar is { } bar && IsInstanceValid(bar))
+		{
+			bar.Visible = fraction >= 0.0;
+			bar.Fraction = (float)System.Math.Clamp(fraction, 0.0, 1.0);
+			bar.QueueRedraw();
+		}
+	}
+
+	/// <summary>
+	/// Offers Skip on the screen (AAA-07) with <paramref name="text"/> on the button and
+	/// <paramref name="note"/> beside it; <paramref name="onSkip"/> runs once, on the main thread, when it
+	/// is pressed (mouse, Enter, or the pad's confirm: the button takes focus). A null
+	/// <paramref name="onSkip"/> withdraws the offer.
+	/// </summary>
+	public static void OfferSkip(string text, string note, System.Action? onSkip)
+	{
+		if (_instance is not { } warm || !IsInstanceValid(warm) || warm._skip is not { } skip || !IsInstanceValid(skip))
+		{
+			return;
+		}
+
+		warm._onSkip = onSkip;
+		bool shown = onSkip is not null;
+		if (shown && skip.Text != text)
+		{
+			skip.Text = text;
+		}
+
+		if (warm._skipNote is { } label && IsInstanceValid(label))
+		{
+			label.Visible = shown;
+			if (shown && label.Text != note)
+			{
+				label.Text = note;
+			}
+		}
+
+		if (skip.Visible != shown)
+		{
+			skip.Visible = shown;
+			if (shown)
+			{
+				skip.GrabFocus();
+			}
+		}
+	}
+
+	private void OnSkipPressed()
+	{
+		System.Action? skip = _onSkip;
+		_onSkip = null;
+		if (_skip is { } button && IsInstanceValid(button))
+		{
+			button.Visible = false;
+		}
+
+		if (_skipNote is { } note && IsInstanceValid(note))
+		{
+			note.Visible = false;
+		}
+
+		skip?.Invoke();
+	}
+
 	/// <summary>Takes the screen down. The caller decides when the boot is far enough along.</summary>
 	public static void ReleaseScreen()
 	{
@@ -134,8 +217,15 @@ public partial class Engine_ShaderWarmup : Node
 		}
 
 		_paths.Sort();
+		if (Refii.Core.Engine_TitleGame.Active.WarmsEffectPipelines)
+		{
+			AddBuiltEffectShaders();
+		}
 
-		if (_paths.Count == 0)
+		AddComposedSurfaceShaders();
+		AddCodeBuiltShaders();
+
+		if (Total == 0)
 		{
 			GD.Print("[shader-warmup] no shaders found; skipping");
 			Done = true;
@@ -145,7 +235,9 @@ public partial class Engine_ShaderWarmup : Node
 
 		BuildScreen();
 		BuildViewport();
-		GD.Print($"[shader-warmup] compiling {_paths.Count} shader(s) before the guest starts");
+		_shaderProgress.Begin(Refii.Core.Engine_WarmupProgress.Step.Shaders, 1, 1);
+		_shaderProgress.Report(0, Total);
+		GD.Print($"[shader-warmup] compiling {Total} shader(s) before the guest starts");
 
 		TryRequestWarmupMusic();
 	}
@@ -347,24 +439,26 @@ public partial class Engine_ShaderWarmup : Node
 			return;
 		}
 
-		if (_next < _paths.Count)
+		if (_next < Total)
 		{
 			// THE COUNT GOES UP FIRST AND COMPILES ON THE NEXT FRAME. A compile stalls
 			// presentation, so a count written after its batch is always one stall stale —
 			// the screen reads "18/23" while 19..23 compile and the whole thing looks like it
 			// bailed early. Showing the batch, presenting a frame, THEN compiling it keeps the
 			// number on screen true for the stall it labels.
-			int until = System.Math.Min(_next + PerFrame, _paths.Count);
+			int until = System.Math.Min(_next + PerFrame, Total);
 			if (!_batchShown)
 			{
-				_label.Text = $"Preparing shaders   {until} / {_paths.Count}";
+				_shaderProgress.Report(until, Total);
+				_label.Text = _shaderProgress.StatusLine();
+				SetProgress(_shaderProgress.Fraction);
 				_batchShown = true;
 				return;
 			}
 
 			for (; _next < until; _next++)
 			{
-				Warm(_paths[_next]);
+				WarmAt(_next);
 			}
 
 			_batchShown = false;
@@ -377,7 +471,7 @@ public partial class Engine_ShaderWarmup : Node
 			return;
 		}
 
-		GD.Print($"[shader-warmup] {_paths.Count} shader(s) compiled in " +
+		GD.Print($"[shader-warmup] {Total} shader(s) compiled in " +
 			$"{Time.GetTicksMsec() - _startedMs} ms");
 		if (_viewport is not null && IsInstanceValid(_viewport))
 		{
@@ -389,7 +483,8 @@ public partial class Engine_ShaderWarmup : Node
 		_uiIconQuadMesh = null!;
 		_uiTextMesh = null!;
 		_uiTextUv2Mesh = null!;
-		_label.Text = "Preparing Albion...";
+		_label.Text = Refii.Text.Engine_OwnWords.Say("REFII_WARMUP_PREPARING");
+		SetProgress(-1.0);
 		Done = true;
 	}
 
@@ -407,6 +502,130 @@ public partial class Engine_ShaderWarmup : Node
 			return;
 		}
 
+		Draw(shader, path);
+	}
+
+	private void WarmAt(int index)
+	{
+		if (index < _paths.Count)
+		{
+			Warm(_paths[index]);
+			return;
+		}
+
+		(string name, System.Func<Shader?> make) = _built[index - _paths.Count];
+		Shader? shader = null;
+		try
+		{
+			shader = make();
+		}
+		catch (System.Exception e)
+		{
+			GD.PrintErr($"[shader-warmup] could not build {name}: {e.Message}");
+		}
+		if (shader is not null)
+		{
+			Draw(shader, name);
+		}
+	}
+
+	/// <summary>
+	/// The FX shader files whose particles may draw from an FX_HARD build
+	/// (<see cref="Refii.Fx.Engine_FxDepthReads.Hard"/>): those that include the soft-fade file.
+	/// </summary>
+	public static bool HasHardBuild(string path, string code) =>
+		path.Contains("/fx/", System.StringComparison.Ordinal) &&
+		path.EndsWith(".gdshader", System.StringComparison.Ordinal) &&
+		code.Contains("fx_soft.gdshaderinc", System.StringComparison.Ordinal);
+
+	/// <summary>
+	/// Names the code-built effect shaders to draw after the files. The FX_HARD builds are the very
+	/// Shader objects <see cref="Refii.Fx.Engine_FxDepthReads.Hard"/> hands the particles, and the
+	/// recipe and circle shaders are the cached ones their makers reuse, so their first draw in play
+	/// finds the pipelines compiled. Fable 2 only (<see cref="Refii.Core.Engine_TitleGame.WarmsEffectPipelines"/>).
+	/// </summary>
+	private void AddBuiltEffectShaders()
+	{
+		bool hard = Refii.Fx.Engine_FxDepthReads.Enabled || Refii.Fx.Engine_FxDepthReads.HardAll;
+		if (hard)
+		{
+			foreach (string path in _paths.ToArray())
+			{
+				if (!path.Contains("/fx/", System.StringComparison.Ordinal))
+				{
+					continue;
+				}
+				string file = path;
+				_built.Add(($"{file} (FX_HARD)", () =>
+					Engine_ShaderSpecialisation.LoadFile(file) is { } soft && HasHardBuild(file, soft.Code)
+						? Refii.Fx.Engine_FxDepthReads.Hard(soft)
+						: null));
+			}
+		}
+
+		if (!Refii.Core.Engine_RendererMode.ClassicActive)
+		{
+			_built.Add(("spell recipe glow", Refii.Fx.Engine_FxRecipePieces.GlowShaderForWarmup));
+			_built.Add(("spell recipe embers", Refii.Fx.Engine_FxEmbers.ProcessShaderForWarmup));
+			_built.Add(("magic circle motes", Refii.Fx.Engine_RemasterMagicCircle.MoteRenderShaderForWarmup));
+			_built.Add(("magic circle mote process", Refii.Fx.Engine_RemasterMagicCircle.MoteProcessShaderForWarmup));
+		}
+		_built.Add(("UI glint quad", Refii.Ui.Engine_UiParticles.WarmQuadShader));
+	}
+
+	/// <summary>
+	/// The surfaces the game draws from code-composed builds, not the files the scan warms: the
+	/// water and sky as their `*_zenith_once` / `sky_dome_globals` builds (the water at the tier
+	/// the level will pick), the Ultra Low clouds, and the tree cards with this process's defines.
+	/// Each is the cached Shader (or the same code) the level will use, so the first region does
+	/// not compile them. Every title and platform.
+	/// </summary>
+	private void AddComposedSurfaceShaders()
+	{
+		if (Refii.Core.Engine_RendererMode.ClassicActive)
+		{
+			return;
+		}
+
+		bool lowWater = !Refii.Level.Engine_WaterMaterial.GuestMode &&
+			Refii.Level.Engine_WaterMaterial.CurrentQuality == Refii.Level.WaterQualityTier.Low;
+		_built.Add(("water (composed)", () =>
+			Refii.Level.Engine_WaterZenith.Load(Refii.Level.Engine_WaterMaterial.ShaderPath, lowWater)));
+		_built.Add(("sky (composed)", () =>
+			Refii.Level.Engine_SkyGlobals.Load(Refii.Level.Engine_SkyEnvironment.ShaderPath)));
+		if (Engine_ShaderVariant.UltraLow)
+		{
+			_built.Add(("clouds (FABLE_CLOUDS_LOW)", () => Refii.Level.Engine_Clouds.LoadShader(lowQuality: true)));
+		}
+		_built.Add(("tree cards (composed)", Refii.Level.Engine_TreeCards.CardShaderForWarmup));
+	}
+
+	/// <summary>
+	/// Shaders built in code that every renderer mode draws: the hidden-cluster collapse, the entity
+	/// fade and saturation overlays (as the cached materials hold them), and whatever the active
+	/// title builds itself (<see cref="Refii.Core.Engine_TitleGame.BuiltShadersForWarmup"/>).
+	/// </summary>
+	private void AddCodeBuiltShaders()
+	{
+		_built.Add(("hidden clusters (collapsed)", Refii.Entities.Engine_HiddenClusters.CollapsedShaderForWarmup));
+		for (int overlay = 1; overlay < 4; ++overlay)
+		{
+			int which = overlay;
+			_built.Add(($"entity overlay {which}", () => Refii.Entities.Engine_EntityAppearance.OverlayShaderForWarmup(which)));
+		}
+
+		foreach ((string name, System.Func<Shader?> make) in Refii.Core.Engine_TitleGame.Active.BuiltShadersForWarmup)
+		{
+			_built.Add((name, make));
+		}
+	}
+
+	/// <summary>
+	/// One shader, drawn by its own processor type: canvas as a quad, sky as the viewport's sky,
+	/// particles as a one-particle emitter, everything else as a full-attribute mesh.
+	/// </summary>
+	private void Draw(Shader shader, string path)
+	{
 		Engine_MaterialCopy.WarmShader(shader);
 
 		var material = new ShaderMaterial { Shader = shader };
@@ -414,7 +633,17 @@ public partial class Engine_ShaderWarmup : Node
 		int at = code.IndexOf("shader_type", System.StringComparison.Ordinal);
 		string type = at >= 0 ? code.Substring(at, System.Math.Min(40, code.Length - at)) : "";
 
-		if (type.Contains("canvas_item"))
+		if (type.Contains("particles"))
+		{
+			_spatialRoot.AddChild(new GpuParticles3D
+			{
+				Amount = 1,
+				ProcessMaterial = material,
+				DrawPass1 = _quadMesh,
+				Emitting = true,
+			});
+		}
+		else if (type.Contains("canvas_item"))
 		{
 			_canvasRoot.AddChild(new ColorRect
 			{
@@ -646,7 +875,7 @@ public partial class Engine_ShaderWarmup : Node
 
 		_label = new Label
 		{
-			Text = "Preparing shaders",
+			Text = Refii.Text.Engine_OwnWords.Say("REFII_WARMUP_SHADERS"),
 			HorizontalAlignment = HorizontalAlignment.Right,
 			VerticalAlignment = VerticalAlignment.Center,
 			AnchorLeft = 0.0f,
@@ -661,6 +890,79 @@ public partial class Engine_ShaderWarmup : Node
 		_label.AddThemeColorOverride("font_color", Gold);
 		_label.AddThemeFontSizeOverride("font_size", 22);
 		_screen.AddChild(_label);
+
+		// AAA-07: a thin gold bar above the status line, hidden until a step reports a size.
+		_bar = new ProgressStrip
+		{
+			Name = "WarmupProgress",
+			Visible = false,
+			AnchorLeft = 0.55f,
+			AnchorTop = 1.0f,
+			AnchorRight = 1.0f,
+			AnchorBottom = 1.0f,
+			OffsetLeft = 0,
+			OffsetTop = -104,
+			OffsetRight = -112,
+			OffsetBottom = -98,
+			MouseFilter = Control.MouseFilterEnum.Ignore,
+		};
+		_screen.AddChild(_bar);
+
+		// AAA-07: Skip, shown only while a background sweep runs (OfferSkip).
+		_skip = new Button
+		{
+			Name = "WarmupSkip",
+			Visible = false,
+			Flat = true,
+			FocusMode = Control.FocusModeEnum.All,
+			AnchorLeft = 0.0f,
+			AnchorTop = 1.0f,
+			AnchorRight = 0.0f,
+			AnchorBottom = 1.0f,
+			OffsetLeft = 40,
+			OffsetTop = -96,
+			OffsetRight = 40,
+			OffsetBottom = -56,
+			GrowHorizontal = Control.GrowDirection.End,
+		};
+		_skip.AddThemeColorOverride("font_color", GoldDim);
+		_skip.AddThemeColorOverride("font_hover_color", Gold);
+		_skip.AddThemeColorOverride("font_focus_color", Gold);
+		_skip.AddThemeFontSizeOverride("font_size", 20);
+		_skip.Pressed += OnSkipPressed;
+		_screen.AddChild(_skip);
+
+		_skipNote = new Label
+		{
+			Name = "WarmupSkipNote",
+			Visible = false,
+			AutowrapMode = TextServer.AutowrapMode.WordSmart,
+			AnchorLeft = 0.0f,
+			AnchorTop = 1.0f,
+			AnchorRight = 0.45f,
+			AnchorBottom = 1.0f,
+			OffsetLeft = 44,
+			OffsetTop = -54,
+			OffsetRight = 0,
+			OffsetBottom = -8,
+		};
+		_skipNote.AddThemeColorOverride("font_color", GoldDim);
+		_skipNote.AddThemeFontSizeOverride("font_size", 14);
+		_screen.AddChild(_skipNote);
+	}
+
+	/// <summary>The start-up screen's progress bar (AAA-07): a dim track and a gold fill.</summary>
+	private sealed partial class ProgressStrip : Control
+	{
+		/// <summary>The share filled, 0..1.</summary>
+		public float Fraction { get; set; }
+
+		public override void _Draw()
+		{
+			var track = new Rect2(Vector2.Zero, Size);
+			DrawRect(track, new Color(GoldDim, 0.6f), true);
+			DrawRect(new Rect2(Vector2.Zero, new Vector2(Size.X * Mathf.Clamp(Fraction, 0f, 1f), Size.Y)), Gold, true);
+		}
 	}
 
 	private static Control BuildSmokeBackground()
@@ -724,6 +1026,20 @@ public partial class Engine_ShaderWarmup : Node
 		}
 	}
 
+	/// <summary>
+	/// The warm viewport draws with the world's MSAA and temporal AA (the settings', not the
+	/// root's: the root runs without AA under the boot cover), so the pipelines it compiles are
+	/// the multisampled and motion-vector ones the game draws with, not plain ones it never uses.
+	/// FSR 2 needs the same motion vectors as TAA. Every title and platform.
+	/// </summary>
+	private static void MirrorWorldAntiAliasing(SubViewport view)
+	{
+		Refii.Game.GameWindowSettings settings = Refii.Game.GameWindowSettings.Load();
+		bool mobile = Refii.Core.Engine_Platform.IsMobileRenderer;
+		view.Msaa3D = settings.MsaaInWorld;
+		view.UseTaa = settings.TemporalInWorld(mobile);
+	}
+
 	private void BuildViewport()
 	{
 		// Its own world so nothing leaks into the game's; UpdateAlways so it renders during
@@ -736,6 +1052,7 @@ public partial class Engine_ShaderWarmup : Node
 			RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
 		};
 		AddChild(_viewport);
+		MirrorWorldAntiAliasing(_viewport);
 
 		_spatialRoot = new Node3D();
 		_viewport.AddChild(_spatialRoot);

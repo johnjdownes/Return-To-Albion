@@ -59,16 +59,16 @@ public class AndroidSaveTransferTests
     [TestCase]
     public void TestOnlySafeSaveEntriesAreTaken()
     {
-        AssertThat(AndroidSaveTransfer.SaveRelativePath("device.txt")).IsNull();
-        AssertThat(AndroidSaveTransfer.SaveRelativePath("files/logs/godot.log")).IsNull();
-        AssertThat(AndroidSaveTransfer.SaveRelativePath("files/runtime/assets/saves/")).IsNull();
-        AssertThat(AndroidSaveTransfer.SaveRelativePath("files/runtime/assets/saves/profiles.toml")).IsNull();
-        AssertThat(AndroidSaveTransfer.SaveRelativePath("files/runtime/assets/saves/Player/rexnet/identity.key")).IsNull();
-        AssertThat(AndroidSaveTransfer.SaveRelativePath("files/runtime/assets/saves/Player/.profile")).IsNull();
-        AssertThat(AndroidSaveTransfer.SaveRelativePath("files/runtime/assets/saves/Player/Fable 2/achievements.refii"))
+        AssertThat(Refii.Save.Engine_SaveArchive.SaveRelativePath("device.txt")).IsNull();
+        AssertThat(Refii.Save.Engine_SaveArchive.SaveRelativePath("files/logs/godot.log")).IsNull();
+        AssertThat(Refii.Save.Engine_SaveArchive.SaveRelativePath("files/runtime/assets/saves/")).IsNull();
+        AssertThat(Refii.Save.Engine_SaveArchive.SaveRelativePath("files/runtime/assets/saves/profiles.toml")).IsNull();
+        AssertThat(Refii.Save.Engine_SaveArchive.SaveRelativePath("files/runtime/assets/saves/Player/rexnet/identity.key")).IsNull();
+        AssertThat(Refii.Save.Engine_SaveArchive.SaveRelativePath("files/runtime/assets/saves/Player/.profile")).IsNull();
+        AssertThat(Refii.Save.Engine_SaveArchive.SaveRelativePath("files/runtime/assets/saves/Player/Fable 2/achievements.refii"))
             .IsEqual("Fable 2/achievements.refii");
-        AssertThat(AndroidSaveTransfer.LegacyRelativePath("files/runtime/assets/save/rexnet/identity.key")).IsNull();
-        AssertThat(AndroidSaveTransfer.LegacyRelativePath("files/runtime/assets/save/achievements.refii")).IsEqual("achievements.refii");
+        AssertThat(Refii.Save.Engine_SaveArchive.LegacyRelativePath("files/runtime/assets/save/rexnet/identity.key")).IsNull();
+        AssertThat(Refii.Save.Engine_SaveArchive.LegacyRelativePath("files/runtime/assets/save/achievements.refii")).IsEqual("achievements.refii");
         foreach (string root in new[] { "files/runtime/assets/saves/", "files/runtime/assets/save/" })
         {
             foreach (string tail in new[] { "../../../evil", "a//b", "/etc/passwd", "a\\b", "./a", "C:x" })
@@ -77,8 +77,8 @@ public class AndroidSaveTransferTests
                 bool refused = false;
                 try
                 {
-                    if (root.EndsWith("saves/", StringComparison.Ordinal)) AndroidSaveTransfer.SaveRelativePath(unsafeName);
-                    else AndroidSaveTransfer.LegacyRelativePath(unsafeName);
+                    if (root.EndsWith("saves/", StringComparison.Ordinal)) Refii.Save.Engine_SaveArchive.SaveRelativePath(unsafeName);
+                    else Refii.Save.Engine_SaveArchive.LegacyRelativePath(unsafeName);
                 }
                 catch (InvalidDataException) { refused = true; }
                 AssertThat(refused).OverrideFailureMessage(unsafeName + " was taken").IsTrue();
@@ -105,7 +105,7 @@ public class AndroidSaveTransferTests
             string Reason(string path)
             {
                 using ZipArchive zip = ZipFile.OpenRead(path);
-                try { AndroidSaveTransfer.Inspect(zip); return ""; }
+                try { Refii.Save.Engine_SaveArchive.Inspect(zip); return ""; }
                 catch (InvalidDataException error) { return error.Message; }
             }
             AssertThat(Reason(logs)).Contains("no save in it");
@@ -115,7 +115,7 @@ public class AndroidSaveTransferTests
             AssertThat(Reason(legacyNoHero)).Contains("no hero");
 
             using ZipArchive valid = ZipFile.OpenRead(Export(folder, "b"));
-            AndroidSaveTransfer.Inspection inspection = AndroidSaveTransfer.Inspect(valid);
+            Refii.Save.Engine_SaveArchive.Inspection inspection = Refii.Save.Engine_SaveArchive.Inspect(valid);
             AssertThat(inspection.Files).IsEqual(3);
             AssertThat(inspection.Heroes).IsEqual(1);
         }
@@ -142,7 +142,7 @@ public class AndroidSaveTransferTests
                     contents: AndroidLogBundle.Contents.Saves, label: AndroidSaveTransfer.BackupLabel);
             }
 
-            AndroidSaveTransfer.Result result = AndroidSaveTransfer.Import(export, user, MakeBackup);
+            Refii.Save.Engine_SaveArchive.Result result = AndroidSaveTransfer.Import(export, user, MakeBackup);
 
             AssertThat(backups).IsEqual(1);
             AssertThat(Path.GetFileName(result.Backup)).IsEqual("Fable2-saves-before-import-2026-10-30_12-00-00.zip");
@@ -175,7 +175,7 @@ public class AndroidSaveTransferTests
         try
         {
             string export = Export(folder, "theirs");
-            AndroidSaveTransfer.Result result = AndroidSaveTransfer.Import(export, user, () => throw new InvalidOperationException("no backup expected"));
+            Refii.Save.Engine_SaveArchive.Result result = AndroidSaveTransfer.Import(export, user, () => throw new InvalidOperationException("no backup expected"));
             AssertThat(result.Backup).IsNull();
             AssertThat(File.ReadAllText(MainSave(user))).IsEqual("main theirs");
             AssertThat(Directory.Exists(Path.Combine(Save(user), "rexnet"))).IsFalse();
@@ -256,7 +256,7 @@ public class AndroidSaveTransferTests
                 ("files/runtime/assets/save/E0C3DF3F20120108/4D5307F1/Headers/00000001/Hero000.header", "header old"),
                 ("files/runtime/assets/save/4D5307F1/profile/Brave Fox/63E83FFF", "settings old"),
                 ("files/runtime/assets/save/achievements.refii", "achievements old"));
-            AndroidSaveTransfer.Result result = AndroidSaveTransfer.Import(old, user, () => Path.Combine(folder, "backup.zip"));
+            Refii.Save.Engine_SaveArchive.Result result = AndroidSaveTransfer.Import(old, user, () => Path.Combine(folder, "backup.zip"));
 
             AssertThat(result.Imported.Legacy).IsTrue();
             AssertThat(result.Imported.Heroes).IsEqual(1);

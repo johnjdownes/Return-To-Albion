@@ -697,6 +697,14 @@ void fragment() {
 		v_weather_power = mix(70.0, 350.0, weather_weights.z);
 		SPECULAR = v_weather_specular * 0.5;
 	}
+	// Specular AA on the wet lobe (fable_specular_aa_power); derivatives outside the branches.
+	vec3 spec_aa_dx = dFdx(NORMAL);
+	vec3 spec_aa_dy = dFdy(NORMAL);
+	if (fable_specular_aa > 0.5 && v_weather_specular > 0.001) {
+		vec2 spec_aa = fable_specular_aa_power(v_weather_power, spec_aa_dx, spec_aa_dy);
+		v_weather_power = spec_aa.x;
+		v_weather_specular *= spec_aa.y;
+	}
 #endif
 	ALBEDO = final;
 

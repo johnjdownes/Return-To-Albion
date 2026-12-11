@@ -127,6 +127,8 @@ public static class Engine_TerrainPrebuild
 			// unreadable or undecodable source counts as a failure.
 			bool read = false;
 			bool enhanced = false;
+			// One item at a time once the player skipped the warm-up (AAA-07).
+			using Engine_TexPrebuild.Slot slot = Engine_TexPrebuild.TakeSlot();
 			try
 			{
 				TexSemantic semantic = item.Value ? TexSemantic.Normal : TexSemantic.Albedo;

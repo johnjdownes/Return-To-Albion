@@ -14,6 +14,9 @@ public enum SettingsTab
     /// <summary>Lighting, shadows, global illumination, textures, weather, and world draw detail.</summary>
     Graphics,
 
+    /// <summary>The output device, master volume, mute, mono and dynamic range (9B-3).</summary>
+    Audio,
+
     /// <summary>Gameplay features, cutscene skipping, Discord Rich Presence, and co-op/online play.</summary>
     Gameplay,
 
@@ -22,6 +25,9 @@ public enum SettingsTab
 
     /// <summary>Interactive click-to-bind keyboard &amp; mouse actions plus mod input bindings.</summary>
     Keybindings,
+
+    /// <summary>Colour-blind correction, fewer screen flashes, hold-to-toggle, and subtitle style.</summary>
+    Accessibility,
 
     /// <summary>Developer overlays, GPU/Tracy/RenderDoc profilers, engine streaming, and VFS diagnostics.</summary>
     Developer,
@@ -66,7 +72,7 @@ public sealed record SettingPresentation(
 /// Unified capability-driven classification, friendly naming, slider ranges, contextual rules,
 /// and apply-timing / restart notes for every runtime CVar.
 /// </summary>
-public static class SettingMetadata
+public static partial class SettingMetadata
 {
     /// <summary>Calm note shown beneath a setting whose change waits for the next launch.</summary>
     public const string RestartSettingNote = "Applies the next time you start the game.";
@@ -76,6 +82,21 @@ public static class SettingMetadata
 
     /// <summary>Advanced section grouping shader, mobile, and performance tuning switches.</summary>
     public const string PerformanceTuningSection = "Performance & Shader Tuning";
+
+    /// <summary>Display tab section for the HUD's size and safe zone.</summary>
+    public const string InterfaceSection = "Interface";
+
+    /// <summary>Gameplay tab section for the player's field of view, camera distance and shake.</summary>
+    public const string CameraComfortSection = "Camera Comfort";
+
+    /// <summary>Accessibility tab sections.</summary>
+    public const string VisionSection = "Vision";
+    public const string SubtitlesSection = "Subtitles";
+    public const string HoldToToggleSection = "Hold to Toggle";
+
+    /// <summary>Audio tab sections.</summary>
+    public const string AudioOutputSection = "Output";
+    public const string AudioMixSection = "Mix";
 
     /// <summary>Desktop Forward+ capability set.</summary>
     public const SettingCapabilities DesktopForwardPlus =
@@ -119,29 +140,11 @@ public static class SettingMetadata
     /// <summary>Whether the Look selector is shown on the hero preset card.</summary>
     public static bool ShowsLook => !IsTouchLayout;
 
-    /// <summary>Display label for each <see cref="SettingsTab"/>.</summary>
-    public static string TabTitle(SettingsTab tab) => tab switch
-    {
-        SettingsTab.Display => "Display",
-        SettingsTab.Graphics => "Graphics",
-        SettingsTab.Gameplay => "Gameplay",
-        SettingsTab.Controls => "Controls",
-        SettingsTab.Keybindings => "Keys",
-        SettingsTab.Developer => "Debug",
-        _ => tab.ToString(),
-    };
+    /// <summary>Display label for each <see cref="SettingsTab"/> (the launcher's words: <see cref="LauncherText.Tab"/>).</summary>
+    public static string TabTitle(SettingsTab tab) => LauncherText.Tab(tab);
 
     /// <summary>Full descriptive title for each <see cref="SettingsTab"/> (used in headers and search).</summary>
-    public static string TabFullName(SettingsTab tab) => tab switch
-    {
-        SettingsTab.Display => "Display",
-        SettingsTab.Graphics => "Graphics",
-        SettingsTab.Gameplay => "Gameplay",
-        SettingsTab.Controls => "Controls",
-        SettingsTab.Keybindings => "Keybindings",
-        SettingsTab.Developer => "Debug & Profiling",
-        _ => tab.ToString(),
-    };
+    public static string TabFullName(SettingsTab tab) => LauncherText.TabFull(tab);
 
     /// <summary>Whether the current layout hides <paramref name="tab"/> from the launcher tab bar.</summary>
     public static bool HidesTab(SettingsTab tab) =>
@@ -153,15 +156,37 @@ public static class SettingMetadata
 
     /// <summary>Returns the friendly UI label for <paramref name="key"/> when explicitly named, else null.</summary>
     public static string? Label(string key) =>
-        PlainLanguageMetadata.TryGetValue(key, out var plain) ? plain.Label
-        : Explicit.TryGetValue(key, out SettingPresentation? known) ? known.Label
+        PlainLanguageMetadata.TryGetValue(key, out var plain) ? LauncherText.SettingPlainLabel(key, plain.Label)
+        : Explicit.TryGetValue(key, out SettingPresentation? known) ? LauncherText.SettingLabel(key, known.Label)
         : null;
 
     /// <summary>Returns the plain-language explanation for <paramref name="key"/> when curated, else null.</summary>
     public static string? About(string key) =>
-        PlainLanguageMetadata.TryGetValue(key, out var plain) ? plain.About
-        : Explicit.TryGetValue(key, out SettingPresentation? known) ? known.Summary
+        PlainLanguageMetadata.TryGetValue(key, out var plain) ? LauncherText.SettingAbout(key, plain.About)
+        : Explicit.TryGetValue(key, out SettingPresentation? known) ? LauncherText.SettingSummary(key, known.Summary)
         : null;
+
+    /// <summary>
+    /// The English name and summary of <paramref name="definition"/> as kept beside it, on a desktop
+    /// layout and never through the lookup: what <see cref="LauncherText.English"/> lists.
+    /// </summary>
+    internal static (string Label, string? Summary) EnglishText(RuntimeCVarDefinition definition)
+    {
+        SettingPresentation presentation = ClassifyShared(definition);
+        return (presentation.Label, presentation.Summary);
+    }
+
+    /// <summary>The touch layout's own names, kept beside the definitions, by setting key, in English (every curated name, whether or not it differs from the desktop's).</summary>
+    internal static IEnumerable<(string Key, string Label)> EnglishPlainLabelEntries() =>
+        PlainLanguageMetadata
+            .Where(pair => !string.IsNullOrWhiteSpace(pair.Value.Label))
+            .Select(pair => (pair.Key, pair.Value.Label));
+
+    /// <summary>The plain-language explanations kept beside the definitions, by setting key, in English.</summary>
+    internal static IEnumerable<(string Key, string About)> EnglishAboutEntries() =>
+        PlainLanguageMetadata
+            .Where(pair => !string.IsNullOrWhiteSpace(pair.Value.About))
+            .Select(pair => (pair.Key, pair.Value.About!));
 
     /// <summary>Whether <paramref name="key"/> has an explicit plain-language or explicit layout entry.</summary>
     public static bool HasExplicit(string key) =>
@@ -232,6 +257,22 @@ public static class SettingMetadata
     /// <summary>Whether changing <paramref name="key"/> waits until the next launch.</summary>
     public static bool NeedsRestart(string key) => ApplyTimingOf(key) == SettingApplyTiming.NextLaunch;
 
+    /// <summary>
+    /// Whether changing <paramref name="key"/> from <paramref name="before"/> to <paramref name="after"/>
+    /// waits until the next launch: a next-launch setting always, and `low_latency_mode` (otherwise
+    /// live) when the change enters or leaves Ultra, whose main-thread drawing starts at the next launch.
+    /// </summary>
+    public static bool NeedsRestart(string key, string? before, string? after) =>
+        NeedsRestart(key) ||
+        (key == Refii.Core.Engine_LowLatency.Key &&
+            Refii.Core.Engine_LowLatency.ChangesRenderThread(before, after));
+
+    /// <summary>Whether <paramref name="key"/> at <paramref name="value"/> carries the restart note.</summary>
+    public static bool NeedsRestartAt(string key, string value) =>
+        NeedsRestart(key) ||
+        (key == Refii.Core.Engine_LowLatency.Key &&
+            Refii.Core.Engine_LowLatency.Normalize(value) == Refii.Core.Engine_LowLatency.Ultra);
+
     /// <summary>Whether changing <paramref name="key"/> waits until the next launch in <paramref name="definitions"/>.</summary>
     public static bool NeedsRestart(string key, IEnumerable<RuntimeCVarDefinition> definitions) =>
         ApplyTimingOf(key, definitions) == SettingApplyTiming.NextLaunch;
@@ -246,7 +287,8 @@ public static class SettingMetadata
     {
         foreach ((string key, string value) in writes)
         {
-            if (!RuntimeConfig.SameValue(ValueOf(current, key), value) && NeedsRestart(key))
+            string before = ValueOf(current, key);
+            if (!RuntimeConfig.SameValue(before, value) && NeedsRestart(key, before, value))
             {
                 return true;
             }
@@ -266,8 +308,25 @@ public static class SettingMetadata
     private static string ValueOf(IReadOnlyDictionary<string, string> current, string key) =>
         current.TryGetValue(key, out string? value) ? value : RuntimeCVarSet.DefaultOf(key);
 
-    /// <summary>Returns the complete <see cref="SettingPresentation"/> for <paramref name="definition"/>.</summary>
+    /// <summary>
+    /// Returns the complete <see cref="SettingPresentation"/> for <paramref name="definition"/>, its label and
+    /// summary in the launcher's words (<see cref="LauncherText"/>).
+    /// </summary>
     public static SettingPresentation Classify(RuntimeCVarDefinition definition)
+    {
+        SettingPresentation english = ClassifyEnglish(definition);
+        // A touch layout that words the setting its own way has its own key for it.
+        string label = IsTouchLayout && PlainLanguageMetadata.ContainsKey(definition.Name)
+            ? LauncherText.SettingPlainLabel(definition.Name, english.Label)
+            : LauncherText.SettingLabel(definition.Name, english.Label);
+        string? summary = LauncherText.SettingSummary(definition.Name, english.Summary);
+        return ReferenceEquals(label, english.Label) && ReferenceEquals(summary, english.Summary)
+            ? english
+            : english with { Label = label, Summary = summary };
+    }
+
+    /// <summary>The presentation with the label and summary exactly as kept beside the definition.</summary>
+    private static SettingPresentation ClassifyEnglish(RuntimeCVarDefinition definition)
     {
         SettingPresentation presentation = ClassifyShared(definition);
         if (!IsTouchLayout)
@@ -467,6 +526,19 @@ public static class SettingMetadata
             return RuntimeConfig.NormalizeBoolValue(enabled) == "true";
         }
 
+        // A strength or sensitivity that means something only while its mode is on (9B-2a, 9B-2b).
+        if (meta.ContextualParentKey is Refii.Core.Engine_Accessibility.ColorblindModeKey or Refii.Core.Engine_ControllerOptions.GyroModeKey)
+        {
+            string mode = values.TryGetValue(meta.ContextualParentKey, out string? m) ? m.Trim().Trim('"') : "off";
+            return !mode.Equals("off", StringComparison.OrdinalIgnoreCase) && mode.Length > 0;
+        }
+
+        if (meta.ContextualParentKey == Refii.Core.Engine_DynamicResolution.EnabledKey)
+        {
+            string enabled = values.TryGetValue(meta.ContextualParentKey, out string? r) ? r : "false";
+            return RuntimeConfig.NormalizeBoolValue(enabled) == "true";
+        }
+
         if (meta.ContextualParentKey == "placed_light_shadows")
         {
             string enabled = values.TryGetValue("placed_light_shadows", out string? p) ? p : "true";
@@ -515,6 +587,10 @@ public static class SettingMetadata
             "first_person" => ("Camera & Interaction", "First-Person View (Hold)", 230),
             "camera_mode" => ("Camera & Interaction", "Toggle Camera Distance", 240),
             "photo_mode" => ("Camera & Interaction", "Photo Mode", 250),
+            "screenshot" => ("Camera & Interaction", "Screenshot", 251),
+            "perf_overlay" => ("Camera & Interaction", "Performance Overlay", 252),
+            "quick_save" => ("Camera & Interaction", "Quicksave", 253),
+            "quick_load" => ("Camera & Interaction", "Quickload", 254),
             "go_to_partner" => ("Camera & Interaction", "Go to Partner (Co-op)", 255),
 
             "pause" => ("Menus & Item Slots", "Pause / Sanctuary Book", 310),
@@ -954,11 +1030,17 @@ public static class SettingMetadata
 
             ["vsync_mode"] = new(
                 SettingsTab.Display, "Frame Rate & Sync", SettingTier.Essential, "Vertical Sync (VSync)",
-                "Mailbox eliminates tearing without adding input latency; On locks to refresh rate.",
+                "Stops tearing (two frames shown at once). Mailbox: no tearing, little delay. On: no tearing, more delay. "
+                + "Adaptive: tears only when slow. Off: least delay, may tear.",
                 Order: 50),
+            [Refii.Core.Engine_LowLatency.Key] = new(
+                SettingsTab.Display, "Frame Rate & Sync", SettingTier.Essential, "Low Latency Mode",
+                "How far the picture may trail the game to smooth out late updates: Standard up to 27 ms, Low 13 ms, "
+                + "Ultra 7 ms and one frame less after a restart. Lower reacts sooner but may stutter.",
+                Order: 55),
             ["max_fps"] = new(
                 SettingsTab.Display, "Frame Rate & Sync", SettingTier.Essential, "Frame Rate Limit",
-                "Caps rendered FPS to save power and heat; simulation always runs at full speed.",
+                "The most frames drawn each second. A lower limit saves power and heat; the game itself runs at the same speed.",
                 new NumericRange(0, 240, 5, " FPS", "Uncapped"), Order: 60),
             ["unfocused_max_fps"] = new(
                 SettingsTab.Display, "Frame Rate & Sync", SettingTier.Essential, "Background Frame Rate Limit",
@@ -985,6 +1067,24 @@ public static class SettingMetadata
                 SettingsTab.Display, "Upscaling & Anti-Aliasing", SettingTier.Essential, "3D Render Scale",
                 "Internal 3D resolution percentage (UI & HUD remain native 100%).",
                 new NumericRange(30, 200, 1, "%"), Order: 80),
+            [Refii.Core.Engine_DynamicResolution.EnabledKey] = new(
+                SettingsTab.Display, "Upscaling & Anti-Aliasing", SettingTier.Essential, "Dynamic Resolution",
+                "Lowers the 3D render scale when the GPU falls behind the target frame rate and raises it again when there is room.",
+                Order: 82),
+            [Refii.Core.Engine_DynamicResolution.TargetKey] = new(
+                SettingsTab.Display, "Upscaling & Anti-Aliasing", SettingTier.Advanced, "Dynamic Resolution Target",
+                "The frame rate dynamic resolution holds. Auto uses the frame limit, else the display's refresh rate.",
+                Order: 83, ContextualParentKey: Refii.Core.Engine_DynamicResolution.EnabledKey),
+            [Refii.Core.Engine_DynamicResolution.MinKey] = new(
+                SettingsTab.Display, "Upscaling & Anti-Aliasing", SettingTier.Advanced, "Dynamic Resolution Minimum",
+                "The lowest 3D render scale dynamic resolution goes to.",
+                new NumericRange(Refii.Core.Engine_DynamicResolution.MinScaleFloor, Refii.Core.Engine_DynamicResolution.MinScaleCeiling, 5, "%"),
+                Order: 84, ContextualParentKey: Refii.Core.Engine_DynamicResolution.EnabledKey),
+            [Refii.Core.Engine_DynamicResolution.MaxKey] = new(
+                SettingsTab.Display, "Upscaling & Anti-Aliasing", SettingTier.Advanced, "Dynamic Resolution Maximum",
+                "The highest 3D render scale dynamic resolution goes to; it starts here.",
+                new NumericRange(Refii.Core.Engine_DynamicResolution.MaxScaleFloor, Refii.Core.Engine_DynamicResolution.MaxScaleCeiling, 5, "%"),
+                Order: 85, ContextualParentKey: Refii.Core.Engine_DynamicResolution.EnabledKey),
             ["screen_space_aa"] = new(
                 SettingsTab.Display, "Upscaling & Anti-Aliasing", SettingTier.Essential, "Post-Process Anti-Aliasing",
                 "FXAA is fast and light; SMAA preserves sharper surface detail.",
@@ -1005,25 +1105,38 @@ public static class SettingMetadata
 
             // Display — Advanced
             ["perf_overlay"] = new(
-                SettingsTab.Display, "Advanced Display", SettingTier.Advanced, "Performance Overlay on Startup (F3)",
-                "Shows live FPS, CPU/GPU frame time, draw calls, and VRAM (toggle anytime with F3).",
+                SettingsTab.Display, "Advanced Display", SettingTier.Advanced, "Performance Overlay on Startup (F5)",
+                "Shows live FPS, CPU/GPU frame time, draw calls, and VRAM (toggle anytime with F5).",
                 Order: 510),
+            [Refii.Game.GamePerfOverlay.ModeKey] = new(
+                SettingsTab.Display, "Advanced Display", SettingTier.Advanced, "Performance Overlay Layout",
+                "Compact: one line. Detailed: every reading. Graph: frame time over the last seconds with the 1% and 0.1% lows.",
+                Order: 511),
+            [Refii.Game.GamePerfOverlay.CornerKey] = new(
+                SettingsTab.Display, "Advanced Display", SettingTier.Advanced, "Performance Overlay Corner",
+                "The screen corner the performance overlay stands in.",
+                Order: 512),
+            [Refii.Core.Engine_Handheld.BatteryBadgeKey] = new(
+                SettingsTab.Display, "Advanced Display", SettingTier.Advanced, "Battery Badge",
+                "Shows the battery's charge in the top right corner while playing. For handhelds and laptops.",
+                Order: 513),
             ["rendering_driver"] = new(
                 SettingsTab.Display, "Advanced Display", SettingTier.Advanced, "Graphics API",
                 "Direct3D 12 (required for Windows HDR) or Vulkan. Applies on next launch.",
                 Order: 520),
             ["render_thread"] = new(
                 SettingsTab.Display, "Advanced Display", SettingTier.Advanced, "Multi-Threaded Renderer",
-                "Runs Godot rendering on a dedicated thread. Applies on next launch.",
+                "Runs Godot rendering on a dedicated thread. Low Latency Mode Ultra turns it off whatever this says. Applies on next launch.",
                 Order: 530),
             ["debanding"] = new(
                 SettingsTab.Display, "Advanced Display", SettingTier.Advanced, "Gradient Debanding",
                 "Subtle dithering to smooth sky and dark cave gradients.",
                 Order: 540),
             ["draw_latency_ticks"] = new(
-                SettingsTab.Display, "Advanced Display", SettingTier.Advanced, "Simulation Interpolation Latency",
-                "0 automatically tracks frame time; raise only if motion stutters.",
-                new NumericRange(0.0, 2.0, 0.05, " ticks", "Auto"), Order: 550),
+                SettingsTab.Display, "Advanced Display", SettingTier.Advanced, "Late-Step Margin Override",
+                "The most the picture may trail the game, in 1/15 s game ticks (0.4 = 27 ms). Auto follows Low Latency Mode. "
+                + "Lower reacts sooner but motion holds briefly when a game update is late.",
+                new NumericRange(0.0, 0.4, 0.05, " ticks", "Auto"), Order: 550),
 
             // ==================== GRAPHICS TAB ====================
             ["lighting_preset"] = new(
@@ -1150,6 +1263,19 @@ public static class SettingMetadata
                 SettingsTab.Graphics, "Lighting & Shadows (Fine-Tuning)", SettingTier.Advanced, "GTAO (Screen-Space AO / SSAO)",
                 "Real-time screen-space horizon GTAO crevice darkening in Modern mode.",
                 Order: 849, HandledByLightingModal: true),
+            ["ssao_quality"] = new(
+                SettingsTab.Graphics, "Lighting & Shadows (Fine-Tuning)", SettingTier.Advanced, "GTAO Quality",
+                "How finely GTAO traces: Auto follows the ground AO bake; High keeps Full's rays at half resolution for 4K.",
+                Order: 850, HandledByLightingModal: true),
+
+            ["shaft_quality"] = new(
+                SettingsTab.Graphics, "Lighting & Shadows (Fine-Tuning)", SettingTier.Advanced, "Light Shaft Quality",
+                "Auto traces light shafts in 8 steps; Fine uses 12 when they run at quarter resolution.",
+                Order: 851, HandledByLightingModal: true),
+            ["sdfgi_quality"] = new(
+                SettingsTab.Graphics, "Lighting & Shadows (Fine-Tuning)", SettingTier.Advanced, "Global Illumination Quality",
+                "Rays, settle time and light update rate for real-time global illumination. Auto keeps the engine's defaults.",
+                Order: 852, HandledByLightingModal: true),
 
             // Graphics — Advanced
             ["texture_orm_height_enabled"] = new(
@@ -1165,6 +1291,10 @@ public static class SettingMetadata
             ["texture_upscaling_model"] = new(
                 SettingsTab.Graphics, "Advanced Texture & Material Tuning", SettingTier.Advanced, "Texture Upscaler Filter",
                 Order: 640),
+            ["texture_compression_quality"] = new(
+                SettingsTab.Graphics, "Advanced Texture & Material Tuning", SettingTier.Advanced, "Texture Compression Quality",
+                "High stores enhanced colour textures as BC7: smoother gradients, twice the VRAM for opaque maps.",
+                Order: 645),
             ["texture_upscaling_when"] = new(
                 SettingsTab.Graphics, "Advanced Texture & Material Tuning", SettingTier.Advanced, "Texture Enhancement Timing",
                 Order: 650),
@@ -1173,6 +1303,7 @@ public static class SettingMetadata
                 null, new NumericRange(0, 4, 1, "", "Auto"), Order: 660),
             ["texture_upscaling_weights"] = new(
                 SettingsTab.Graphics, "Advanced Texture & Material Tuning", SettingTier.Advanced, "Neural Upscaler Weights Name",
+                "Neural upscaler model; Manage Models... downloads or adds one.",
                 Order: 670),
             ["texture_cache_enabled"] = new(
                 SettingsTab.Graphics, "Advanced Texture & Material Tuning", SettingTier.Advanced, "Disk Texture Cache",
@@ -1246,6 +1377,9 @@ public static class SettingMetadata
                 SettingsTab.Display, PerformanceTuningSection, SettingTier.Advanced, "Surface Shader Variant",
                 "Select Full, Lite, Lite (Flat Ground), or Ultra Low surface shaders. Applies at the next launch.",
                 Order: 600),
+            [Refii.Core.Engine_LevelCaches.RegionCacheBudgetKey] = new(
+                SettingsTab.Graphics, PerformanceTuningSection, SettingTier.Advanced, "Texture Cache Between Regions",
+                "How much of the texture cache a region change keeps; Auto follows the driver and your free video memory."),
             [Refii.Level.Engine_TreeCards.Key] = new(
                 SettingsTab.Graphics, PerformanceTuningSection, SettingTier.Advanced, "Far Tree Billboards",
                 "Draws distant trees as flat cards matching the original game's far silhouette. Applies the next time you start the game.",
@@ -1267,6 +1401,31 @@ public static class SettingMetadata
                 SettingsTab.Gameplay, "Features & Media", SettingTier.Essential, "Skip Intro Videos",
                 "Goes straight past the logo videos when the game starts.",
                 Order: 21),
+            [Refii.Save.Engine_SaveBackups.Key] = new(
+                SettingsTab.Gameplay, "Features & Media", SettingTier.Essential, "Save Backups",
+                "How many backups of each save to keep. A copy is taken each time the game saves; 0 takes none.",
+                new NumericRange(0, Refii.Save.Engine_SaveBackups.MaxKeep, 1),
+                Order: 22),
+            [Refii.Core.Engine_PhotoMode.SupersampleKey] = new(
+                SettingsTab.Gameplay, "Features & Media", SettingTier.Essential, "Photo Mode Photo Size",
+                "Renders photos at 2x or 4x the screen's size, for a sharper, bigger picture.",
+                Order: 23),
+            [Refii.Core.Engine_FocusPause.Key] = new(
+                SettingsTab.Gameplay, "Features & Media", SettingTier.Essential, "Pause When the Window Loses Focus",
+                "Pauses an offline single-player game when you switch to another window.",
+                Order: 24),
+            [Refii.Core.Engine_Screenshot.HideHudKey] = new(
+                SettingsTab.Gameplay, "Features & Media", SettingTier.Essential, "Screenshots Without the HUD",
+                "Hides the HUD and menus in screenshots taken with the Screenshot key (F12).",
+                Order: 25),
+            [Refii.Ui.Engine_AchievementToastMode.Key] = new(
+                SettingsTab.Gameplay, "Features & Media", SettingTier.Essential, "Achievement Unlock Notice",
+                "Shows the toast and plays a chime, shows the toast only, or shows nothing when you unlock an achievement.",
+                Order: 26),
+            [Refii.Ui.Engine_UiGameplayOptions.AutoRepairKey] = new(
+                SettingsTab.Gameplay, "Features & Media", SettingTier.Essential, "Repair Buildings Automatically",
+                "Repairs your worn buildings for you, cheapest first while your gold lasts.",
+                Order: 27),
             ["pubgame_vector_shapes"] = new(
                 SettingsTab.Gameplay, "Features & Media", SettingTier.Essential, "Sharp Vector Pub Games Artwork",
                 "Renders Keystone, Spinnerbox, and Fortune's Tower cleanly at any resolution.",
@@ -1291,6 +1450,10 @@ public static class SettingMetadata
                 SettingsTab.Gameplay, "Co-op & Online Multiplayer", SettingTier.Essential, "Online Display Name",
                 "Name shown to friends in RexNet multiplayer.",
                 Order: 140),
+            [Refii.Net.Engine_CoopChat.Key] = new(
+                SettingsTab.Gameplay, "Co-op & Online Multiplayer", SettingTier.Essential, "Co-op Text Chat",
+                "Lets you and your online co-op partner send each other short messages. Both of you need it on.",
+                Order: 150),
 
             // Gameplay — Advanced
             [Refii.Launcher.LauncherApp.SkipLauncherKey] = new(
@@ -1306,6 +1469,99 @@ public static class SettingMetadata
             ["rexnet_bootstrap"] = new(
                 SettingsTab.Gameplay, "Advanced Gameplay & Network", SettingTier.Advanced, "RexNet DHT Bootstrap Nodes",
                 Order: 530),
+
+            // ==================== INTERFACE (DISPLAY TAB) ====================
+            [Refii.Core.Engine_Accessibility.HudScaleKey] = new(
+                SettingsTab.Display, InterfaceSection, SettingTier.Essential, "HUD Size",
+                "Makes the HUD larger or smaller; each piece stays at its edge of the screen.",
+                new NumericRange(Refii.Core.Engine_Accessibility.MinHudScale, Refii.Core.Engine_Accessibility.MaxHudScale, 5, "%"), Order: 10),
+            [Refii.Core.Engine_Accessibility.HudSafeZoneKey] = new(
+                SettingsTab.Display, InterfaceSection, SettingTier.Essential, "HUD Safe Zone",
+                "Pulls the HUD in from the screen edges, for a TV that crops its picture.",
+                new NumericRange(Refii.Core.Engine_Accessibility.MinSafeZone, Refii.Core.Engine_Accessibility.MaxSafeZone, 1, "%"), Order: 20),
+
+            [LauncherScale.UserScaleKey] = new(
+                SettingsTab.Display, InterfaceSection, SettingTier.Essential, "Launcher Size",
+                "Makes the launcher's text and controls bigger or smaller. 100% fits the window; raise it on a large or high-DPI screen.",
+                new NumericRange(LauncherScale.UserScaleMin, LauncherScale.UserScaleMax, LauncherScale.UserScaleStep, "%"), Order: 30),
+
+            // ==================== CAMERA COMFORT (GAMEPLAY TAB) ====================
+            [Refii.Camera.Engine_CameraComfort.FovKey] = new(
+                SettingsTab.Gameplay, CameraComfortSection, SettingTier.Essential, "Field of View",
+                "Widens or narrows the view in play, in degrees. Cutscenes keep their own framing.",
+                new NumericRange(Refii.Camera.Engine_CameraComfort.MinFov, Refii.Camera.Engine_CameraComfort.MaxFov, 1, "°"), Order: 10),
+            [Refii.Camera.Engine_CameraComfort.DistanceKey] = new(
+                SettingsTab.Gameplay, CameraComfortSection, SettingTier.Essential, "Camera Distance",
+                "Pulls the camera back or brings it closer, in metres. Indoors it does not pull back.",
+                new NumericRange(Refii.Camera.Engine_CameraComfort.MinDistance, Refii.Camera.Engine_CameraComfort.MaxDistance, 0.25, " m"), Order: 20),
+            [Refii.Camera.Engine_CameraComfort.ShakeKey] = new(
+                SettingsTab.Gameplay, CameraComfortSection, SettingTier.Essential, "Camera Shake",
+                "How much of the game's camera shake you see; 0% removes it.",
+                new NumericRange(0, 100, 5, "%"), Order: 30),
+
+            // ==================== AUDIO TAB (9B-3) ====================
+            [Refii.Audio.Engine_AudioSettings.DeviceKey] = new(
+                SettingsTab.Audio, AudioOutputSection, SettingTier.Essential, "Output Device",
+                "The speakers or headphones to play through. Default follows your system.",
+                Order: 10),
+            [Refii.Audio.Engine_AudioSettings.MasterVolumeKey] = new(
+                SettingsTab.Audio, AudioOutputSection, SettingTier.Essential, "Master Volume",
+                "Every sound together, on top of the game's own sliders.",
+                new NumericRange(0, 100, 5, "%"), Order: 20),
+            [Refii.Audio.Engine_AudioSettings.MuteKey] = new(
+                SettingsTab.Audio, AudioOutputSection, SettingTier.Essential, "Mute",
+                "Silences the game.",
+                Order: 30),
+            [Refii.Audio.Engine_AudioSettings.MuteUnfocusedKey] = new(
+                SettingsTab.Audio, AudioOutputSection, SettingTier.Essential, "Mute in Background",
+                "Silences the game while you are in another window.",
+                Order: 40),
+            [Refii.Audio.Engine_AudioSettings.DynamicRangeKey] = new(
+                SettingsTab.Audio, AudioMixSection, SettingTier.Essential, "Dynamic Range",
+                "Home theatre keeps the full range; Headphones narrows it a little; Night mode keeps speech clear and explosions down.",
+                Order: 50),
+            [Refii.Audio.Engine_AudioSettings.MonoKey] = new(
+                SettingsTab.Audio, AudioMixSection, SettingTier.Essential, "Mono Audio",
+                "Both channels in both ears, for one-sided hearing or a single earbud.",
+                Order: 60),
+
+            // ==================== ACCESSIBILITY TAB ====================
+            [Refii.Core.Engine_Accessibility.ColorblindModeKey] = new(
+                SettingsTab.Accessibility, VisionSection, SettingTier.Essential, "Colour-Blind Correction",
+                "Shifts colours so those your eyes confuse are easier to tell apart. Applies to the whole screen.",
+                Order: 10),
+            [Refii.Core.Engine_Accessibility.ColorblindStrengthKey] = new(
+                SettingsTab.Accessibility, VisionSection, SettingTier.Essential, "Correction Strength",
+                "How strongly colours are shifted.",
+                new NumericRange(0, 100, 5, "%"), Order: 20, ContextualParentKey: Refii.Core.Engine_Accessibility.ColorblindModeKey),
+            [Refii.Core.Engine_Accessibility.ReduceFlashesKey] = new(
+                SettingsTab.Accessibility, VisionSection, SettingTier.Essential, "Fewer Screen Flashes",
+                "Turns off the drunk screen warp and dims lightning flashes.",
+                Order: 30),
+            [Refii.Core.Engine_Accessibility.SubtitleSizeKey] = new(
+                SettingsTab.Accessibility, SubtitlesSection, SettingTier.Essential, "Subtitle Size",
+                "How large subtitles are drawn. Turn subtitles on in the game's own options.",
+                Order: 10),
+            [Refii.Core.Engine_Accessibility.SubtitleBackdropKey] = new(
+                SettingsTab.Accessibility, SubtitlesSection, SettingTier.Essential, "Subtitle Background",
+                "The box behind subtitles: none, see-through, or nearly solid.",
+                Order: 20),
+            [Refii.Core.Engine_Accessibility.HoldToggleSprintKey] = new(
+                SettingsTab.Accessibility, HoldToToggleSection, SettingTier.Essential, "Toggle Sprint",
+                "Press the sprint key once to start running and again to stop, instead of holding it. Keyboard only.",
+                Order: 10),
+            [Refii.Core.Engine_Accessibility.HoldToggleLockOnKey] = new(
+                SettingsTab.Accessibility, HoldToToggleSection, SettingTier.Essential, "Toggle Target Lock",
+                "Press once to lock on to a target and again to let go, instead of holding it.",
+                Order: 20),
+            [Refii.Core.Engine_Accessibility.HoldToggleAimKey] = new(
+                SettingsTab.Accessibility, HoldToToggleSection, SettingTier.Essential, "Toggle Aim View",
+                "Press once for the first-person aim view and again to leave it, instead of holding it.",
+                Order: 30),
+            [Refii.Core.Engine_Accessibility.HoldToggleWheelsKey] = new(
+                SettingsTab.Accessibility, HoldToToggleSection, SettingTier.Essential, "Toggle Wheels",
+                "Press once to open the expression wheel or spell menu and again to close it, instead of holding it.",
+                Order: 40),
 
             // ==================== CONTROLS TAB ====================
             ["mouse_sensitivity"] = new(
@@ -1337,7 +1593,55 @@ public static class SettingMetadata
             [Refii.Game.GameInput.VibrationStrengthKey] = new(
                 SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Vibration Strength",
                 "Vibration intensity percentage on a controller or handheld device.",
-                new NumericRange(0, 100, 5, "%"), Order: 111),
+                new NumericRange(Refii.Game.GameInput.MinVibrationStrength, Refii.Game.GameInput.MaxVibrationStrength, 10, "%"), Order: 111),
+            [Refii.Game.GameInput.GamepadHostCameraKey] = new(
+                SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Responsive Controller Camera",
+                "On: pushing the right stick left or right turns the camera every frame, like a mouse. Off: the original camera, "
+                + "which turns 15 times a second and eases in. Target lock, aiming and up/down keep the original.",
+                Order: 112),
+            [Refii.Game.GameInput.LeftDeadzoneKey] = new(
+                SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Left Stick Dead Zone",
+                "How far the left stick must move before your hero moves. Lower answers smaller pushes; full push is still full speed. "
+                + "Game Default is 24% of the stick's travel.",
+                new NumericRange(0, 40, 1, "%", "Game Default"), Order: 113),
+            [Refii.Game.GameInput.RightDeadzoneKey] = new(
+                SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Right Stick Dead Zone",
+                "How far the right stick must move before the camera turns. Lower answers smaller pushes; full push is still full speed. "
+                + "Game Default is 27% of the stick's travel.",
+                new NumericRange(0, 40, 1, "%", "Game Default"), Order: 114),
+            [Refii.Game.GameInput.CameraCurveKey] = new(
+                SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Camera Response Curve",
+                "How turn speed grows as you push the right stick. 1.0: speed follows the push. Higher: slower for small pushes, "
+                + "for fine aim, with the same top speed.",
+                new NumericRange(1.0, 3.0, 0.1, "x"), Order: 115),
+
+            // 9B-2b AAA-34: the controller's own options (Engine_ControllerOptions).
+            [Refii.Core.Engine_ControllerOptions.GyroModeKey] = new(
+                SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Gyro Aiming",
+                "Turn the camera by turning a controller with a gyro (DualSense, DualShock 4, Switch Pro, Steam Deck): "
+                + "only while aiming, or always.",
+                Order: 116),
+            [Refii.Core.Engine_ControllerOptions.GyroSensitivityKey] = new(
+                SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Gyro Sensitivity",
+                "How far the camera turns for each degree you turn the controller.",
+                new NumericRange(Refii.Core.Engine_ControllerOptions.MinGyroSensitivity, Refii.Core.Engine_ControllerOptions.MaxGyroSensitivity, 0.1, "x"),
+                Order: 117, ContextualParentKey: Refii.Core.Engine_ControllerOptions.GyroModeKey),
+            [Refii.Core.Engine_ControllerOptions.LightbarKey] = new(
+                SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Controller Light",
+                "On a PlayStation controller, the light shows your hero's health or morality.",
+                Order: 118),
+            [Refii.Core.Engine_ControllerOptions.SouthpawKey] = new(
+                SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Swap Sticks (Southpaw)",
+                "The right stick moves your hero and the left stick turns the camera.",
+                Order: 119),
+            [Refii.Core.Engine_ControllerOptions.ConfirmSwapKey] = new(
+                SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Nintendo Confirm Swap",
+                "On a Nintendo controller, the button printed A confirms and B goes back, as on a Switch. Prompts follow.",
+                Order: 121),
+            [Refii.Core.Engine_ControllerOptions.PauseOnDisconnectKey] = new(
+                SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Pause When Controller Disconnects",
+                "Opens the pause menu if player one's controller is unplugged or runs out of battery during play.",
+                Order: 122),
             ["glyph_style"] = new(
                 SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Button Prompt Style",
                 "Auto-detects Xbox, PlayStation, or Switch controllers, or locks one icon set.",
@@ -1449,9 +1753,6 @@ public static class SettingMetadata
             ["far_rig_pose_spread"] = new(
                 SettingsTab.Developer, "Engine & Streaming Internals", SettingTier.Advanced, "Stagger Distant Character Poses",
                 Order: 265),
-            ["loh_compaction_defer_seconds"] = new(
-                SettingsTab.Developer, "Engine & Streaming Internals", SettingTier.Advanced, "Deferred LOH Compaction Delay",
-                null, new NumericRange(0, 120, 5, " s", "Immediate on Load"), Order: 270),
             ["hero_texture_sources_mb"] = new(
                 SettingsTab.Developer, "Engine & Streaming Internals", SettingTier.Advanced, "Hero Morph Texture Cache Cap",
                 null, new NumericRange(0, 2048, 64, " MB", "Unlimited"), Order: 280),

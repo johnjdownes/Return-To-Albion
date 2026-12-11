@@ -38,6 +38,12 @@ public sealed partial class Engine_UiOptionsPageView : Node3D
 	private readonly List<Slot> _slots = new();
 	private MeshInstance3D? _heading;
 	private string _shownHeading = "\u0001";
+	private MeshInstance3D? _description;
+	private string _shownDescription = "\u0001";
+	private int _descriptionLargest;
+	private int _descriptionSmallest;
+	private float _descriptionWidth;
+	private int _descriptionShownSize;
 	private Node3D? _accept;
 	private Node3D? _cancel;
 	private int _first;
@@ -103,6 +109,19 @@ public sealed partial class Engine_UiOptionsPageView : Node3D
 			});
 		}
 
+		if (layout.Describes && Prepare(art.Art(layout.LabelArt, keepAuthoredBasis: true)) is MeshInstance3D description)
+		{
+			description.Name = "Description";
+			AddChild(description);
+			int labelSize = description.HasMeta("text_size") ? (int)description.GetMeta("text_size") : 18;
+			_descriptionLargest = Mathf.Max(10, Mathf.RoundToInt(labelSize * layout.DescriptionScale));
+			_descriptionSmallest = Mathf.Clamp(Mathf.RoundToInt(labelSize * layout.DescriptionMinScale), 8, _descriptionLargest);
+			_descriptionWidth = DescriptionText(description, layout, _descriptionLargest);
+			_descriptionShownSize = _descriptionLargest;
+			description.Visible = false;
+			_description = description;
+		}
+
 		_accept = Place(art.Art(layout.AcceptArt, keepAuthoredBasis: true), layout.AcceptX, layout.AcceptY);
 		_cancel = Place(art.Art(layout.CancelArt, keepAuthoredBasis: true), layout.CancelX, layout.CancelY);
 		if (_accept is not null && Find(_accept, layout.AcceptText) is MeshInstance3D accept)
@@ -132,7 +151,7 @@ public sealed partial class Engine_UiOptionsPageView : Node3D
 			return;
 		}
 
-		int slots = _slots.Count;
+		int slots = model.RowSlots(_slots.Count, _description is not null);
 		_count = model.Count;
 		_first = model.First(slots);
 		if (_heading is not null)
@@ -141,11 +160,12 @@ public sealed partial class Engine_UiOptionsPageView : Node3D
 			Engine_UiSceneBuilder.RestateOpacity(_heading, 1f);
 		}
 
-		for (int i = 0; i < slots; ++i)
+		float lowestValue = float.MaxValue;
+		for (int i = 0; i < _slots.Count; ++i)
 		{
 			Slot slot = _slots[i];
 			int row = _first + i;
-			slot.Root.Visible = row < model.Count;
+			slot.Root.Visible = i < slots && row < model.Count;
 			if (!slot.Root.Visible)
 			{
 				continue;
@@ -153,6 +173,7 @@ public sealed partial class Engine_UiOptionsPageView : Node3D
 
 			Engine_UiOptionsRow shown = model.Row(row);
 			bool pick = shown.Kind == Engine_UiOptionsRowKind.Pick;
+			lowestValue = Mathf.Min(lowestValue, _layout.ValueY(model.Page, i, shown.Kind));
 			float x = _layout.X(model.Page, i);
 			float labelY = _layout.LabelY(model.Page, i);
 			if (slot.Label is not null)
@@ -188,6 +209,34 @@ public sealed partial class Engine_UiOptionsPageView : Node3D
 			if ((pick ? slot.Pick : slot.Slider) is { } value)
 			{
 				Engine_UiSceneBuilder.RestateOpacity(value, model.StrengthOf(row));
+			}
+		}
+
+		if (_description is not null)
+		{
+			bool described = slots < _slots.Count;
+			_description.Visible = described;
+			if (described)
+			{
+				// The last slot's label height, the text hanging down from it (top-aligned) — or lower, under
+				// the lowest value shown, on a page whose own placements reach into that slot (Audio's).
+				float y = Mathf.Min(_layout.LabelY(model.Page, slots), lowestValue - _layout.PickDrop);
+				_description.Position = new Vector3(_layout.X(model.Page, slots), y, 0f);
+				float room = y - _layout.DescriptionBottom;
+				int size = DescriptionSize(model.Description, room);
+				if (size != _descriptionShownSize)
+				{
+					_description.SetMeta("text_size", size);
+					_descriptionShownSize = size;
+					_shownDescription = "\u0001";
+				}
+
+				// Past the smallest size the text is cut at a word, never drawn over the prompts below.
+				string text = FitsAt(model.Description, size, room)
+					? model.Description
+					: Engine_UiOptionsDescriptionFit.Cut(model.Description, candidate => FitsAt(candidate, size, room));
+				Text(_description, text, ref _shownDescription);
+				Engine_UiSceneBuilder.RestateOpacity(_description, 1f);
 			}
 		}
 
@@ -279,6 +328,64 @@ public sealed partial class Engine_UiOptionsPageView : Node3D
 		}
 	}
 
+	/// <summary>
+	/// Restates a cloned label's text layout for the explanation: smaller, wrapped to the explanation's
+	/// width, hanging from its place (top-aligned) so a second line goes down the page, not up into a row.
+	/// </summary>
+	private static float DescriptionText(MeshInstance3D node, Engine_UiOptionsPageLayout layout, int size)
+	{
+		Vector2 box = node.HasMeta("text_box") ? (Vector2)node.GetMeta("text_box") : Vector2.Zero;
+		// The layout's width is the leaf's; the box is the mesh's, under the clone's authored basis.
+		float unit = Mathf.Abs(node.Transform.Basis.Scale.X);
+		float width = layout.DescriptionWidth > 0f ? layout.DescriptionWidth / (unit > 0f ? unit : 1f)
+			: box.X > 0f ? box.X : 400f;
+		node.SetMeta("text_size", size);
+		node.SetMeta("text_box", new Vector2(width, box.Y));
+		node.SetMeta("text_wrap", 1);
+		node.SetMeta("text_valign", 0);
+		node.SetMeta("text_truncate", 0);
+		return width;
+	}
+
+	/// <summary>
+	/// The largest size, between the explanation's largest and smallest, at which <paramref name="text"/>
+	/// wrapped to the explanation's width stands within <paramref name="room"/> (from its top to
+	/// <see cref="Engine_UiOptionsPageLayout.DescriptionBottom"/>); the smallest when none does.
+	/// </summary>
+	private int DescriptionSize(string text, float room)
+	{
+		if (float.IsInfinity(room) || float.IsNaN(room) || text.Length == 0)
+		{
+			return _descriptionLargest;
+		}
+
+		// The mesh's units to the leaf's: the clone keeps its authored basis.
+		float unit = _description is { } node ? Mathf.Abs(node.Transform.Basis.Scale.Y) : 1f;
+		unit = unit > 0f ? unit : 1f;
+		for (int size = _descriptionLargest; size > _descriptionSmallest; --size)
+		{
+			if (_art.Measure(text, size, _descriptionWidth, 1).Height * unit <= room)
+			{
+				return size;
+			}
+		}
+
+		return _descriptionSmallest;
+	}
+
+	/// <summary>Whether <paramref name="text"/> at <paramref name="size"/> stands within <paramref name="room"/>.</summary>
+	private bool FitsAt(string text, int size, float room)
+	{
+		if (float.IsInfinity(room) || float.IsNaN(room) || text.Length == 0)
+		{
+			return true;
+		}
+
+		float unit = _description is { } node ? Mathf.Abs(node.Transform.Basis.Scale.Y) : 1f;
+		unit = unit > 0f ? unit : 1f;
+		return _art.Measure(text, size, _descriptionWidth, 1).Height * unit <= room;
+	}
+
 	/// <summary>Adds a clone to the view at a template position.</summary>
 	private Node3D? Place(Node3D? clone, float x, float y)
 	{
@@ -326,4 +433,35 @@ public sealed partial class Engine_UiOptionsPageView : Node3D
 	}
 
 	private static Node3D? Find(Node root, string name) => Engine_UiTheme.FindByName(root, name) as Node3D;
+}
+
+/// <summary>An options explanation cut to the room it has.</summary>
+public static class Engine_UiOptionsDescriptionFit
+{
+	/// <summary>The ellipsis a cut explanation ends with.</summary>
+	public const string Ellipsis = "\u2026";
+
+	/// <summary>
+	/// The longest whole-word start of <paramref name="text"/>, ended with <see cref="Ellipsis"/>,
+	/// that <paramref name="fits"/>; empty when not even its first word does.
+	/// </summary>
+	public static string Cut(string text, System.Func<string, bool> fits)
+	{
+		if (fits(text))
+		{
+			return text;
+		}
+
+		string[] words = text.Split(' ', System.StringSplitOptions.RemoveEmptyEntries);
+		for (int count = words.Length - 1; count > 0; --count)
+		{
+			string candidate = string.Join(' ', words, 0, count).TrimEnd(',', ';', ':', '.', '-') + Ellipsis;
+			if (fits(candidate))
+			{
+				return candidate;
+			}
+		}
+
+		return string.Empty;
+	}
 }

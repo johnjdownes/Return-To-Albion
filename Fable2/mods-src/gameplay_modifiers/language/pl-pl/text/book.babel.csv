@@ -1,0 +1,9 @@
+key,value
+GAMEPLAY_MODIFIERS_MOD_NAME,Modyfikatory rozgrywki
+GAMEPLAY_MODIFIERS_MOD_DESCRIPTION,"Własne mnożniki każdego bohatera: zadawane i otrzymywane obrażenia, zdobywane doświadczenie i znajdowane złoto. Wszystko zaczyna się od 100%."
+GAMEPLAY_MODIFIERS,Modyfikatory rozgrywki
+GAMEPLAY_MODIFIERS_DAMAGE_DEALT,Zadawane obrażenia
+GAMEPLAY_MODIFIERS_DAMAGE_TAKEN,Otrzymywane obrażenia
+GAMEPLAY_MODIFIERS_EXPERIENCE,Zdobywane doświadczenie
+GAMEPLAY_MODIFIERS_GOLD,Znajdowane złoto
+GAMEPLAY_MODIFIERS_RESET,Przywróć wszystko do 100%

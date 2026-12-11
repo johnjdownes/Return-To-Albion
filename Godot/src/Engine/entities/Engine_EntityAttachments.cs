@@ -79,10 +79,6 @@ public sealed class Engine_EntityAttachments
 
 		public bool HaveGrip;
 
-		/// <summary>Bounded retry count for grip queries so permanently grip-less tickets stop
-		/// re-walking all entities every frame.</summary>
-		public int GripAttempts;
-
 		/// <summary>
 		/// The parent dummy relative to <see cref="Bone"/> (or to the model root when there is no
 		/// bone): its gmd entry's local under the gmd node locals up to the first live bone —

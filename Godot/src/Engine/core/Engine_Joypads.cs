@@ -80,6 +80,9 @@ public static class Engine_Joypads
 	/// <summary>Starts the joypad's motors (0..1 each), until stopped.</summary>
 	public static void StartVibration(int joypad, float weak, float strong)
 	{
+		// vibration_strength reaches 200%: a motor takes 0..1, so a strengthened effect saturates.
+		weak = float.IsFinite(weak) ? System.Math.Clamp(weak, 0f, 1f) : 0f;
+		strong = float.IsFinite(strong) ? System.Math.Clamp(strong, 0f, 1f) : 0f;
 		if (Engine_DummyJoypad.Is(joypad))
 		{
 			Engine_DummyJoypad.StartVibration(weak, strong);

@@ -120,9 +120,7 @@ public sealed class SaveStream
 
 	public void WriteFile(string path)
 	{
-		string temporary = path + ".tmp";
-		File.WriteAllBytes(temporary, Deflate(Serialize()));
-		File.Move(temporary, path, overwrite: true);
+		Refii.Launcher.Core.AtomicFile.WriteAllBytes(path, Deflate(Serialize()));
 	}
 
 	// ---------------------------------------------------------------- the zlib chunks

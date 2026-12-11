@@ -80,6 +80,7 @@ public static class Engine_PostFxParams
     public const float OutdoorVolumetricShaftBaseline = 0.80f;
 
     private static float? _bloomGain;
+    private static string? _shaftQuality;
     private static bool? _haloDistanceFade;
     private static float? _interiorVolumetricShaftScale;
     private static float? _outdoorVolumetricShaftScale;
@@ -95,6 +96,7 @@ public static class Engine_PostFxParams
             _toneCurve = null;
             _darkLift = null;
             _bloomGain = null;
+            _shaftQuality = null;
             _haloDistanceFade = null;
             _interiorVolumetricShaftScale = null;
             _outdoorVolumetricShaftScale = null;
@@ -149,6 +151,16 @@ public static class Engine_PostFxParams
     /// (Extended Reinhard + smoothed CDF local contrast + HDR/SDR shoulder + shadow black toe).
     /// </summary>
     public static bool FableStyleTonemap => Engine_LightingFrame.ModernModel && !FilmicCurve;
+
+    /// <summary>`shaft_quality` ("auto" or "fine"), read live; see Engine_PostFxEffect.ResolveShaftSteps.</summary>
+    public static string ShaftQuality
+    {
+        get
+        {
+            CheckGeneration();
+            return _shaftQuality ??= ReadString("shaft_quality", "auto").ToLowerInvariant();
+        }
+    }
 
     private static bool ReadBool(string name, bool fallback)
     {

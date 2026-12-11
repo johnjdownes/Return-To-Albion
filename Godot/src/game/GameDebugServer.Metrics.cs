@@ -1492,7 +1492,7 @@ public partial class GameDebugServer
 						["frameTicks"] = Refii.Core.Engine_TickClock.FrameTicks,
 						["slackTicks"] = Refii.Core.Engine_TickClock.SlackMarginTicks,
 						["sampled"] = Refii.Core.Engine_TickClock.Sampled,
-						["pin"] = Refii.Core.Engine_TickClock.Pin,
+						["marginCapTicks"] = Refii.Core.Engine_TickClock.Pair.MarginCapTicks,
 						["starved"] = Refii.Core.Engine_TickClock.Starved,
 						["samples"] = Refii.Core.Engine_TickClock.Samples,
 						["restarts"] = Refii.Core.Engine_TickClock.Restarts,

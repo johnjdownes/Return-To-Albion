@@ -29,6 +29,93 @@ public sealed class F2ModPackage : IDisposable
 	public const uint CurrentVersion = 1;
 	public const int HeaderSize = 32;
 
+	/// <summary>The largest metadata block (mod.toml) a package may carry.</summary>
+	public const uint MaxMetadataBytes = 1u << 20;
+
+	/// <summary>The fewest bytes one index entry takes: path length, offset, size, time and flags.</summary>
+	public const ulong MinEntryBytes = 30UL;
+
+	/// <summary>Whether <paramref name="length"/> bytes at <paramref name="offset"/> lie inside a file of <paramref name="fileLength"/>, without overflow.</summary>
+	public static bool FitsIn(ulong offset, ulong length, ulong fileLength) =>
+		offset <= fileLength && length <= fileLength - offset;
+
+	/// <summary>Why the header's metadata block cannot be read; null when it can (or there is none).</summary>
+	public static string? CheckMetadata(ulong metaOffset, uint metaLength, ulong fileLength)
+	{
+		if (metaLength == 0)
+		{
+			return null;
+		}
+
+		if (metaLength > MaxMetadataBytes)
+		{
+			return $"Package metadata is {metaLength} bytes, more than the {MaxMetadataBytes} allowed.";
+		}
+
+		return FitsIn(metaOffset, metaLength, fileLength) ? null : "Package metadata lies outside the file.";
+	}
+
+	/// <summary>
+	/// Reads the index table at <paramref name="indexOffset"/> (0: none). Every entry's bytes must lie
+	/// inside the file; an index, a count or an entry that does not is an error, not skipped.
+	/// </summary>
+	public static List<F2ModEntry>? ReadIndex(BinaryReader reader, ulong indexOffset, ulong fileLength, out string error)
+	{
+		error = string.Empty;
+		var entries = new List<F2ModEntry>();
+		if (indexOffset == 0)
+		{
+			return entries;
+		}
+
+		if (!FitsIn(indexOffset, 4UL, fileLength))
+		{
+			error = "Package index lies outside the file.";
+			return null;
+		}
+
+		reader.BaseStream.Seek((long)indexOffset, SeekOrigin.Begin);
+		uint entryCount = reader.ReadUInt32();
+		if ((ulong)entryCount > (fileLength - indexOffset - 4UL) / MinEntryBytes)
+		{
+			error = "Package index entry count exceeds file length.";
+			return null;
+		}
+
+		for (uint i = 0; i < entryCount; i++)
+		{
+			ushort pathLen = reader.ReadUInt16();
+			byte[] pathBytes = reader.ReadBytes(pathLen);
+			if (pathBytes.Length != pathLen)
+			{
+				error = "Package index entry is truncated.";
+				return null;
+			}
+
+			string relPath = Encoding.UTF8.GetString(pathBytes);
+			ulong offset = reader.ReadUInt64();
+			ulong size = reader.ReadUInt64();
+			long modTime = reader.ReadInt64();
+			uint entryFlags = reader.ReadUInt32();
+			if (!FitsIn(offset, size, fileLength))
+			{
+				error = $"Package entry '{relPath}' lies outside the file.";
+				return null;
+			}
+
+			entries.Add(new F2ModEntry
+			{
+				Path = relPath,
+				Offset = offset,
+				Size = size,
+				ModTimeUtc = modTime,
+				Flags = entryFlags,
+			});
+		}
+
+		return entries;
+	}
+
 	private readonly string _packagePath;
 	private FileStream? _stream;
 	private readonly object _lock = new();
@@ -55,12 +142,13 @@ public sealed class F2ModPackage : IDisposable
 			return false;
 		}
 
+		FileStream? stream = null;
 		try
 		{
-			var stream = new FileStream(packagePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-			if (stream.Length < HeaderSize)
+			stream = new FileStream(packagePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+			ulong fileLength = (ulong)stream.Length;
+			if (fileLength < HeaderSize)
 			{
-				stream.Dispose();
 				error = "Package file is truncated.";
 				return false;
 			}
@@ -69,7 +157,6 @@ public sealed class F2ModPackage : IDisposable
 			uint magic = reader.ReadUInt32();
 			if (magic != Magic)
 			{
-				stream.Dispose();
 				error = $"Invalid magic: 0x{magic:X8}, expected 0x{Magic:X8} ('F2MD').";
 				return false;
 			}
@@ -77,7 +164,6 @@ public sealed class F2ModPackage : IDisposable
 			uint version = reader.ReadUInt32();
 			if (version != CurrentVersion)
 			{
-				stream.Dispose();
 				error = $"Unsupported package version: {version}.";
 				return false;
 			}
@@ -87,43 +173,38 @@ public sealed class F2ModPackage : IDisposable
 			uint metaLength = reader.ReadUInt32();
 			ulong indexOffset = reader.ReadUInt64();
 
-			var instance = new F2ModPackage(packagePath) { _stream = stream };
+			var instance = new F2ModPackage(packagePath);
 
 			// 1. Read Metadata
-			if (metaLength > 0 && metaOffset + metaLength <= (ulong)stream.Length)
+			if (CheckMetadata(metaOffset, metaLength, fileLength) is { } metaError)
+			{
+				error = metaError;
+				return false;
+			}
+
+			if (metaLength > 0)
 			{
 				stream.Seek((long)metaOffset, SeekOrigin.Begin);
 				byte[] metaBytes = reader.ReadBytes((int)metaLength);
+				if (metaBytes.Length != (int)metaLength)
+				{
+					error = "Package metadata is truncated.";
+					return false;
+				}
 				string tomlText = Encoding.UTF8.GetString(metaBytes);
 				instance.Metadata = ModWorkspace.ParseModToml(tomlText);
 			}
 
 			// 2. Read Index Table
-			if (indexOffset > 0 && indexOffset < (ulong)stream.Length)
+			if (ReadIndex(reader, indexOffset, fileLength, out error) is not { } entries)
 			{
-				stream.Seek((long)indexOffset, SeekOrigin.Begin);
-				uint entryCount = reader.ReadUInt32();
-				for (uint i = 0; i < entryCount; i++)
-				{
-					ushort pathLen = reader.ReadUInt16();
-					byte[] pathBytes = reader.ReadBytes(pathLen);
-					string relPath = Encoding.UTF8.GetString(pathBytes);
-					ulong offset = reader.ReadUInt64();
-					ulong size = reader.ReadUInt64();
-					long modTime = reader.ReadInt64();
-					uint entryFlags = reader.ReadUInt32();
-
-					instance.Entries.Add(new F2ModEntry
-					{
-						Path = relPath,
-						Offset = offset,
-						Size = size,
-						ModTimeUtc = modTime,
-						Flags = entryFlags
-					});
-				}
+				return false;
 			}
 
+			instance.Entries.AddRange(entries);
+
+			instance._stream = stream;
+			stream = null;
 			package = instance;
 			return true;
 		}
@@ -131,6 +212,10 @@ public sealed class F2ModPackage : IDisposable
 		{
 			error = ex.Message;
 			return false;
+		}
+		finally
+		{
+			stream?.Dispose();
 		}
 	}
 
@@ -168,10 +253,22 @@ public sealed class F2ModPackage : IDisposable
 			ulong metaOffset = reader.ReadUInt64();
 			uint metaLength = reader.ReadUInt32();
 
-			if (metaLength > 0 && metaOffset + metaLength <= (ulong)stream.Length)
+			if (CheckMetadata(metaOffset, metaLength, (ulong)stream.Length) is { } metaError)
+			{
+				error = metaError;
+				return false;
+			}
+
+			if (metaLength > 0)
 			{
 				stream.Seek((long)metaOffset, SeekOrigin.Begin);
 				byte[] bytes = reader.ReadBytes((int)metaLength);
+				if (bytes.Length != (int)metaLength)
+				{
+					error = "Package metadata is truncated.";
+					return false;
+				}
+
 				meta = ModWorkspace.ParseModToml(Encoding.UTF8.GetString(bytes));
 				return true;
 			}
@@ -190,6 +287,12 @@ public sealed class F2ModPackage : IDisposable
 	/// </summary>
 	public byte[] ReadEntryBytes(F2ModEntry entry)
 	{
+		if (entry.Size > int.MaxValue)
+		{
+			throw new InvalidDataException($"Package entry '{entry.Path}' exceeds maximum array length ({entry.Size} bytes).");
+		}
+
+		int expected = (int)entry.Size;
 		lock (_lock)
 		{
 			if (_stream is null)
@@ -198,11 +301,17 @@ public sealed class F2ModPackage : IDisposable
 			}
 
 			_stream.Seek((long)entry.Offset, SeekOrigin.Begin);
-			byte[] buffer = new byte[entry.Size];
-			int read = _stream.Read(buffer, 0, (int)entry.Size);
-			if (read < (int)entry.Size)
+			byte[] buffer = new byte[expected];
+			int total = 0;
+			while (total < expected)
 			{
-				Array.Resize(ref buffer, read);
+				int read = _stream.Read(buffer, total, expected - total);
+				if (read <= 0)
+				{
+					Array.Resize(ref buffer, total);
+					break;
+				}
+				total += read;
 			}
 			return buffer;
 		}
@@ -387,30 +496,18 @@ public sealed class F2ModPackage : IDisposable
 
 				// Read existing index entries
 				var existingEntries = new Dictionary<string, F2ModEntry>(StringComparer.OrdinalIgnoreCase);
-				if (indexOffset > 0 && indexOffset < (ulong)stream.Length)
+				// The same checked read as TryOpen: a package whose index or entries lie outside it is
+				// not appended to (its bytes would be copied forward as they are).
+				if (ReadIndex(reader, indexOffset, (ulong)stream.Length, out _) is not { } indexed || indexOffset == 0)
 				{
-					stream.Seek((long)indexOffset, SeekOrigin.Begin);
-					uint entryCount = reader.ReadUInt32();
-					for (uint i = 0; i < entryCount; i++)
-					{
-						ushort pathLen = reader.ReadUInt16();
-						byte[] pathBytes = reader.ReadBytes(pathLen);
-						string path = Encoding.UTF8.GetString(pathBytes);
-						ulong offset = reader.ReadUInt64();
-						ulong size = reader.ReadUInt64();
-						long modTime = reader.ReadInt64();
-						uint flags = reader.ReadUInt32();
+					return false;
+				}
 
-						string normPath = ModLoadOrder.Normalize(path);
-						existingEntries[normPath] = new F2ModEntry
-						{
-							Path = normPath,
-							Offset = offset,
-							Size = size,
-							ModTimeUtc = modTime,
-							Flags = flags
-						};
-					}
+				foreach (F2ModEntry entry in indexed)
+				{
+					string normPath = ModLoadOrder.Normalize(entry.Path);
+					entry.Path = normPath;
+					existingEntries[normPath] = entry;
 				}
 
 				// Seek to payload append point (the start of the old index table)

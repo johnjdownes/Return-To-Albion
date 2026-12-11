@@ -45,8 +45,8 @@ uint32_t Fable2GetHudPulserStates(uint32_t* /*out_hashes*/, float* /*out_phases*
 }
 
 uint32_t Fable2GetHudTexts(uint32_t* /*out_hashes*/, uint32_t /*capacity*/, char* text,
-                           uint32_t /*text_capacity*/) {
-    if (text != nullptr) {
+                           uint32_t text_capacity) {
+    if (text != nullptr && text_capacity > 0u) {
         text[0] = '\0';
     }
     return 0u;
@@ -104,41 +104,20 @@ REFII_HOST_ABI_EXPORT int RefiiHostGetSpellAssign(uint32_t* out) {
         return 0;
     }
 
-    const auto read32 = [base](uint32_t at) -> uint32_t { return GuestWordAt(base, at); };
     const auto read8 = [base](uint32_t at) -> uint8_t { return GuestByteAt(base, at); };
-    const auto plausible = [](uint32_t a) { return a >= 0x10000u && a < 0xC0000000u; };
 
     out[11] = refii_bridge_stated_value_now(1u);
 
     const uint32_t hero = ResolvePlayerHero(base);
     // The callee's own two guards, so a half-built hero reports "no manager".
-    if (!plausible(hero) || (read8(hero + 144u) & 0x40u) == 0u ||
+    if (!PlausibleGuestAddress(hero) || (read8(hero + 144u) & 0x40u) == 0u ||
         (read8(hero + 40u) & 0x01u) == 0u) {
         return 0;
     }
 
-    // Component 56, by the guest's own two routes: the cached slot at `hero+140` first, then
-    // the binary search over the sorted {id, pointer} pairs at `hero+72 .. hero+76`.
     constexpr uint32_t kSpellManagerComponent = 56u;
-    uint32_t manager = 0u;
-
-    const uint32_t cache = read32(hero + 140u);
-    const uint32_t table = read32(hero + 72u);
-    if (plausible(cache) && plausible(table)) {
-        manager = read32(table + (static_cast<uint32_t>(read8(cache + 56u)) << 3) + 4u);
-    } else if (plausible(table)) {
-        const uint32_t end = read32(hero + 76u);
-        if (end > table && (end - table) <= 0x2000u) {
-            for (uint32_t at = table; at < end; at += 8u) {
-                if (read32(at) == kSpellManagerComponent) {
-                    manager = read32(at + 4u);
-                    break;
-                }
-            }
-        }
-    }
-
-    if (!plausible(manager)) {
+    const uint32_t manager = EntityComponent(base, hero, kSpellManagerComponent);
+    if (!PlausibleGuestAddress(manager)) {
         return 0;
     }
 

@@ -113,6 +113,8 @@ public sealed class BnkArchive : IDisposable
 					dataPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
 				BnkMappedRange.TryMapFile(stream, out range);
 				archive.AttachData(stream, range, ownsRange: true);
+				stream = null;
+				range = null;
 			}
 
 			return true;
@@ -167,13 +169,17 @@ public sealed class BnkArchive : IDisposable
 	{
 		archive = null;
 		error = string.Empty;
+		UnmanagedMemoryStream? stream = null;
 		try
 		{
-			archive = Parse(virtualName, range.OpenStream(), range, ownsRange: false);
+			stream = range.OpenStream();
+			archive = Parse(virtualName, stream, range, ownsRange: false);
+			stream = null;
 			return true;
 		}
 		catch (Exception exception)
 		{
+			stream?.Dispose();
 			error = exception.Message;
 			return false;
 		}

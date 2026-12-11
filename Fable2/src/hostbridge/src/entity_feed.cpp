@@ -703,9 +703,6 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetEntityComponents(uint32_t entity, uin
 namespace refii::fable2::bridge {
 
 uint32_t Fable2FindComponent(const uint8_t* base, uint32_t entity, uint32_t component_id) {
-    if (base == nullptr || entity < 0x10000u || entity >= 0xC0000000u) {
-        return 0u;
-    }
     return EntityComponent(base, entity, component_id);
 }
 

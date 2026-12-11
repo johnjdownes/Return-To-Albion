@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 
 namespace Refii.Models;
@@ -42,6 +43,12 @@ public readonly struct MdlSectionSpec
 	public int StartIndex { get; init; }
 	public int TriangleCount { get; init; }
 	public float[]? BoundingBox { get; init; }
+
+	/// <summary>
+	/// The hide region the section belongs to: an index into <see cref="MdlInfo.HideRegions"/>,
+	/// the names a garment's "hide these" list matches. Null states none.
+	/// </summary>
+	public uint? HideRegion { get; init; }
 }
 
 /// <summary>New geometry for one of a model's mesh buffers.</summary>
@@ -448,16 +455,18 @@ public static class Engine_MdlWriter
 		}
 
 		MdlMeshBuffer buffer = info.MeshBuffers[bufferIndex];
-		if (buffer.IsEngineTree || buffer.IsAltPath || buffer.IsFoliagePath)
+		if (buffer.IsAltPath || buffer.IsFoliagePath ||
+			!(buffer.IsEngineRigid || buffer.IsEngineSkinned || buffer.IsEngineTree) || buffer.IsEngineInstanced)
 		{
 			error =
-				"only a rigid or a skinned engine buffer can be RESIZED — a tree or foliage part " +
-				"states its counts in a different record layout. Its mesh can still be edited at " +
-				"the same vertex and triangle count.";
+				"this part was not read by the engine-format walk (a fallback-parsed or instanced " +
+				"part), so where its counts sit is not known. Its mesh can still be edited at the " +
+				"same vertex and triangle count.";
 			return false;
 		}
 
 		bool skinned = buffer.IsEngineSkinned;
+		bool tree = buffer.IsEngineTree;
 		if (skinned && (boneIndices is null || boneWeights is null))
 		{
 			error =
@@ -467,9 +476,15 @@ public static class Engine_MdlWriter
 			return false;
 		}
 
-		if (buffer.SubMeshes.Count < 1)
+		if (!tree && buffer.SubMeshes.Count < 1)
 		{
 			error = "this buffer states no sections, so there is nothing to rewrite";
+			return false;
+		}
+
+		if (buffer.RecordEnd <= buffer.VertexOffset)
+		{
+			error = "this part's record end was not recorded by the parse, so its trailing blocks cannot be carried";
 			return false;
 		}
 
@@ -479,27 +494,12 @@ public static class Engine_MdlWriter
 			return false;
 		}
 
-		foreach (MdlClothBlock cloth in info.ClothBlocks)
-		{
-			if (cloth.RecordIndex == (uint)bufferIndex)
-			{
-				error =
-					"this buffer carries a cloth simulation whose tables are sized to its own " +
-					"vertices; a replacement would simulate the old mesh. Its vertices can still " +
-					"be edited at the same count.";
-				return false;
-			}
-		}
-
-		foreach (MdlFurBlock fur in info.FurBlocks)
-		{
-			if (fur.RecordIndex == (uint)bufferIndex)
-			{
-				error = "this buffer carries a fur block; its vertices can still be edited at the same count.";
-				return false;
-			}
-		}
-
+		// A CLOTH OR FUR BLOCK IS DROPPED WITH THE MESH IT WAS SIZED TO. The cloth block's tables
+		// (rest positions, UVs, the index list, the edge springs, the per-vertex flags) count the
+		// OLD part's simulated vertices, and the fur block's records are laid over the old
+		// surface; a replacement mesh has neither. The record's trailing words are rewritten as
+		// "none" below, so the part draws as an ordinary rigid or skinned part — a cape hangs on
+		// its bones, a pelt is bare. The other parts' blocks are carried byte for byte.
 		int vertexCount = positions.Length / 3;
 		if (vertexCount == 0 || positions.Length % 3 != 0)
 		{
@@ -546,10 +546,25 @@ public static class Engine_MdlWriter
 			}
 		}
 
+		if (tree && sections is not null && sections.Select(sec => sec.MaterialIndex).Distinct().Count() > 1)
+		{
+			error =
+				"a tree part is ONE draw with one material (its record states a material, not " +
+				"sections); the replacement names several. Give the part one material, or put " +
+				"the others in another part.";
+			return false;
+		}
+
 		if (sections is not null)
 		{
 			foreach (MdlSectionSpec sec in sections)
 			{
+				if (sec.HideRegion is uint region && region >= (uint)info.HideRegions.Count)
+				{
+					error = $"a section names hide region {region}; this model states {info.HideRegions.Count}";
+					return false;
+				}
+
 				if (sec.StartIndex < 0 || sec.TriangleCount < 0 ||
 					sec.StartIndex + ((long)sec.TriangleCount * 3) > triangleIndices.Length)
 				{
@@ -562,18 +577,21 @@ public static class Engine_MdlWriter
 		// THE RECORD'S FIELDS ARE SEQUENTIAL, so their positions come backwards from the vertex
 		// data. Checked against the file before anything is written — a derivation that has
 		// drifted must not silently overwrite a string.
-		int sectionsAt = buffer.VertexOffset - (buffer.SubMeshes.Count * SectionSize);
+		// A TREE RECORD (`sub_82B352A8`) states u8, u8, material, a word, index count, vertex count
+		// and then its vertices: no bounds, no sections, the whole index buffer one draw.
+		int sectionsAt = tree ? buffer.VertexOffset : buffer.VertexOffset - (buffer.SubMeshes.Count * SectionSize);
 		int sectionCountAt = sectionsAt - 4;
-		int vertexCountAt = sectionCountAt - 4 - (skinned ? 0 : RigidRecordBoundsBytes);
+		int vertexCountAt = tree ? buffer.VertexOffset - 4 : sectionCountAt - 4 - (skinned ? 0 : RigidRecordBoundsBytes);
 		int indexCountAt = vertexCountAt - 4;
+		int treeMaterialAt = buffer.VertexOffset - 16;
 
 		if (indexCountAt < BodyStart ||
 			ReadU32(original, vertexCountAt) != buffer.VertexCount ||
 			ReadU32(original, indexCountAt) != buffer.FaceCount ||
-			ReadU32(original, sectionCountAt) != (uint)buffer.SubMeshes.Count)
+			(!tree && ReadU32(original, sectionCountAt) != (uint)buffer.SubMeshes.Count))
 		{
 			error =
-				"this model's record does not sit where a " + (skinned ? "skinned" : "static") +
+				"this model's record does not sit where a " + (skinned ? "skinned" : tree ? "tree" : "static") +
 				" mesh's record sits, so the counts could not be located. It has not been touched.";
 			return false;
 		}
@@ -588,7 +606,8 @@ public static class Engine_MdlWriter
 		long blockEnd = BodyStart + info.LodSizes[0];
 		long dataEnd = buffer.VertexOffset + ((long)buffer.VertexCount * oldStride) +
 			((long)buffer.FaceCount * 2) + ((long)buffer.VertexCount * SecondStreamSetBytes * sh4);
-		if (buffer.VertexOffset < BodyStart || dataEnd > blockEnd || blockEnd > original.Length)
+		if (buffer.VertexOffset < BodyStart || dataEnd > blockEnd || blockEnd > original.Length ||
+			buffer.RecordEnd < dataEnd || buffer.RecordEnd > blockEnd)
 		{
 			error = "this model's first mesh buffer is not inside its first LOD";
 			return false;
@@ -628,8 +647,9 @@ public static class Engine_MdlWriter
 			return false;
 		}
 
-		byte[] vertices = EncodeVertices(
-			positions, uvs, normals, tangents, vertexCount, skinned, boneIndices, boneWeights);
+		byte[] vertices = tree
+			? EncodeTreeVertices(positions, uvs, normals, tangents, vertexCount)
+			: EncodeVertices(positions, uvs, normals, tangents, vertexCount, skinned, boneIndices, boneWeights);
 		var indices = new byte[triangleIndices.Length * 2];
 		for (int i = 0; i < triangleIndices.Length; i++)
 		{
@@ -638,7 +658,7 @@ public static class Engine_MdlWriter
 		}
 
 		int sectionCount = sections is not null && sections.Count > 0 ? sections.Count : 1;
-		int newSectionsBytes = sectionCount * SectionSize;
+		int newSectionsBytes = tree ? 0 : sectionCount * SectionSize;
 
 		var built = new MemoryStream(original.Length + vertices.Length + indices.Length + newSectionsBytes + 256);
 		built.Write(original, 0, sectionsAt);
@@ -647,8 +667,15 @@ public static class Engine_MdlWriter
 		built.Write(indices, 0, indices.Length);
 		built.Write(new byte[(long)vertexCount * SecondStreamSetBytes * sh4]);
 
-		// The record's trailing words and every later record, up to the lightmap channel.
-		built.Write(original, (int)dataEnd, (int)(lightmapAt - dataEnd));
+		// The record's trailing words, restated as "no cloth" (and for a skinned part "no fur"):
+		// whatever blocks the old part carried were sized to the old mesh. A tree record has none.
+		if (!tree)
+		{
+			built.Write(new byte[skinned ? 8 : 4]);
+		}
+
+		// Every later record, up to the lightmap channel.
+		built.Write(original, buffer.RecordEnd, (int)(lightmapAt - buffer.RecordEnd));
 
 		if (lightmapBytes != 0)
 		{
@@ -672,15 +699,30 @@ public static class Engine_MdlWriter
 
 		WriteU32(bytes, vertexCountAt, (uint)vertexCount);
 		WriteU32(bytes, indexCountAt, (uint)indices.Length / 2);
-		WriteU32(bytes, sectionCountAt, (uint)sectionCount);
 
-		if (sections is not null && sections.Count > 0)
+		if (tree)
+		{
+			if (sections is not null && sections.Count > 0)
+			{
+				WriteU32(bytes, treeMaterialAt, (uint)sections[0].MaterialIndex);
+			}
+		}
+		else
+		{
+			WriteU32(bytes, sectionCountAt, (uint)sectionCount);
+		}
+
+		if (tree)
+		{
+			// No sections to state.
+		}
+		else if (sections is not null && sections.Count > 0)
 		{
 			for (int s = 0; s < sections.Count; s++)
 			{
 				MdlSectionSpec sec = sections[s];
 				int section = sectionsAt + (s * SectionSize);
-				WriteU32(bytes, section, NoHideRegion);
+				WriteU32(bytes, section, sec.HideRegion ?? NoHideRegion);
 				WriteU32(bytes, section + 4, (uint)sec.MaterialIndex);
 				bytes[section + 8] = TriangleListSection;
 				WriteU32(bytes, section + 9, (uint)sec.TriangleCount);
@@ -722,7 +764,7 @@ public static class Engine_MdlWriter
 		// `vertexCountAt` was derived backwards from the sections. Writing them at negative
 		// offsets put the sphere on top of the vertex count and the box over the index count, and
 		// the rewritten file stopped parsing as an engine model at all.
-		if (!skinned)
+		if (!skinned && !tree)
 		{
 			WriteBounds(bytes, positions, vertexCount, vertexCountAt + 4, vertexCountAt + 16);
 			WriteSphere(bytes, positions, vertexCount, vertexCountAt + 28);
@@ -743,6 +785,204 @@ public static class Engine_MdlWriter
 
 		result = bytes;
 		return true;
+	}
+
+	/// <summary>
+	/// Inserts a copy of part <paramref name="bufferIndex"/>'s record straight after it, so the
+	/// model has one more part of that kind to write a mesh into.
+	///
+	/// WHY A COPY: a part's record carries more than geometry (a rigid part's name, the words
+	/// the guest keys its draw by, the material and mesh it names), and a copy of a record the
+	/// game already loads is right in all of it. <see cref="TryReplaceMesh"/> then rewrites the
+	/// copy's geometry, so this is the first half of a pair and never used alone.
+	///
+	/// WHAT FOLLOWS FROM ONE MORE PART: LOD 0's count of parts of that kind (rigid, skinned and
+	/// tree counts sit in a row at <see cref="MdlInfo.PartCountsOffset"/>); the lightmap channel,
+	/// which has a slice per rigid and tree vertex in record order, so the copied part's slice is
+	/// copied too; each LOD-0 record's part-index word, which states its index among parts of its
+	/// kind and so moves up by one for every same-kind record after the copy; and the LOD sizes.
+	/// The coarser LODs name LOD-0 parts by that index, so they are dropped and alias LOD 0, as
+	/// <see cref="TryReplaceMesh"/> drops them.
+	/// </summary>
+	public static bool TryAddPart(byte[] original, MdlInfo info, int bufferIndex, out byte[] result, out string error)
+	{
+		result = original;
+		error = string.Empty;
+
+		if (info.Body is not null)
+		{
+			error = RepackedRefusal;
+			return false;
+		}
+
+		if (bufferIndex < 0 || bufferIndex >= info.MeshBuffers.Count)
+		{
+			error = $"there is no mesh buffer {bufferIndex}";
+			return false;
+		}
+
+		MdlMeshBuffer buffer = info.MeshBuffers[bufferIndex];
+		int kind = PartKind(buffer);
+		if (kind < 0 || buffer.IsAltPath || buffer.IsFoliagePath || info.PartCountsOffset <= 0 ||
+			buffer.RecordOffset < BodyStart || buffer.RecordEnd <= buffer.RecordOffset)
+		{
+			error = "only a rigid, skinned or tree part read by the engine-format walk can be copied";
+			return false;
+		}
+
+		if (info.LodSizes.Length == 0 || info.LodSizes[0] == 0)
+		{
+			error = "this model states no geometry for its first LOD";
+			return false;
+		}
+
+		long blockEnd = BodyStart + info.LodSizes[0];
+		if (blockEnd > original.Length || buffer.RecordEnd > blockEnd)
+		{
+			error = "this part is not inside the model's first LOD";
+			return false;
+		}
+
+		int countAt = info.PartCountsOffset + (kind * 4);
+		uint kindCount = ReadU32(original, countAt);
+		int kindIndex = 0;
+		int kindSeen = 0;
+		for (int i = 0; i < info.MeshBuffers.Count; i++)
+		{
+			if (PartKind(info.MeshBuffers[i]) == kind)
+			{
+				if (i == bufferIndex)
+				{
+					kindIndex = kindSeen;
+				}
+
+				kindSeen++;
+			}
+		}
+
+		if (kindCount != (uint)kindSeen)
+		{
+			error =
+				$"the model states {kindCount} part(s) of this kind but {kindSeen} were read; the " +
+				"part counts were not found where the parse put them. It has not been touched.";
+			return false;
+		}
+
+		long lightmapBytes = 0;
+		long sliceAt = 0;
+		long sliceBytes = 0;
+		if (info.SectionFlag != 0)
+		{
+			for (int i = 0; i < info.MeshBuffers.Count; i++)
+			{
+				MdlMeshBuffer other = info.MeshBuffers[i];
+				if (other.IsEngineSkinned)
+				{
+					continue;
+				}
+
+				if (i == bufferIndex)
+				{
+					sliceAt = lightmapBytes;
+					sliceBytes = (long)other.VertexCount * 4;
+				}
+
+				lightmapBytes += (long)other.VertexCount * 4;
+			}
+		}
+
+		long lightmapAt = blockEnd - lightmapBytes;
+		if (lightmapAt < buffer.RecordEnd)
+		{
+			error = "this model's lightmap channel overlaps its records; the LOD was not understood";
+			return false;
+		}
+
+		int recordLength = buffer.RecordEnd - buffer.RecordOffset;
+		var built = new MemoryStream((int)blockEnd + recordLength + (int)sliceBytes);
+		built.Write(original, 0, buffer.RecordEnd);
+		built.Write(original, buffer.RecordOffset, recordLength);
+		built.Write(original, buffer.RecordEnd, (int)(lightmapAt - buffer.RecordEnd));
+		if (lightmapBytes != 0)
+		{
+			built.Write(original, (int)lightmapAt, (int)(sliceAt + sliceBytes));
+			built.Write(original, (int)(lightmapAt + sliceAt), (int)sliceBytes);
+			built.Write(original, (int)(lightmapAt + sliceAt + sliceBytes), (int)(lightmapBytes - sliceAt - sliceBytes));
+		}
+
+		byte[] bytes = built.ToArray();
+		WriteU32(bytes, countAt, kindCount + 1);
+
+		// The part-index words: the copy states its own index, and every same-kind part after it
+		// moves up one — but only a word that stated its own index to begin with is renumbered.
+		if (kind != TreeKind)
+		{
+			int copyAt = buffer.RecordEnd;
+			if (buffer.Lod0PartIndex == (uint)kindIndex)
+			{
+				WriteU32(bytes, PartIndexWordAt(bytes, copyAt, kind), (uint)kindIndex + 1);
+			}
+
+			int seen = 0;
+			for (int i = 0; i < info.MeshBuffers.Count; i++)
+			{
+				MdlMeshBuffer other = info.MeshBuffers[i];
+				if (PartKind(other) != kind)
+				{
+					continue;
+				}
+
+				if (seen > kindIndex && other.Lod0PartIndex == (uint)seen)
+				{
+					WriteU32(bytes, PartIndexWordAt(bytes, other.RecordOffset + recordLength, kind), (uint)seen + 1);
+				}
+
+				seen++;
+			}
+		}
+
+		WriteU32(bytes, 0x3C, (uint)(bytes.Length - BodyStart));
+		for (int lod = 1; lod < 3; lod++)
+		{
+			WriteU32(bytes, 0x3C + (lod * 4), 0);
+		}
+
+		result = bytes;
+		return true;
+	}
+
+	private const int RigidKind = 0;
+
+	private const int SkinnedKind = 1;
+
+	/// <summary>The tree count is the fourth of the row: rigid, skinned, instanced, tree.</summary>
+	private const int TreeKind = 3;
+
+	private static int PartKind(MdlMeshBuffer buffer) =>
+		buffer.IsEngineInstanced ? -1
+		: buffer.IsEngineSkinned ? SkinnedKind
+		: buffer.IsEngineTree ? TreeKind
+		: buffer.IsEngineRigid ? RigidKind
+		: -1;
+
+	/// <summary>
+	/// Where a record's part-index word sits: a rigid record leads with its name and a byte, a
+	/// skinned one with an optional 0x01.
+	/// </summary>
+	private static int PartIndexWordAt(byte[] bytes, int recordAt, int kind)
+	{
+		if (kind == SkinnedKind)
+		{
+			return bytes[recordAt] == 0x01 ? recordAt + 1 : recordAt;
+		}
+
+		int at = recordAt;
+		while (bytes[at] != 0)
+		{
+			at++;
+		}
+
+		return at + 2;
 	}
 
 	/// <summary>
@@ -1307,6 +1547,29 @@ public static class Engine_MdlWriter
 				? EncodeTangent_DEC3N(
 					tangents[v * 4], tangents[(v * 4) + 1], tangents[(v * 4) + 2], tangents[(v * 4) + 3])
 				: EncodeTangent_DEC3N(1f, 0f, 0f, 1f));
+		}
+
+		return vertices;
+	}
+
+	/// <summary>
+	/// A tree part's 36-byte vertices: the rigid 20 bytes, then the wind lanes — POSITION1 (the
+	/// point the vertex sways about) at +20 as the vertex's own position, and both colours zero.
+	/// A replacement has no authored pivots or sway weights, so it stands still in the wind.
+	/// </summary>
+	private static byte[] EncodeTreeVertices(
+		float[] positions, float[] uvs, float[] normals, float[] tangents, int vertexCount)
+	{
+		byte[] rigid = EncodeVertices(positions, uvs, normals, tangents, vertexCount, false, null, null);
+		var vertices = new byte[vertexCount * TreeStride];
+		for (int v = 0; v < vertexCount; v++)
+		{
+			Buffer.BlockCopy(rigid, v * RigidStride, vertices, v * TreeStride, RigidStride);
+			int p = (v * TreeStride) + RigidStride;
+			WriteHalf(vertices, p, positions[v * 3]);
+			WriteHalf(vertices, p + 2, positions[(v * 3) + 1]);
+			WriteHalf(vertices, p + 4, positions[(v * 3) + 2]);
+			WriteHalf(vertices, p + 6, 0f);
 		}
 
 		return vertices;

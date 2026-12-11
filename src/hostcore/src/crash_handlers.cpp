@@ -730,7 +730,12 @@ void WriteGuestThreadTableForHangReport(int fd) {
             return *out != 0u;
         });
         for (int frame = 0; frame < count && n > 0 && static_cast<size_t>(n) + 12 < sizeof(line); ++frame) {
-            n += std::snprintf(line + n, sizeof(line) - static_cast<size_t>(n), " %08X", frames[frame]);
+            const int w = std::snprintf(line + n, sizeof(line) - static_cast<size_t>(n), " %08X", frames[frame]);
+            if (w <= 0) {
+                break;
+            }
+            const size_t avail = sizeof(line) - 1u - static_cast<size_t>(n);
+            n += static_cast<int>(std::min<size_t>(static_cast<size_t>(w), avail));
         }
         if (n > 0) {
             crash::Append(fd, line);

@@ -6,9 +6,10 @@ using Refii.Core;
 namespace Refii.Game;
 
 /// <summary>
-/// The live performance readout, toggled with F5: frame rate, frame time, the CPU and GPU clocks
-/// and their thermal caps where the platform publishes them, the main thread's own work, the render thread's CPU and GPU time, draw calls, video memory, GC, and Godot's per-pass
-/// GPU split when the engine is capturing it (`gpu_profile = true`).
+/// The live performance readout, toggled with its key (<c>key_perf_overlay</c>, F5 by default): frame
+/// rate, frame time, the CPU and GPU clocks and their thermal caps where the platform publishes them,
+/// the main thread's own work, the render thread's CPU and GPU time, draw calls, video memory, GC, and
+/// Godot's per-pass GPU split when the engine is capturing it (`gpu_profile = true`).
 /// </summary>
 /// <remarks>
 /// Read only: the phases come from <see cref="Engine_FramePhases"/>, the render times from the
@@ -16,20 +17,63 @@ namespace Refii.Game;
 /// <see cref="Engine_GpuPasses"/>, the counts from Godot's `Performance` monitors. The text is
 /// rebuilt four times a second.
 ///
+/// THREE LAYOUTS (9B-1a AAA-30, <c>perf_overlay_mode</c>): <c>compact</c> is one line, frame rate,
+/// frame time and the 1% low; <c>detailed</c> is every reading; <c>graph</c> is the frame time over
+/// the last seconds (<see cref="GameDevGraph"/>) with the average, 1% low and 0.1% low frame rates
+/// (<see cref="Engine_FrameTimeStats"/>, every frame while it shows). It stands in the corner
+/// <c>perf_overlay_corner</c> names, inside the display's safe area. Both apply at once.
+///
 /// For watching, not capture: RenderDoc's layer costs most of the render thread while attached.
 /// </remarks>
 public partial class GamePerfOverlay : CanvasLayer
 {
+	/// <summary>The layout's setting.</summary>
+	public const string ModeKey = "perf_overlay_mode";
+
+	/// <summary>The corner's setting.</summary>
+	public const string CornerKey = "perf_overlay_corner";
+
+	public const string Compact = "compact";
+	public const string Detailed = "detailed";
+	public const string Graph = "graph";
+
+	public const string TopLeft = "top_left";
+	public const string TopRight = "top_right";
+	public const string BottomLeft = "bottom_left";
+	public const string BottomRight = "bottom_right";
+
 	private const double RefreshSeconds = 0.25;
 
 	private Label? _label;
 	private PanelContainer? _panel;
+	private GameDevGraph? _graph;
 	private double _sinceRefresh;
+	private string _mode = Detailed;
+	private string _corner = TopLeft;
+	private System.Action<string, string>? _onConfigChanged;
+	private readonly Engine_FrameTimeStats _stats = new();
 
-	/// <summary>The panel's distance from the usable screen's top-left corner, in canvas units.</summary>
+	/// <summary>The panel's distance from the usable screen's corner, in canvas units.</summary>
 	private static readonly Vector2 Inset = new(12, 12);
 	private bool _measuring;
 	private readonly StringBuilder _text = new(768);
+
+	/// <summary>A stored layout as one of the three; anything else is <see cref="Detailed"/>.</summary>
+	public static string ModeOf(string? stored) => (stored ?? string.Empty).Trim().Trim('"').ToLowerInvariant() switch
+	{
+		Compact => Compact,
+		Graph => Graph,
+		_ => Detailed,
+	};
+
+	/// <summary>A stored corner as one of the four; anything else is <see cref="TopLeft"/>.</summary>
+	public static string CornerOf(string? stored) => (stored ?? string.Empty).Trim().Trim('"').ToLowerInvariant() switch
+	{
+		TopRight => TopRight,
+		BottomLeft => BottomLeft,
+		BottomRight => BottomRight,
+		_ => TopLeft,
+	};
 
 	public override void _Ready()
 	{
@@ -56,20 +100,65 @@ public partial class GamePerfOverlay : CanvasLayer
 		_label.AddThemeColorOverride("font_color", new Color(0.92f, 0.95f, 0.92f));
 		_label.AddThemeConstantOverride("outline_size", 3);
 		_label.AddThemeColorOverride("font_outline_color", new Color(0, 0, 0, 0.9f));
-		panel.AddChild(_label);
+		var column = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+		column.AddChild(_label);
+		_graph = new GameDevGraph
+		{
+			MouseFilter = Control.MouseFilterEnum.Ignore,
+			CustomMinimumSize = new Vector2(420, 140),
+			Visible = false,
+		};
+		_graph.Lines.Add(new GameDevGraph.Series { Name = "frame", Colour = new Color(0.55f, 0.9f, 0.55f) });
+		_graph.Lines.Add(new GameDevGraph.Series { Name = "1% low", Colour = new Color(1f, 0.8f, 0.35f) });
+		_graph.Lines.Add(new GameDevGraph.Series { Name = "0.1% low", Colour = new Color(1f, 0.45f, 0.4f) });
+		column.AddChild(_graph);
+		panel.AddChild(column);
 		AddChild(panel);
 
 		IReadOnlyDictionary<string, string> config = Engine_RefiiConfig.Read(out _);
 		Visible = Engine_RefiiConfig.Bool(config, "perf_overlay", false);
+		ReadLayout(config);
+		_onConfigChanged = (name, _) =>
+		{
+			if (name is ModeKey or CornerKey)
+			{
+				CallDeferred(MethodName.RefreshLayout);
+			}
+		};
+		Engine_RefiiConfig.OnConfigChanged += _onConfigChanged;
+	}
+
+	public override void _ExitTree()
+	{
+		if (_onConfigChanged is not null)
+		{
+			Engine_RefiiConfig.OnConfigChanged -= _onConfigChanged;
+			_onConfigChanged = null;
+		}
 	}
 
 	public override void _Input(InputEvent @event)
 	{
-		if (@event is InputEventKey { Pressed: true, Echo: false, Keycode: Key.F5 })
+		if (GameInput.Pressed(GameInput.PerfOverlayAction, @event))
 		{
 			Toggle();
 			GetViewport().SetInputAsHandled();
 		}
+	}
+
+	/// <summary>Takes the layout and corner from the settings now in force (a save in game says so).</summary>
+	private void RefreshLayout() => ReadLayout(Engine_RefiiConfig.Read(out _));
+
+	private void ReadLayout(IReadOnlyDictionary<string, string> config)
+	{
+		_mode = ModeOf(Engine_RefiiConfig.String(config, ModeKey, Detailed));
+		_corner = CornerOf(Engine_RefiiConfig.String(config, CornerKey, TopLeft));
+		if (_graph is not null)
+		{
+			_graph.Visible = _mode == Graph;
+		}
+
+		_sinceRefresh = RefreshSeconds;
 	}
 
 	/// <summary>Toggles the existing readout from a keyboard or Android diagnostic button.</summary>
@@ -77,6 +166,7 @@ public partial class GamePerfOverlay : CanvasLayer
 	{
 		Visible = !Visible;
 		_sinceRefresh = RefreshSeconds;
+		_stats.Clear();
 		PlaceInSafeArea(GetViewport());
 	}
 
@@ -94,6 +184,12 @@ public partial class GamePerfOverlay : CanvasLayer
 			_measuring = true;
 		}
 
+		_stats.Add(delta * 1000.0);
+		if (_mode == Graph && _graph is not null)
+		{
+			_graph.Push((float)(delta * 1000.0), (float)_stats.PercentileMs(99.0), (float)_stats.PercentileMs(99.9));
+		}
+
 		_sinceRefresh += delta;
 		if (_sinceRefresh < RefreshSeconds)
 		{
@@ -101,9 +197,27 @@ public partial class GamePerfOverlay : CanvasLayer
 		}
 
 		_sinceRefresh = 0.0;
+		_label.Text = _mode switch
+		{
+			Compact => CompactLine(_stats),
+			Graph => LowsLine(_stats),
+			_ => Compose(viewport),
+		};
+		_panel!.ResetSize();
 		PlaceInSafeArea(viewport);
-		_label.Text = Compose(viewport);
 	}
+
+	/// <summary>The compact layout's one line: frame rate, frame time and the 1% low.</summary>
+	public static string CompactLine(Engine_FrameTimeStats stats) => stats.Count == 0
+		? "-- fps"
+		: string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:0} fps   {1:0.0} ms   1% low {2:0}",
+			stats.AverageFps(), stats.AverageMs(), stats.OnePercentLowFps());
+
+	/// <summary>The graph layout's heading: the average frame rate and its 1% and 0.1% lows.</summary>
+	public static string LowsLine(Engine_FrameTimeStats stats) => stats.Count == 0
+		? "-- fps"
+		: string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:0} fps avg   1% low {1:0}   0.1% low {2:0}",
+			stats.AverageFps(), stats.OnePercentLowFps(), stats.PointOnePercentLowFps());
 
 	/// <summary>
 	/// Keeps the panel inside the display's safe area: a phone's camera cutout sits in the top-left
@@ -124,13 +238,49 @@ public partial class GamePerfOverlay : CanvasLayer
 		Vector2 canvas = viewport.GetVisibleRect().Size;
 		if (window.X <= 0 || window.Y <= 0)
 		{
-			_panel.Position = Inset;
+			_panel.Position = CornerPosition(_corner, _panel.Size, canvas, Vector2.Zero, Vector2.Zero);
 			return;
 		}
 
-		Vector2I offset = SafeAreaOffset(safe, new Rect2I(DisplayServer.WindowGetPosition(), window));
+		var windowRect = new Rect2I(DisplayServer.WindowGetPosition(), window);
+		Vector2I near = SafeAreaOffset(safe, windowRect);
+		Vector2I far = SafeAreaFarOffset(safe, windowRect);
 		var toCanvas = new Vector2(canvas.X / window.X, canvas.Y / window.Y);
-		_panel.Position = Inset + new Vector2(offset.X * toCanvas.X, offset.Y * toCanvas.Y);
+		_panel.Position = CornerPosition(_corner, _panel.Size, canvas,
+			new Vector2(near.X * toCanvas.X, near.Y * toCanvas.Y), new Vector2(far.X * toCanvas.X, far.Y * toCanvas.Y));
+	}
+
+	/// <summary>
+	/// The panel's position for <paramref name="corner"/>: <see cref="Inset"/> in from that corner of the
+	/// canvas, inside the safe area's near (top-left) and far (bottom-right) margins.
+	/// </summary>
+	public static Vector2 CornerPosition(string corner, Vector2 panel, Vector2 canvas, Vector2 near, Vector2 far)
+	{
+		bool right = corner is TopRight or BottomRight;
+		bool bottom = corner is BottomLeft or BottomRight;
+		float x = right ? canvas.X - far.X - Inset.X - panel.X : near.X + Inset.X;
+		float y = bottom ? canvas.Y - far.Y - Inset.Y - panel.Y : near.Y + Inset.Y;
+		return new Vector2(Mathf.Max(0f, x), Mathf.Max(0f, y));
+	}
+
+	/// <summary>
+	/// How far in from the window's bottom-right corner the safe area ends, in screen pixels: the far
+	/// side of <see cref="SafeAreaOffset"/>, by the same rule (only the part the window shows counts).
+	/// </summary>
+	internal static Vector2I SafeAreaFarOffset(Rect2I safe, Rect2I window)
+	{
+		if (safe.Size.X <= 0 || safe.Size.Y <= 0 || window.Size.X <= 0 || window.Size.Y <= 0)
+		{
+			return Vector2I.Zero;
+		}
+
+		Rect2I shown = window.Intersection(safe);
+		if (shown.Size.X <= 0 || shown.Size.Y <= 0)
+		{
+			return Vector2I.Zero;
+		}
+
+		return window.End - shown.End;
 	}
 
 	/// <summary>
@@ -185,6 +335,11 @@ public partial class GamePerfOverlay : CanvasLayer
 		}
 
 		_text.Append($"{fps:0} fps   {frameMs:0.0} ms  (peak {framePeak:0})\n");
+		if (_stats.Count != 0)
+		{
+			_text.Append($"1% low {_stats.OnePercentLowFps():0} fps   0.1% low {_stats.PointOnePercentLowFps():0} fps\n");
+		}
+
 		// The clocks the frame rate was made at: a warm phone runs at a fraction of them.
 		foreach (string line in Engine_DeviceClocks.Format(Engine_DeviceClocks.Read()))
 		{

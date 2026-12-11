@@ -88,7 +88,6 @@ public sealed class Engine_HudValues
         _stated.Clear();
         _toggled.Clear();
         _faded.Clear();
-        _slideSets.Clear();
         DpadCentered = null;
         PlayerIconsDrawn = null;
     }
@@ -324,31 +323,6 @@ public sealed class Engine_HudValues
         get
         {
             foreach ((uint hash, int slide) in _faded)
-            {
-                yield return (hash, slide);
-            }
-        }
-    }
-
-    /// <summary>
-    /// Elements the guest set to a whole slide by INDEX, by name hash — `SlideSetName`,
-    /// registry 10. Unlike the fader this is not a fixed 1/2/3: the published integer goes
-    /// straight to the slide player, so it is stated verbatim.
-    ///
-    /// STICKY, like the fader beside it. The guest's lower path `sub_823FD9B0` does not touch
-    /// registry 10, so the last index legitimately survives the readout going down.
-    /// </summary>
-    private readonly Dictionary<uint, int> _slideSets = new();
-
-    /// <summary>The `SlideSetName` publish — the index as stated, never shifted.</summary>
-    public void StateSlideSet(uint elementHash, int slide) => _slideSets[elementHash] = slide;
-
-    /// <summary>Every stated slide set, as the verbatim `SlideSetName` index.</summary>
-    public IEnumerable<(uint Hash, int Slide)> SlideSets
-    {
-        get
-        {
-            foreach ((uint hash, int slide) in _slideSets)
             {
                 yield return (hash, slide);
             }
@@ -802,12 +776,12 @@ public sealed class Engine_HudValues
     /// <summary>
     /// Whether the guest has stated a name on ANY channel a HUD piece draws from: meter and text
     /// reads, the registry slide writers (`@Gui.Slide`: toggles, faders, slide sets), the
-    /// natives' toggles, fades and slide sets, the pulsers and the image registry. A slide toggle
+    /// natives' toggles and fades, the pulsers and the image registry. A slide toggle
     /// or a pulser is never a meter or a text; counting only those two listed every toggle,
     /// fader and pulser of the HUD as unpublished.
     /// </summary>
     private bool Stated(uint hash) =>
         _meters.ContainsKey(hash) || _texts.ContainsKey(hash) || _stated.ContainsKey(hash) ||
         _registrySlideNames.Contains(hash) || _toggled.ContainsKey(hash) || _faded.ContainsKey(hash) ||
-        _slideSets.ContainsKey(hash) || _pulsers.ContainsKey(hash) || _registryImages.ContainsKey(hash);
+        _pulsers.ContainsKey(hash) || _registryImages.ContainsKey(hash);
 }

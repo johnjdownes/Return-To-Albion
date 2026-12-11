@@ -78,7 +78,11 @@ extern "C" void refii_bridge_publish_quest_log(uint32_t slot, uint32_t hero, con
   std::lock_guard lock(g_quest_log_mutex);
   QuestLogSlot& held = g_quest_logs[slot];
   held.hero = hero;
-  held.words.assign(words, words + static_cast<size_t>(rows) * REFII_QUEST_LOG_WORDS);
+  if (rows == 0u) {
+    held.words.clear();
+  } else {
+    held.words.assign(words, words + static_cast<size_t>(rows) * REFII_QUEST_LOG_WORDS);
+  }
 }
 
 extern "C" uint32_t refii_bridge_quest_log_snapshot(uint32_t hero, uint32_t* words,
@@ -94,7 +98,9 @@ extern "C" uint32_t refii_bridge_quest_log_snapshot(uint32_t hero, uint32_t* wor
     const uint32_t rows = static_cast<uint32_t>(held.words.size() / REFII_QUEST_LOG_WORDS);
     if (words != nullptr) {
       const uint32_t fits = std::min(rows, word_capacity / REFII_QUEST_LOG_WORDS);
-      std::memcpy(words, held.words.data(), sizeof(uint32_t) * fits * REFII_QUEST_LOG_WORDS);
+      if (fits > 0u) {
+        std::memcpy(words, held.words.data(), sizeof(uint32_t) * fits * REFII_QUEST_LOG_WORDS);
+      }
     }
     return rows;
   }

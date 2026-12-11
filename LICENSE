@@ -29,7 +29,7 @@ The licence above covers the source code of Fable 2: Return to Albion itself.
 It does not cover:
 
 - Third-party code. Everything under a `thirdparty/` directory, and every git
-  submodule (rexglue-sdk, Fable2AssetBrowser, ncnn, zlib), keeps the licence
+  submodule (rexglue-sdk, ncnn, zlib), keeps the licence
   found beside it. That includes FFmpeg and libmspack, which are LGPL-2.1 or
   later.
 

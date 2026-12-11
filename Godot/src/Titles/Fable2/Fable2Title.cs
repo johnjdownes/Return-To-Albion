@@ -17,6 +17,22 @@ public sealed class Fable2Title : Engine_TitleGame
 
 	/// <summary>The save stream and the guest's tolerance of unknown records are proven (ModSaveFilter).</summary>
 	public override bool FiltersSaveRecords => true;
+	public override bool KeepsDecalTexturesAcrossRegions => true;
+	public override bool WarmsEffectPipelines => true;
+
+	/// <summary>The pub games' code-built SWF colour-transform shader (SwfSceneClip).</summary>
+	public override System.Collections.Generic.IReadOnlyList<(string Name, System.Func<Godot.Shader?> Make)> BuiltShadersForWarmup { get; } =
+		new (string, System.Func<Godot.Shader?>)[]
+		{
+			("pub game SWF tint", () => Refii.Titles.Fable2.PubGames.SwfSceneClip.TintShaderForWarmup),
+		};
+
+	/// <summary>XInput's 7849 and 8689, which Fable 2's guest applies (Engine_StickShaping).</summary>
+	public override (int Left, int Right)? GuestStickDeadzones =>
+		(Engine_StickShaping.GuestLeftDeadzone, Engine_StickShaping.GuestRightDeadzone);
+
+	/// <summary>The built-in benchmark's camera route (Fable2BenchmarkRoute).</summary>
+	public override Engine_BenchmarkRoute? BenchmarkRoute => Fable2BenchmarkRoute.Route;
 
 	/// <summary>The host page book (Engine_UiHostBoxPage) presents the mod save gate's question.</summary>
 	public override bool AsksHostQuestions => true;
@@ -90,6 +106,7 @@ public sealed class Fable2Title : Engine_TitleGame
 		Fable2MenuSources.Register();
 		Refii.Ui.Engine_UiVerbs.AddTitleVerbs(Fable2UiVerbs.All);
 		Refii.Ui.Engine_UiHostOptionsPage.Register(Engine_UiVibrationOptions.OpenCommand, _ => Engine_UiVibrationOptions.Page);
+		Refii.Ui.Engine_UiHostOptionsPage.Register(Engine_UiControllerSticksOptions.OpenCommand, _ => Engine_UiControllerSticksOptions.Page);
 	}
 
 	public override void RegisterUiVerbs(Refii.Ui.Engine_UiCommandSet set) => Fable2UiVerbs.RegisterHandlers(set);
@@ -124,6 +141,10 @@ public sealed class Fable2Title : Engine_TitleGame
 		// Its dialog holds the host's guest where the host asks (the Android host's own thread).
 		session.AddChild(new GameGoldenCock { Name = "GoldenCockInteraction", HoldGuest = holdGuest });
 		session.AddChild(new GameGoldenCockCollision { Name = "GoldenCockCollision" });
+		// F9 quicksave and F8 quickload (AAA-35), through the game's own save and reload.
+		session.AddChild(new Fable2QuickSave { Name = "QuickSave" });
+		// auto_repair_properties (AAA-39): the world map's Repair All when a building wears.
+		session.AddChild(new Fable2AutoRepair { Name = "AutoRepair" });
 
 		// The pub games watch the guest's published table state; they are not launched from here.
 		_pubGames = new GamePubGames { Name = "GamePubGames" };

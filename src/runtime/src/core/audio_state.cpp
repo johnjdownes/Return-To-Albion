@@ -43,6 +43,12 @@ struct HostAudioRing {
     HostAudioCreditFn credit_fn = nullptr;
     void* credit_context = nullptr;
 
+    // Credits taken under the lock and still running outside it. Detaching the sink waits for
+    // this to reach zero, so a driver is never credited after SetHostAudioCreditSink(nullptr)
+    // has returned and its owner frees it.
+    uint32_t crediting = 0;
+    std::condition_variable_any credits_done;
+
     uint64_t pushed = 0;
     uint64_t popped = 0;
     uint64_t dropped = 0;
@@ -60,6 +66,24 @@ struct HostAudioRing {
 HostAudioRing& Ring() {
     static HostAudioRing ring;
     return ring;
+}
+
+/// Runs a credit captured under the ring lock, where `crediting` was counted, then lets a
+/// detach waiting on it go. Outside the lock: the driver's release path is the guest's audio
+/// worker wake-up, and holding the ring lock across it invites a stall.
+/// The count is released by a guard, so a driver that throws out of its credit still lets a
+/// waiting detach go instead of wedging it forever.
+void RunCredit(HostAudioRing& ring, HostAudioCreditFn fn, void* context, uint32_t frames) {
+    struct Release {
+        HostAudioRing& ring;
+        ~Release() {
+            std::lock_guard guard(ring.mutex);
+            if (--ring.crediting == 0) {
+                ring.credits_done.notify_all();
+            }
+        }
+    } release{ring};
+    fn(context, frames);
 }
 
 std::atomic<bool> g_host_audio_driver_installed{false};
@@ -125,7 +149,7 @@ VoiceSlot* FindSlot(VoiceTable& table, uint32_t handle) {
 
 bool SetHostAudioCreditSink(HostAudioCreditFn fn, void* context) {
     auto& ring = Ring();
-    std::lock_guard guard(ring.mutex);
+    std::unique_lock guard(ring.mutex);
 
     if (fn != nullptr && ring.credit_fn != nullptr && ring.credit_context != context) {
         REXLOG_WARN(
@@ -133,6 +157,11 @@ bool SetHostAudioCreditSink(HostAudioCreditFn fn, void* context) {
             "is one ring and one clock; the first client keeps them.");
         return false;
     }
+
+    // A credit taken before this call runs the old function with the old context, so any
+    // change of sink, not only a detach, waits for those to finish before returning.
+    const bool sink_changed =
+        ring.credit_fn != nullptr && (ring.credit_fn != fn || ring.credit_context != context);
 
     ring.credit_fn = fn;
     ring.credit_context = context;
@@ -144,6 +173,13 @@ bool SetHostAudioCreditSink(HostAudioCreditFn fn, void* context) {
         ring.write_at = 0;
         ring.count = 0;
         ring.space_available.notify_all();
+    }
+
+    if (sink_changed) {
+        // A credit already taken may still be running on the consumer's thread with the old
+        // function or context. Its owner frees the driver as soon as this returns, so wait
+        // it out.
+        ring.credits_done.wait(guard, [&ring] { return ring.crediting == 0; });
     }
 
     return true;
@@ -160,8 +196,13 @@ bool PushHostAudioFrame(const float* planar_be, uint32_t timeout_ms) {
     // With nothing attached, do not make the guest sit out the timeout on every frame.
     const bool have_space =
         g_host_audio_consumer_attached.load(std::memory_order_acquire) &&
-        ring.space_available.wait_for(guard, std::chrono::milliseconds(timeout_ms),
-                                      [&ring] { return ring.count < kFrameRingCapacity; });
+        ring.space_available.wait_for(
+            guard, std::chrono::milliseconds(timeout_ms), [&ring] {
+                return !g_host_audio_consumer_attached.load(std::memory_order_acquire) ||
+                       ring.count < kFrameRingCapacity;
+            }) &&
+        g_host_audio_consumer_attached.load(std::memory_order_acquire) &&
+        ring.count < kFrameRingCapacity;
 
     if (!have_space) {
         // The consumer is gone, not merely late. Drop the frame and let the caller
@@ -214,15 +255,15 @@ uint32_t PopHostAudioFrames(float* out, uint32_t max_frames) {
             ring.popped += taken;
             credit_fn = ring.credit_fn;
             credit_context = ring.credit_context;
+            if (credit_fn != nullptr) {
+                ring.crediting++;
+            }
             ring.space_available.notify_all();
         }
     }
 
-    // Credit outside the lock: the driver's release path is the guest's audio worker
-    // wake-up, and holding an audio ring lock across it invites a stall on the very
-    // thread this ring exists to pace.
     if (credit_fn != nullptr && taken != 0) {
-        credit_fn(credit_context, taken);
+        RunCredit(ring, credit_fn, credit_context, taken);
     }
 
     return taken;
@@ -257,14 +298,34 @@ void SetHostAudioDriverInstalled(bool installed) {
 }
 
 void SetHostAudioConsumerAttached(bool attached) {
-    g_host_audio_consumer_attached.store(attached, std::memory_order_release);
-    if (!attached) {
-        auto& ring = Ring();
+    auto& ring = Ring();
+    if (attached) {
+        // Under the ring lock, like the detach below, so a producer reading the flag in its
+        // wait predicate never sees it change between its check and its wait.
         std::lock_guard guard(ring.mutex);
-        ring.read_at = 0;
-        ring.write_at = 0;
-        ring.count = 0;
+        g_host_audio_consumer_attached.store(true, std::memory_order_release);
         ring.space_available.notify_all();
+    } else {
+        HostAudioCreditFn credit_fn = nullptr;
+        void* credit_context = nullptr;
+        uint32_t dropped = 0;
+        {
+            std::lock_guard guard(ring.mutex);
+            g_host_audio_consumer_attached.store(false, std::memory_order_release);
+            dropped = ring.count;
+            credit_fn = dropped != 0 ? ring.credit_fn : nullptr;
+            credit_context = ring.credit_context;
+            if (credit_fn != nullptr) {
+                ring.crediting++;
+            }
+            ring.read_at = 0;
+            ring.write_at = 0;
+            ring.count = 0;
+            ring.space_available.notify_all();
+        }
+        if (credit_fn != nullptr) {
+            RunCredit(ring, credit_fn, credit_context, dropped);
+        }
     }
 }
 

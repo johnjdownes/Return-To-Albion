@@ -188,9 +188,7 @@ public sealed class SaveSidecar
 	public void Write(string saveDirectory)
 	{
 		string path = PathFor(saveDirectory);
-		string temporary = path + ".tmp";
-		File.WriteAllBytes(temporary, ToJson());
-		File.Move(temporary, path, overwrite: true);
+		global::Refii.Launcher.Core.AtomicFile.WriteAllBytes(path, ToJson());
 	}
 
 	// ---------------------------------------------------------------- JSON

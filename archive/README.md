@@ -1,46 +1,39 @@
 # archive/
 
-Snapshots of work that has been **disabled in the build but not deleted**, taken at
-`98ba332d` on 2026-08-18.
+Snapshots of work retired from the build, taken at `98ba332d` on 2026-08-18 (and `d5b604b7f`
+on 2026-10-03 for the shader tools).
 
 Godot is the shell now: it drives display, hosts the guest in-process and owns the UI. The
-three things here belong to the layout before that, and each was switched off rather than
-carried as a build cost nobody pays for. Nothing depends on them.
+retired pieces belong to the layout before that. Nothing in the build or the runtime depends
+on these zips.
 
-| zip | what it is | why it was retired |
+| zip | what it is | status |
 |---|---|---|
-| `imgui-launcher-*.zip` | `src/launcher` — the GLFW + ImGui launcher executable | replaced by the Godot launcher in `Godot/src/launcher` |
-| `renderer-*.zip` | `src/renderer` — the D3D9/GTL renderer and its Plume backends | Godot renders; the guest never draws. Already `OFF` by default, and 86% of the build |
+| `imgui-launcher-*.zip` | `src/launcher` — the GLFW + ImGui launcher executable | replaced by the Godot launcher in `Godot/src/launcher`; source removed from the tree |
+| `renderer-*.zip` | `src/renderer` — the D3D9/GTL renderer and its Plume backends | Godot renders; the guest never draws. Source removed from the tree |
+| `renderer-untracked-recovered-*.zip` | untracked renderer files recovered at the same time | as above |
 | `appimage-flatpak-*.zip` | the AppImage/Flatpak CMake logic and `refii.desktop` | packaged the standalone `refii` exe and the ImGui launcher, so it could not outlive them |
-| `shader-tools-*.zip` | `src/shader` — the `.sbk` shader extractor and Xenos translator, with a standalone CMake root and README (taken at `d5b604b7f`, 2026-10-03; includes the vendored zlib, but not the DXC binaries, which are fetched at configure time) | handed to someone outside the project who is pursuing the translated-shader route; refii does not use it |
+| `shader-tools-*.zip` | a standalone copy of `src/shader` — the `.sbk` shader extractor and Xenos translator, with its own CMake root and README (includes the vendored zlib, but not the DXC binaries, which are fetched at configure time) | handed to someone outside the project pursuing the translated-shader route. **`src/shader` itself is still live**: `REFII_BUILD_SHADER_PIPELINE` is ON, the launcher runs it at install and from Reinstall → "Classic shaders" (`Godot/src/launcher/shaders/`), and `Engine_ClassicShaders` reads its output for the Classic renderer |
 
-## What is NOT in the zips, and why
+## These zips ARE the record
+
+`98ba332d` and `d5b604b7f` predate this repository's history (it starts at `e19efedf`), so
+`git show 98ba332d:<path>` does not work here. For `src/launcher`, `src/renderer` and the
+AppImage logic the zips are the only copy in this repository. Do not delete them without first
+moving them somewhere durable (for example, a GitHub release asset).
+
+The zips were built from `git ls-files`, so they contain the committed state and nothing
+untracked or generated (except `renderer-untracked-recovered-*`, which is exactly that).
+
+## What is NOT in the zips
 
 - **Vendored submodules.** `src/launcher/vendors` (glfw, imgui, stb) and
-  `src/renderer/thirdparty` (Plume, Vulkan-Headers, D3D12MemoryAllocator, …) are git
-  submodules pinned by commit — 266 MB and 21 MB respectively. `git submodule update`
-  restores them exactly; copying them here would bloat the repo for nothing.
-- **`appimagetool-x86_64/aarch64.AppImage`.** Prebuilt third-party tools, ~28 MB, still
-  tracked at `packaging/appimage/`.
-
-The zips are built from `git ls-files`, so they contain the committed state and nothing
-untracked or generated.
-
-## These are a convenience, not the record
-
-The source is still in the tree and still in git history. If a directory is deleted later,
-the zip is the standing snapshot; until then `git show 98ba332d:<path>` is equally good.
+  `src/renderer/thirdparty` (Plume, Vulkan-Headers, D3D12MemoryAllocator, …) were git
+  submodules; their URLs and pinned commits are in `retired-submodules.txt`.
 
 ## Turning any of it back on
 
-The build flags are the whole switch — the sources were left in place:
-
-```
--DREFII_BUILD_LAUNCHER=ON      # the ImGui launcher
--DREFII_BUILD_STANDALONE=ON    # the standalone `refii` executable
--DREFII_BUILD_RENDERER_HOOKS=ON
--DREFII_BUILD_APPIMAGE=ON      # needs BOTH of the first two
-```
-
-`REFII_BUILD_APPIMAGE` fails configure with a `FATAL_ERROR` unless `refii` exists and
-`REFII_BUILD_LAUNCHER` is ON — turn those on with it, not instead of it.
+The build flags that used to switch these on (`REFII_BUILD_LAUNCHER`, `REFII_BUILD_STANDALONE`,
+`REFII_BUILD_RENDERER_HOOKS`, `REFII_BUILD_APPIMAGE`) no longer exist in `CMakeLists.txt`.
+Restoring one means unzipping its tree back under `src/`, restoring its submodules from
+`retired-submodules.txt`, and re-adding its CMake wiring.

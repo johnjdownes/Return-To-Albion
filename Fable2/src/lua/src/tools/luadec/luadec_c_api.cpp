@@ -63,11 +63,6 @@ int32_t StatusCode(refii::luadec::OracleStatus status) {
 
 REFII_LUADEC_EXPORT int32_t RefiiLuadecAbiVersion(void) { return kAbiVersion; }
 
-/// Whether `bytes` is a compiled Lua 5.1 chunk (as opposed to source text).
-REFII_LUADEC_EXPORT int32_t RefiiLuadecIsChunk(const uint8_t* bytes, uint32_t size) {
-    return bytes != nullptr && size >= 4 && std::memcmp(bytes, "\x1bLua", 4) == 0 ? 1 : 0;
-}
-
 /// Decompiles a chunk to Lua text and verifies the text against it. Returns
 /// 1 with `*out_text` (free with RefiiLuadecFree) and the verification code in
 /// `*out_verify`; `message` carries the oracle's detail (empty when exact).

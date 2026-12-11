@@ -363,13 +363,19 @@ void RealEstateScreenOnModalAnswer(PPCContext& ctx, uint8_t* base) {
       Tell(ctx, base, s, h, "GUI_SCREEN_REAL_ESTATE_PROPERTY_EVICTED");
       break;
     case 35u: {
-      const uint32_t box = LoadU32(base, LoadU32(base, Gui(base) + 28u) + 64u);
+      const uint32_t box = LoadVia(base, LoadVia(base, Gui(base), 28u), 64u);
+      if (!Plausible(box)) {
+        break;
+      }
       base[box] = 0u;
       Call(ctx, base, s.frame, 0x826B2B20u, {h, LoadU32(base, box + 44u)});
       break;
     }
     default: {  // 36, 37
-      const uint32_t box = LoadU32(base, LoadU32(base, Gui(base) + 28u) + 64u);
+      const uint32_t box = LoadVia(base, LoadVia(base, Gui(base), 28u), 64u);
+      if (!Plausible(box)) {
+        break;
+      }
       base[box] = 0u;
       const uint32_t target = LoadU32(base, h + 0xA8u);
       const int32_t v = static_cast<int32_t>(LoadU32(base, box + 44u));

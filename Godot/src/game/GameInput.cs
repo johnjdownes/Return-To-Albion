@@ -60,6 +60,7 @@ public partial class GameInput : Node
 	public override void _Process(double delta)
 	{
 		using var _framePhase = Refii.Core.Engine_FramePhases.Measure("gameinput");
+		FrameDelta = delta;
 		// The guest can end while this node is up; nothing is published into a torn-down runtime.
 		if (HostBridge.TryGetAbiVersion() is null)
 		{
@@ -120,6 +121,7 @@ public partial class GameInput : Node
 		using (Refii.Core.Engine_FramePhases.Measure("input.rumble"))
 		{
 			DriveRumble(guestDevices);
+			DriveMotion(guestDevices, delta);
 		}
 
 		// The mods' own actions, on the keyboard and on the pads as just assigned, under the
@@ -552,6 +554,32 @@ public partial class GameInput : Node
 	/// <summary>`camera_invert_x` in refii.toml — the horizontal invert the guest lacks.</summary>
 	public static bool InvertCameraX { get; private set; }
 
+	/// <summary>`gamepad_host_camera`: player one's right stick turns the free camera at display rate (Engine_PadHostCamera).</summary>
+	public const string GamepadHostCameraKey = "gamepad_host_camera";
+
+	/// <summary>`gamepad_deadzone_left` / `gamepad_deadzone_right`: the player's inner deadzone, percent; 0 is the game's own.</summary>
+	public const string LeftDeadzoneKey = "gamepad_deadzone_left";
+
+	public const string RightDeadzoneKey = "gamepad_deadzone_right";
+
+	/// <summary>`gamepad_camera_curve`: the right stick's response exponent, 1 linear (Engine_StickShaping).</summary>
+	public const string CameraCurveKey = "gamepad_camera_curve";
+
+	public static bool GamepadHostCamera { get; private set; } = true;
+
+	/// <summary>The left and right sticks' inner deadzones as fractions of travel; 0 is the game's own.</summary>
+	public static double LeftDeadzone { get; private set; }
+
+	public static double RightDeadzone { get; private set; }
+
+	public static double CameraCurve { get; private set; } = 1.0;
+
+	/// <summary>This frame's delta, for the pad's display-rate camera turn.</summary>
+	public static double FrameDelta { get; private set; }
+
+	/// <summary>True while player one's right stick is posted as the camera's turn (the title's pad camera is engaged).</summary>
+	public static bool PadTurnsCamera { get; internal set; }
+
 	/// <summary>`mouse_sensitivity` in refii.toml, 1.0 by default.</summary>
 	public static float MouseSensitivity { get; private set; } = 1f;
 
@@ -631,7 +659,18 @@ public partial class GameInput : Node
 		MouseSensitivity = Mathf.Clamp(
 			Refii.Core.Engine_RefiiConfig.Float(values, "mouse_sensitivity", 1f), 0.05f, 10f);
 		MouseZoomSensitivity = Refii.Core.Engine_RefiiConfig.Bool(values, "mouse_zoom_sensitivity", true);
+		GamepadHostCamera = Refii.Core.Engine_RefiiConfig.Bool(values, GamepadHostCameraKey, true);
+		LeftDeadzone = DeadzoneFraction(Refii.Core.Engine_RefiiConfig.Float(values, LeftDeadzoneKey, 0f));
+		RightDeadzone = DeadzoneFraction(Refii.Core.Engine_RefiiConfig.Float(values, RightDeadzoneKey, 0f));
+		CameraCurve = Mathf.Clamp(Refii.Core.Engine_RefiiConfig.Float(values, CameraCurveKey, 1f), 1f,
+			(float)Refii.Core.Engine_StickShaping.MaxCurve);
 	}
+
+	/// <summary>A deadzone setting in percent as a fraction of travel; 0 (the game's own) or out of range is 0.</summary>
+	internal static double DeadzoneFraction(float percent) =>
+		percent > 0f && float.IsFinite(percent)
+			? System.Math.Min(percent / 100.0, Refii.Core.Engine_StickShaping.MaxInnerDeadzone)
+			: 0.0;
 
 	/// <summary>
 	/// The Godot joypad holding each guest pad, −1 free. A gamepad takes the lowest free pad
@@ -744,6 +783,7 @@ public partial class GameInput : Node
 			if (_padDevice[pad] >= 0 && !IsJoypadConnected(connected, _padDevice[pad]))
 			{
 				GD.Print($"[input] joypad {_padDevice[pad]} disconnected — guest pad {pad} is free");
+				NoteLostPad(pad, _padDevice[pad]);
 				_padDevice[pad] = -1;
 			}
 		}
@@ -792,11 +832,22 @@ public partial class GameInput : Node
 
 	private static readonly PadState[] _seen = new PadState[MaxControllers];
 
+	/// <summary>A controller through the player's hold-to-toggle latches (<see cref="GameHoldToggle"/>).</summary>
+	private static void HoldToggles(int joypad, ref PadState device) =>
+		GameHoldToggle.Apply(joypad, ref device.Buttons, ref device.LeftTrigger, ref device.RightTrigger,
+			Refii.Core.Engine_Accessibility.Current.Toggles, Playing, LeftShoulder, Back);
+
 	/// <summary>One pad's raw state, before the menu masks.</summary>
 	public struct PadState
 	{
 		public uint Buttons, PhysicalButtons, OtherButtons, LeftTrigger, RightTrigger;
 		public int LeftX, LeftY, RightX, RightY;
+
+		/// <summary>
+		/// The sticks as the device reported them, before the deadzone shaping: what tells a person's
+		/// push from a resting pad's drift (<see cref="Active"/>). Set by <see cref="Merge"/> only.
+		/// </summary>
+		public int RawLeftX, RawLeftY, RawRightX, RawRightY;
 
 		/// <summary>Merges unchanged analog polling with the caller's physical button sample.</summary>
 		/// <param name="joypad">The device whose current analog values are read.</param>
@@ -809,11 +860,34 @@ public partial class GameInput : Node
 			PhysicalButtons |= buttons;
 			LeftTrigger = System.Math.Max(LeftTrigger, leftTrigger);
 			RightTrigger = System.Math.Max(RightTrigger, rightTrigger);
-			LeftX = Dominant(LeftX, Axis(joypad, JoyAxis.LeftX));
 			// Negated: Godot's stick Y is screen-space (down positive), the Xbox's is up-positive.
-			LeftY = Dominant(LeftY, -Axis(joypad, JoyAxis.LeftY));
-			RightX = Dominant(RightX, Axis(joypad, JoyAxis.RightX));
-			RightY = Dominant(RightY, -Axis(joypad, JoyAxis.RightY));
+			// Shaped for the guest's deadzone (Engine_StickShaping): untouched at the defaults.
+			// Only for a title whose guest deadzones are known (Engine_TitleGame.GuestStickDeadzones);
+			// elsewhere the sticks pass as read. The right stick per axis, as its guest dead-zones it.
+			int rawLeftX = Axis(joypad, JoyAxis.LeftX), rawLeftY = -Axis(joypad, JoyAxis.LeftY);
+			int rawRightX = Axis(joypad, JoyAxis.RightX), rawRightY = -Axis(joypad, JoyAxis.RightY);
+			// Southpaw (stick_swap_southpaw): the right stick walks and the left looks.
+			if (Refii.Core.Engine_ControllerOptions.Current.Southpaw)
+			{
+				(rawLeftX, rawLeftY, rawRightX, rawRightY) = (rawRightX, rawRightY, rawLeftX, rawLeftY);
+			}
+			(int leftX, int leftY) = (rawLeftX, rawLeftY);
+			(int rightX, int rightY) = (rawRightX, rawRightY);
+			if (Engine_TitleGame.Active.GuestStickDeadzones is { } guest)
+			{
+				(leftX, leftY) = Refii.Core.Engine_StickShaping.Shape(
+					rawLeftX, rawLeftY, LeftDeadzone, guest.Left, 1.0);
+				(rightX, rightY) = Refii.Core.Engine_StickShaping.Shape(
+					rawRightX, rawRightY, RightDeadzone, guest.Right, CameraCurve, perAxis: true);
+			}
+			RawLeftX = Dominant(RawLeftX, rawLeftX);
+			RawLeftY = Dominant(RawLeftY, rawLeftY);
+			RawRightX = Dominant(RawRightX, rawRightX);
+			RawRightY = Dominant(RawRightY, rawRightY);
+			LeftX = Dominant(LeftX, leftX);
+			LeftY = Dominant(LeftY, leftY);
+			RightX = Dominant(RightX, rightX);
+			RightY = Dominant(RightY, rightY);
 		}
 
 		/// <summary>Folds one device's sample in: buttons OR'd, triggers the harder pull, sticks the stronger push.</summary>
@@ -827,11 +901,19 @@ public partial class GameInput : Node
 			LeftY = Dominant(LeftY, device.LeftY);
 			RightX = Dominant(RightX, device.RightX);
 			RightY = Dominant(RightY, device.RightY);
+			RawLeftX = Dominant(RawLeftX, device.RawLeftX);
+			RawLeftY = Dominant(RawLeftY, device.RawLeftY);
+			RawRightX = Dominant(RawRightX, device.RawRightX);
+			RawRightY = Dominant(RawRightY, device.RawRightY);
 		}
 
-		/// <summary>Whether this sample is someone using the device (<see cref="Refii.Mods.ModInputPresses.Active"/>).</summary>
+		/// <summary>
+		/// Whether this device sample is someone using the device (<see cref="Refii.Mods.ModInputPresses.Active"/>),
+		/// judged on the sticks as read: a smaller player deadzone moves a resting pad's drift past
+		/// the guest's, which would otherwise read as a person's push.
+		/// </summary>
 		public readonly bool Active => Refii.Mods.ModInputPresses.Active(
-			Buttons, LeftTrigger, RightTrigger, LeftX, LeftY, RightX, RightY);
+			Buttons, LeftTrigger, RightTrigger, RawLeftX, RawLeftY, RawRightX, RawRightY);
 	}
 
 	/// <summary>
@@ -871,6 +953,7 @@ public partial class GameInput : Node
 			var device = new PadState();
 			device.Merge(joypad, PhysicalButtons(joypad));
 			person = !scripted && device.Active;
+			HoldToggles(joypad, ref device);
 			state.Fold(device);
 		}
 
@@ -996,6 +1079,7 @@ public partial class GameInput : Node
 				var device = new PadState();
 				device.Merge(joypad, PhysicalButtons(joypad));
 				person |= !scripted && device.Active;
+				HoldToggles(joypad, ref device);
 				state.Fold(device);
 			}
 		}
@@ -1293,8 +1377,12 @@ public partial class GameInput : Node
 		return false;
 	}
 
-	/// <summary>Runtime config key scaling joypad and handheld vibration strength (1..100%).</summary>
+	/// <summary>Runtime config key scaling joypad and handheld vibration strength (0..200%; 0 is none).</summary>
 	public const string VibrationStrengthKey = "vibration_strength";
+
+	/// <summary>The range of <see cref="VibrationStrengthKey"/>, in percent.</summary>
+	public const int MinVibrationStrength = 0;
+	public const int MaxVibrationStrength = 200;
 
 	/// <summary>Default desktop vibration strength percentage.</summary>
 	public const int DesktopVibrationStrengthDefault = 100;
@@ -1302,7 +1390,7 @@ public partial class GameInput : Node
 	/// <summary>Default mobile/handheld vibration strength percentage.</summary>
 	public const int MobileVibrationStrengthDefault = 50;
 
-	/// <summary>Rumble strength multiplier as a fraction (0.01..1.0).</summary>
+	/// <summary>Rumble strength multiplier as a fraction (0..2: past 1 a weak effect is felt harder; a motor saturates at full).</summary>
 	public static float VibrationStrength { get; private set; } = 1f;
 
 	/// <summary>Computes the normalized vibration multiplier from configuration and platform defaults.</summary>
@@ -1311,7 +1399,7 @@ public partial class GameInput : Node
 		bool isMobileOs)
 	{
 		int fallback = isMobileOs ? MobileVibrationStrengthDefault : DesktopVibrationStrengthDefault;
-		return Mathf.Clamp(Engine_RefiiConfig.Int(values, VibrationStrengthKey, fallback), 1, 100) / 100f;
+		return Mathf.Clamp(Engine_RefiiConfig.Int(values, VibrationStrengthKey, fallback), MinVibrationStrength, MaxVibrationStrength) / 100f;
 	}
 
 	/// <summary>Reads <see cref="VibrationStrength"/> with the other control settings.</summary>

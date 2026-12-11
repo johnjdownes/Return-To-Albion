@@ -80,6 +80,7 @@ public static class Engine_SceneWind
             new Vector4(direction.X, direction.Y, direction.Z, treeSpeed));
         RenderingServer.GlobalShaderParameterSet(TreeClockName,
             new Vector2(treeClock, treePhase));
+        Engine_TreeMotion.NoteClock(treeClock, treePhase);
 
         if (direction == _direction && factors == _factors)
         {

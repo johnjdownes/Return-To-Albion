@@ -76,8 +76,11 @@ REX_EXTERN(rex_lhGuiQueryScreen_Close) {
   refii::vfs::JoinerCardClosed(h);
   const Scratch s = Claim(ctx);
   const uint32_t g = Gui(base);
-  Call(ctx, base, s.frame, 0x827F1A48u,
-       {LoadU32(base, LoadU32(base, g + 32u) + 32u), LoadU32(base, LoadU32(base, g + 56u) + 52u)});
+  const uint32_t registries = LoadVia(base, LoadVia(base, g, 32u), 32u);
+  const uint32_t second = LoadVia(base, LoadVia(base, g, 56u), 52u);
+  if (Plausible(registries) && Plausible(second)) {
+    Call(ctx, base, s.frame, 0x827F1A48u, {registries, second});
+  }
   Said("villager card (10)", "close (OnExit)", h);
 }
 

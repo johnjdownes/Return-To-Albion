@@ -346,6 +346,13 @@ public partial class LightingSettingsDialog : Control
 			"Screen-Space AO (GTAO / SSAO)",
 			"Real-time dual-scale horizon GTAO contact and crevice darkening in Modern mode (default: on)."));
 
+		contentCol.AddChild(BuildOptionRow(
+			"ssao_quality",
+			"GTAO Quality",
+			"How finely GTAO traces. Auto follows the ground AO bake resolution; High keeps Full's rays at half resolution, about a quarter of Full's cost at 4K (default: Auto).",
+			new[] { "auto", "low", "medium", "high", "full" },
+			new[] { "Auto", "Low", "Medium", "High", "Full" }));
+
 		contentCol.AddChild(BuildCheckBoxRow(
 			"baked_ao_enabled",
 			"Baked Ambient Occlusion",
@@ -373,6 +380,13 @@ public partial class LightingSettingsDialog : Control
 				"sdfgi_enabled",
 				"Global Illumination (SDFGI)",
 				"Real-time bounced sky and surface global illumination in Modern mode. Disabling keeps Modern direct lighting and AO while saving GPU time on integrated GPUs (default: on)."));
+
+			contentCol.AddChild(BuildOptionRow(
+				"sdfgi_quality",
+				"Global Illumination Quality",
+				"Rays, settle time and light update rate of real-time global illumination. Higher settles faster with less noise and costs more GPU time. Only matters with Global Illumination on (default: Auto).",
+				new[] { "auto", "low", "medium", "high", "ultra" },
+				new[] { "Auto", "Low", "Medium", "High", "Ultra" }));
 
 			contentCol.AddChild(BuildCheckBoxRow(
 				"gi_half_resolution",
@@ -479,6 +493,13 @@ public partial class LightingSettingsDialog : Control
 			"Interior Light Shaft Intensity",
 			"Multiplier on volumetric light-shaft in-scattering radiance across placed and dynamic lights in caves and interiors (default: 1.0x).",
 			0.0, 4.0, 0.05));
+
+		contentCol.AddChild(BuildOptionRow(
+			"shaft_quality",
+			"Light Shaft Quality",
+			"How finely light shafts are traced. Fine uses 12 steps instead of 8 when the shafts run at quarter resolution (default: Auto).",
+			new[] { "auto", "fine" },
+			new[] { "Auto", "Fine" }));
 
 		// 3. FIXED FOOTER
 		var footerCol = new VBoxContainer();
@@ -863,10 +884,12 @@ public partial class LightingSettingsDialog : Control
 			"static_shadow_resolution",
 			"terrain_ao_resolution",
 			"screen_space_ao",
+			"ssao_quality",
 			"baked_ao_enabled",
 			"baked_ao_strength",
 			"ao_light_affect",
 			"sdfgi_enabled",
+			"sdfgi_quality",
 			"gi_half_resolution",
 			"ambient_light_scale",
 			"bloom_scale",
@@ -884,6 +907,7 @@ public partial class LightingSettingsDialog : Control
 			"interior_fog_scale",
 			"outdoor_volumetric_shaft_scale",
 			"interior_volumetric_shaft_scale",
+			"shaft_quality",
 		};
 
 		foreach (string cvar in advancedLightingCVars)

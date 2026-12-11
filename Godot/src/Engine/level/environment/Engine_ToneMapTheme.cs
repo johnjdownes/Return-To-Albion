@@ -101,8 +101,6 @@ public sealed class ToneMapTheme
         set => V[(int)param] = value;
     }
 
-    public bool IsPresent(ToneMapParam param) => Present[(int)param];
-
     public static uint HashOf(ToneMapParam param) => FieldHashes[(int)param];
 
     public static float DefaultOf(ToneMapParam param) => Defaults[(int)param];

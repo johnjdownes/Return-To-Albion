@@ -1,0 +1,141 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading.Tasks;
+using Godot;
+using Refii.Core;
+
+namespace Refii.Game;
+
+/// <summary>
+/// THE SCREENSHOT KEY (9B-6a AAA-36): key_screenshot (F12; F7 while RenderDoc holds F12, see
+/// <see cref="Engine_Screenshot"/>) saves the screen as a PNG in the photo folder, where Photo Mode's
+/// gallery lists it. With screenshot_hide_hud on, the HUD and menus are hidden for the two frames the
+/// picture takes. Every title and platform alike; the PNG is encoded and written off the main thread.
+/// </summary>
+public sealed partial class GameScreenshot : Node
+{
+	private bool _hideHud;
+	private bool _taking;
+	private Action<string, string>? _onConfigChanged;
+
+	/// <summary>Screenshots saved this session, and the last one's path, for the debug channel.</summary>
+	public static int Taken { get; private set; }
+
+	public static string LastPath { get; private set; } = string.Empty;
+
+	public override void _Ready()
+	{
+		_hideHud = Engine_RefiiConfig.Bool(Engine_RefiiConfig.Read(out _), Engine_Screenshot.HideHudKey, false);
+		_onConfigChanged = (name, value) =>
+		{
+			if (name == Engine_Screenshot.HideHudKey)
+			{
+				_hideHud = Engine_RefiiConfig.Bool(new Dictionary<string, string> { [name] = value }, name, false);
+			}
+		};
+		Engine_RefiiConfig.OnConfigChanged += _onConfigChanged;
+	}
+
+	public override void _ExitTree()
+	{
+		if (_onConfigChanged is not null)
+		{
+			Engine_RefiiConfig.OnConfigChanged -= _onConfigChanged;
+			_onConfigChanged = null;
+		}
+	}
+
+	public override void _Input(InputEvent @event)
+	{
+		if (_taking || @event.IsEcho() || !@event.IsPressed())
+		{
+			return;
+		}
+
+		// A key typed into the dev menu, a rebind row or a text entry is not a screenshot.
+		if (GameDevMenu.KeyboardCaptured || Refii.Ui.Engine_UiInputCapture.Blocking || Refii.Ui.Engine_UiTextEntry.AnyOpen)
+		{
+			return;
+		}
+
+		Key key = @event is InputEventKey press ? (press.Keycode != Key.None ? press.Keycode : press.PhysicalKeycode) : Key.None;
+		if (!Engine_Screenshot.Takes(GameInput.Pressed(GameInput.ScreenshotAction, @event), key, Engine_RenderDoc.Armed))
+		{
+			return;
+		}
+
+		GetViewport().SetInputAsHandled();
+		_ = Take();
+	}
+
+	private async Task Take()
+	{
+		_taking = true;
+		var hidden = new List<CanvasLayer>();
+		try
+		{
+			if (_hideHud)
+			{
+				GamePhotoMode.HideCanvasLayers(GetTree().Root, this, hidden);
+			}
+
+			// Two frames: the first draws without the hidden layers, the second has it in the texture.
+			await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+			await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+			Viewport source = GetViewport();
+			Image shot = source.GetTexture().GetImage();
+			bool linear = source.UseHdr2D || shot.GetFormat() is Image.Format.Rgbah or Image.Format.Rgbaf;
+			Show(hidden);
+
+			string folder = GamePhotoMode.PhotoFolder();
+			string path = Path.Combine(folder, Engine_Screenshot.FileName(Engine_Title.Active.Folder, DateTime.Now,
+				Guid.NewGuid().ToString("N")[..6]));
+			await Task.Run(() =>
+			{
+				using (shot)
+				{
+					shot.Convert(Image.Format.Rgba8);
+					if (linear)
+					{
+						shot.LinearToSrgb();
+					}
+
+					byte[] png = shot.SavePngToBuffer();
+					if (png.Length == 0)
+					{
+						throw new IOException("PNG could not be encoded.");
+					}
+
+					Directory.CreateDirectory(folder);
+					File.WriteAllBytes(path, png);
+				}
+			});
+			Taken++;
+			LastPath = path;
+			GD.Print($"[screenshot] {path}");
+		}
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
+		{
+			GD.PushWarning($"[screenshot] not saved: {exception.Message}");
+		}
+		finally
+		{
+			Show(hidden);
+			_taking = false;
+		}
+	}
+
+	private static void Show(List<CanvasLayer> hidden)
+	{
+		foreach (CanvasLayer layer in hidden)
+		{
+			if (IsInstanceValid(layer))
+			{
+				layer.Visible = true;
+			}
+		}
+
+		hidden.Clear();
+	}
+}

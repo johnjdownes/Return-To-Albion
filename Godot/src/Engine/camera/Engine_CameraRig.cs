@@ -57,6 +57,13 @@ public sealed class Engine_CameraRig
 		public int Total;
 		public float Shake;
 		public float LastShake;
+
+		/// <summary>What the last step's random shake added to the position (guest axes); zero without one.</summary>
+		public Vector3 ShakeOffset;
+
+		/// <summary>The last step's up and forward before its random shake turned them (zero without one).</summary>
+		public Vector3 CalmUp;
+		public Vector3 CalmForward;
 		public bool Cut;
 		public Vector3 RepulsionPoint;
 		public float RepulsionRadius;
@@ -86,12 +93,18 @@ public sealed class Engine_CameraRig
 		public int CutDisagreements;
 
 		public Block Block => new(Position, Orientation.Up, Orientation.Forward, Fov, Cut, LastShake,
-			PositionKnown && OrientationKnown);
+			PositionKnown && OrientationKnown, ShakeOffset, CalmUp, CalmForward);
 	}
 
-	/// <summary>The camera block, as the guest's getter builds it.</summary>
+	/// <summary>
+	/// The camera block, as the guest's getter builds it. <c>ShakeOffset</c>, <c>CalmUp</c> and
+	/// <c>CalmForward</c> are the shell's own: what the step's random shake added, so the drawn picture
+	/// can take less of it (camera_shake_scale, <see cref="Engine_CameraComfort.Calmed"/>). The guest's
+	/// readers never see them; a guest block states them zero.
+	/// </summary>
 	public readonly record struct Block(
-		Vector3 Position, Vector3 Up, Vector3 Forward, float HorizontalFov, bool Cut, float Shake, bool Known);
+		Vector3 Position, Vector3 Up, Vector3 Forward, float HorizontalFov, bool Cut, float Shake, bool Known,
+		Vector3 ShakeOffset = default, Vector3 CalmUp = default, Vector3 CalmForward = default);
 
 	/// <summary>
 	/// How a step made a pushed block: the unrolled orientation it slerped to (comp +0xB0), the
@@ -318,6 +331,7 @@ public sealed class Engine_CameraRig
 				c.TargetStated = true;
 				c.Position = c.Target;
 				c.PositionKnown = true;
+				c.ShakeOffset = Vector3.Zero;
 				c.Stepped = false;
 				break;
 			case Call.SetDirection:
@@ -406,6 +420,8 @@ public sealed class Engine_CameraRig
 		c.Current = c.TargetOrientation;
 		c.Orientation = c.Current;
 		c.OrientationKnown = c.TargetOrientationStated;
+		c.CalmUp = Vector3.Zero;
+		c.CalmForward = Vector3.Zero;
 		c.Stepped = false;
 	}
 
@@ -434,11 +450,13 @@ public sealed class Engine_CameraRig
 			(c.Target.X - c.Position.X) * f + c.Position.X,
 			(c.Target.Y - c.Position.Y) * f + c.Position.Y,
 			(c.Target.Z - c.Position.Z) * f + c.Position.Z);
+		Vector3 shakeOffset = Vector3.Zero;
 		foreach (Statement n in nested)
 		{
 			if (n.Call == Call.ShakePosition)
 			{
 				position += n.Vector(0);
+				shakeOffset += n.Vector(0);
 			}
 			else if (n.Call == Call.Repulsion)
 			{
@@ -470,17 +488,39 @@ public sealed class Engine_CameraRig
 
 		Vector3 up = c.Current.Up;
 		Vector3 forward = c.Current.Forward;
+		bool turned = false;
+		Vector3 calmUp = up;
+		Vector3 calmForward = forward;
 		foreach (Statement n in nested)
 		{
 			if (n.Call == Call.ShakeRotation)
 			{
+				if (!turned)
+				{
+					calmUp = n.Vector(0);
+					calmForward = n.Vector(3);
+					turned = true;
+				}
+
 				up = n.Vector(6);
 				forward = n.Vector(9);
 			}
 		}
 
-		c.Orientation = Engine_CameraQuat.FromStepRows(up, forward) *
-			Engine_CameraQuat.AxisAngle(Engine_CameraQuat.AxisY, c.Roll);
+		Engine_CameraQuat roll = Engine_CameraQuat.AxisAngle(Engine_CameraQuat.AxisY, c.Roll);
+		c.Orientation = Engine_CameraQuat.FromStepRows(up, forward) * roll;
+		c.ShakeOffset = shakeOffset;
+		if (turned)
+		{
+			Engine_CameraQuat calm = Engine_CameraQuat.FromStepRows(calmUp, calmForward) * roll;
+			c.CalmUp = calm.Up;
+			c.CalmForward = calm.Forward;
+		}
+		else
+		{
+			c.CalmUp = Vector3.Zero;
+			c.CalmForward = Vector3.Zero;
+		}
 		c.Fov = (c.FovTarget - c.Fov) * f + c.Fov;
 		c.LastShake = shake;
 		c.Shake = 0f;

@@ -298,7 +298,7 @@ public static class Engine_TexCache
 			Span<byte> header = stackalloc byte[33];
 			using Microsoft.Win32.SafeHandles.SafeFileHandle handle = System.IO.File.OpenHandle(
 				path, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.ReadWrite);
-			if (System.IO.RandomAccess.Read(handle, header, 0) < 33 ||
+			if (!ReadExactAt(handle, header, 0) ||
 				BinaryPrimitives.ReadUInt32LittleEndian(header) != Magic ||
 				BinaryPrimitives.ReadUInt32LittleEndian(header[4..]) != ContainerVersion)
 			{
@@ -381,7 +381,7 @@ public static class Engine_TexCache
 
 		using (file)
 		{
-			if (System.IO.RandomAccess.Read(file, header, 0) != HeaderSize ||
+			if (!ReadExactAt(file, header, 0) ||
 				BinaryPrimitives.ReadUInt32LittleEndian(header) != Magic ||
 				BinaryPrimitives.ReadUInt32LittleEndian(header[4..]) != ContainerVersion)
 			{
@@ -434,11 +434,15 @@ public static class Engine_TexCache
 			// Pooled, and each face is a span of it: the inflate buffer is multi-megabyte (LOH), and
 			// Image.CreateFromData copies the span.
 			int total = (int)totalLong;
-			byte[] compressed = System.Buffers.ArrayPool<byte>.Shared.Rent((int)deflatedLength);
-			byte[] all = System.Buffers.ArrayPool<byte>.Shared.Rent(total);
+			byte[]? compressed = null;
+			byte[]? all = null;
+			Image[]? decoded = null;
+			bool succeeded = false;
 			try
 			{
-				if (System.IO.RandomAccess.Read(file, compressed.AsSpan(0, (int)deflatedLength), HeaderSize) != deflatedLength ||
+				compressed = System.Buffers.ArrayPool<byte>.Shared.Rent((int)deflatedLength);
+				all = System.Buffers.ArrayPool<byte>.Shared.Rent(total);
+				if (!ReadExactAt(file, compressed.AsSpan(0, (int)deflatedLength), HeaderSize) ||
 					!InflateInto(compressed, (int)deflatedLength, all, total))
 				{
 					// A truncated or corrupt entry. Treated as a miss so it is simply rebuilt, which
@@ -449,15 +453,17 @@ public static class Engine_TexCache
 
 				Interlocked.Add(ref _bytesRead, deflatedLength);
 
-				var decoded = new Image[faceCount];
+				decoded = new Image[faceCount];
 				for (int face = 0; face < faceCount; ++face)
 				{
+					Image? img = null;
 					try
 					{
-						Image img = Image.CreateFromData(width, height, mipmaps, format,
+						img = Image.CreateFromData(width, height, mipmaps, format,
 							new ReadOnlySpan<byte>(all, face * (int)length, (int)length));
 						if (img is null || img.IsEmpty())
 						{
+							img?.Dispose();
 							Interlocked.Increment(ref _misses);
 							return false;
 						}
@@ -465,21 +471,51 @@ public static class Engine_TexCache
 					}
 					catch (Exception)
 					{
+						img?.Dispose();
 						Interlocked.Increment(ref _misses);
 						return false;
 					}
 				}
 
 				faces = decoded;
+				succeeded = true;
 			}
 			finally
 			{
-				System.Buffers.ArrayPool<byte>.Shared.Return(all);
-				System.Buffers.ArrayPool<byte>.Shared.Return(compressed);
+				if (!succeeded && decoded is not null)
+				{
+					foreach (Image? faceImage in decoded)
+					{
+						faceImage?.Dispose();
+					}
+				}
+				if (all is not null)
+				{
+					System.Buffers.ArrayPool<byte>.Shared.Return(all);
+				}
+				if (compressed is not null)
+				{
+					System.Buffers.ArrayPool<byte>.Shared.Return(compressed);
+				}
 			}
 		}
 
 		Interlocked.Increment(ref _hits);
+		return true;
+	}
+
+	private static bool ReadExactAt(Microsoft.Win32.SafeHandles.SafeFileHandle file, Span<byte> destination, long offset)
+	{
+		int read = 0;
+		while (read < destination.Length)
+		{
+			int got = System.IO.RandomAccess.Read(file, destination[read..], offset + read);
+			if (got <= 0)
+			{
+				return false;
+			}
+			read += got;
+		}
 		return true;
 	}
 

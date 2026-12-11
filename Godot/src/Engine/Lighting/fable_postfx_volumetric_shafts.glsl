@@ -3,10 +3,10 @@
 
 // Scene-referred RGBA16F volumetric light-shaft raymarch pass (Engine_PostFxEffect).
 //
-// Evaluates dynamic omni/spot/synthetic-flame volumetric scattering at half resolution with:
+// Evaluates dynamic omni/spot/synthetic-flame volumetric scattering at half or quarter resolution with:
 //   1. Conservative 2x2 hardware depth stopping (`t_scene`) so solid walls never bleed indoor light.
 //   2. 8x8 workgroup tile light culling (instant early-out when 0 lights intersect the tile).
-//   3. Unified 16-step IGN-jittered raymarch across the union light chord [t_enter, t_exit].
+//   3. Unified IGN-jittered raymarch of 8 steps (12 at quarter resolution with shaft_quality fine) across the union light chord [t_enter, t_exit].
 //   4. Hybrid occlusion: 512x512 octahedral static shadow atlas (`fable_static_shadow_atlas`
 //      Texture2DArray) * analytic moving character capsules (`V = V_static * V_dynamic`).
 //   5. Exact `Engine_ModernMist` 2-octave procedural gradient noise inside ground mist volumes.
@@ -33,7 +33,11 @@ layout(push_constant, std430) uniform Push {
 	int capsule_count;
 	int frame_index;
 	float shaft_scale;
-	float pad0;
+	// The projection's centre shift in NDC (Engine_PostFxEffect.ShaftCentre): TAA/FSR 2 jitter.
+	float centre_x;
+	float centre_y;
+	// March step count (Engine_PostFxEffect.ResolveShaftSteps): 8, or 12 with shaft_quality fine at quarter resolution.
+	int ray_steps;
 } push;
 
 const int BASE_LIGHTS = 10;
@@ -43,7 +47,6 @@ const int MIST_STRIDE = 4;
 const int BASE_CAPSULES = 394;
 const int CAPSULE_STRIDE = 2;
 
-const int RAY_STEPS = 8;
 const float MAX_RAY_DIST = 80.0;
 const float INV_FOUR_PI = 0.07957747154;
 
@@ -259,8 +262,8 @@ void main() {
 	float py = max(cam_right_py.w, 1e-5);
 
 	vec2 uv = (vec2(min(coord, push.half_size - ivec2(1))) + 0.5) / vec2(push.half_size);
-	float ndc_x = (2.0 * uv.x - 1.0) / px;
-	float ndc_y = (1.0 - 2.0 * uv.y) / py;
+	float ndc_x = ((2.0 * uv.x - 1.0) + push.centre_x) / px;
+	float ndc_y = ((1.0 - 2.0 * uv.y) + push.centre_y) / py;
 	vec3 ray_unnorm = cam_fwd + ndc_x * cam_right + ndc_y * cam_up;
 	float ray_len = length(ray_unnorm);
 	vec3 ray_dir = ray_unnorm / max(ray_len, 1e-6);
@@ -293,8 +296,8 @@ void main() {
 	vec2 tile_center_uv = (vec2(gl_WorkGroupID.xy * 8u + 4u)) / vec2(push.half_size);
 	vec2 tile_half_uv = vec2(4.5) / vec2(push.half_size);
 	vec3 tile_unnorm = cam_fwd
-		+ ((2.0 * tile_center_uv.x - 1.0) / px) * cam_right
-		+ ((1.0 - 2.0 * tile_center_uv.y) / py) * cam_up;
+		+ (((2.0 * tile_center_uv.x - 1.0) + push.centre_x) / px) * cam_right
+		+ (((1.0 - 2.0 * tile_center_uv.y) + push.centre_y) / py) * cam_up;
 	vec3 tile_dir = normalize(tile_unnorm);
 	float tile_tan = length(vec2(2.0 * tile_half_uv.x / px, 2.0 * tile_half_uv.y / py));
 
@@ -393,7 +396,8 @@ void main() {
 	}
 
 	float span = t_exit - t_enter;
-	float dt = span / float(RAY_STEPS);
+	int steps = clamp(push.ray_steps, 1, 16);
+	float dt = span / float(steps);
 
 	// Temporally animated interleaved gradient noise.
 	float ign = fract(52.9829189 * fract(dot(vec2(coord), vec2(0.06711056, 0.00583715))));
@@ -417,7 +421,7 @@ void main() {
 	float scatter_t_sum = 0.0;
 	bool any_dynamic_caster = false;
 
-	for (int s = 0; s < RAY_STEPS; s++) {
+	for (int s = 0; s < steps; s++) {
 		float t = t_enter + (float(s) + jitter) * dt;
 		vec3 sample_pos = cam_origin + ray_dir * t;
 

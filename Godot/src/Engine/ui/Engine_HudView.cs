@@ -2085,6 +2085,9 @@ public sealed partial class Engine_HudView : Node3D, IEvaluatedExpressionHud
 
     private readonly Dictionary<string, Engine_UiRoundedPanel> _panels = new();
 
+    /// <summary>The fill last given the subtitle's panel (subtitle_backdrop); null before any.</summary>
+    private Color? _subtitleFill;
+
     /// <summary>Each group piece's placed rect, so an off-screen widget names itself.</summary>
     private readonly Dictionary<string, string> _groupSpans = new();
 
@@ -2245,8 +2248,17 @@ public sealed partial class Engine_HudView : Node3D, IEvaluatedExpressionHud
                 built.Node is MeshInstance3D label)
             {
                 // NOT grouped with the counters: the subtitle sits elsewhere on the screen and
-                // is a different readout, so it keeps its own box.
-                FitPanel(built.Piece.Id, TextBounds(label), used, label.GlobalPosition.Z - 0.5f);
+                // is a different readout, so it keeps its own box — in the player's style
+                // (subtitle_backdrop): none, the HUD's translucent panel, or a near-solid one.
+                if (Refii.Core.Engine_Accessibility.BackdropFill(Refii.Core.Engine_Accessibility.Current.Backdrop) is { } fill)
+                {
+                    FitPanel(built.Piece.Id, TextBounds(label), used, label.GlobalPosition.Z - 0.5f);
+                    if (_panels.TryGetValue(built.Piece.Id, out Engine_UiRoundedPanel? subtitlePanel) && _subtitleFill != fill)
+                    {
+                        subtitlePanel.Style(fill, new Color(0f, 0f, 0f, 0f), 0f);
+                        _subtitleFill = fill;
+                    }
+                }
             }
             else if (built.Piece.Id.Contains(".TargetedQuery", System.StringComparison.Ordinal))
             {
@@ -4945,7 +4957,10 @@ public sealed partial class Engine_HudView : Node3D, IEvaluatedExpressionHud
     {
         // The view it stands in: the whole window for a box of the window's, else this view's seat.
         Vector2 extent = rule.OnceForTheWindow || frame.IsWhole ? Engine_HudLayout.CanvasExtent(Window) : frame.Extent;
-        float unit = Engine_HudLayout.Scale(extent);
+        // The player's subtitle size (subtitle_size) on top of the HUD's own: the block is measured and drawn at it.
+        float unit = Engine_HudLayout.Scale(extent) * (ReferenceEquals(rule, Engine_HudTextBlock.Subtitle)
+            ? Refii.Core.Engine_Accessibility.SubtitleScale(Refii.Core.Engine_Accessibility.Current.Subtitles)
+            : 1f);
         float drawScale = rule.OnceForTheWindow && !frame.IsWhole ? (frame.Scale > 0f ? unit / frame.Scale : unit) : unit;
 
         List<int> order = Engine_HudTextBlock.Order(_blockStated);
@@ -5233,7 +5248,8 @@ public sealed partial class Engine_HudView : Node3D, IEvaluatedExpressionHud
             }
         }
 
-        return null;
+        // No panel (subtitle_backdrop off): the riders still clear the line itself, as laid.
+        return _blockRects.TryGetValue(Engine_HudTextBlock.Subtitle.Name, out Rect2 laid) ? laid : null;
     }
 
     /// <summary>What a piece's subtree draws now (<see cref="SubtreeBounds"/>, world space), in this view's canvas units; null for nothing.</summary>

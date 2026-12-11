@@ -69,6 +69,7 @@ public partial class GameWorld
 		Refii.Core.Engine_ServerSyncs.LoadCoverActive = CoverHeld;
 		PumpDeferredCompaction();
 		PumpLohHighWatermark();
+		Refii.Core.Engine_VramPressure.Pump(WorldBuildHeld, Refii.Core.Engine_RdHealth.IsDeviceLost);
 		TraceEntities();
 		UpdateWorldCamera(delta);
 		Refii.Core.Engine_VisibilityOracle.BeginFrame(delta, _camera);
@@ -89,6 +90,16 @@ public partial class GameWorld
 			return;
 		}
 
+		// The built-in benchmark (AAA-15) flies its route: placed here, before the visibility oracle
+		// reads the camera this frame, so culling and streaming follow the route, not the player.
+		if (Refii.Core.Engine_Benchmark.CameraOwned)
+		{
+			_camera.GlobalTransform = Refii.Core.Engine_Benchmark.Current!.CameraTransform();
+			_cameraDirty = true;
+			EndHostAim(forwardResidualDelta: false);
+			return;
+		}
+
 		// Photo mode and Culling Free-Cam own the camera: place it each frame and restore when closed.
 		if (GamePhotoMode.Active || Refii.Core.Engine_CullingAudit.FreezeFreeCamActive)
 		{
@@ -101,7 +112,8 @@ public partial class GameWorld
 		{
 			// Host-ownership contract: guest camera only updates on guest simulation steps. Between
 			// steps, advance the host camera timeline and apply local mouse-look at display Hz.
-			if (Refii.Ui.Engine_UiInputMode.KeyboardMouse &&
+			// The pad's display-rate turn (GameInput.PadTurnsCamera) is posted like the mouse's.
+			if ((Refii.Ui.Engine_UiInputMode.KeyboardMouse || GameInput.PadTurnsCamera) &&
 				HostBridge.GetMouseLook() is { } lookMid)
 			{
 				_mouseLook.ObservePosted(lookMid.Posted, lookMid.PostedPitch);
@@ -567,24 +579,6 @@ public partial class GameWorld
 
 	private static bool CompactsLargeObjectsOnRetirement() =>
 		CompactsLargeObjects();
-
-	/// <summary>
-	/// `loh_compaction_defer_seconds` (legacy key retained for config compatibility).
-	/// </summary>
-	private static int DeferSeconds()
-	{
-		try
-		{
-			return System.Math.Max(0, Refii.Core.Engine_RefiiConfig.Int(
-				Refii.Core.Engine_RefiiConfig.Read(out _), DeferSecondsKey, 5));
-		}
-		catch (System.Exception)
-		{
-			return 5;
-		}
-	}
-
-	public const string DeferSecondsKey = "loh_compaction_defer_seconds";
 
 	/// <summary>One frame of play: the owed compaction runs only once paused under the pause menu.</summary>
 	private static void PumpDeferredCompaction()

@@ -119,7 +119,7 @@ public static class Engine_PreparedImageFile
 
             using Microsoft.Win32.SafeHandles.SafeFileHandle file = File.OpenHandle(path);
             Span<byte> header = stackalloc byte[HeaderSize];
-            if (RandomAccess.Read(file, header, 0) != HeaderSize ||
+            if (!ReadExactAt(file, header, 0) ||
                 BinaryPrimitives.ReadUInt32LittleEndian(header) != Magic ||
                 BinaryPrimitives.ReadInt32LittleEndian(header[4..]) != Version)
             {
@@ -198,5 +198,20 @@ public static class Engine_PreparedImageFile
         {
             return null;
         }
+    }
+
+    private static bool ReadExactAt(Microsoft.Win32.SafeHandles.SafeFileHandle file, Span<byte> destination, long offset)
+    {
+        int read = 0;
+        while (read < destination.Length)
+        {
+            int got = RandomAccess.Read(file, destination[read..], offset + read);
+            if (got <= 0)
+            {
+                return false;
+            }
+            read += got;
+        }
+        return true;
     }
 }

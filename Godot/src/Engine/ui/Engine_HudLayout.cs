@@ -447,9 +447,11 @@ public sealed partial class Engine_HudLayout
     {
         float scale = Scale(viewport);
 
-        // The anchor first, in screen pixels from the top-left...
-        float x = (piece.Anchor.X * viewport.X) + (piece.Offset.X * scale);
-        float y = (piece.Anchor.Y * viewport.Y) + (piece.Offset.Y * scale);
+        // The anchor first, in screen pixels from the top-left, inside the player's safe zone
+        // (hud_safe_zone pulls the anchor frame in toward the centre)...
+        float zone = Refii.Core.Engine_Accessibility.Current.SafeZone;
+        float x = (Refii.Core.Engine_Accessibility.SafeAnchor(piece.Anchor.X, zone) * viewport.X) + (piece.Offset.X * scale);
+        float y = (Refii.Core.Engine_Accessibility.SafeAnchor(piece.Anchor.Y, zone) * viewport.Y) + (piece.Offset.Y * scale);
 
         // ...then into the canvas: centre-origin, +Y up.
         return new Vector2(x - (viewport.X * 0.5f), (viewport.Y * 0.5f) - y);
@@ -460,14 +462,17 @@ public sealed partial class Engine_HudLayout
     /// the achievement toast's: the HUD is the game's own furniture and tracks the display.
     /// </summary>
     public static float Scale(Vector2 viewport) =>
-        viewport.Y <= 0f
+        (viewport.Y <= 0f
             ? 1f
             // ONE canvas unit per design unit, the scale every other UI layer draws at: the
             // extent is already in canvas units (`CanvasExtent` divides by the camera's
             // px-per-unit), so the design height it is measured against is too. Capped at 1:
             // narrower than 4:3 the camera pins the WIDTH, and the extra canvas height is
             // slack, not a larger design box.
-            : Mathf.Min(viewport.Y * Engine_UiSceneBuilder.PixelsPerUnit / ReferenceHeight, 1f);
+            : Mathf.Min(viewport.Y * Engine_UiSceneBuilder.PixelsPerUnit / ReferenceHeight, 1f))
+        // The player's HUD size (hud_scale): every piece grows or shrinks about its anchor, its
+        // offset from the anchor with it, so an edge piece stays at its edge.
+        * Refii.Core.Engine_Accessibility.HudScale;
 
     /// <summary>The canvas box the design is authored in — the one the canvas camera fits.</summary>
     public const float DesignWidth = 1280f;

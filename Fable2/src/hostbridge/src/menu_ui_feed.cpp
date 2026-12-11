@@ -372,11 +372,11 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetGoldenCockInteraction(void) {
         return std::memcmp(buf, kTarget, kTargetLen) == 0;
     };
 
-    static uint32_t cached_state = 0u;
-    static uint32_t cached_globals = 0u;
-    static uint32_t cached_count = 0u;
-    static uint32_t cached_nodes = 0u;
-    static uint32_t cached_slot = UINT32_MAX;
+    static thread_local uint32_t cached_state = 0u;
+    static thread_local uint32_t cached_globals = 0u;
+    static thread_local uint32_t cached_count = 0u;
+    static thread_local uint32_t cached_nodes = 0u;
+    static thread_local uint32_t cached_slot = UINT32_MAX;
 
     if (cached_state == state && cached_globals == globals.value &&
         cached_count == count && cached_nodes == nodes && cached_slot < count) {

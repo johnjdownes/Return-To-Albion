@@ -230,16 +230,9 @@ public static class Engine_SaveHero
 	// The token stream and its chunks are SaveStream (Engine_SaveStream.cs): one codec for the
 	// reader here, the mod filter and the console export.
 
-	private static uint Fnv1(string text)
-	{
-		uint hash = 0x811C9DC5u;
-		foreach (byte b in Encoding.ASCII.GetBytes(text))
-		{
-			hash = unchecked(hash * 0x01000193u) ^ b;
-		}
-
-		return hash;
-	}
+	/// <summary>The component name hash, <see cref="Refii.Core.Engine_GameHash.Fnv1(System.ReadOnlySpan{char})"/>: one FNV-1, no allocation.</summary>
+	private static uint Fnv1(string text) =>
+		Refii.Core.Engine_GameHash.Fnv1(text.AsSpan());
 
 	private static bool ReadMainSave(string path, Hero hero)
 	{

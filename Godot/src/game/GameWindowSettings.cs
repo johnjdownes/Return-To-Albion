@@ -36,8 +36,23 @@ public readonly partial struct GameWindowSettings
 	/// <summary>Frame cap when window is unfocused; 0 leaves background rendering uncapped.</summary>
 	public int UnfocusedMaxFps { get; init; }
 
-	/// <summary>`draw_latency_ticks`: a pinned draw latency in game ticks; 0 follows the frame time.</summary>
+	/// <summary>pause_on_focus_loss: pause an offline single-player game when the window loses focus (<see cref="Engine_FocusPause"/>).</summary>
+	public bool PauseOnFocusLoss { get; init; }
+
+	/// <summary>
+	/// `draw_latency_ticks`: above 0, the most the drawn world may trail the newest stated tick for
+	/// late arrivals, in game ticks (at most 0.40); 0 follows <see cref="LowLatencyMode"/>.
+	/// </summary>
 	public float DrawLatencyTicks { get; init; }
+
+	/// <summary>`low_latency_mode`: standard, low or ultra (<see cref="Refii.Core.Engine_LowLatency"/>).</summary>
+	public string LowLatencyMode
+	{
+		get => _lowLatencyMode ?? Refii.Core.Engine_LowLatency.Standard;
+		init => _lowLatencyMode = value;
+	}
+
+	private readonly string? _lowLatencyMode;
 
 	/// <summary>`mesh_lod_pixels`: the viewport's mesh LOD threshold in pixels.</summary>
 	public float MeshLodPixels { get; init; }
@@ -88,6 +103,24 @@ public readonly partial struct GameWindowSettings
 
 	/// <summary>`render_scaler`: bilinear, fsr, fsr2 or nearest — how the 3D world is scaled to the window.</summary>
 	public string Scaler { get; init; }
+
+	/// <summary><c>drs_enabled</c>: dynamic resolution sets the 3D scale (<see cref="DynamicScalePercent"/>), Forward+ only.</summary>
+	public bool DrsEnabled { get; init; }
+
+	/// <summary><c>drs_target_fps</c>: the frame rate dynamic resolution holds; 0 follows the frame limit or the display.</summary>
+	public int DrsTargetFps { get; init; }
+
+	/// <summary><c>drs_min_scale</c>: dynamic resolution's lowest scale in percent.</summary>
+	public int DrsMinScale { get; init; }
+
+	/// <summary><c>drs_max_scale</c>: dynamic resolution's highest scale in percent.</summary>
+	public int DrsMaxScale { get; init; }
+
+	/// <summary>
+	/// The scale dynamic resolution chose (<see cref="Engine_DynamicResolution"/>), in percent; 0 when it is
+	/// off. Above 0 it replaces <see cref="RenderScale"/> on Forward+. Set by the window, never read from the file.
+	/// </summary>
+	public int DynamicScalePercent { get; init; }
 
 	/// <summary>`fsr_quality`: an AMD quality mode, or custom for <see cref="RenderScalePercent"/>.</summary>
 	public string FsrQuality { get; init; }
@@ -147,6 +180,23 @@ public readonly partial struct GameWindowSettings
 
 	/// <summary>Loads the conventional runtime configuration using the shared path and read cache.</summary>
 	/// <returns>The configured settings, or the existing no-file defaults.</returns>
+	/// <summary>
+	/// Whether the world resolves through temporal reconstruction (TAA or FSR 2) once it is in
+	/// play, whatever the root does under a load cover (<see cref="ResolveRoot3DQuality(Vector2I, bool, bool)"/>
+	/// turns AA off while no world is active). Pure.
+	/// </summary>
+	public bool TemporalInWorld(bool isMobileRenderer) =>
+		!isMobileRenderer && (Taa || string.Equals(Scaler, "fsr2", System.StringComparison.Ordinal));
+
+	/// <summary>The MSAA the world draws with once it is in play. Pure.</summary>
+	public Viewport.Msaa MsaaInWorld => Msaa switch
+	{
+		>= 8 => Viewport.Msaa.Msaa8X,
+		>= 4 => Viewport.Msaa.Msaa4X,
+		>= 2 => Viewport.Msaa.Msaa2X,
+		_ => Viewport.Msaa.Disabled,
+	};
+
 	public static GameWindowSettings Load()
 	{
 		string path = Engine_RefiiConfig.ResolvePath();
@@ -239,7 +289,11 @@ public readonly partial struct GameWindowSettings
 			VsyncMode = Engine_RefiiConfig.String(values, "vsync_mode", "mailbox").Trim().ToLowerInvariant(),
 			MaxFps = Math.Max(0, Engine_RefiiConfig.Int(values, "max_fps", 0)),
 			UnfocusedMaxFps = ParseUnfocusedMaxFps(Engine_RefiiConfig.Int(values, "unfocused_max_fps", 0)),
+			PauseOnFocusLoss = Engine_RefiiConfig.Bool(values, Engine_FocusPause.Key, false),
 			DrawLatencyTicks = Engine_RefiiConfig.Float(values, "draw_latency_ticks", 0f),
+			LowLatencyMode = Refii.Core.Engine_LowLatency.Normalize(
+				Engine_RefiiConfig.String(values, Refii.Core.Engine_LowLatency.Key, Refii.Core.Engine_LowLatency.Standard),
+				Refii.Core.Engine_Platform.IsMobileOs),
 			MeshLodPixels = Math.Clamp(Engine_RefiiConfig.Float(values, "mesh_lod_pixels", 1f), 0f, 64f),
 			SunShadowMap = ResolveConfiguredSunShadowMap(values),
 			SunShadowFilter = Math.Clamp(Engine_RefiiConfig.Int(values, "sun_shadow_filter", 3), 0, 5),
@@ -256,6 +310,10 @@ public readonly partial struct GameWindowSettings
 			MipmapBias = Math.Clamp(Engine_RefiiConfig.Float(values, "texture_mipmap_bias", 0f), -2f, 2f),
 			ScreenSpaceAa = Engine_RefiiConfig.String(values, "screen_space_aa", "off").Trim().ToLowerInvariant(),
 			Taa = Engine_RefiiConfig.Bool(values, "taa", false),
+			DrsEnabled = Engine_RefiiConfig.Bool(values, Engine_DynamicResolution.EnabledKey, false),
+			DrsTargetFps = Math.Max(0, Engine_RefiiConfig.Int(values, Engine_DynamicResolution.TargetKey, Engine_DynamicResolution.DefaultTarget)),
+			DrsMinScale = Engine_RefiiConfig.Int(values, Engine_DynamicResolution.MinKey, Engine_DynamicResolution.DefaultMinScale),
+			DrsMaxScale = Engine_RefiiConfig.Int(values, Engine_DynamicResolution.MaxKey, Engine_DynamicResolution.DefaultMaxScale),
 			Anisotropic = Engine_RefiiConfig.Int(values, "anisotropic_filtering", 4),
 			Debanding = Engine_RefiiConfig.Bool(values, "debanding", false),
 			Hdr = Engine_RefiiConfig.Bool(values, "hdr_output", false),
@@ -289,7 +347,9 @@ public readonly partial struct GameWindowSettings
 			&& actualWindowSize.Y > Size.Y
 			? (float)Size.Y / actualWindowSize.Y
 			: 1f;
-		float baseScale = isMobileRenderer ? (RenderScalePercent / 100.0f) : RenderScale;
+		float baseScale = isMobileRenderer ? (RenderScalePercent / 100.0f)
+			: DynamicScalePercent > 0 ? DynamicScalePercent / 100.0f
+			: RenderScale;
 		float scaling3D = Mathf.Clamp(baseScale * windowScale, 0.25f, 2.0f);
 		float hostHeight = actualWindowSize.Y > 0 ? actualWindowSize.Y : Size.Y;
 		float effective3DHeight = !MatchWindowResolution && Size.Y > 0 && hostHeight > Size.Y
@@ -337,13 +397,7 @@ public readonly partial struct GameWindowSettings
 				false);
 		}
 
-		Viewport.Msaa msaaMode = Msaa switch
-		{
-			>= 8 => Viewport.Msaa.Msaa8X,
-			>= 4 => Viewport.Msaa.Msaa4X,
-			>= 2 => Viewport.Msaa.Msaa2X,
-			_ => Viewport.Msaa.Disabled,
-		};
+		Viewport.Msaa msaaMode = MsaaInWorld;
 
 		Viewport.Scaling3DModeEnum scalingMode = Scaler switch
 		{

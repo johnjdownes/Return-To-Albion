@@ -207,6 +207,7 @@ using refii::mouselook::TargetLockFlickTracker;
 using refii::mouselook::WheelSwitchQueue;
 using refii::mouselook::kFlagHasHead;
 using refii::mouselook::kFlagHostAimApplied;
+using refii::mouselook::kFlagFreeCamera;
 using refii::mouselook::kFlagLookInverted;
 using refii::mouselook::kHeightDeadZone;
 using refii::mouselook::kModeAim;
@@ -600,6 +601,8 @@ struct Update {
   uint32_t aim = 0u;
   uint32_t hero = 0u;
   bool inverted = false;
+  /// The free third-person camera, taking input, with no target lock (kFlagFreeCamera).
+  bool free_camera = false;
   bool host_aim = false;
   float host_fwd[3] = {0.0f, 0.0f, 0.0f};
   double smooth_added = 0.0;
@@ -615,6 +618,12 @@ Update g_update;
 /// The camera whose last handed turn was refused: it is drawn with no turn ahead until one is
 /// accepted (its Lua gates — GetCanRotateCamera, a target lock — are seen only on a hand-over).
 uint32_t g_refused = 0u;
+
+/// The camera a target lock refused: that refusal is the lock's, not the camera's gates, and ends
+/// with the lock. Without the split it outlived the lock: the camera stayed drawn with no turn
+/// ahead (kModeNone), so the pad's host camera never saw a free camera to engage on and no turn
+/// was ever handed to clear it.
+uint32_t g_lock_refused = 0u;
 
 /// A ranged aim that moved its cursor, by owner: the game tick it last did. An aim seen this tick or
 /// the one before is running — the two updates' order within a tick is not relied on.
@@ -929,6 +938,14 @@ void HandToStringAndCage(PPCContext& ctx, CameraScript& script, uint8_t* base, u
     update.mode = kModeNone;
     return;
   }
+  update.free_camera = !locked;
+  refii_bridge_mouse_look_rotate_speed(static_cast<float>(speed));
+  if (!locked && g_lock_refused != 0u) {
+    if (g_refused == g_lock_refused) {
+      g_refused = 0u;
+    }
+    g_lock_refused = 0u;
+  }
 
   // x in the receiver's units: a posted degree is a degree of turn at sensitivity 0.5.
   const double per_unit = speed / rate;
@@ -946,9 +963,11 @@ void HandToStringAndCage(PPCContext& ctx, CameraScript& script, uint8_t* base, u
     g_wheel_switch = waiting;
     SwitchByWheel(script, base, wrapper, wheel);
     g_refused = wrapper;
+    g_lock_refused = wrapper;
   } else if (locked) {
     FlickTheLock(script, wrapper, yaw);
     g_refused = wrapper;
+    g_lock_refused = wrapper;
   } else if (x != 0.0f) {
     g_flick.ClearSpent();
     double before = 0.0;
@@ -1062,6 +1081,9 @@ extern "C" void RefiiMouseLookBeforeCameraUpdate(PPCContext& ctx, uint8_t* base,
   if (g_refused != 0u && g_refused != wrapper) {
     g_refused = 0u;
   }
+  if (g_lock_refused != 0u && g_lock_refused != wrapper) {
+    g_lock_refused = 0u;
+  }
 
   switch (g_update.kind) {
     case Kind::kStringAndCage:
@@ -1136,9 +1158,11 @@ extern "C" void RefiiMouseLookAfterCameraUpdate(PPCContext& ctx, uint8_t* base, 
   }
   if (!current) {
     update.mode = kModeNone;
+    update.free_camera = false;
   }
 
-  const uint32_t flags = update.inverted ? kFlagLookInverted : 0u;
+  const uint32_t flags = (update.inverted ? kFlagLookInverted : 0u) |
+                         (update.free_camera ? kFlagFreeCamera : 0u);
   refii_bridge_mouse_look_state_ex(GameTick(base), update.taken, update.taken_pitch, update.held,
                                    update.absorbed, 0.0f, update.factor, pivot, 0.0f, 0.0f, 0.0f,
                                    update.mode, 0u, 0.0f, 0.0f, 0.0f, flags);

@@ -1010,14 +1010,20 @@ void refii_bridge_estate_intent_post(const char* text) {
 }
 
 uint32_t refii_bridge_estate_intent_take(char* out, uint32_t capacity) {
-  std::lock_guard<std::mutex> lock(g_estate_intents_mutex);
-  if (g_estate_intents.empty() || out == nullptr || capacity <= g_estate_intents.front().size()) {
+  if (out == nullptr || capacity == 0u) {
     return 0u;
   }
-  const std::string text = g_estate_intents.front();
-  g_estate_intents.erase(g_estate_intents.begin());
-  std::memcpy(out, text.c_str(), text.size() + 1u);
-  return static_cast<uint32_t>(text.size());
+  std::lock_guard<std::mutex> lock(g_estate_intents_mutex);
+  while (!g_estate_intents.empty()) {
+    std::string text = std::move(g_estate_intents.front());
+    g_estate_intents.erase(g_estate_intents.begin());
+    if (text.size() + 1u > capacity) {
+      continue;
+    }
+    std::memcpy(out, text.c_str(), text.size() + 1u);
+    return static_cast<uint32_t>(text.size());
+  }
+  return 0u;
 }
 
 namespace {

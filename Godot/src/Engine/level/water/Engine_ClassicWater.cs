@@ -619,12 +619,17 @@ public static class Engine_ClassicWater
         r[24] = Splat(MathF.Abs(maxRefract) > 1e-6f ? 1f / maxRefract : 0f);
         r[25] = edge;
         Push(surface);
+        // Every frame: the cached name and the pass array, not a new StringName and an iterator per
+        // material (9B-4 AAA-06).
         uint booleans = glitter > 0f ? 1u << (16 + 8) : 0u;
-        foreach (ShaderMaterial material in surface.Materials())
+        int n = surface.MaterialsInto(_passes);
+        for (int m = 0; m < n; m++)
         {
-            material.SetShaderParameter("xr_booleans", booleans);
+            _passes[m].SetShaderParameter(BooleansName, booleans);
         }
     }
+
+    private static readonly StringName BooleansName = "xr_booleans";
 
     /// <summary>The sky's overlay onto every vista ocean (the dome calls this when it changes).</summary>
     /// <summary>

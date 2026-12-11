@@ -914,15 +914,6 @@ public static partial class Engine_VisibilityOracle
         }
     }
 
-    /// <summary>Copies active slot AABBs into the GPU query staging span; returns active high-water count.</summary>
-    public static int CopyQueryBuffer(Span<GpuQueryBounds> destination)
-    {
-        uint boundsGen = 0u;
-        uint clearGen = 0u;
-        int prevHigh = 0;
-        return CopyQueryBufferDelta(destination, ref boundsGen, ref clearGen, ref prevHigh, out _, out _);
-    }
-
     /// <summary>
     /// Copies only slots whose bounds changed since <paramref name="seenBoundsGen"/> into
     /// <paramref name="destination"/>, returning the active high-water count and inclusive
@@ -1335,25 +1326,6 @@ public static partial class Engine_VisibilityOracle
     }
 
     public readonly record struct SlotVisualBox(Aabb Bounds, VisibilityCategory Category, VisibilityTier Tier);
-
-    /// <summary>On-demand copy of world AABBs for slots currently Hi-Z occluded (used only by X-Ray visualizer).</summary>
-    public static void CopyOccludedSlotBoxes(System.Collections.Generic.List<Aabb> destination)
-    {
-        destination.Clear();
-        lock (Sync)
-        {
-            for (int i = 0; i < _highWater; i++)
-            {
-                ref readonly SlotEntry s = ref Slots[i];
-                if (!s.Active || s.LastTier != VisibilityTier.Occluded)
-                {
-                    continue;
-                }
-
-                destination.Add(new Aabb(s.Center - s.HalfExtents, s.HalfExtents * 2f));
-            }
-        }
-    }
 
     /// <summary>Submits gated Deep-Audit AABBs (allocated &amp; run only while <see cref="DeepAuditEnabled"/> is true).</summary>
     public static void SetAuditQueries(ReadOnlySpan<GpuQueryBounds> bounds)

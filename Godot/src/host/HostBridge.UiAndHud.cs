@@ -694,8 +694,12 @@ public static partial class HostBridge
 
 	private static byte[]? _guiKinds;
 
+	// Per thread, like _hudTextDecoded beside FillHudTexts: these are public reads any thread may
+	// make, and two readers sharing one scratch buffer would clear and fill it under each other.
+	[System.ThreadStatic]
 	private static uint[]? _hudTextHashes;
 
+	[System.ThreadStatic]
 	private static byte[]? _hudTextBytes;
 
 	/// <summary>
@@ -1544,175 +1548,187 @@ public static partial class HostBridge
 	[DllImport(Library)]
 	private static extern int RefiiHostToldHeadlessElement(uint presentation, uint serial, uint id, out uint parentId, out uint nameHash);
 
-		[System.ThreadStatic]
-		private static uint[]? _hudMeterHashes;
+	[System.ThreadStatic]
+	private static uint[]? _hudMeterHashes;
 
-		[System.ThreadStatic]
-		private static float[]? _hudMeterValues;
+	[System.ThreadStatic]
+	private static float[]? _hudMeterValues;
 
-		public static Dictionary<uint, float> GetHudMeters()
+	public static Dictionary<uint, float> GetHudMeters()
+	{
+		var dictionary = new Dictionary<uint, float>();
+		FillHudMeters(dictionary);
+		return dictionary;
+	}
+
+	/// <summary><see cref="GetHudMeters"/> into a dictionary the caller reuses (cleared first).</summary>
+	public static void FillHudMeters(Dictionary<uint, float> dictionary)
+	{
+		dictionary.Clear();
+		if (!TryGetAbiVersion().HasValue || !IsGuestUp)
 		{
-			var dictionary = new Dictionary<uint, float>();
-			FillHudMeters(dictionary);
-			return dictionary;
+			return;
 		}
 
-		/// <summary><see cref="GetHudMeters"/> into a dictionary the caller reuses (cleared first).</summary>
-		public static void FillHudMeters(Dictionary<uint, float> dictionary)
+		uint[] hashes = _hudMeterHashes ??= new uint[256];
+		float[] values = _hudMeterValues ??= new float[256];
+		const uint cap = 128u;
+		uint count;
+		try
 		{
-			dictionary.Clear();
-			if (!TryGetAbiVersion().HasValue || !IsGuestUp)
-			{
-				return;
-			}
-			uint[] array = _hudMeterHashes ??= new uint[256];
-			float[] array2 = _hudMeterValues ??= new float[256];
-			const uint cap = 128u;
-			uint num;
+			count = RefiiHostGetHudMeters(hashes, values, cap);
+		}
+		catch (EntryPointNotFoundException)
+		{
+			return;
+		}
+
+		if (count > cap)
+		{
+			GD.PushWarning($"[host] the guest holds {count} HUD meters, more than the {cap} asked for — the tail was not read");
+			count = cap;
+		}
+
+		for (uint i = 0u; i < count; i++)
+		{
+			dictionary[hashes[i]] = values[i];
+		}
+	}
+
+	[System.ThreadStatic]
+	private static uint[]? _hudPulserModes;
+
+	/// <summary>
+	/// The HUD's pulsers — registry 4 — keyed by `FNV1(PulserName)`: each one's loop PHASE 0..1
+	/// (`rec+20`) and whether it RUNS (`rec+12`: 0 looping, 1 finishing its loop, 2 stopped; the
+	/// stop zeroes the phase and applies tick 0). The guest advances a running one; the host
+	/// runs it on its own clock between statements and holds a stopped one still.
+	/// </summary>
+	public static Dictionary<uint, Refii.Ui.Engine_UiSource.HudPulser> GetHudPulsers()
+	{
+		var dictionary = new Dictionary<uint, Refii.Ui.Engine_UiSource.HudPulser>();
+		FillHudPulsers(dictionary);
+		return dictionary;
+	}
+
+	/// <summary><see cref="GetHudPulsers"/> into a dictionary the caller reuses (cleared first).</summary>
+	public static void FillHudPulsers(Dictionary<uint, Refii.Ui.Engine_UiSource.HudPulser> dictionary)
+	{
+		dictionary.Clear();
+		if (!TryGetAbiVersion().HasValue || !IsGuestUp)
+		{
+			return;
+		}
+
+		uint[] hashes = _hudMeterHashes ??= new uint[256];
+		float[] phases = _hudMeterValues ??= new float[256];
+		uint[] modes = _hudPulserModes ??= new uint[256];
+		const uint cap = 64u;
+		uint count;
+		bool stated = true;
+		try
+		{
+			count = RefiiHostGetHudPulserStates(hashes, phases, modes, cap);
+		}
+		catch (EntryPointNotFoundException)
+		{
+			// A bridge before 223 states the phase alone; a pulser it lists is taken as running.
+			stated = false;
 			try
 			{
-				num = RefiiHostGetHudMeters(array, array2, cap);
+				count = RefiiHostGetHudPulsers(hashes, phases, cap);
 			}
 			catch (EntryPointNotFoundException)
 			{
 				return;
 			}
-			if (num > cap)
-			{
-				GD.PushWarning($"[host] the guest holds {num} HUD meters, more than the {cap} asked for — the tail was not read");
-				num = cap;
-			}
-			for (uint num2 = 0u; num2 < num; num2++)
-			{
-				dictionary[array[num2]] = array2[num2];
-			}
 		}
 
-		private static uint[]? _hudPulserModes;
-
-		/// <summary>
-		/// The HUD's pulsers — registry 4 — keyed by `FNV1(PulserName)`: each one's loop PHASE 0..1
-		/// (`rec+20`) and whether it RUNS (`rec+12`: 0 looping, 1 finishing its loop, 2 stopped; the
-		/// stop zeroes the phase and applies tick 0). The guest advances a running one; the host
-		/// runs it on its own clock between statements and holds a stopped one still.
-		/// </summary>
-		public static Dictionary<uint, Refii.Ui.Engine_UiSource.HudPulser> GetHudPulsers()
+		if (count > cap)
 		{
-			var dictionary = new Dictionary<uint, Refii.Ui.Engine_UiSource.HudPulser>();
-			FillHudPulsers(dictionary);
-			return dictionary;
+			count = cap;
 		}
 
-		/// <summary><see cref="GetHudPulsers"/> into a dictionary the caller reuses (cleared first).</summary>
-		public static void FillHudPulsers(Dictionary<uint, Refii.Ui.Engine_UiSource.HudPulser> dictionary)
+		for (uint i = 0u; i < count; i++)
 		{
-			dictionary.Clear();
-			if (!TryGetAbiVersion().HasValue || !IsGuestUp)
-			{
-				return;
-			}
-			uint[] array = _hudMeterHashes ??= new uint[256];
-			float[] array2 = _hudMeterValues ??= new float[256];
-			uint[] modes = _hudPulserModes ??= new uint[256];
-			const uint cap = 64u;
-			uint num;
-			bool stated = true;
-			try
-			{
-				num = RefiiHostGetHudPulserStates(array, array2, modes, cap);
-			}
-			catch (EntryPointNotFoundException)
-			{
-				// A bridge before 223 states the phase alone; a pulser it lists is taken as running.
-				stated = false;
-				try
-				{
-					num = RefiiHostGetHudPulsers(array, array2, cap);
-				}
-				catch (EntryPointNotFoundException)
-				{
-					return;
-				}
-			}
-			if (num > cap)
-			{
-				num = cap;
-			}
-			for (uint i = 0u; i < num; i++)
-			{
-				dictionary[array[i]] = new Refii.Ui.Engine_UiSource.HudPulser(array2[i], !stated || modes[i] != 2u);
-			}
+			dictionary[hashes[i]] = new Refii.Ui.Engine_UiSource.HudPulser(phases[i], !stated || modes[i] != 2u);
 		}
+	}
 
-		public static Dictionary<uint, string> GetHudTexts()
+	public static Dictionary<uint, string> GetHudTexts()
+	{
+		var dictionary = new Dictionary<uint, string>();
+		FillHudTexts(dictionary);
+		return dictionary;
+	}
+
+	/// <summary>The last string decoded for each HUD text, with the bytes it came from.</summary>
+	[System.ThreadStatic]
+	private static Dictionary<uint, (byte[] Bytes, string Text)>? _hudTextDecoded;
+
+	/// <summary>
+	/// <see cref="GetHudTexts"/> into a dictionary the caller reuses (cleared first). A text
+	/// whose bytes are unchanged since the last read is the same string, not a new decode.
+	/// </summary>
+	public static void FillHudTexts(Dictionary<uint, string> dictionary)
+	{
+		dictionary.Clear();
+		if (!TryGetAbiVersion().HasValue || !IsGuestUp)
 		{
-			var dictionary = new Dictionary<uint, string>();
-			FillHudTexts(dictionary);
-			return dictionary;
+			return;
 		}
 
-		/// <summary>The last string decoded for each HUD text, with the bytes it came from.</summary>
-		[System.ThreadStatic]
-		private static Dictionary<uint, (byte[] Bytes, string Text)>? _hudTextDecoded;
-
-		/// <summary>
-		/// <see cref="GetHudTexts"/> into a dictionary the caller reuses (cleared first). A text
-		/// whose bytes are unchanged since the last read is the same string, not a new decode.
-		/// </summary>
-		public static void FillHudTexts(Dictionary<uint, string> dictionary)
+		uint[] hashes = _hudTextHashes ??= new uint[64];
+		byte[] textBytes = _hudTextBytes ??= new byte[8192];
+		System.Array.Clear(hashes);
+		System.Array.Clear(textBytes);
+		uint count;
+		try
 		{
-			dictionary.Clear();
-			if (!TryGetAbiVersion().HasValue || !IsGuestUp)
-			{
-				return;
-			}
-			uint[] array = _hudTextHashes ??= new uint[64];
-			byte[] array2 = _hudTextBytes ??= new byte[8192];
-			System.Array.Clear(array);
-			System.Array.Clear(array2);
-			uint num;
-			try
-			{
-				num = RefiiHostGetHudTexts(array, (uint)array.Length, array2, (uint)array2.Length);
-			}
-			catch (EntryPointNotFoundException)
-			{
-				return;
-			}
-			if (num > array.Length)
-			{
-				GD.PushWarning($"[host] the guest holds {num} HUD texts, more than the {array.Length} asked for — the tail was not read");
-				num = (uint)array.Length;
-			}
-			int num2 = 0;
-			for (uint num3 = 0u; num3 < num; num3++)
-			{
-				if (num2 >= array2.Length)
-				{
-					break;
-				}
-				int num4 = Array.IndexOf(array2, (byte)0, num2);
-				if (num4 < 0)
-				{
-					break;
-				}
-				dictionary[array[num3]] = DecodeHudText(array[num3], array2.AsSpan(num2, num4 - num2));
-				num2 = num4 + 1;
-			}
+			count = RefiiHostGetHudTexts(hashes, (uint)hashes.Length, textBytes, (uint)textBytes.Length);
 		}
-
-		private static string DecodeHudText(uint hash, ReadOnlySpan<byte> bytes)
+		catch (EntryPointNotFoundException)
 		{
-			Dictionary<uint, (byte[] Bytes, string Text)> decoded = _hudTextDecoded ??= new();
-			if (decoded.TryGetValue(hash, out (byte[] Bytes, string Text) last) && bytes.SequenceEqual(last.Bytes))
+			return;
+		}
+
+		if (count > hashes.Length)
+		{
+			GD.PushWarning($"[host] the guest holds {count} HUD texts, more than the {hashes.Length} asked for — the tail was not read");
+			count = (uint)hashes.Length;
+		}
+
+		int offset = 0;
+		for (uint i = 0u; i < count; i++)
+		{
+			if (offset >= textBytes.Length)
 			{
-				return last.Text;
+				break;
 			}
 
-			string text = Encoding.UTF8.GetString(bytes);
-			decoded[hash] = (bytes.ToArray(), text);
-			return text;
+			int end = Array.IndexOf(textBytes, (byte)0, offset);
+			if (end < 0)
+			{
+				break;
+			}
+
+			dictionary[hashes[i]] = DecodeHudText(hashes[i], textBytes.AsSpan(offset, end - offset));
+			offset = end + 1;
 		}
+	}
+
+	private static string DecodeHudText(uint hash, ReadOnlySpan<byte> bytes)
+	{
+		Dictionary<uint, (byte[] Bytes, string Text)> decoded = _hudTextDecoded ??= new();
+		if (decoded.TryGetValue(hash, out (byte[] Bytes, string Text) last) && bytes.SequenceEqual(last.Bytes))
+		{
+			return last.Text;
+		}
+
+		string text = Encoding.UTF8.GetString(bytes);
+		decoded[hash] = (bytes.ToArray(), text);
+		return text;
+	}
 
 	/// <summary>
 	/// The loading screen's take-down handshake — see RefiiHostGetLoadingScreen. <c>Fade</c>
@@ -1723,10 +1739,6 @@ public static partial class HostBridge
 	public readonly record struct LoadingScreen(
 		uint Manager, uint Screen, float Fade, bool Requested, bool Done);
 
-	/// <summary>
-	/// Reads the screen manager whole: the current screen and every presentation it owns.
-	/// Null when there is no screen manager, which is the case before the game starts.
-	/// </summary>
 	/// <summary>
 	/// The screen the guest's screen setter says is up and the screen each live presentation was
 	/// loaded for, as the guest states them. Null outside the game.

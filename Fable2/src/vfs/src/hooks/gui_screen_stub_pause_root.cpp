@@ -431,7 +431,11 @@ REX_EXTERN(rex_lhGuiPauseRootScreen_OnExit) {
   StoreU32(base, it, tree);
   StoreU32(base, it + 4u, LoadU32(base, head));
   for (uint32_t guard = 0u; LoadU32(base, it + 4u) != head && guard < 4096u; ++guard) {
-    const uint32_t marker = LoadU32(base, LoadU32(base, it + 4u) + 16u);
+    const uint32_t node = LoadU32(base, it + 4u);
+    if (!Plausible(node)) {
+      break;
+    }
+    const uint32_t marker = LoadU32(base, node + 16u);
     if (marker != 0xFFFFFFFFu) {
       StoreU32(base, id, marker);
       Call(ctx, base, s.frame, 0x82A97368u, {g + 144u, LoadU32(base, g + 148u), id});
@@ -455,7 +459,10 @@ REX_EXTERN(rex_lhGuiPauseRootScreen_OnExit) {
     time.f1.f64 = 0.0;
     refii::mods::CallGuest(time, base, Address(0x82426E20u));
   }
-  Call(ctx, base, s.frame, 0x8244DAD8u, {LoadU32(base, LoadU32(base, game + 0xA8u) + 4u)});
+  const uint32_t tutorial_state = LoadVia(base, LoadVia(base, game, 0xA8u), 4u);
+  if (Plausible(tutorial_state)) {
+    Call(ctx, base, s.frame, 0x8244DAD8u, {tutorial_state});
+  }
   Said("pause root (0)", "OnExit", h, returned);
 }
 

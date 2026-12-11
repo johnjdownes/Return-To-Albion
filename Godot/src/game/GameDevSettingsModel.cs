@@ -438,7 +438,7 @@ public static class GameDevSettingsModel
 	{
 		SettingsTab.Display => DevSettingsCategory.Display,
 		SettingsTab.Graphics => DevSettingsCategory.Graphics,
-		SettingsTab.Gameplay => DevSettingsCategory.Gameplay,
+		SettingsTab.Gameplay or SettingsTab.Accessibility or SettingsTab.Audio => DevSettingsCategory.Gameplay,
 		SettingsTab.Controls or SettingsTab.Keybindings => DevSettingsCategory.Controls,
 		SettingsTab.Developer => DevSettingsCategory.Debug,
 		_ => DevSettingsCategory.Native,

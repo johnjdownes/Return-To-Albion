@@ -32,8 +32,13 @@ public static class GraphicsPresets
     /// <summary>Legacy desktop preset revision key removed on <see cref="Upgrade"/>.</summary>
     public const string LegacyDesktopRevisionKey = "performance_preset_revision";
 
-    /// <summary>Current unified revision (above legacy desktop rev 6 and legacy Android rev 21).</summary>
-    public const int Revision = 31;
+    /// <summary>
+    /// Current unified revision (above legacy desktop rev 6 and legacy Android rev 21). 32: temporal
+    /// AA in desktop High and Ultra, and `ssao_quality` in every desktop preset, reach saved named presets.
+    /// 33: texture_compression_quality (BC7 colour maps) in desktop Ultra reaches saved named presets.
+    /// 34: shaft_quality and sdfgi_quality (auto) in every desktop preset.
+    /// </summary>
+    public const int Revision = 34;
 
     private const int LowRamTierRevision = 21;
     private const int PromotedLosslessDefaultsRevision = 24;
@@ -160,6 +165,11 @@ public static class GraphicsPresets
             ["render_scale_percent"] = "100",
             ["hdr_2d"] = "true",
             ["screen_space_aa"] = "fxaa",
+            // Every preset states `taa` and `ssao_quality`, so switching presets always sets them.
+            ["taa"] = "false",
+            ["ssao_quality"] = "auto",
+            ["shaft_quality"] = "auto",
+            ["sdfgi_quality"] = "auto",
             [Refii.Fx.Engine_FxDepthReads.HardAllKey] = "false",
             ["sdfgi_enabled"] = "false",
             ["gi_half_resolution"] = "true",
@@ -181,6 +191,7 @@ public static class GraphicsPresets
             ["terrain_ao_resolution"] = "4096",
             ["static_shadow_resolution"] = "2048",
             ["texture_orm_height_enabled"] = "true",
+            ["texture_compression_quality"] = "standard",
             ["terrain_normal_maps"] = "true",
             ["anisotropic_filtering"] = "4",
             ["debanding"] = "true",
@@ -318,7 +329,11 @@ public static class GraphicsPresets
     private static readonly IReadOnlyDictionary<string, string> ForwardHigh =
         WithOverrides(ForwardBalanced, new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            ["screen_space_aa"] = "smaa",
+            // Temporal AA at native resolution (about a third of a millisecond at 4K) resolves the
+            // sub-pixel shimmer SMAA leaves (foliage, thin geometry, wet highlights); SMAA goes, as
+            // the temporal resolve covers it. FSR 2 stays opt-in on every preset.
+            ["screen_space_aa"] = "off",
+            ["taa"] = "true",
             ["sdfgi_enabled"] = "true",
             ["water_quality"] = "high",
             ["sun_shadow_map"] = "4096",
@@ -356,7 +371,12 @@ public static class GraphicsPresets
             ["placed_light_range"] = "85.0",
             ["placed_shadow_range"] = "70.0",
             ["terrain_ao_resolution"] = "8192",
+            // The 8192 ground AO bake would put GTAO at full resolution (Auto): 40 taps a pixel at
+            // 4K. High keeps Full's rays at half resolution, about a quarter of the cost.
+            ["ssao_quality"] = "high",
             ["static_shadow_resolution"] = "4096",
+            // Ultra is the memory-is-no-object preset: enhanced colour maps double as BC7.
+            ["texture_compression_quality"] = "high",
             ["anisotropic_filtering"] = "16",
             ["mesh_lod_pixels"] = "0.75",
             ["prop_cull_distance_scale"] = "1.25",
@@ -569,9 +589,9 @@ public static class GraphicsPresets
             Balanced when mobile => "50% resolution, Lite shaders, 2048 sun shadows where cast, 16 lamps, 75% foliage & tree billboards.",
             Balanced => "Native 100%, Full shaders, volumetric fog, 2048 sun shadows & 2 cubemap lamp shadows — crisp 60 FPS target.",
             High when mobile => "67% resolution, 120 m 3-cascade-grade sun shadows, 32 lamps, full foliage, terrain bumps & distant billboards.",
-            High => "Native 100%, SMAA, real-time SDFGI global illumination, 4096 sun & 4 cubemap lamp shadows — recommended for discrete GPUs.",
+            High => "Native 100%, TAA, real-time SDFGI global illumination, 4096 sun & 4 cubemap lamp shadows — recommended for discrete GPUs.",
             Ultra when mobile => "85% resolution, Full shaders, HDR 2D color, High water, 200 m 4096 sun shadows & real distant trees.",
-            Ultra => "Native 100%, full-res SDFGI, 8192 4-cascade sun shadows, 8 cubemap lamp shadows & extended draw reach.",
+            Ultra => "Native 100%, TAA, full-res SDFGI, 8192 4-cascade sun shadows, 8 cubemap lamp shadows, BC7 textures & extended draw reach.",
             _ => "One or more graphics or display scaling settings have been customized individually.",
         };
     }
@@ -693,6 +713,103 @@ public static class GraphicsPresets
         values[Key] = Canonical(preset);
         values[RevisionKey] = Revision.ToString(CultureInfo.InvariantCulture);
         return true;
+    }
+
+    /// <summary>The handheld screen the first run sets up for (Steam Deck and its like): 1280x800 on an integrated GPU.</summary>
+    public const int HandheldWidth = 1280;
+
+    /// <summary>See <see cref="HandheldWidth"/>.</summary>
+    public const int HandheldHeight = 800;
+
+    /// <summary>The frame cap a handheld starts at: the 40 FPS a 40/80 Hz panel paces evenly.</summary>
+    public const string HandheldFrameCap = "40";
+
+    /// <summary>
+    /// THE HARDWARE TABLE (9B-1b AAA-28): the highest preset worth trying on <paramref name="gpu"/>
+    /// at <paramref name="width"/> x <paramref name="height"/>, before the VRAM check. An integrated
+    /// GPU starts at Low (Ultra Low under 2 GB); a discrete card at Low under 4 GB, Balanced under
+    /// 6 GB, High under 12 GB and Ultra from 12 GB; above 1440p a step lower unless it has 16 GB.
+    /// Unknown memory is <see cref="DefaultPreset"/>.
+    /// </summary>
+    public static string CeilingFor(Refii.Core.GpuMemoryInfo gpu, int width, int height)
+    {
+        if (!gpu.Known)
+        {
+            return DefaultPreset;
+        }
+
+        const long Gb = 1L << 30;
+        long plan = gpu.PlanBytes;
+        if (gpu.Kind == Refii.Core.GpuKind.Integrated)
+        {
+            return plan < 2 * Gb ? UltraLow : Low;
+        }
+
+        int index = plan < 4 * Gb ? 1 : plan < 6 * Gb ? 2 : plan < 12 * Gb ? 3 : 4;
+        if ((long)width * height > 2560L * 1600L && plan < 16 * Gb)
+        {
+            index = Math.Max(1, index - 1);
+        }
+
+        return Order[index];
+    }
+
+    /// <summary>
+    /// The first-run and Auto-detect preset: from <see cref="CeilingFor"/> down, the first whose
+    /// <see cref="VramEstimate"/> fits the GPU's memory with room to spare. Unknown memory keeps
+    /// <see cref="DefaultPreset"/>; nothing fitting is <see cref="UltraLow"/>.
+    /// </summary>
+    public static string ForHardware(Refii.Core.GpuMemoryInfo gpu, int width, int height, SettingCapabilities capabilities)
+    {
+        if (!gpu.Known)
+        {
+            return DefaultPreset;
+        }
+
+        for (int index = IndexOf(CeilingFor(gpu, width, height)); index >= 0; --index)
+        {
+            if (Values(Order[index], capabilities) is not { } values)
+            {
+                continue;
+            }
+
+            VramBreakdown estimate = VramEstimate.Estimate(values, width, height);
+            if (VramEstimate.Read(estimate, gpu).Fit == VramFit.Fits)
+            {
+                return Order[index];
+            }
+        }
+
+        return UltraLow;
+    }
+
+    /// <summary>Whether the first run sets up for a handheld: an integrated GPU driving a 1280x800 screen.</summary>
+    public static bool IsHandheld(Refii.Core.GpuMemoryInfo gpu, int width, int height) =>
+        gpu.Kind == Refii.Core.GpuKind.Integrated && width == HandheldWidth && height == HandheldHeight;
+
+    /// <summary>
+    /// Whether the first run sets up for a handheld (9B-2b AAA-37): a handheld
+    /// <see cref="Refii.Core.Engine_Handheld"/> recognises by name; a gamescope session on an integrated GPU (a
+    /// gamescope living-room PC with its own graphics card is not one); or else an integrated GPU on a 1280x800 screen.
+    /// </summary>
+    public static bool IsHandheld(Refii.Core.GpuMemoryInfo gpu, int width, int height, Refii.Core.HandheldKind kind) => kind switch
+    {
+        Refii.Core.HandheldKind.None => IsHandheld(gpu, width, height),
+        Refii.Core.HandheldKind.Gamescope => gpu.Kind == Refii.Core.GpuKind.Integrated,
+        _ => true,
+    };
+
+    private static int IndexOf(string preset)
+    {
+        for (int i = 0; i < Order.Count; ++i)
+        {
+            if (Order[i] == preset)
+            {
+                return i;
+            }
+        }
+
+        return 2; // Balanced
     }
 
     /// <summary>Seeds <see cref="DefaultPreset"/> on a fresh configuration with no recorded preset key.</summary>

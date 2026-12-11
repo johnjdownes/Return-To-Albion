@@ -145,28 +145,13 @@ public static class GameCodeBuild
 	public static string GetTitleRecompileDirectory(Refii.Core.Engine_Title title) =>
 		Path.Combine(RecompileDirectory, title.Folder);
 
-	/// <summary>
-	/// <c>bin/recompile/&lt;Folder&gt;</c>: the active title's own build inputs — its hook sources
-	/// (<c>hooks/</c>) and their list (<c>hook_sources.cmake</c>), staged per title so a build
-	/// never compiles another title's.
-	/// </summary>
-	public static string TitleRecompileDirectory =>
-		GetTitleRecompileDirectory(Refii.Core.Engine_Title.Active);
-
 	/// <summary>Staged hook list for <paramref name="title"/>.</summary>
 	public static string GetHookSourcesPath(Refii.Core.Engine_Title title) =>
 		Path.Combine(GetTitleRecompileDirectory(title), "hook_sources.cmake");
 
-	/// <summary>The active title's staged hook list, <c>bin/recompile/&lt;Folder&gt;/hook_sources.cmake</c>.</summary>
-	public static string HookSourcesPath => GetHookSourcesPath(Refii.Core.Engine_Title.Active);
-
 	/// <summary>Title update path beside <paramref name="title"/>'s installed executable.</summary>
 	public static string GetGameTitleUpdatePath(Refii.Core.Engine_Title title) =>
 		Path.Combine(Path.GetDirectoryName(GetGameExecutablePath(title)) ?? string.Empty, "default.xexp");
-
-	/// <summary>The title update beside the installed executable, when the player installed one.</summary>
-	public static string GameTitleUpdatePath =>
-		GetGameTitleUpdatePath(Refii.Core.Engine_Title.Active);
 
 	/// <summary>Version folder name for <paramref name="title"/>.</summary>
 	public static string GetGameVersionName(Refii.Core.Engine_Title title) =>
@@ -189,10 +174,6 @@ public static class GameCodeBuild
 	/// <summary>The ReXGlue manifest and config directory for <paramref name="title"/>'s installed version.</summary>
 	public static string GetVersionDirectory(Refii.Core.Engine_Title title) =>
 		Path.Combine(RecompileDirectory, "versions", GetGameVersionName(title));
-
-	/// <summary>The ReXGlue manifest and config for the installed game's version.</summary>
-	public static string VersionDirectory =>
-		GetVersionDirectory(Refii.Core.Engine_Title.Active);
 
 	/// <summary>
 	/// A file of the version folder for <paramref name="title"/>, named by the title's key:
@@ -223,9 +204,6 @@ public static class GameCodeBuild
 	public static string GetGeneratedDirectory(Refii.Core.Engine_Title title) =>
 		Path.Combine(GetCompileCacheRoot(title), "generated");
 
-	/// <summary>The generator's persistent output directory for the active title.</summary>
-	public static string GeneratedDirectory => GetGeneratedDirectory(Refii.Core.Engine_Title.Active);
-
 	/// <summary>Content-addressed <c>.o</c> and <c>.pch</c> cache directory for <paramref name="title"/>.</summary>
 	/// <param name="title">Target title.</param>
 	/// <returns>Full path to <paramref name="title"/>'s object cache directory.</returns>
@@ -251,9 +229,6 @@ public static class GameCodeBuild
 		ActiveDriver?.GameExecutablePathOverride is { } custom
 			? custom(title)
 			: Installer.GetGameExecutablePath(title);
-
-	/// <summary>The executable the installer wrote, not a path of our own.</summary>
-	public static string GameExecutablePath => GetGameExecutablePath(Refii.Core.Engine_Title.Active);
 
 	/// <summary>ReXGlue instance bin directory for <paramref name="title"/> (<c>bin/&lt;Folder&gt;</c>).</summary>
 	public static string GetTitleBinDirectory(Refii.Core.Engine_Title title) =>
@@ -281,17 +256,11 @@ public static class GameCodeBuild
 	public static string GetBuildInfoPath(Refii.Core.Engine_Title title) =>
 		Path.Combine(GetTitleBinDirectory(title), "build-info.json");
 
-	/// <summary>What the active title's module was built from, beside it.</summary>
-	public static string BuildInfoPath => GetBuildInfoPath(Refii.Core.Engine_Title.Active);
-
 	/// <summary>Fine-grained tracked dependency closure path (<c>module-inputs.txt</c>) for <paramref name="title"/>.</summary>
 	/// <param name="title">Target title.</param>
 	/// <returns>Full path to <paramref name="title"/>'s <c>module-inputs.txt</c> beside its module.</returns>
 	public static string GetModuleInputsPath(Refii.Core.Engine_Title title) =>
 		Path.Combine(GetTitleBinDirectory(title), "module-inputs.txt");
-
-	/// <summary>Fine-grained tracked dependency closure path for the active title.</summary>
-	public static string ModuleInputsPath => GetModuleInputsPath(Refii.Core.Engine_Title.Active);
 
 	private const string SettingsSection = "Recompile";
 	private const string UseAllCoresKey = "BuildUseAllCores";
@@ -310,7 +279,8 @@ public static class GameCodeBuild
 		set
 		{
 			Ini.SetBool(UseAllCoresKey, value, SettingsSection);
-			Ini.Save();
+			// Save warns with the path and reason; a lost preference is not worth interrupting for.
+			_ = Ini.Save();
 		}
 	}
 

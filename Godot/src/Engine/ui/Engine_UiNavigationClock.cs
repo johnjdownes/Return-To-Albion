@@ -37,9 +37,17 @@ public sealed class Engine_UiNavigationClock
 	public double SubsequentInterval { get; set; } =
 		Engine_UiGuiConstants.SubsequentNavigateInterval;
 
-	/// <summary>Advances the clock. Clamped, per `INPUT_INTERVAL_CLAMP`.</summary>
+	/// <summary>
+	/// Advances the clock. Clamped, per `INPUT_INTERVAL_CLAMP`. A negative or non-finite delta
+	/// counts as no time: one NaN would otherwise stick and freeze the held repeat for good.
+	/// </summary>
 	public void Tick(double delta)
 	{
+		if (!(delta > 0.0) || double.IsInfinity(delta))
+		{
+			return;
+		}
+
 		_sinceLastNavigate = System.Math.Min(
 			_sinceLastNavigate + delta, Engine_UiGuiConstants.InputIntervalClamp);
 	}
@@ -47,15 +55,34 @@ public sealed class Engine_UiNavigationClock
 	/// <summary>`GUI:CanNavigate()`.</summary>
 	public bool CanNavigate => _interval <= _sinceLastNavigate;
 
-	/// <summary>`GUI:DoNavigate()` — call it when a navigation actually happened.</summary>
+	/// <summary>
+	/// The most of a repeat's overshoot carried into the next interval, as a fraction of it: a
+	/// frame's worth at any playable rate, never enough to fire the next repeat at once after a hitch.
+	/// </summary>
+	private const double MaxCarry = 0.5;
+
+	/// <summary>
+	/// `GUI:DoNavigate()` — call it when a navigation actually happened.
+	/// </summary>
+	/// <remarks>
+	/// REPEATS KEEP THEIR OVERSHOOT. The proto zeroes the elapsed time, which on the console's
+	/// fixed 30 Hz frame made every repeat land on a whole frame. At a free frame rate that
+	/// rounds each repeat up to the next frame, so a held direction scrolled at a rate that
+	/// depended on the display (0.14 s became 150 ms at 60 Hz, 146 ms at 144 Hz, 142 ms at
+	/// 240 Hz). A repeat carries the time past its interval into the next one instead (bounded
+	/// by <see cref="MaxCarry"/>), so held scrolling runs at the stated interval at any rate.
+	/// The press that starts a hold carries nothing: the time before it was not held.
+	/// </remarks>
 	public void DoNavigate()
 	{
-		_sinceLastNavigate = 0.0;
+		double overshoot = _navigationCount > 0 ? _sinceLastNavigate - _interval : 0.0;
 		++_navigationCount;
 		if (_navigationCount > 1)
 		{
 			_interval = SubsequentInterval;
 		}
+
+		_sinceLastNavigate = System.Math.Clamp(overshoot, 0.0, _interval * MaxCarry);
 	}
 
 	/// <summary>

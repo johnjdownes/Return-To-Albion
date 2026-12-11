@@ -148,7 +148,7 @@ All visibility, occlusion, distance, LOD/simulation-gating, and directional shad
    - **No CPU or Embree Occlusion Fallbacks**: CPU Embree occlusion is permanently retired across all platforms (desktop and mobile). Never reintroduce CPU visibility raycasts.
    - **No Blanket Indoor Light Bans**: Keep indoor omni/spot lamp shadows enabled on visible (`VisibleNear` / `VisibleFar`) indoor entities; only suppress directional sun/moon casting via `EvaluateSunShadowVisibility*`.
 3. **Unified Directional Sun/Moon Shadows & Freeze View Contracts**:
-   - Route directional sun/moon shadow culling exclusively through `Engine_VisibilityOracle.EvaluateSunShadowVisibilityForBounds` / `EvaluateSunShadowVisibility` (`IsSunSweptPrismInFrustum` with per-item scaled extent) and sync NPC shadow proxies through `Engine_ShadowSkeletons.SetOracleShadowSuppressed`.
+   - Route directional sun/moon shadow culling exclusively through `Engine_VisibilityOracle.EvaluateSunShadowVisibilityForBounds` / `EvaluateSunShadowVisibility` (`IsSunSweptPrismInFrustum` with per-item scaled extent) and sync NPC shadow proxies through `Engine_ShadowSkeletons.SetOracleCullVisibility(body, shadowSuppressed, bodyMeshOracleCulled)` (called from `GameEntities.SetOracleCullState`).
    - Always resolve the gameplay/frozen camera via `Engine_Views.Primary(GetViewport())` (never `GetViewport().GetCamera3D()`), and respect `Engine_CullingAudit.FreezeFreeCamActive` / `IsNodeFrozenHidden` guards when updating entity appearances, animations, cloth, or FX.
    - *Refer to the `refii-culling` skill (`.agent/skills/refii-culling/SKILL.md`) before adding or modifying any culling, shadow, FX, cloth, volumetric, or Free-Cam code.*
 
@@ -167,3 +167,56 @@ Refii treats the statically recompiled Xbox 360 guest strictly as an **authorita
    - *Refer to the `refii-host-ownership` skill (`.agent/skills/refii-host-ownership/SKILL.md`) before adding or modifying any bridge poll, FX attachment, static-world promotion, or HUD/UI data source.*
 
 
+
+---
+
+## 9. Working Rules: Titles, WIP Features, Settings, Tests & Builds
+
+These rules came out of the audit-cleanup work (December 2026) and stay in force for all later work.
+
+1. **Shared Code Applies to Every Title and Platform**:
+   - If a change is in code that Fable 3 or Android also use, make it for every title and platform: no title switch, no per-title variant. Title-only behaviour belongs in that title's own class under `Godot/src/Titles/<Title>/`.
+   - `TitleBoundaryTests` forbids `Refii.Titles.*` references from shared code.
+   - **Scope: Fable 2 on PC only (user, 9 Dec 2026).** Work only on what Fable 2 on PC runs. Shared code that Fable 3, Android or other devices also use is in scope, and the rule above still applies to it. Do not work on Fable 3-only or Android / non-PC-only functionality (`Godot/src/Titles/Fable3/`, `Godot/src/android/`, Fable 3's hooks and payload, phone-only launcher paths) unless the user asks for it. This holds even where an approved plan or tracker prompt lists such work: skip that part and note the skip on the tracker.
+2. **WIP Features**:
+   - Never delete or retire a WIP feature without the user's explicit approval, even when it looks dead.
+3. **Godot `.uid` Sidecars**:
+   - Commit every new `.cs` file with its `.cs.uid` sidecar. The format is `uid://` followed by base-34 characters from `abcdefghijklmnopqrstuvwxy012345678`.
+4. **New Settings**:
+   - Each one needs a `RuntimeCVarDefinition` and a `SettingMetadata` entry with a precise description.
+   - If it is shown in game, it also needs text in all 13 languages via `Engine_OwnWords`.
+5. **Menu Records**:
+   - If records in `Fable2UiTemplates.cs` change, regenerate `Engine_UiGameTemplates.cs`: run `ModUiDispatchTests.TheGamesTemplatesFileComposesToTheAuthoredRecords` with `REFII_WRITE_GAME_TEMPLATES=<path>`, then paste the output in.
+6. **Static Initializers**:
+   - A static initializer that calls Godot natives crashes the test host; wrap it in `Lazy<>`.
+7. **Tests: Never Skip, Disable or Quarantine One**:
+   - Fix the code or the test. A test that fails for an environmental reason stays enabled.
+   - Known environmental failures (do not "fix" them by skipping):
+     - `AndroidLogBundleTests.TestAnUnreadableSaveFileFailsTheExportAndLeavesNothing` always fails when run as root.
+     - `HudMeterInterpolationTests.PolledMeterGlidesAcross15HzIntervalWithoutFreezing` is wall-clock flaky.
+     - `FrameLoopAllocationTests` (e.g. `TheBenchmarkAllocatesNothingWhileItFlies`, `TheFrameStatisticsAllocateNothing`) can fail about once in eight full runs and pass alone or on a rerun (seen in 9B-7, Decisions Log D-37). Rerun before investigating; a failure that repeats is real.
+     - The Lua-compile suites (`CoopLuaSaveSafeTests`, `Fable3SaveCompatLuaTests`) need `refii-luac32` under `out/build/*/tools/`. Without a CMake build, compile it directly:
+       `clang++ -std=c++23 -O2 -w -I Fable2/src/lua/src/tools/luadec -I Fable2/src/lua/thirdparty/lua512/src Fable2/src/lua/src/tools/luadec/{luac32_main,luadec_chunk,luadec,luadec_oracle}.cpp -o out/build/local/tools/refii-luac32`
+     - `RuntimeCVarOwnerTests.ANativeCVarIsOwnedWhereItIsDefined` reports "only N native definitions found" when the `rexglue-net/rexglue-sdk` submodule is not checked out. Run `git submodule update --init rexglue-net/rexglue-sdk`.
+8. **Running C# Tests**:
+   - Run one suite per filter:
+     ```bash
+     REFII_FORCE_TESTS=1 dotnet test Godot/tests/Refii.Tests/Refii.Tests.csproj -nologo -v:minimal -p:TreatWarningsAsErrors=false --filter "FullyQualifiedName~.<Suite>."
+     ```
+     Broad filters match nothing without a Godot binary in `tools/godot`.
+   - `[RequireGodotRuntime]` suites need a Godot 4.7 .NET binary: set `GODOT_BIN` and `REFII_NO_BUILD_CACHE=1`.
+   - "Test host process crashed" means a test made a Godot object (an `InputEvent`, a node) without `[RequireGodotRuntime]`; every test after it silently does not run. Find it with `--blame` (the Sequence file's last test). The full run is about 4,630 tests (10 Dec 2026). `REFII_NO_BUILD_CACHE=1` also fails `BuildCacheFeatureTests.PackageLifecycle_*` (its warm fast path is off), so unset it for that suite.
+   - `res://debug/shader_check.tscn` runs under xvfb with lavapipe (`VK_ICD_FILENAMES` pointing at the lavapipe ICD); `res://debug/anim_timing_lab.tscn` runs headless.
+   - To compile with warnings as errors, run `dotnet build Godot/refii-launcher.csproj -warnaserror`. Its post-build test gate fails on the known failures above, so treat 0 warnings as the compile pass.
+9. **C++ Builds and Tests**:
+   - Configure with `-DREFII_PACKAGE=OFF`.
+   - The runtime test (`refii_p0_runtime_test`) needs the rexglue build. Without it, compile the test functions standalone with the source under test (for example `audio_state.cpp` or `mod_bus.cpp`) and a stub `rex/logging.h` that defines `REXLOG_*` as no-ops. Check that a new test fails against the old code.
+10. **Reporting to the User (user, 9 Dec 2026)**:
+    - Keep updates short and high level, written for someone who does not know the project: what was done, what it means, what it affects, and any decisions needed, each with a recommended option.
+    - Leave out file lists, test counts and commit detail unless the user asks; that detail belongs on the tracker.
+
+11. **Plan, Build, Review (user, 10 Dec 2026)**:
+    - The session itself (Opus) plans each batch: it reads this file and the tracker rows, checks the plan against the code, and writes detailed build instructions (files, functions, settings, words, tests, and the corrections it found).
+    - It hands the building to the `builder` subagent (`.claude/agents/builder.md`, runs on Sonnet). The builder starts with no context, so the instructions must stand on their own.
+    - When the builder reports, the session reviews the whole change itself and has the `reviewer` subagent (`.claude/agents/reviewer.md`, Opus, read-only) review it with fresh eyes; it sends fixes back to the builder until both are clean.
+    - Only then does the session run the gate, commit, push and update the tracker.

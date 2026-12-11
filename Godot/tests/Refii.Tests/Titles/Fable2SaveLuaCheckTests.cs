@@ -592,4 +592,32 @@ public class Fable2SaveLuaCheckTests
 
 		return null;
 	}
+
+	[TestCase]
+	public void TruncatedParseAndBrokenWriteMarshalExceptionsToCallerThread()
+	{
+		bool parseThrew = false;
+		try
+		{
+			Engine_SaveLuaStream.Parse(new byte[] { 0, 0, 0, 1 });
+		}
+		catch (InvalidDataException)
+		{
+			parseThrew = true;
+		}
+		AssertThat(parseThrew).IsTrue();
+
+		Engine_SaveLuaStream stream = Engine_SaveLuaStream.Parse(StockStream());
+		stream.Root.Parts.Add(new object());
+		bool writeThrew = false;
+		try
+		{
+			stream.Write();
+		}
+		catch (InvalidCastException)
+		{
+			writeThrew = true;
+		}
+		AssertThat(writeThrew).IsTrue();
+	}
 }

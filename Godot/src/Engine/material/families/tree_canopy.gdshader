@@ -25,7 +25,7 @@ render_mode depth_prepass_alpha;
 // This family does not include fable_lighting; declare the same opt-in diagnostic global here.
 global uniform int fable_shader_cost_diagnostic;
 
-uniform sampler2D albedo_tex : source_color, filter_linear_mipmap, hint_default_white;
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, hint_default_white;
 
 /// The screen-space shadow. Until we render the guest's shadow buffer this is 1 (fully lit), which
 /// is the value that makes both remaps below the identity they would be with no shadow at all.

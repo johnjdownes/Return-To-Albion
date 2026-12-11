@@ -109,7 +109,8 @@ public partial class HdrSettingsDialog : Control
 
 		var subtitle = MakeLabel(
 			"Calibrate the peak highlight brightness and diffuse paper white for your monitor. " +
-			"Legacy torch and flame radiance scales dynamically to prevent clipping.");
+			"Legacy torch and flame radiance scales dynamically to prevent clipping. " +
+			"For test patterns on your own screen, use HDR Calibration in game (Options, Video).");
 		subtitle.AutowrapMode = TextServer.AutowrapMode.WordSmart;
 		subtitle.AddThemeColorOverride("font_color", _style.TextDisabled);
 		headerCol.AddChild(subtitle);
