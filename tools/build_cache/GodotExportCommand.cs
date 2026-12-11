@@ -42,6 +42,34 @@ public sealed record GodotExportOptions(
 /// </summary>
 public static class GodotExportCommand
 {
+    // Hang guards, not performance budgets: a cold Windows runner needs minutes to import. A stalled
+    // teardown after savepack is still ended early by the export loop.
+    private const int DefaultImportTimeoutSeconds = 900;
+    private const int DefaultExportTimeoutSeconds = 900;
+
+    /// <summary>The largest limit accepted (24 hours); it keeps the value in milliseconds inside an <see cref="int"/>.</summary>
+    internal const int MaxTimeoutSeconds = 24 * 60 * 60;
+
+    /// <summary>
+    /// Reads a whole number of seconds from 1 to <see cref="MaxTimeoutSeconds"/> from
+    /// <paramref name="rawValue"/>; any other value (null, empty, zero, negative, non-numeric, too
+    /// large) gives <paramref name="defaultSeconds"/>.
+    /// </summary>
+    internal static int ParseTimeoutSeconds(string? rawValue, int defaultSeconds)
+    {
+        return int.TryParse(rawValue?.Trim(), System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out int seconds)
+            && seconds > 0 && seconds <= MaxTimeoutSeconds
+            ? seconds
+            : defaultSeconds;
+    }
+
+    private static int ImportTimeoutSeconds() => ParseTimeoutSeconds(
+        Environment.GetEnvironmentVariable("REFII_GODOT_IMPORT_TIMEOUT_SECONDS"), DefaultImportTimeoutSeconds);
+
+    private static int ExportTimeoutSeconds() => ParseTimeoutSeconds(
+        Environment.GetEnvironmentVariable("REFII_GODOT_EXPORT_TIMEOUT_SECONDS"), DefaultExportTimeoutSeconds);
+
     private const string SchemaVersion = "Refii.GodotExport.v1";
     internal const string ExportManifestFileName = ".export-manifest.txt";
 
@@ -391,7 +419,8 @@ public static class GodotExportCommand
             return;
         }
 
-        if (!proc.WaitForExit(180_000))
+        int importTimeoutSeconds = ImportTimeoutSeconds();
+        if (!proc.WaitForExit(checked(importTimeoutSeconds * 1000)))
         {
             try
             {
@@ -402,7 +431,7 @@ public static class GodotExportCommand
                 // Ignore kill race.
             }
 
-            Console.WriteLine("[export-cache] Warning: Godot --import timed out; continuing to --export-release.");
+            Console.WriteLine($"[export-cache] Warning: Godot --import timed out after {importTimeoutSeconds} s; continuing to --export-release.");
             return;
         }
 
@@ -457,7 +486,8 @@ public static class GodotExportCommand
         proc.BeginErrorReadLine();
 
         var totalTimer = Stopwatch.StartNew();
-        const int totalTimeoutMs = 180_000;
+        int exportTimeoutSeconds = ExportTimeoutSeconds();
+        long totalTimeoutMs = exportTimeoutSeconds * 1000L;
         const double postSavepackGraceSeconds = 5.0;
 
         while (!proc.WaitForExit(250))
@@ -506,6 +536,7 @@ public static class GodotExportCommand
                     return 0;
                 }
 
+                Console.Error.WriteLine($"[export-cache] Godot export timed out after {exportTimeoutSeconds} s.");
                 return 124;
             }
         }

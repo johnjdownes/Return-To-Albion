@@ -33,7 +33,8 @@ build has no use for them.
 
 ## Building it
 
-**Releases (Windows and Linux desktop): `REFII_PACKAGE_UPSCALER`**, ON by default. The release
+**Releases (Windows and Linux desktop): `REFII_PACKAGE_UPSCALER`**, ON by default. Windows ARM64 is
+skipped for now: clang crashes compiling ncnn's ARM layers there (see `cmake/refii_upscaler_package.cmake`). The release
 package target (`refii_package`) depends on `refii_upscaler_standalone`, an ExternalProject that
 configures `src/upscaler` as a separate CMake project in `<build>/upscaler-standalone` and stages
 the library into `Godot/build/<arch>/bin`, which the export mirrors. A separate project is the
