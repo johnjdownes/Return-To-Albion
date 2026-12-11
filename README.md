@@ -4,10 +4,10 @@
 
 # Fable: Return to Albion
 
-**A modern, native PC and Android remake of Fable II and Fable III**
+**A native PC and Android remake of Fable II and Fable III**
 
 [![Discord](https://img.shields.io/discord/1375490057905111151?color=7289da&label=Discord&logo=discord&logoColor=white)](https://discord.gg/8UFM6p7UdR)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20Android%20ARM64-blue.svg)](#cross-platform-matrix)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20Android%20ARM64-blue.svg)](#supported-titles)
 [![Engine](https://img.shields.io/badge/Engine-Godot%204.7.1%20.NET-478cbf?logo=godotengine&logoColor=white)](https://godotengine.org)
 [![C++](https://img.shields.io/badge/C%2B%2B-23-00599C?logo=cplusplus&logoColor=white)](#prerequisites)
 [![.NET](https://img.shields.io/badge/.NET-8.0-512BD4?logo=dotnet&logoColor=white)](#prerequisites)
@@ -23,11 +23,11 @@
 
 <p align="center">
   <a href="#about-the-project">About</a> •
-  <a href="#key-features">Key Features</a> •
-  <a href="#multi-title-support">Supported Titles</a> •
-  <a href="#quick-start-players">Quick Start</a> •
-  <a href="#building-from-source-developers">Building From Source</a> •
-  <a href="#build-settings--developer-ergonomics">Build Settings</a> •
+  <a href="#features">Features</a> •
+  <a href="#supported-titles">Supported titles</a> •
+  <a href="#quick-start-for-players">Quick start</a> •
+  <a href="#building-from-source">Building from source</a> •
+  <a href="#build-settings">Build settings</a> •
   <a href="#contributing">Contributing</a>
 </p>
 
@@ -35,19 +35,13 @@
 
 ---
 
-## About the Project
+## About the project
 
-**Fable: Return to Albion** is an ambitious, native source-level remake and static recompilation project bringing Lionhead Studios' beloved Albion chronicles—**Fable II** and **Fable III**—to modern PCs (Windows and Linux) and mobile devices (Android ARM64).
+Return to Albion is a source-level remake and static recompilation of Lionhead's Fable II and Fable III. It runs on PC (Windows or Linux) and on Android ARM64 devices.
 
-This is **not an emulator**. The original Xbox 360 PowerPC game code is decompiled and statically recompiled into native machine instructions via the [ReXGlue](https://github.com/rexglue/rexglue-sdk) recompiler SDK. The underlying simulation—quests, character progression, AI behaviour trees, physics, and world state—executes natively at hardware speed with cycle-accurate logic. 
+It isn't an emulator. The original Xbox 360 PowerPC code is decompiled and recompiled ahead of time into native machine code with the [ReXGlue](https://github.com/rexglue/rexglue-sdk) SDK. Quests, character progression, AI behaviour trees, physics and world state all run as that native code.
 
-Everything surrounding the simulation is built completely anew inside **Godot 4.7.1 (.NET)**:
-- High-fidelity scene-referred HDR rendering pipeline with custom shaders.
-- Decoupled framerate supporting high-refresh monitors.
-- Native support for Ultrawide (21:9) and Super Ultrawide (32:9) monitors.
-- Modernized user interface, menus, accessibility settings, and gamepad/keyboard-and-mouse mapping.
-- Low-latency local and online co-op powered by the Rust-based **RexNet** netplay engine.
-- A fully integrated, hot-reloading modding architecture.
+Everything around the simulation is new and lives in Godot 4.7.1 (.NET). That covers rendering, the frame rate (decoupled from the game logic, so high-refresh monitors work), 21:9 and 32:9 ultrawide support, menus, input mapping, accessibility settings, co-op through the Rust RexNet netplay library, and hot-reloadable mods.
 
 ```mermaid
 flowchart LR
@@ -85,177 +79,214 @@ flowchart LR
 ```
 
 > [!IMPORTANT]
-> **Legal Disclaimer & Asset Boundary**:
-> **Return to Albion contains and distributes zero game assets or proprietary code.** Players must provide their own legitimately acquired copies of Fable II or Fable III and their corresponding Title Updates. The launcher verifies, extracts, and compiles the game code locally on your hardware.
+> Return to Albion ships no game assets and no proprietary code. You need your own legitimately acquired copy of Fable II or Fable III and its title update. The launcher compiles the game code from those files on your own machine.
 
 ---
 
-## Key Features
+## Features
 
-- ⚡ **Native Hardware Performance**: Uncapped framerates, zero emulation overhead, and high-DPI native resolution rendering without blur or temporal artifacts.
-- 🎨 **Modernized Lighting & Visuals**: Scene-referred HDR rendering, physically based materials (PBR), dynamic daytime/weather lighting sets, volumetric fog, dynamic sky, and advanced water simulation.
-- 🗡️ **Two Legendary Games in One Engine**:
-  - **Fable II**: Complete game simulation, photo mode, Murgo's mirror, pub games, local 2-player co-op, and RexNet online multiplayer.
-  - **Fable III**: Multi-title architecture with isolated guest memory, world entity simulations, and unified launcher support.
-- 🎮 **Co-op Multiplayer**:
-  - **Local Co-op**: Simultaneous two-controller split/shared-screen gameplay.
-  - **Online Co-op**: Peer-to-peer online sessions orchestrated by the custom Rust **RexNet** networking library.
-- 📱 **Android ARM64 Port**: Play the full experience on modern Android devices (Snapdragon 855+ / Android 12+) with customizable touch controls or Bluetooth Xbox/PlayStation controllers.
-- 🛠️ **Next-Gen Modding SDK**:
-  - Native `.f2mod` packaging format with automatic conflict detection and archetype inheritance.
-  - GDB Title Update patch compositors (`.gdb.tu`) and Babel localization overlays (`.babel.csv`).
-  - Runtime hot-reloading for code hooks, assets, and shaders.
+### Graphics
+
+Rendering is scene-referred HDR with physically based materials. Lighting follows the time of day and the weather, and there's volumetric fog, light shafts, an animated sky and simulated water.
+
+There are five presets (Ultra Low, Low, Balanced, High and Ultra), and you can change any setting on its own after picking one. Among the options:
+
+- TAA with specular anti-aliasing (on by default at High and Ultra)
+- GTAO ambient occlusion
+- SDFGI global illumination, with a separate quality setting for its probe rays and convergence speed
+- light shaft quality, so quarter-resolution shafts can take more samples
+- dynamic resolution with a target frame rate
+- an estimated VRAM bar that updates as you change settings
+- an HDR calibration screen
+
+Game textures can be upscaled with Real-ESRGAN models. You add or remove models from Manage Models in the launcher's settings. On Ultra the upscaled textures are compressed to BC7.
+
+Shaders are compiled on a warm-up screen before you reach the world, so there's less stutter the first time an effect appears. The built-in benchmark records frame times along with the settings that produced them.
+
+### Photo mode
+
+Photo mode can render at a higher resolution than the screen (supersampling), and has depth of field, composition guides and an in-game gallery of your shots.
+
+### Controls and accessibility
+
+- Keyboard and mouse, Xbox, PlayStation and Steam Deck controls, with on-screen button glyphs to match the device
+- Vibration strength, gyro aiming on DualSense, and a gamepad camera response curve
+- A low-latency mode
+- Field of view, camera distance and camera shake settings
+- HUD scale and safe zone, subtitles, and a colour-blind filter with adjustable strength
+- An audio tab with a dynamic range setting
+- A size setting for the launcher itself
+
+### Saves
+
+Press F9 to quicksave and F8 to quickload. The launcher's Saves tab lets you manage save slots, and every save is written atomically, so a crash part-way through can't corrupt the file you already had.
+
+### Co-op
+
+Fable II supports local two-player co-op on a shared screen and online co-op over RexNet, a peer-to-peer library written in Rust. Online sessions use join codes. There's a connection quality badge, a way to rejoin after a drop, a block list and text chat.
+
+### Mods
+
+Mods use the native `.f2mod` format, with conflict detection and archetype inheritance. Title update patches (`.gdb.tu`) and Babel localisation overlays (`.babel.csv`) are supported, and code hooks, assets and shaders reload while the game runs. Mod loadouts let you save a set of mods and switch between sets.
+
+### Android
+
+The Android ARM64 build needs Android 12 or later and roughly a Snapdragon 855 or better. You can play with touch controls, which can be rearranged, or with a Bluetooth Xbox or PlayStation controller.
 
 ---
 
-## Multi-Title Support
+## Supported titles
 
-| Title | Supported Version / Media ID | Title Update Requirement | Status |
+| Title | Supported version / media ID | Title update | Status |
 | :--- | :--- | :--- | :--- |
-| **Fable II (GOTY / Standard)** | `716F0A0D` (USA / Europe)<br>`05FBECEA` (Russia)<br>`1358B1A4` (France)<br>`772E8EE8` (Spain)<br>`51F48E54` (Italy)<br>`1D1F480C` (Germany, untested) | `TU_16L61VH_0000038000000.000000000008Q`<br>`TU_16L61VH_0000044000000.0000000000091`<br>`TU_16L61VH_000003C000000.000000000008R` (untested)<br>`TU_16L61VH_000003K000000.000000000008T`<br>`TU_16L61VH_000003O000000.000000000008U`<br>`TU_16L61VH_000003G000000.000000000008S` (untested)<br>*(or standalone `default.xexp`)* | **Fully Playable** |
-| **Fable III** | `4D5308D6` / `0299632C` | Title Update 1 / 2 | **In Active Development** |
+| Fable II (GOTY / Standard) | `716F0A0D` (USA / Europe)<br>`05FBECEA` (Russia)<br>`1358B1A4` (France)<br>`772E8EE8` (Spain)<br>`51F48E54` (Italy)<br>`1D1F480C` (Germany, untested) | `TU_16L61VH_0000038000000.000000000008Q`<br>`TU_16L61VH_0000044000000.0000000000091`<br>`TU_16L61VH_000003C000000.000000000008R` (untested)<br>`TU_16L61VH_000003K000000.000000000008T`<br>`TU_16L61VH_000003O000000.000000000008U`<br>`TU_16L61VH_000003G000000.000000000008S` (untested)<br>*(or standalone `default.xexp`)* | Fully playable |
+| Fable III | `4D5308D6` / `0299632C` | Title Update 1 / 2 | In development |
 
-*Support for additional regional pressings and language versions is actively expanding.*
-
----
-
-## Quick Start (Players)
-
-1. Download the latest release archive (`Fable Return to Albion-<platform>-<arch>.zip`) from the [Releases](https://github.com/Fable2Recomp/Fable-Return-to-Albion/releases) tab.
-2. Extract the archive into a folder of your choice.
-3. Launch `Fable Return to Albion.exe` (Windows) or `./Fable Return to Albion.x86_64` (Linux).
-4. Select your preferred game (**Fable II** or **Fable III**).
-5. Point the installer wizard to your dumped game disc image (`.iso`) and title update (`default.xexp` or TU package).
-6. Click **Install & Recompile** — the launcher will automatically extract assets, verify integrity, run code generation, and compile your native game payload.
-7. Click **Launch Game** and enjoy Albion!
+More regional pressings and languages will be added over time.
 
 ---
 
-## Building From Source (Developers)
+## Quick start for players
+
+1. Download the latest release archive (`Fable Return to Albion-<platform>-<arch>.zip`) from the [Releases](https://github.com/Fable2Recomp/Fable-Return-to-Albion/releases) page.
+2. Extract it to any folder.
+3. Run `Fable Return to Albion.exe` on Windows or `./Fable Return to Albion.x86_64` on Linux.
+4. Pick Fable II or Fable III.
+5. Point the setup wizard at your dumped disc image (`.iso`) and title update (`default.xexp` or the TU package).
+6. Click Install & Recompile. The launcher extracts the assets, verifies them, generates the code and compiles your native build of the game. This takes a while the first time.
+7. Click Launch Game.
+
+---
+
+## Building from source
 
 ### Prerequisites
 
-| Tool | Version Requirement | Purpose |
+| Tool | Version | Used for |
 | :--- | :--- | :--- |
-| **Clang / LLVM** | `20.0+` (`clang` & `clang++`) | Compiling native C++ engine libraries and ReXGlue core |
-| **CMake** | `3.25+` | Cross-platform build system configuration |
-| **Ninja** | `1.11+` | High-speed multi-threaded build executor |
-| **.NET SDK** | `8.0+` | Building the Godot launcher and test suite |
-| **Rust Toolchain** | `1.88+` (`cargo` and `rustc`) | Building the `rexnet-core` multiplayer module |
-| **Git** | `2.30+` | Source control and recursive submodules |
+| Clang / LLVM | `20.0+` (`clang` and `clang++`) | The native C++ engine libraries and the ReXGlue core |
+| CMake | `3.25+` | Build configuration |
+| Ninja | `1.11+` | Running the build |
+| .NET SDK | `8.0+` | The Godot launcher and the test suite |
+| Rust | `1.88+` (`cargo` and `rustc`) | The `rexnet-core` multiplayer module |
+| Git | `2.30+` | Source control and submodules |
 
 > [!NOTE]
-> All other tools—including the pinned **Godot 4.7.1 (.NET)** engine binary, export templates, and the **Zig 0.16** toolchain—are automatically fetched, checksummed, and cached into `tools/` upon first run.
+> The first build downloads, checksums and caches everything else in `tools/`, including the pinned Godot 4.7.1 (.NET) binary, its export templates and the Zig 0.16 toolchain.
 
-### 1. Clone the Repository
+### 1. Clone the repository
 
-Clone recursively to fetch the ReXGlue SDK and third-party dependencies:
+Clone recursively so you get the ReXGlue SDK and the other dependencies:
 
 ```bash
 git clone --recursive https://github.com/Fable2Recomp/Fable-Return-to-Albion.git
 cd Fable-Return-to-Albion
 ```
 
-*If you already cloned without `--recursive`, initialize submodules with:*
+If you cloned without `--recursive`, fetch the submodules with:
+
 ```bash
 git submodule update --init --recursive
 ```
 
-### 2. Configure with CMake Presets
+### 2. Configure with a CMake preset
 
-Choose the preset corresponding to your target platform:
+Windows (x86_64):
 
-#### Windows (x86_64)
 ```powershell
 cmake --preset win-amd64-debug-netplay
 ```
 
-#### Linux (x86_64)
+Linux (x86_64):
+
 ```bash
 cmake --preset linux-amd64-debug-netplay
 ```
 
-#### Available Presets:
+The full list of presets:
+
 - `win-amd64-{debug,release,relwithdebinfo}-netplay`
 - `win-arm64-{debug,release,relwithdebinfo}-netplay`
 - `linux-amd64-{debug,release,relwithdebinfo}-netplay`
 - `linux-arm64-{debug,release,relwithdebinfo}-netplay`
 
-### 3. Build & Package
+### 3. Build and package
 
 ```bash
 cmake --build --preset win-amd64-debug-netplay
 ```
 
-By default, building a preset automatically compiles native libraries, stages the Godot runtime closure into `Godot/build/x86_64/`, runs automated unit tests, and packages the final distributable zip into `out/package/`.
+A preset build compiles the native libraries, stages the Godot runtime into `Godot/build/x86_64/`, runs the tests and writes the distributable zip to `out/package/`.
 
 ---
 
-## Build Settings & Developer Ergonomics
+## Build settings
 
-Refii includes a content-addressed incremental build cache engine (`tools/build_cache`) designed for rapid sub-second iteration. You can customize the build using CMake cache variables and environment flags:
+Builds go through a content-addressed cache in `tools/build_cache`, so a rebuild with nothing changed takes about a second. These CMake variables and environment variables change what a build does.
 
-### Fast Iteration CMake Flags
+### CMake variables
 
-| CMake Variable | Default | Purpose & Recommended Usage |
+| CMake variable | Default | What it does |
 | :--- | :--- | :--- |
-| `-DREFII_PACKAGE=OFF` | `ON` | **Speeds up iteration from ~15m to ~4s.** Skips Godot release export and zip packaging. Useful when actively editing C++ hooks or engine hostbridge code. |
-| `-DREFII_STAGE_GODOT_BUILD=ON` | `ON` | Automatically stages built native `.dll` / `.so` libraries directly into `Godot/build/<arch>/bin` so the Godot Editor or Launcher picks them up immediately. |
-| `-DREFII_CHECK_SHADERS=ON` | `OFF` | Compiles and validates all `.gdshader` files during the build to catch graphics regression errors early. |
-| `-DREFII_BUILD_TRACY_CAPTURE=ON` | `OFF` | Builds the standalone `tracy-capture` CLI utility for in-depth CPU/GPU timeline profiling. |
-| `-DREFII_DEV_SKIP_GAMECODE_REBUILD=ON` | `OFF` | Dev instrument: Allows the launcher to reuse a pre-built developer game payload directly without requiring fresh in-engine recompilation. |
+| `-DREFII_PACKAGE=OFF` | `ON` | Skips the Godot release export and the zip. This cuts an iteration from about 15 minutes to about 4 seconds, which is what you want while editing C++ hooks or host bridge code. |
+| `-DREFII_STAGE_GODOT_BUILD=ON` | `ON` | Copies the built `.dll` / `.so` libraries into `Godot/build/<arch>/bin`, where the Godot editor and the launcher pick them up straight away. |
+| `-DREFII_CHECK_SHADERS=ON` | `OFF` | Compiles every `.gdshader` file during the build, so shader errors fail the build instead of showing up in game. |
+| `-DREFII_BUILD_TRACY_CAPTURE=ON` | `OFF` | Builds the standalone `tracy-capture` tool for CPU and GPU timeline profiling. |
+| `-DREFII_DEV_SKIP_GAMECODE_REBUILD=ON` | `OFF` | For developers. Lets the launcher reuse a game build you already have instead of recompiling the game code. |
 
-### Environment Variables & Cache Controls
+### Environment variables
 
-| Environment Variable | Description |
+| Environment variable | What it does |
 | :--- | :--- |
-| `REFII_NO_BUILD_CACHE=1` | Disables the content-addressed test and packaging cache, forcing a completely fresh export, staging, and zip cycle. |
-| `REFII_FORCE_TESTS=1` | Forces all unit and feature tests to execute, bypassing cached test pass stamps even when source inputs have not changed. |
-| `REFII_NO_TESTS=1` | Rapid prototyping bypass: skips running GdUnit4 automated tests during MSBuild (`dotnet build Godot/refii-launcher.csproj -p:REFII_NO_TESTS=1`) and, set in the environment, before packaging. The automated GitHub builds set it; local builds leave it unset and run the tests. |
+| `REFII_NO_BUILD_CACHE=1` | Turns off the test and packaging cache, so the export, staging and zip all run from scratch. |
+| `REFII_FORCE_TESTS=1` | Runs every test even when the cache says nothing has changed since the last pass. |
+| `REFII_NO_TESTS=1` | Skips the GdUnit4 tests during MSBuild (`dotnet build Godot/refii-launcher.csproj -p:REFII_NO_TESTS=1`) and, when set in the environment, before packaging. The GitHub builds set it. Local builds leave it unset and run the tests. |
+| `REFII_DEBUG_PORT=1` | Opens the local debug channel when the game starts (see below). |
 
-### Automated Testing
+### Tests
 
-Automated testing is enforced across C# and C++ with strict zero-warning policies (`-warnaserror`):
+C# and C++ both build with warnings treated as errors (`-warnaserror`).
 
 ```powershell
-# Run the complete automated test suite (2,460+ tests)
+# Run the whole test suite (about 4,800 tests)
 dotnet test Godot/
 
-# Build launcher and run tests through the test cache
+# Build the launcher and run the tests through the test cache
 dotnet build Godot/refii-launcher.csproj -warnaserror
 ```
 
+### Debugging a running game
+
+The game has a debug channel that is off by default. Start the game with `REFII_DEBUG_PORT=1`, or set `debug_channel = true` in the runtime config, and it listens on a local port. `tools/refii_debug.py` talks to it. For example, `python tools/refii_debug.py tangentframe` reports which way the normal-map tangents face on the meshes currently loaded.
+
 ---
 
-## Discord Presence
+## Discord presence
 
-When running, the game automatically integrates with Discord Rich Presence to display your active title (**Fable 2: Return to Albion** or **Fable 3: Return to Albion**) along with your current region (e.g., *Bowerstone Market*, *Oakfield*, or *Brightwall*).
+While the game runs, Discord shows which title you're playing (Fable 2: Return to Albion or Fable 3: Return to Albion) and where you are, such as Bowerstone Market or Oakfield.
 
-To disable Discord Rich Presence, set:
+To turn it off, set this in `refii.toml` or `config.cfg`:
+
 ```toml
 discord_presence = false
 ```
-in your `refii.toml` or `config.cfg`.
 
 ---
 
 ## Contributing
 
-We welcome contributions from developers, modders, and reverse engineers of all skill levels! Whether you're interested in shader programming, PowerPC decompilation, UI styling, gameplay recreation, or documentation, there is plenty to explore.
+Contributions are welcome at any level. Shader work, PowerPC decompilation, UI, recreating gameplay and documentation all need people.
 
-1. **Fork & Branch**: Create a feature branch for your work (`git checkout -b feature/my-enhancement`).
-2. **Follow Coding Standards**:
-   - C# code follows modern idiomatic .NET 8 (NativeAOT-compatible, zero-allocation hot paths).
-   - C++ code adheres to C++23 standards with Clang formatting.
-   - All tests must pass with 0 warnings (`-warnaserror`).
-3. **Submit a Pull Request**: Provide a clear description of your changes and test coverage.
+1. Fork the repository and create a feature branch (`git checkout -b feature/my-change`).
+2. Follow the coding standards. C# targets .NET 8, stays NativeAOT-compatible and avoids allocations on hot paths. C++ is C++23, formatted with clang-format. All tests must pass with 0 warnings (`-warnaserror`).
+3. Open a pull request that says what you changed and how you tested it.
 
-Join our community on [Discord](https://discord.gg/zVVtGbEsCR) to discuss development, reverse engineering findings, and upcoming releases!
+Development, reverse engineering findings and upcoming releases are discussed on [Discord](https://discord.gg/zVVtGbEsCR).
 
 ---
 
 ## Licensing
 
-- **Refii Engine & Launcher**: Licensed under the [MIT License](LICENSE).
-- **ReXGlue & PPC Disassembler**: ReXGlue SDK incorporates the GNU binutils PowerPC disassembler licensed under **GPL-2.0-or-later**.
-- **Third-Party Notices**: Complete license acknowledgments for Godot, SDL3, Tracy, and other bundled libraries can be found in `THIRD_PARTY_NOTICES.txt`.
+- The Refii engine and launcher are under the [MIT License](LICENSE).
+- The ReXGlue SDK includes the GNU binutils PowerPC disassembler, which is GPL-2.0-or-later.
+- License notices for Godot, SDL3, Tracy and the other bundled libraries are in `THIRD_PARTY_NOTICES.txt`.
