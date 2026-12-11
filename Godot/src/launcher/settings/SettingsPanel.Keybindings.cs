@@ -289,7 +289,7 @@ namespace Refii.Launcher
 			}
 		}
 
-		private void AddKeybindingRowForDefinition(VBoxContainer parent, RuntimeCVarDefinition definition)
+		internal void AddKeybindingRowForDefinition(VBoxContainer parent, RuntimeCVarDefinition definition)
 		{
 			SettingPresentation meta = SettingMetadata.Classify(definition);
 			bool isModBinding = definition.Category.StartsWith(RuntimeCVarsGodot.ControlsCategory + ": ", StringComparison.Ordinal);
@@ -344,18 +344,11 @@ namespace Refii.Launcher
 			row.AddThemeConstantOverride("separation", 5);
 			parent.AddChild(row);
 
-			Label nameLabel = MakeLabel(meta.Label);
-			nameLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-			nameLabel.VerticalAlignment = VerticalAlignment.Center;
-			nameLabel.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-			nameLabel.AddThemeFontSizeOverride("font_size", Math.Max(12, _fontSize - 1));
-			nameLabel.TooltipText = BuildTooltip(definition, meta);
-			row.AddChild(nameLabel);
-
-			if (MakeOwnerTitleBadge(definition.OwnerTitle) is { } ownerBadge)
-			{
-				row.AddChild(ownerBadge);
-			}
+			row.AddChild(BuildSettingLabelColumn(
+				meta.Label,
+				BuildTooltip(definition, meta),
+				0,
+				MakeOwnerTitleBadge(definition.OwnerTitle)));
 
 			string defaultHint = isModBinding
 				? (KeybindingSlotHelper.ExtractModDefaultHint(definition.Description) ?? LauncherText.Get("settings.keys.mod_default"))
@@ -373,6 +366,7 @@ namespace Refii.Launcher
 			var slotGroup = new HBoxContainer
 			{
 				CustomMinimumSize = new Vector2(ControlColumnWidth, 0),
+				SizeFlagsVertical = SizeFlags.ShrinkCenter,
 			};
 			slotGroup.AddThemeConstantOverride("separation", LauncherScale.Px(6));
 			slotGroup.AddChild(BuildSlotButton(definition, 0, primaryCaption, isModBinding, meta.Label));
@@ -394,6 +388,7 @@ namespace Refii.Launcher
 				ClipText = true,
 				SizeFlagsHorizontal = SizeFlags.ExpandFill,
 				CustomMinimumSize = new Vector2(LauncherScale.Px(76), 0),
+				SizeFlagsVertical = SizeFlags.ShrinkCenter,
 				TooltipText = LauncherText.Format(
 					"settings.keys.slot_tooltip",
 					actionLabel,
