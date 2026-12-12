@@ -205,7 +205,7 @@ public sealed class RuntimeSettingsModel
             Values["static_shadow_resolution"] = lower == "quality" ? "4096" : "2048";
             if (Values.ContainsKey(GraphicsPresets.Key) || GraphicsPresets.Values(GraphicsPresets.DefaultPreset) is not null)
             {
-                Values[GraphicsPresets.Key] = CurrentGraphicsPreset();
+                NoteGraphicsPreset(CurrentGraphicsPreset());
             }
             Save();
         }
@@ -213,6 +213,9 @@ public sealed class RuntimeSettingsModel
 
     /// <summary>Returns the unified graphics preset matching <see cref="Values"/>, or <c>"custom"</c>.</summary>
     public string CurrentGraphicsPreset() => GraphicsPresets.Current(Values);
+
+    /// <summary>The named preset a reset goes back to: the current one, or while it reads Custom, the one the settings were last set from.</summary>
+    public string BaseGraphicsPreset() => GraphicsPresets.Base(Values);
 
     /// <summary>Applies a named graphics preset (<c>ultra_low</c>, <c>low</c>, <c>balanced</c>, <c>high</c>, <c>ultra</c>) and saves.</summary>
     public bool ApplyGraphicsPreset(string presetName)
@@ -235,7 +238,7 @@ public sealed class RuntimeSettingsModel
             return false;
         }
 
-        Values[GraphicsPresets.Key] = CurrentGraphicsPreset();
+        NoteGraphicsPreset(CurrentGraphicsPreset());
         Save();
         return true;
     }
@@ -249,8 +252,21 @@ public sealed class RuntimeSettingsModel
             return;
         }
 
-        Values[GraphicsPresets.Key] = current;
+        NoteGraphicsPreset(current);
         Save();
+    }
+
+    /// <summary>
+    /// Records <paramref name="current"/> as the preset the settings read as; a named one (settings edited
+    /// until they match it) also becomes the base a later reset goes back to.
+    /// </summary>
+    private void NoteGraphicsPreset(string current)
+    {
+        Values[GraphicsPresets.Key] = current;
+        if (current != GraphicsPresets.Custom)
+        {
+            Values[GraphicsPresets.BaseKey] = current;
+        }
     }
 
     /// <summary>
@@ -293,7 +309,19 @@ public sealed class RuntimeSettingsModel
 
     private void ReadGraphicsPreset()
     {
-        Values[GraphicsPresets.Key] = CurrentGraphicsPreset();
+        // A configuration written before the base was recorded keeps the preset it was on as its base.
+        if (!Values.TryGetValue(GraphicsPresets.BaseKey, out string? storedBase) || string.IsNullOrWhiteSpace(storedBase))
+        {
+            string seed = Values.TryGetValue(GraphicsPresets.Key, out string? storedPreset)
+                ? GraphicsPresets.Canonical(storedPreset)
+                : string.Empty;
+            bool named = seed != GraphicsPresets.Custom && GraphicsPresets.Values(seed) is not null;
+            // Not a change to save on its own (a start never rewrites a file): while the file still names
+            // that preset the seed is the same at every load, and it is written once graphics_preset is (Save).
+            Values[GraphicsPresets.BaseKey] = named ? seed : GraphicsPresets.DefaultPreset;
+        }
+
+        NoteGraphicsPreset(CurrentGraphicsPreset());
     }
 
     private void ApplyInitialPresetDefaults()
@@ -398,7 +426,8 @@ public sealed class RuntimeSettingsModel
         Refii.Core.Engine_Switches.Invalidate();
         foreach (RuntimeCVarDefinition definition in RuntimeCVarSet.All)
         {
-            if (!Values.ContainsKey(definition.Name))
+            // The graphics base is seeded from the stored preset by ReadGraphicsPreset, not defaulted.
+            if (definition.Name != GraphicsPresets.BaseKey && !Values.ContainsKey(definition.Name))
             {
                 Values[definition.Name] = definition.DefaultValue;
             }
@@ -453,7 +482,14 @@ public sealed class RuntimeSettingsModel
             SecondaryConfigPath = Installer.GetRuntimeConfigPath(Refii.Core.Engine_Title.Fable3);
         }
 
-        (Dictionary<string, string> fable2Set, Dictionary<string, string> fable3Set) = Route(Changed(_loadedValues, Values));
+        Dictionary<string, string> changed = Changed(_loadedValues, Values);
+        // The base goes with the preset: a file that comes to read Custom keeps what a reset goes back to.
+        if (changed.ContainsKey(GraphicsPresets.Key) && Values.TryGetValue(GraphicsPresets.BaseKey, out string? graphicsBase))
+        {
+            changed[GraphicsPresets.BaseKey] = graphicsBase;
+        }
+
+        (Dictionary<string, string> fable2Set, Dictionary<string, string> fable3Set) = Route(changed);
         // A root the panel cleared keeps the file's (the panel shows an empty root as "default").
         foreach (string rootKey in new[] { "game_data_root", "cache_root" })
         {
@@ -625,8 +661,7 @@ public sealed class RuntimeSettingsModel
     /// <summary>Resets every setting belonging to <paramref name="tab"/> to its active preset default (or Balanced preset member default) and saves.</summary>
     public void ResetTabToDefaults(SettingsTab tab)
     {
-        string currentPreset = CurrentGraphicsPreset();
-        IReadOnlyDictionary<string, string>? presetDefaults = SettingMetadata.TabDefaults(currentPreset);
+        IReadOnlyDictionary<string, string>? presetDefaults = SettingMetadata.TabDefaults(BaseGraphicsPreset());
 
         foreach (RuntimeCVarDefinition definition in RuntimeCVarSet.All)
         {

@@ -855,12 +855,20 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostHeapLookup(uint32_t addr, uint32_t* out_
 /// only reachable through the loopback debug channel. Returns 1 on the write.
 REFII_HOST_ABI_EXPORT uint32_t RefiiHostPoke(uint32_t addr, uint32_t value) {
     rex::memory::Memory* memory = SafeKernelMemory();
-    if (memory == nullptr || addr < 0x10000u || addr >= 0xC0000000u) return 0;
+    if (memory == nullptr || addr < 0x10000u || addr > 0xBFFFFFFCu) return 0;
     rex::memory::BaseHeap* heap =
         const_cast<rex::memory::BaseHeap*>(memory->LookupHeap(addr));
     uint32_t protect = 0;
     if (heap == nullptr || !heap->QueryProtect(addr, &protect) ||
         (protect & rex::memory::kMemoryProtectWrite) == 0) {
+        return 0;
+    }
+
+    // The word is four bytes: its last byte must sit in the same heap and be writable too, or an
+    // unaligned address near a page edge would write into a protected neighbour.
+    uint32_t last_protect = 0;
+    if (memory->LookupHeap(addr + 3u) != heap || !heap->QueryProtect(addr + 3u, &last_protect) ||
+        (last_protect & rex::memory::kMemoryProtectWrite) == 0) {
         return 0;
     }
 
@@ -887,7 +895,12 @@ constexpr uint32_t kShadowBytes = 256u * 16u;
 
 struct Slot {
     std::atomic<uint32_t> address{0};
-    PPCFunc* original = nullptr;
+    // Written by RefiiHostProbeSet, possibly while a thunk of the slot's PREVIOUS probe is still
+    // running; a thunk loads it once at entry. The window left: a thunk of the old probe that was
+    // dispatched before ProbeClear but reaches that load only after a new ProbeSet reused the slot
+    // calls the NEW probe's function with the old call's context. A few instructions wide,
+    // accepted for a developer tool.
+    std::atomic<PPCFunc*> original{nullptr};
     std::atomic<uint64_t> hits{0};
     std::atomic<uint32_t> last_lr{0};
     std::atomic<uint64_t> last_args[6] = {};
@@ -902,6 +915,7 @@ Slot g_slots[kSlots];
 template <int N>
 void Thunk(PPCContext& ctx, uint8_t* base) {
     Slot& slot = g_slots[N];
+    PPCFunc* const original = slot.original.load(std::memory_order_acquire);
     slot.hits.fetch_add(1, std::memory_order_relaxed);
     slot.last_lr.store(static_cast<uint32_t>(ctx.lr), std::memory_order_relaxed);
     slot.last_args[0].store(ctx.r3.u64, std::memory_order_relaxed);
@@ -910,8 +924,8 @@ void Thunk(PPCContext& ctx, uint8_t* base) {
     slot.last_args[3].store(ctx.r6.u64, std::memory_order_relaxed);
     slot.last_args[4].store(ctx.r7.u64, std::memory_order_relaxed);
     slot.last_args[5].store(ctx.r8.u64, std::memory_order_relaxed);
-    if (slot.original != nullptr) {
-        slot.original(ctx, base);
+    if (original != nullptr) {
+        original(ctx, base);
     }
     if (slot.snapshot_armed.exchange(0, std::memory_order_acq_rel) != 0) {
         uint32_t vs = 0u;
@@ -950,7 +964,7 @@ REFII_HOST_ABI_EXPORT int32_t RefiiHostProbeSet(uint32_t addr) {
     for (int i = 0; i < probe::kSlots; ++i) {
         uint32_t expected = 0;
         if (probe::g_slots[i].address.compare_exchange_strong(expected, addr)) {
-            probe::g_slots[i].original = original;
+            probe::g_slots[i].original.store(original, std::memory_order_release);
             probe::g_slots[i].hits.store(0, std::memory_order_relaxed);
             if (!runtime->function_dispatcher()->SetFunction(addr, probe::kThunks[i])) {
                 probe::g_slots[i].address.store(0, std::memory_order_relaxed);
@@ -971,7 +985,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostProbeClear(int32_t slot) {
     if (addr == 0) return 0;
     rex::Runtime* runtime = rex::Runtime::instance();
     if (runtime != nullptr && runtime->function_dispatcher() != nullptr) {
-        runtime->function_dispatcher()->SetFunction(addr, probe::g_slots[slot].original);
+        runtime->function_dispatcher()->SetFunction(addr, probe::g_slots[slot].original.load(std::memory_order_acquire));
     }
 
     probe::g_slots[slot].address.store(0, std::memory_order_relaxed);
@@ -986,7 +1000,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostProbeRead(int32_t slot, uint32_t* out_ad
     if (out_addr != nullptr) *out_addr = held.address.load(std::memory_order_relaxed);
     if (out_hits != nullptr) *out_hits = held.hits.load(std::memory_order_relaxed);
     if (out_last_lr != nullptr) *out_last_lr = held.last_lr.load(std::memory_order_relaxed);
-    for (uint32_t i = 0; i < args_capacity && i < 6u; ++i) {
+    for (uint32_t i = 0; out_args != nullptr && i < args_capacity && i < 6u; ++i) {
         out_args[i] = held.last_args[i].load(std::memory_order_relaxed);
     }
 

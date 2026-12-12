@@ -217,8 +217,8 @@ public static class BabelOverlay
 
 		try
 		{
-			result.Bytes = Engine_BabelWriter.Write(database, overrides, result.Errors);
-			result.Applied = overrides.Count;
+			result.Bytes = Engine_BabelWriter.Write(database, overrides, result.Errors, out int applied);
+			result.Applied = applied;
 		}
 		catch (Exception exception)
 		{

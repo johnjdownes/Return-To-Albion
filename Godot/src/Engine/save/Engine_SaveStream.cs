@@ -118,9 +118,12 @@ public sealed class SaveStream
 
 	public static SaveStream ReadFile(string path) => Parse(Inflate(File.ReadAllBytes(path)));
 
+	/// <summary>The exact bytes <see cref="WriteFile"/> puts on disk, so a caller can digest them before writing.</summary>
+	public byte[] ToFileBytes() => Deflate(Serialize());
+
 	public void WriteFile(string path)
 	{
-		Refii.Launcher.Core.AtomicFile.WriteAllBytes(path, Deflate(Serialize()));
+		Refii.Launcher.Core.AtomicFile.WriteAllBytes(path, ToFileBytes());
 	}
 
 	// ---------------------------------------------------------------- the zlib chunks

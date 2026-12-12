@@ -37,18 +37,34 @@ public static class Engine_BabelWriter
 	public static byte[] Write(
 		Engine_BabelDatabase original,
 		IReadOnlyDictionary<uint, string> overrides,
-		List<string> errors)
+		List<string> errors) => Write(original, overrides, errors, out _);
+
+	/// <summary>
+	/// <see cref="Write(Engine_BabelDatabase, IReadOnlyDictionary{uint, string}, List{string})"/>, reporting in
+	/// <paramref name="applied"/> how many overrides made it into the file. AN OVER-LONG OVERRIDE KEEPS THE
+	/// SHIPPED STRING: the key is written with the original value (a block cannot hold the new one), the
+	/// error is reported and the row is not counted; a brand-new key that is too long is simply left out.
+	/// </summary>
+	public static byte[] Write(
+		Engine_BabelDatabase original,
+		IReadOnlyDictionary<uint, string> overrides,
+		List<string> errors,
+		out int applied)
 	{
 		var strings = new SortedDictionary<uint, string>();
+		var shipped = new Dictionary<uint, string>();
 		foreach ((uint key, string value) in original.Entries())
 		{
 			strings[key] = value;
+			shipped[key] = value;
 		}
 
 		foreach ((uint key, string value) in overrides)
 		{
 			strings[key] = value;
 		}
+
+		applied = overrides.Count;
 
 		int cap = Math.Clamp(original.LargestBlock, 1024, ScratchLimit);
 
@@ -75,7 +91,23 @@ public static class Engine_BabelWriter
 				errors.Add(
 					$"the text for 0x{key:X8} is {encoded.Length} bytes, more than the {cap} a " +
 					"block may hold — shorten it or split it across keys.");
-				continue;
+				bool wasOverride = overrides.ContainsKey(key);
+				if (wasOverride)
+				{
+					applied--;
+				}
+
+				// Fall back to the string the game shipped for this key, so a too-long override cannot delete it.
+				if (!wasOverride || !shipped.TryGetValue(key, out string? keep))
+				{
+					continue;
+				}
+
+				encoded = Encode(keep);
+				if (encoded.Length > cap)
+				{
+					continue;
+				}
 			}
 
 			if (current.Length + encoded.Length > cap)

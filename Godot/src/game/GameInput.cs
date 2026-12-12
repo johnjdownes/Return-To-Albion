@@ -798,6 +798,20 @@ public partial class GameInput : Node
 		return false;
 	}
 
+	/// <summary>
+	/// Whether a known, unassigned joypad's input counts as its first press and claims a guest pad.
+	/// A trigger past <see cref="TriggerSwitchThreshold"/> counts like a button, because
+	/// <see cref="AxisSwitchesToPad"/> already makes that pull switch the device to the pad: without
+	/// it a pad whose first input is a trigger pull would show pad prompts while the trigger never
+	/// reached the game. Sticks do not count (resting sticks drift).
+	/// </summary>
+	/// <param name="buttons">The joypad's pressed button bits.</param>
+	/// <param name="leftTrigger">The left trigger, 0..255.</param>
+	/// <param name="rightTrigger">The right trigger, 0..255.</param>
+	/// <returns>True when the joypad should claim the lowest free pad.</returns>
+	internal static bool ClaimsFreePad(uint buttons, uint leftTrigger, uint rightTrigger) =>
+		buttons != 0 || leftTrigger > TriggerSwitchThreshold || rightTrigger > TriggerSwitchThreshold;
+
 	/// <summary>Preserves first-press assignment, including an Android tap already released before this frame.</summary>
 	/// <param name="devices">Whether real devices have application/window focus.</param>
 	private void AssignPads(bool devices)
@@ -816,7 +830,8 @@ public partial class GameInput : Node
 		foreach ((int joypad, bool known) in connected)
 		{
 			if (!(devices || GameDebugJoypad.Scripted(joypad)) || !known || System.Array.IndexOf(_padDevice, joypad) >= 0 ||
-				(JoypadButtons(joypad) | PendingPhysicalButtons(joypad)) == 0)
+				!ClaimsFreePad(JoypadButtons(joypad) | PendingPhysicalButtons(joypad),
+					Trigger(joypad, JoyAxis.TriggerLeft), Trigger(joypad, JoyAxis.TriggerRight)))
 			{
 				continue;
 			}
@@ -843,7 +858,8 @@ public partial class GameInput : Node
 	/// keyboard through the <c>key_*</c> bindings, every joypad on it through its player's remap, the
 	/// touch controls, the pointer's presses, the debug channel and a replay — the game's buttons a
 	/// surface that reads the pad itself (a pub game's board) is pressed by. Neutral while the window
-	/// has no focus, but for the debug channel and a replay.
+	/// has no focus, but for the debug channel, a replay and the host's own pressed-once buttons
+	/// (the focus-loss pause's Start).
 	/// </summary>
 	public static PadState Pad0 { get; private set; }
 
@@ -1071,7 +1087,7 @@ public partial class GameInput : Node
 			_reportedUnfocused = !devices;
 			GD.Print(devices
 				? "[input] the game window has focus — the devices reach the guest again"
-				: "[input] the game window lost focus — the devices are muted; only the debug channel and the auto driver reach the guest");
+				: "[input] the game window lost focus — the devices are muted; only the debug channel and the host's own presses (the focus-loss pause) reach the guest");
 		}
 
 		// NO AUTO-DRIVER. The debug channel (the MCP) presses the pad when a run has to be
@@ -1113,6 +1129,11 @@ public partial class GameInput : Node
 		{
 			GameDebugServer.PersonInput(0);
 		}
+
+		// The host's own presses (the focus-loss pause's Start) are not a device: they pass the focus gate
+		// like the debug channel's, or the one press that exists because focus was lost would be dropped.
+		FoldHostPress(ref state, PressedOnce);
+		NotePressOncePublished();
 
 		// The debug channel's held sticks and triggers merge like one more device.
 		if (GameDebugServer.Sticks(0, out int debugLX, out int debugLY, out int debugRX,
@@ -1204,6 +1225,17 @@ public partial class GameInput : Node
 
 	/// <summary>The right stick's X, −1..1, right positive, dead-zoned like Y — the item preview's spin.</summary>
 	public static float RightStickX { get; set; }
+
+	/// <summary>
+	/// Folds the host's pressed-once buttons (<see cref="PressedOnce"/>) into pad 0's buttons, the physical
+	/// mask included. Called outside the device focus gate: a press the host makes because the window lost focus
+	/// (the pause) must still reach the guest while the devices are muted.
+	/// </summary>
+	internal static void FoldHostPress(ref PadState state, uint pressed)
+	{
+		state.Buttons |= pressed;
+		state.PhysicalButtons |= pressed;
+	}
 
 	/// <summary>Whichever axis is further from centre — a pad at rest reads 0 and loses.</summary>
 	private static int Dominant(int a, int b) =>

@@ -95,6 +95,70 @@ namespace Refii.Launcher.Core
 			return string.Join(",", tokens);
 		}
 
+		/// <summary>
+		/// The key tokens a binding row shows, and the list an edit starts from: one path for both, so what the
+		/// player edits is what they saw. A built-in action reads through <paramref name="bound"/> (its pad
+		/// tokens stripped, a superseded default mapped to today's); a mod binding with nothing stored shows
+		/// the mod's own keys, <paramref name="modDefaultHint"/>.
+		/// </summary>
+		/// <param name="stored">The stored setting value.</param>
+		/// <param name="defaultValue">The setting's default.</param>
+		/// <param name="isModBinding">The row belongs to a mod.</param>
+		/// <param name="modDefaultHint">The mod's declared default keys, or null.</param>
+		/// <param name="bound">A built-in action's stored-to-keys read, or null for a mod binding.</param>
+		public static List<string> DisplayTokens(
+			string? stored,
+			string defaultValue,
+			bool isModBinding,
+			string? modDefaultHint,
+			Func<string, string>? bound)
+		{
+			string value = stored ?? string.Empty;
+			if (isModBinding && string.IsNullOrEmpty(value.Trim()))
+			{
+				return string.IsNullOrEmpty(modDefaultHint)
+					? new List<string>()
+					: ParseTokens(modDefaultHint, string.Empty, isModBinding: false);
+			}
+
+			return ParseTokens(bound is null ? value : bound(value), defaultValue, isModBinding);
+		}
+
+		/// <summary>
+		/// Edits slot <paramref name="slotIndex"/> of what the row shows (<see cref="DisplayTokens"/>) and returns
+		/// the value to store. A built-in action keeps its stored pad tokens (controller combos), which the key
+		/// slots do not show; the row's default keys are written out so a rebind keeps the other slot. Without
+		/// this an edit started from the raw stored text and lost the combos, the default second key, or a mod's
+		/// own keys.
+		/// </summary>
+		/// <param name="stored">The stored setting value.</param>
+		/// <param name="defaultValue">The setting's default.</param>
+		/// <param name="isModBinding">The row belongs to a mod.</param>
+		/// <param name="modDefaultHint">The mod's declared default keys, or null.</param>
+		/// <param name="bound">A built-in action's stored-to-keys read, or null for a mod binding.</param>
+		/// <param name="slotIndex">0 = Primary, 1 = Secondary.</param>
+		/// <param name="newToken">The new key, or null to clear the slot.</param>
+		public static string EditSlot(
+			string? stored,
+			string defaultValue,
+			bool isModBinding,
+			string? modDefaultHint,
+			Func<string, string>? bound,
+			int slotIndex,
+			string? newToken)
+		{
+			List<string> shown = DisplayTokens(stored, defaultValue, isModBinding, modDefaultHint, bound);
+			// "none" for an empty list: an empty string would read as "the default" again.
+			string keys = UpdateSlot(shown.Count == 0 ? "none" : string.Join(",", shown), defaultValue, isModBinding, slotIndex, newToken);
+			if (isModBinding)
+			{
+				return keys;
+			}
+
+			string pad = Refii.Core.Engine_PadActionBinding.Format(Refii.Core.Engine_PadActionBinding.Chords(stored));
+			return Refii.Core.Engine_PadActionBinding.Combine(keys, pad) ?? keys;
+		}
+
 		/// <summary>Formats a raw <c>refii.toml</c> input token as a compact human-readable keycap label.</summary>
 		public static string FormatToken(string? token)
 		{
@@ -227,6 +291,44 @@ namespace Refii.Launcher
 			}
 		}
 
+		/// <summary>The built-in key action a <c>key_*</c> row binds, or null for a mod binding or an unknown name.</summary>
+		private static GameInput.KeyAction? BuiltInActionOf(RuntimeCVarDefinition definition, bool isModBinding)
+		{
+			if (isModBinding || !definition.Name.StartsWith("key_", StringComparison.Ordinal))
+			{
+				return null;
+			}
+
+			string actionId = definition.Name[4..];
+			foreach (GameInput.KeyAction ka in GameInput.KeyActions)
+			{
+				if (ka.Name == actionId)
+				{
+					return ka;
+				}
+			}
+
+			return null;
+		}
+
+		/// <summary>The key tokens a row shows: the one read both the display and every edit use.</summary>
+		private static List<string> DisplayTokensOf(RuntimeCVarDefinition definition, string stored, bool isModBinding)
+		{
+			GameInput.KeyAction? action = BuiltInActionOf(definition, isModBinding);
+			return KeybindingSlotHelper.DisplayTokens(stored, definition.DefaultValue, isModBinding,
+				isModBinding ? KeybindingSlotHelper.ExtractModDefaultHint(definition.Description) : null,
+				action is { } a ? a.Bound : null);
+		}
+
+		/// <summary>The value to store after editing one slot of a row (<see cref="KeybindingSlotHelper.EditSlot"/>).</summary>
+		private static string EditStoredSlot(RuntimeCVarDefinition definition, string stored, bool isModBinding, int slotIndex, string? newToken)
+		{
+			GameInput.KeyAction? action = BuiltInActionOf(definition, isModBinding);
+			return KeybindingSlotHelper.EditSlot(stored, definition.DefaultValue, isModBinding,
+				isModBinding ? KeybindingSlotHelper.ExtractModDefaultHint(definition.Description) : null,
+				action is { } a ? a.Bound : null, slotIndex, newToken);
+		}
+
 		private void ApplyCapturedSlot(ActiveKeyCapture cap, string? newToken)
 		{
 			_activeCapture = null;
@@ -234,12 +336,7 @@ namespace Refii.Launcher
 				? v
 				: cap.Definition.DefaultValue;
 
-			string updated = KeybindingSlotHelper.UpdateSlot(
-				currentRaw,
-				cap.Definition.DefaultValue,
-				cap.IsModBinding,
-				cap.SlotIndex,
-				newToken);
+			string updated = EditStoredSlot(cap.Definition, currentRaw, cap.IsModBinding, cap.SlotIndex, newToken);
 
 			_model.Values[cap.Definition.Name] = updated;
 			_model.Save();
@@ -298,40 +395,13 @@ namespace Refii.Launcher
 				? val
 				: definition.DefaultValue;
 
-			GameInput.KeyAction? builtInAction = null;
-			if (!isModBinding && definition.Name.StartsWith("key_", StringComparison.Ordinal))
-			{
-				string actionId = definition.Name[4..];
-				foreach (GameInput.KeyAction ka in GameInput.KeyActions)
-				{
-					if (ka.Name == actionId)
-					{
-						builtInAction = ka;
-						break;
-					}
-				}
-			}
-
-			string effectiveRaw = builtInAction is { } action
-				? action.Bound(stored)
-				: stored;
+			GameInput.KeyAction? builtInAction = BuiltInActionOf(definition, isModBinding);
 
 			bool isModified = builtInAction is { } kaCheck
 				? !kaCheck.IsDefault(stored)
 				: !string.IsNullOrEmpty(stored.Trim());
 
-			List<string> tokens;
-			if (isModBinding && string.IsNullOrEmpty(stored.Trim()))
-			{
-				string? modDefault = KeybindingSlotHelper.ExtractModDefaultHint(definition.Description);
-				tokens = string.IsNullOrEmpty(modDefault)
-					? new List<string>()
-					: KeybindingSlotHelper.ParseTokens(modDefault, string.Empty, isModBinding: false);
-			}
-			else
-			{
-				tokens = KeybindingSlotHelper.ParseTokens(effectiveRaw, definition.DefaultValue, isModBinding);
-			}
+			List<string> tokens = DisplayTokensOf(definition, stored, isModBinding);
 
 			string primaryCaption = tokens.Count > 0 ? KeybindingSlotHelper.FormatToken(tokens[0]) : "\u2014";
 			string secondaryCaption = tokens.Count > 1 ? KeybindingSlotHelper.FormatToken(tokens[1]) : "\u2014";
@@ -407,8 +477,7 @@ namespace Refii.Launcher
 					string currentRaw = _model.Values.TryGetValue(definition.Name, out string? v)
 						? v
 						: definition.DefaultValue;
-					_model.Values[definition.Name] = KeybindingSlotHelper.UpdateSlot(
-						currentRaw, definition.DefaultValue, isModBinding, slotIndex, null);
+					_model.Values[definition.Name] = EditStoredSlot(definition, currentRaw, isModBinding, slotIndex, null);
 					_model.Save();
 					UpdateStatusText(LauncherText.Format(slotIndex == 0 ? "settings.keys.cleared_primary" : "settings.keys.cleared_secondary", actionLabel));
 					Rebuild();

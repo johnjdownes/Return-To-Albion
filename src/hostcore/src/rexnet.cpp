@@ -253,7 +253,9 @@ uint32_t EmitRecords(DrainCarry& carry, const std::string& fresh, char* out, uin
         carry.pending.erase(0, cut + 1);
         ++carry.dropped;
     }
-    if (out == nullptr || capacity == 0 || carry.pending.empty()) {
+    // A buffer of one byte has room for the terminator only: with room == 0, `rfind('\n', room - 1)`
+    // would wrap to npos and search the whole string, and `take` could pass the buffer. The data waits.
+    if (out == nullptr || capacity < 2 || carry.pending.empty()) {
         return 0;
     }
 

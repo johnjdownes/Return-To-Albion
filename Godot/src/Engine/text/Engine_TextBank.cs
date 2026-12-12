@@ -98,7 +98,23 @@ public sealed class TextBank
         return text.Length != 0;
     }
 
+    /// <summary>
+    /// Parses <paramref name="d"/> into this bank. A book that fails part way leaves nothing behind: its
+    /// tags would otherwise stay in the bank and point a later, valid book's lookups at the wrong page.
+    /// </summary>
     private bool Parse(byte[] d)
+    {
+        if (ParseInto(d))
+        {
+            return true;
+        }
+
+        _entries.Clear();
+        _pages.Clear();
+        return false;
+    }
+
+    private bool ParseInto(byte[] d)
     {
         if (d.Length < 12)
         {

@@ -29,6 +29,10 @@ public static partial class RuntimeCVarsGodot
             "The preset revision these settings were last written from; a configuration still on a "
             + "named preset takes that preset's newer values once on its next start."),
 
+        new(GraphicsPresets.BaseKey, DisplayCategory, RuntimeCVarType.String, GraphicsPresets.DefaultPreset,
+            "The named graphics preset these settings were last set from; resets go back to it "
+            + "while the preset reads as Custom."),
+
         new("max_fps", DisplayCategory, RuntimeCVarType.Int, "0",
             "Frame rate cap. 0 is uncapped, which with vsync off will run the GPU as hard "
             + "as it can. The SIMULATION is not affected: the guest advances on its own "

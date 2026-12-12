@@ -324,7 +324,16 @@ public sealed class Engine_EntityAttachments
 	/// <summary>Every child with a record now.</summary>
 	public Dictionary<uint, Record>.KeyCollection Children => _byChild.Keys;
 
-	private readonly HostBridge.AttachmentRecord[] _statedRecords = new HostBridge.AttachmentRecord[256];
+	/// <summary>The records' first capacity, and the most the buffer grows to.</summary>
+	internal const int InitialRecordCapacity = 256;
+
+	/// <summary>The most records the buffer grows to; a read that fills it is treated as truncated.</summary>
+	internal const int MaxRecordCapacity = 4096;
+
+	/// <summary>Whether reaching <see cref="MaxRecordCapacity"/> has been reported this run.</summary>
+	private static bool _capReported;
+
+	private HostBridge.AttachmentRecord[] _statedRecords = new HostBridge.AttachmentRecord[InitialRecordCapacity];
 	private readonly float[] _gripScratch = new float[16];
 	private uint _attachmentGen = HostBridge.StatedUnchangedSentinel;
 	private readonly HashSet<uint> _liveChildren = new();
@@ -391,6 +400,21 @@ public sealed class Engine_EntityAttachments
 		}
 	}
 
+	/// <summary>
+	/// Whether a read that filled the whole buffer may have been cut short. The native side copies
+	/// at most the buffer's length and returns that count with no "more" signal, so a full buffer is
+	/// the only sign of truncation.
+	/// </summary>
+	/// <param name="count">Records the read returned.</param>
+	/// <param name="length">The buffer's length.</param>
+	internal static bool MayBeTruncated(uint count, int length) => count >= (uint)length;
+
+	/// <summary>The buffer length to read with after a possibly truncated read: doubled, up to <see cref="MaxRecordCapacity"/>.</summary>
+	/// <param name="count">Records the read returned.</param>
+	/// <param name="length">The buffer's length.</param>
+	internal static int NextCapacity(uint count, int length) =>
+		MayBeTruncated(count, length) ? System.Math.Min(length * 2, System.Math.Max(length, MaxRecordCapacity)) : length;
+
 	/// <summary>The guest's current attachments and inline grip matrices, folded into the table cleanly (P4.2).</summary>
 	public void Refresh()
 	{
@@ -452,6 +476,29 @@ public sealed class Engine_EntityAttachments
 					: null,
 				SwitchTick = Refii.Core.Engine_TickClock.GuestGameTick,
 			};
+		}
+
+		// A full buffer may have cut the list short: the children past it are not gone, only unread,
+		// so dropping every record not seen would strip their weapons and props each refresh. Grow the
+		// buffer (rarely, so no per-frame allocation) and ask for a full read next time instead.
+		bool truncated = MayBeTruncated(count, _statedRecords.Length);
+		if (truncated)
+		{
+			int next = NextCapacity(count, _statedRecords.Length);
+			if (next != _statedRecords.Length)
+			{
+				_statedRecords = new HostBridge.AttachmentRecord[next];
+				_attachmentGen = HostBridge.StatedUnchangedSentinel;
+			}
+			else if (!_capReported)
+			{
+				// At the cap the gone pass stays skipped while the scene stays above it: a child whose
+				// attachment ended keeps its record until the count drops. Said once, so it is visible.
+				_capReported = true;
+				Godot.GD.PushWarning($"[attachments] {count} attachment records fill the {MaxRecordCapacity} cap; ended attachments are kept until fewer remain");
+			}
+
+			return;
 		}
 
 		if (_byChild.Count != _liveChildren.Count)

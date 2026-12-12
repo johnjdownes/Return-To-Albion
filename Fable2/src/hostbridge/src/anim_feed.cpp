@@ -1824,9 +1824,14 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetEntityBoneNames(uint32_t entity, char
     if (bones == 0u) {
         return 0u;
     }
-    std::memset(out_names, 0, (size_t)bones * stride);
 
     static thread_local uint32_t bone_table_words[256u * 2u];
+    // The guest's table size is not trusted: never copy more words than the local table holds.
+    constexpr uint32_t kMaxTableBones = static_cast<uint32_t>(sizeof(bone_table_words) / (2u * sizeof(uint32_t)));
+    if (bones > kMaxTableBones) {
+        bones = kMaxTableBones;
+    }
+    std::memset(out_names, 0, (size_t)bones * stride);
     CopyGuest(base, table, bone_table_words, static_cast<size_t>(bones) * 8u);
 
     for (uint32_t i = 0u; i < bones; ++i) {
@@ -2141,7 +2146,10 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetPoseDeltas(
                 }
                 scratch_facial[facial_total++] = refii::hostcore::RefiiFacialQuat{gb, 0u, lx, ly, lz, lw};
                 hash = refii::hostcore::Fnv1aMixU32(hash, gb);
-                hash = refii::hostcore::Fnv1aMixBytes(hash, &lx, 16u);
+                // lx..lw are four separate locals: hash all four floats from one array (reading 16 bytes
+                // from &lx was out of bounds and left y/z/w changes out of the hash, freezing facial bones).
+                const float q[4] = {lx, ly, lz, lw};
+                hash = refii::hostcore::Fnv1aMixBytes(hash, q, sizeof(q));
             }
         }
 

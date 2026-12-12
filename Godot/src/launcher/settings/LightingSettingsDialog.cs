@@ -403,7 +403,7 @@ public partial class LightingSettingsDialog : Control
 		contentCol.AddChild(BuildSliderSpinRow(
 			"bloom_scale",
 			"Bloom Intensity Scale",
-			"Multiplier on the scene's bloom in the modern compositor (default: 1.0x; 0.0 turns scene bloom off). The sun, moon and lamp halos glow regardless.",
+			"Multiplier on the scene's bloom in the modern compositor (default: 0.25x; 0.0 turns scene bloom off). The sun, moon and lamp halos glow regardless.",
 			0.0, 2.0, 0.05));
 
 		contentCol.AddChild(BuildSliderSpinRow(

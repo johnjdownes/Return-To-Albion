@@ -66,7 +66,7 @@ public static class Engine_AudioStream
         };
     }
 
-    private static bool TryReadRiffPcm(
+    internal static bool TryReadRiffPcm(
         byte[] bytes, out short[] pcm, out int sampleRate, out int channels)
     {
         pcm = Array.Empty<short>();
@@ -122,20 +122,23 @@ public static class Engine_AudioStream
             return false;
         }
 
-        ushort formatTag = ReadU16Le(bytes, fmtOffset);
-        ushort fmtChannels = ReadU16Le(bytes, fmtOffset + 2);
-        ushort bitsPerSample = ReadU16Le(bytes, fmtOffset + 14);
-
-        if (formatTag != 0x0001 && formatTag != 0xFFFE)
-        {
-            return false;
-        }
-
+        // The byte order of the fmt fields comes from the sample rate first: an Xbox file keeps its chunk
+        // sizes little-endian but writes the format tag, channels, rate and bits big-endian, so reading
+        // the tag little-endian first would see 0x0100 and refuse every one of them.
         uint rateLe = ReadU32Le(bytes, fmtOffset + 4);
         uint rateBe = ReadU32Be(bytes, fmtOffset + 4);
         bool xboxEndian = (rateLe < 8000u || rateLe > 200000u) &&
                           rateBe >= 8000u && rateBe <= 200000u;
         uint rate = xboxEndian ? rateBe : rateLe;
+
+        ushort formatTag = xboxEndian ? ReadU16Be(bytes, fmtOffset) : ReadU16Le(bytes, fmtOffset);
+        ushort fmtChannels = xboxEndian ? ReadU16Be(bytes, fmtOffset + 2) : ReadU16Le(bytes, fmtOffset + 2);
+        ushort bitsPerSample = xboxEndian ? ReadU16Be(bytes, fmtOffset + 14) : ReadU16Le(bytes, fmtOffset + 14);
+
+        if (formatTag != 0x0001 && formatTag != 0xFFFE)
+        {
+            return false;
+        }
 
         if (rate == 0 || fmtChannels is not (1 or 2))
         {
@@ -152,6 +155,14 @@ public static class Engine_AudioStream
 
             pcm = new short[count];
             Buffer.BlockCopy(bytes, dataOffset, pcm, 0, count * 2);
+            if (xboxEndian)
+            {
+                // Samples follow the fmt fields' byte order; the host's memory is little-endian.
+                for (int i = 0; i < count; i++)
+                {
+                    pcm[i] = (short)(((ushort)pcm[i] >> 8) | ((ushort)pcm[i] << 8));
+                }
+            }
         }
         else if (bitsPerSample == 8)
         {
@@ -211,6 +222,9 @@ public static class Engine_AudioStream
 
         return true;
     }
+
+    private static ushort ReadU16Be(byte[] data, int at) =>
+        (ushort)((data[at] << 8) | data[at + 1]);
 
     private static ushort ReadU16Le(byte[] data, int at) =>
         (ushort)(data[at] | (data[at + 1] << 8));

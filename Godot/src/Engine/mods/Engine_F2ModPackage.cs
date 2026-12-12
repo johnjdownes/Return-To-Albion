@@ -452,7 +452,8 @@ public sealed class F2ModPackage : IDisposable
 	/// 1. New data (appends to payload section, adds to index)
 	/// 2. Edited data (appends new payload, updates offset and size in index)
 	/// 3. Deleted data (omits entry from new index)
-	/// Execution time: &lt; 5ms regardless of mod archive size.
+	/// Cost: the new bytes plus two flushes to disk, whatever the archive's size. Each sync leaves the
+	/// previous index as unreachable bytes, which <see cref="Defragment"/> reclaims.
 	/// </summary>
 	public static bool IncrementalSync(
 		string packagePath,
@@ -510,8 +511,12 @@ public sealed class F2ModPackage : IDisposable
 					existingEntries[normPath] = entry;
 				}
 
-				// Seek to payload append point (the start of the old index table)
-				stream.Seek((long)indexOffset, SeekOrigin.Begin);
+				// Append after everything already there, the old index included. Writing from the old index's
+				// start would overwrite the table the header still points at, so a crash before the header
+				// rewrite left a package whose index offset pointed into payload bytes. The old index stays
+				// intact until the header is rewritten, then is unreachable (zombie) bytes that
+				// CalculateZombieBytes counts and Defragment reclaims.
+				stream.Seek(0, SeekOrigin.End);
 
 				// Optionally write updated metadata before payload/index if supplied
 				if (updatedMeta is not null)
@@ -566,15 +571,17 @@ public sealed class F2ModPackage : IDisposable
 					writer.Write(entry.Flags);
 				}
 
-				// Truncate stream to end of new data
-				long newEnd = stream.Position;
-				stream.SetLength(newEnd);
+				// The new payload and index must be on disk before the header points at them.
+				writer.Flush();
+				stream.Flush(true);
 
 				// Update Header
 				stream.Seek(0x0C, SeekOrigin.Begin);
 				writer.Write(metaOffset);
 				writer.Write(metaLength);
 				writer.Write(newIndexOffset);
+				writer.Flush();
+				stream.Flush(true);
 			}
 
 			if (defrag)

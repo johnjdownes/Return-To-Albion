@@ -530,6 +530,36 @@ public static class Engine_TexData
 		return true;
 	}
 
+	/// <summary>
+	/// Whether a short chain is extended here by decode, downscale and re-encode. A BC3 chain keeps the levels it
+	/// has; the image builder extends a short chain itself. So does a BC1 chain with punch-through (cut-out)
+	/// blocks: the re-encode reads index 3 of a three-colour block as opaque black and writes opaque blocks only,
+	/// so the synthesized levels would lose the transparency, and a chain that then looks complete skips the
+	/// alpha-correct path in <c>Engine_TexImage</c> (<c>TryCreateBc1PunchThroughImage</c>), which builds a short
+	/// chain from the top level.
+	/// </summary>
+	/// <param name="format">The surface's block format.</param>
+	/// <param name="levels">The blocks of every level the file ships: a cut-out that shows only in a lower
+	/// level still counts, as it does in <c>Engine_TexImage.CreateImage</c>.</param>
+	/// <param name="levelCount">Levels the file ships.</param>
+	/// <param name="expectedLevels">Levels a full chain has.</param>
+	internal static bool ShouldSynthesizeMips(TexSurfaceFormat format, IReadOnlyList<byte[]> levels, int levelCount, int expectedLevels) =>
+		levelCount < expectedLevels && format != TexSurfaceFormat.Bc3 &&
+		!(format == TexSurfaceFormat.Bc1 && AnyHasPunchThrough(levels));
+
+	private static bool AnyHasPunchThrough(IReadOnlyList<byte[]> levels)
+	{
+		foreach (byte[] level in levels)
+		{
+			if (Engine_TexImage.Bc1HasPunchThrough(level))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
 	private static bool TryDecodePyramid(byte[] d, out TexSurface surface, out string error)
 	{
 		surface = default!;
@@ -659,8 +689,7 @@ public static class Engine_TexData
 		}
 
 		int expectedLevels = ExpectedLevelCount(width, height);
-		// A BC3 chain keeps the levels it has; the image builder extends a short chain itself.
-		if (levels.Count < expectedLevels && format != TexSurfaceFormat.Bc3)
+		if (ShouldSynthesizeMips(format, levels, levels.Count, expectedLevels))
 		{
 			bool bc4 = format == TexSurfaceFormat.Bc4;
 			int channels = bc4 ? 1 : 4;

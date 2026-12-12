@@ -26,6 +26,12 @@ public static class GraphicsPresets
     /// <summary>The <c>refii.toml</c> key recording which preset revision wrote the current values.</summary>
     public const string RevisionKey = "graphics_preset_revision";
 
+    /// <summary>
+    /// The <c>refii.toml</c> key recording the named preset the settings were last set from. While
+    /// <see cref="Key"/> reads <see cref="Custom"/>, resets go back to it (<see cref="Base(IReadOnlyDictionary{string, string})"/>).
+    /// </summary>
+    public const string BaseKey = "graphics_preset_base";
+
     /// <summary>Legacy desktop preset key migrated automatically by <see cref="Upgrade"/>.</summary>
     public const string LegacyDesktopKey = "performance_preset";
 
@@ -693,11 +699,11 @@ public static class GraphicsPresets
         return Custom;
     }
 
-    /// <summary>Applies a named <paramref name="preset"/> under active capabilities, recording <see cref="Key"/> and <see cref="RevisionKey"/>.</summary>
+    /// <summary>Applies a named <paramref name="preset"/> under active capabilities, recording <see cref="Key"/>, <see cref="BaseKey"/> and <see cref="RevisionKey"/>.</summary>
     public static bool Apply(string? preset, IDictionary<string, string> values) =>
         Apply(preset, values, SettingMetadata.ActiveCapabilities);
 
-    /// <summary>Applies a named <paramref name="preset"/> under <paramref name="capabilities"/>, recording <see cref="Key"/> and <see cref="RevisionKey"/>.</summary>
+    /// <summary>Applies a named <paramref name="preset"/> under <paramref name="capabilities"/>, recording <see cref="Key"/>, <see cref="BaseKey"/> and <see cref="RevisionKey"/>.</summary>
     public static bool Apply(string? preset, IDictionary<string, string> values, SettingCapabilities capabilities)
     {
         if (Writes(preset, new Dictionary<string, string>(values, StringComparer.Ordinal), capabilities) is not { } chosen)
@@ -711,8 +717,37 @@ public static class GraphicsPresets
         }
 
         values[Key] = Canonical(preset);
+        values[BaseKey] = Canonical(preset);
         values[RevisionKey] = Revision.ToString(CultureInfo.InvariantCulture);
         return true;
+    }
+
+    /// <summary>
+    /// The preset a reset goes back to under active capabilities: the one <paramref name="values"/> read as, or
+    /// while they read <see cref="Custom"/>, the named preset they were last set from, else <see cref="DefaultPreset"/>.
+    /// </summary>
+    public static string Base(IReadOnlyDictionary<string, string> values) =>
+        Base(values, SettingMetadata.ActiveCapabilities);
+
+    /// <summary><see cref="Base(IReadOnlyDictionary{string, string})"/> under <paramref name="capabilities"/>.</summary>
+    public static string Base(IReadOnlyDictionary<string, string> values, SettingCapabilities capabilities)
+    {
+        string current = Current(values, capabilities);
+        if (current != Custom)
+        {
+            return current;
+        }
+
+        if (values.TryGetValue(BaseKey, out string? stored))
+        {
+            string name = Canonical(stored);
+            if (name != Custom && Values(name, capabilities) is not null)
+            {
+                return name;
+            }
+        }
+
+        return DefaultPreset;
     }
 
     /// <summary>The handheld screen the first run sets up for (Steam Deck and its like): 1280x800 on an integrated GPU.</summary>

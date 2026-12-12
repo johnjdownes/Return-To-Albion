@@ -236,6 +236,25 @@ public static class Engine_MdlGeometry
     }
 
     /// <summary>
+    /// The indices a triangle-list section contributes. The span runs to the next section or the buffer's end, so
+    /// it can be longer than the section's own <paramref name="faceCount"/> triangles (the strip branch caps the
+    /// same way); the extra indices would be drawn as faces the section does not have. Always a whole number of
+    /// triangles.
+    /// </summary>
+    /// <param name="spanLength">Indices from the section's start to the next section or the end.</param>
+    /// <param name="faceCount">The section's declared triangles; zero when it declares none.</param>
+    internal static int TriangleListIndexCount(int spanLength, uint faceCount)
+    {
+        long count = spanLength;
+        if (faceCount > 0)
+        {
+            count = System.Math.Min(count, (long)faceCount * 3);
+        }
+
+        return (int)(count - (count % 3));
+    }
+
+    /// <summary>
     /// One payload's buffers against that payload's own tables: LOD 0's through the public
     /// overload, a coarser LOD's through <see cref="MdlLod"/>.
     /// </summary>
@@ -734,7 +753,7 @@ public static class Engine_MdlGeometry
             int indexCount;
             if (triangleList)
             {
-                indexCount = slice.Length;
+                indexCount = TriangleListIndexCount(slice.Length, sub.FaceCount);
                 for (int i = 0; i < indexCount; ++i)
                 {
                     scratch[i] = slice[i];

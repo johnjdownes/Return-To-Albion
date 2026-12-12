@@ -303,7 +303,9 @@ public sealed class Engine_KoreChunk
 
 		private ReadOnlySpan<byte> Take(int n)
 		{
-			if (n < 0 || Position + n > _bytes.Length)
+			// Subtracted, not summed: Position + n wraps for an n near int.MaxValue, and the Slice below
+			// then threw ArgumentOutOfRangeException past the FormatException the reader answers with.
+			if (n < 0 || n > _bytes.Length - Position)
 			{
 				throw new FormatException($"truncated chunk at offset {Position}");
 			}

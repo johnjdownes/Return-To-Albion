@@ -756,7 +756,7 @@ public static class RuntimeConfig
         }
 
         // Bookkeeping for the presets, not a choice.
-        if (definition.Name is GraphicsPresets.RevisionKey or GraphicsPresets.LegacyDesktopKey or GraphicsPresets.LegacyDesktopRevisionKey)
+        if (definition.Name is GraphicsPresets.RevisionKey or GraphicsPresets.BaseKey or GraphicsPresets.LegacyDesktopKey or GraphicsPresets.LegacyDesktopRevisionKey)
         {
             return false;
         }

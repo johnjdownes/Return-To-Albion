@@ -93,17 +93,20 @@ public partial class Engine_AudioOutput : Node
 			return;
 		}
 
+		// The effect first: a bus added before a failed instantiate would stay behind, because
+		// _ExitTree only removes the bus of an output that became ready.
+		if (ClassDB.Instantiate(EffectClass).As<AudioEffect>() is not { } effect)
+		{
+			GD.PushError($"[audio] {EffectClass} could not be instantiated; the guest runs silently");
+			return;
+		}
+
 		int bus = AudioServer.BusCount;
 		AudioServer.AddBus();
 		AudioServer.SetBusName(bus, BusName);
 		AudioServer.SetBusSend(bus, "Master");
 		_bus = bus;
 
-		if (ClassDB.Instantiate(EffectClass).As<AudioEffect>() is not { } effect)
-		{
-			GD.PushError($"[audio] {EffectClass} could not be instantiated; the guest runs silently");
-			return;
-		}
 		AudioServer.AddBusEffect(bus, effect);
 
 		SpeakerPairs = Math.Max(1, AudioServer.GetBusChannels(bus));
