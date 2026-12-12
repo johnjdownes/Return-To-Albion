@@ -1187,6 +1187,10 @@ public static partial class SettingMetadata
                 SettingsTab.Graphics, "Textures & Materials", SettingTier.Essential, "Modern PBR Surface Detail",
                 "Derives cavity occlusion, roughness, and metallic reflections from shipped maps.",
                 Order: 120),
+            [Refii.Hero.Engine_SkinSurfaces.Key] = new(
+                SettingsTab.Graphics, "Textures & Materials", SettingTier.Essential, "Skin Scattering",
+                "Softer light on skin, so faces and bare skin look less plastic: light wraps a little past the shadow edge, with a warm edge where it grazes the skin. The hero's skin only for now. Needs the Modern look (the launcher's Look option; the Classic look keeps skin as it shipped), and does nothing on the Low and Ultra Low presets or the Mobile renderer. Applies to characters that load after the change.",
+                Order: 125),
             ["anisotropic_filtering"] = new(
                 SettingsTab.Graphics, "Textures & Materials", SettingTier.Essential, "Anisotropic Filtering",
                 "Keeps cobblestones, roads, and floors crisp at oblique camera angles.",
