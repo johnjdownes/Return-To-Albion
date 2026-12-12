@@ -478,6 +478,28 @@ public sealed class UpscalerModelTests
 		AssertThat(general.Bin.Url).IsEqual(release + "realesr-general-x4v3.bin");
 		AssertThat(general.Bin.Sha256).IsEqual("6e92abc6d75cd0e7f7a0a91e7514bc7694f3cbbfe31a5b2a1bbb04b3ee0bdee2");
 
+		// Every entry is pinned exactly: the names are unique, carry a scale the native parser
+		// (ModelScale in upscaler.cpp: first 'x' or 'X' followed by 2..8) reads as 4, and
+		// each file sits on the release under its own name.
+		AssertThat(UpscalerModelCatalog.Models.Select(model => model.Name).Distinct().Count())
+			.IsEqual(UpscalerModelCatalog.Models.Count);
+		var expected = new Dictionary<string, (string Param, string Bin)>
+		{
+			["realesr-general-x4v3"] = ("b41dac5ec6a213cc6983792f5e66b066e906aead0e6eaed9bc4644b281186921", "6e92abc6d75cd0e7f7a0a91e7514bc7694f3cbbfe31a5b2a1bbb04b3ee0bdee2"),
+			["realesr-animevideov3-x4"] = ("7ba1e53c63d312abd1aca189518dfd6662ad87a3b348bcd52c0f21178dc80fc4", "3aa6f227bb87747bd3b5387304f0391ed7dbbb35ce9f9efdc15e5bfd14e48643"),
+			["realesrgan-x4plus-anime-6b"] = ("8fb8b2a113e8310988e147fd1d25f4175766ec52a9416eff358b1ba1f1c5f6ed", "8ae291bcc76a4c0ef390e3083320de7f3beb43e82df689f6f2e4caa46e93516c"),
+		};
+		AssertThat(UpscalerModelCatalog.Models.Count).IsEqual(expected.Count);
+		foreach (UpscalerModelDownload model in UpscalerModelCatalog.Models)
+		{
+			AssertThat(expected.ContainsKey(model.Name)).IsTrue();
+			AssertThat(model.Param.Url).IsEqual(release + model.Name + ".param");
+			AssertThat(model.Bin.Url).IsEqual(release + model.Name + ".bin");
+			AssertThat(model.Param.Sha256).IsEqual(expected[model.Name].Param);
+			AssertThat(model.Bin.Sha256).IsEqual(expected[model.Name].Bin);
+			AssertThat(Engine_UpscalerModels.ScaleFromName(model.Name)).IsEqual(4);
+		}
+
 		var pinned = new UpscalerModelFile(
 			"https://github.com/owner/repo/releases/download/upscaler-models-v1/m.bin", new string('a', 63) + "F");
 		AssertThat(pinned.IsPinned).IsTrue();
@@ -486,6 +508,19 @@ public sealed class UpscalerModelTests
 		AssertThat((pinned with { Sha256 = new string('a', 63) }).IsPinned).IsFalse();
 		AssertThat((pinned with { Sha256 = new string('g', 64) }).IsPinned).IsFalse();
 		AssertThat(new UpscalerModelDownload("m", "M", "BSD-3-Clause", "About", pinned, pinned).IsPublished).IsTrue();
+	}
+
+	/// <summary>A 404 reads as "not available yet"; other failures keep the refused message; success is empty.</summary>
+	[TestCase]
+	public void StatusErrorMapsNotFoundToNotAvailable()
+	{
+		AssertThat(UpscalerModelDownloader.StatusError(System.Net.HttpStatusCode.NotFound))
+			.IsEqual(UpscalerModelDownloader.NotAvailableError);
+		AssertThat(UpscalerModelDownloader.StatusError(System.Net.HttpStatusCode.Forbidden))
+			.IsEqual("The download was refused (HTTP 403).");
+		AssertThat(UpscalerModelDownloader.StatusError(System.Net.HttpStatusCode.InternalServerError))
+			.IsEqual("The download was refused (HTTP 500).");
+		AssertThat(UpscalerModelDownloader.StatusError(System.Net.HttpStatusCode.OK)).IsEqual(string.Empty);
 	}
 
 	/// <summary>The native library counts under each of its four file names, and not when absent.</summary>

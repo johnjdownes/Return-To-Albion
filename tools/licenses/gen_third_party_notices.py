@@ -119,7 +119,7 @@ NATIVE = [
          spdx="BSD-4-Clause-style, see text", files=["Godot/src/xiso/extract-xiso-LICENSE.txt"]),
     dict(name="ncnn (in the refii_upscaler library, desktop releases)", url="https://github.com/Tencent/ncnn", spdx="BSD-3-Clause",
          files=["src/thirdparty/ncnn/LICENSE.txt"]),
-    dict(name="Real-ESRGAN model realesr-general-x4v3 (downloaded on request by the launcher; not in the release)",
+    dict(name="Real-ESRGAN models realesr-general-x4v3, realesr-animevideov3 and RealESRGAN_x4plus_anime_6B (downloaded on request by the launcher; not in the release)",
          url="https://github.com/xinntao/Real-ESRGAN", spdx="BSD-3-Clause",
          files=["tools/licenses/texts/Real-ESRGAN-LICENSE.txt"]),
     # --- the bundled C++ toolchain ---------------------------------------------------------------
