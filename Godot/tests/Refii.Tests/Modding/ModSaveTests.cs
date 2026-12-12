@@ -442,7 +442,7 @@ public class ModSaveTests
 		}
 	}
 
-	/// <summary>Two mods may add the same record: both holds carry it, and putting both back loses neither mod's items.</summary>
+	/// <summary>Two mods may add the same record: one hold carries it, and putting both back loses neither mod's items.</summary>
 	[TestCase]
 	public void TestTwoModsSharingARecordAreBothPutBack()
 	{
@@ -462,6 +462,207 @@ public class ModSaveTests
 			AssertThat(sidecar.Mods!.Held).IsEmpty();
 			HashSet<uint> back = ModSaveFilter.RecordsIn(SaveStream.ReadFile(Path.Combine(slot, "mainsave.bin")));
 			AssertThat(back.IsSupersetOf(new[] { ModSword, ModHat })).IsTrue();
+		}
+		finally
+		{
+			Directory.Delete(slot, true);
+		}
+	}
+
+	private static int CountItems(string file, uint record)
+	{
+		int n = 0;
+		void Walk(SaveNode node)
+		{
+			if (node.Name == "InventoryItem" && node.Child("RecordID")?.Text is uint r && r == record) n++;
+			foreach (SaveNode c in node.Children) Walk(c);
+		}
+
+		foreach (SaveNode doc in SaveStream.ReadFile(file).Documents) Walk(doc);
+		return n;
+	}
+
+	private static bool HoldsRecord(SaveSidecar.HeldRecords held, uint record) =>
+		held.Inventory.Any(i => i.Child("RecordID")?.Text is uint r && r == record) ||
+		held.Entities.Any(e => HoldsRecord(e.Held, record));
+
+	private static void SharedRecordIsHeldUnder(string owner, string other, List<SaveSidecar.ModEntry> mods)
+	{
+		string slot = NewSlot();
+		try
+		{
+			string main = Path.Combine(slot, "mainsave.bin");
+			int before = CountItems(main, ModSword);
+			AssertThat(before).IsGreater(0);
+			ModSaveGate.HoldOnSave(slot, mods, previous: null);
+			SaveSidecar sidecar = SaveSidecar.Read(slot);
+			AssertThat(HoldsRecord(sidecar.Mods!.Held[owner], ModSword)).IsTrue();
+			AssertThat(sidecar.Mods.Held.TryGetValue(other, out SaveSidecar.HeldRecords? theirs) && HoldsRecord(theirs, ModSword)).IsFalse();
+			AssertThat(CountItems(main, ModSword)).IsEqual(0);
+			ModSaveGate.PutHeldBackFiles(slot, sidecar, sidecar.Mods,
+				new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "mod_a", "mod_b" }, out List<string> heroless);
+			AssertThat(heroless).IsEmpty();
+			AssertThat(CountItems(main, ModSword)).IsEqual(before);
+		}
+		finally
+		{
+			Directory.Delete(slot, true);
+		}
+	}
+
+	/// <summary>A record two mods add is held once, under the mod first in load order, and comes back once.</summary>
+	[TestCase]
+	public void TestASharedRecordIsHeldOnceUnderTheFirstModInLoadOrder()
+	{
+		SharedRecordIsHeldUnder("mod_a", "mod_b", new List<SaveSidecar.ModEntry>
+		{
+			new() { Name = "mod_a", Order = 0, Records = { ModSword } },
+			new() { Name = "mod_b", Order = 1, Records = { ModSword, ModHat } },
+		});
+		string slot = NewSlot();
+		try
+		{
+			ModSaveGate.HoldOnSave(slot, new List<SaveSidecar.ModEntry>
+			{
+				new() { Name = "mod_a", Order = 0, Records = { ModSword } },
+				new() { Name = "mod_b", Order = 1, Records = { ModSword, ModHat } },
+			}, previous: null);
+			AssertThat(HoldsRecord(SaveSidecar.Read(slot).Mods!.Held["mod_b"], ModHat)).IsTrue();
+		}
+		finally
+		{
+			Directory.Delete(slot, true);
+		}
+	}
+
+	/// <summary>Ownership follows <c>Order</c>, not the position in the list.</summary>
+	[TestCase]
+	public void TestASharedRecordOwnerFollowsOrderNotListPosition()
+	{
+		SharedRecordIsHeldUnder("mod_b", "mod_a", new List<SaveSidecar.ModEntry>
+		{
+			new() { Name = "mod_a", Order = 1, Records = { ModSword } },
+			new() { Name = "mod_b", Order = 0, Records = { ModSword, ModHat } },
+		});
+	}
+
+	/// <summary>An item a missing mod shares with an enabled mod stays in the save: the enabled mod still provides it.</summary>
+	[TestCase]
+	[RequireGodotRuntime]
+	public void TestAMissingModLeavesAnItemAnEnabledModStillProvides()
+	{
+		string slot = NewSlot();
+		var old = ModSaveStamp.RecordsByMod;
+		try
+		{
+			ModSaveStamp.RecordsByMod = new Dictionary<string, IReadOnlyCollection<uint>>(StringComparer.OrdinalIgnoreCase)
+			{
+				["mod_a"] = new List<uint> { ModSword },
+			};
+			string main = Path.Combine(slot, "mainsave.bin");
+			var missing = new SaveSidecar.ModEntry { Name = "mod_b", Records = { ModSword, ModHat } };
+			var diff = new ModSaveStamp.Diff(new List<SaveSidecar.ModEntry> { missing },
+				new List<(SaveSidecar.ModEntry, ModFingerprint.Mod)>(), new List<ModFingerprint.Mod>());
+			int swords = CountItems(main, ModSword);
+			ModSaveGate.FilterSave(slot, diff);
+			AssertThat(CountItems(main, ModSword)).IsEqual(swords);
+			AssertThat(CountItems(main, ModHat)).IsEqual(0);
+			SaveSidecar.HeldRecords held = SaveSidecar.Read(slot).Mods!.Held["mod_b"];
+			AssertThat(HoldsRecord(held, ModHat)).IsTrue();
+			AssertThat(HoldsRecord(held, ModSword)).IsFalse();
+		}
+		finally
+		{
+			ModSaveStamp.RecordsByMod = old;
+			Directory.Delete(slot, true);
+		}
+	}
+
+	/// <summary>
+	/// A shared item held under a mod that is now missing comes back when the other mod that adds its record
+	/// is enabled; the missing mod keeps the rest of its hold.
+	/// </summary>
+	[TestCase]
+	public void TestASharedItemComesBackWithTheOtherModWhenItsOwnerIsMissing()
+	{
+		string slot = NewSlot();
+		try
+		{
+			string main = Path.Combine(slot, "mainsave.bin");
+			int swords = CountItems(main, ModSword);
+			int hats = CountItems(main, ModHat);
+			AssertThat(swords).IsGreater(0);
+			AssertThat(hats).IsGreater(0);
+			ModSaveGate.HoldOnSave(slot, new List<SaveSidecar.ModEntry>
+			{
+				new() { Name = "mod_a", Order = 0, Records = { ModSword, ModHat } },
+				new() { Name = "mod_b", Order = 1, Records = { ModSword } },
+			}, previous: null);
+			SaveSidecar sidecar = SaveSidecar.Read(slot);
+			AssertThat(HoldsRecord(sidecar.Mods!.Held["mod_a"], ModSword)).IsTrue();
+
+			List<string> back = ModSaveGate.PutHeldBackFiles(slot, sidecar, sidecar.Mods,
+				new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "mod_b" }, out List<string> heroless,
+				providedNow: new HashSet<uint> { ModSword });
+			AssertThat(heroless).IsEmpty();
+			AssertThat(back).IsEmpty();
+			AssertThat(CountItems(main, ModSword)).IsEqual(swords);
+			AssertThat(CountItems(main, ModHat)).IsEqual(0);
+			SaveSidecar.HeldRecords left = SaveSidecar.Read(slot).Mods!.Held["mod_a"];
+			AssertThat(HoldsRecord(left, ModSword)).IsFalse();
+			AssertThat(HoldsRecord(left, ModHat)).IsTrue();
+
+			// mod_a enabled again: its hat comes back, and the sword is not given twice.
+			SaveSidecar again = SaveSidecar.Read(slot);
+			ModSaveGate.PutHeldBackFiles(slot, again, again.Mods!,
+				new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "mod_a", "mod_b" }, out _);
+			AssertThat(CountItems(main, ModSword)).IsEqual(swords);
+			AssertThat(CountItems(main, ModHat)).IsEqual(hats);
+		}
+		finally
+		{
+			Directory.Delete(slot, true);
+		}
+	}
+
+	/// <summary>
+	/// A sidecar written before a shared record had one owner holds the shared item under BOTH mods. Loaded
+	/// with one of them enabled, the item comes back once, and once more is not given when the other returns.
+	/// </summary>
+	[TestCase]
+	public void TestAnOlderSidecarHoldingASharedItemTwiceGivesItBackOnce()
+	{
+		string slot = NewSlot();
+		try
+		{
+			string main = Path.Combine(slot, "mainsave.bin");
+			int swords = CountItems(main, ModSword);
+			int hats = CountItems(main, ModHat);
+			ModSaveGate.HoldOnSave(slot, new List<SaveSidecar.ModEntry>
+			{
+				new() { Name = "mod_a", Order = 0, Records = { ModSword, ModHat } },
+			}, previous: null);
+			SaveSidecar sidecar = SaveSidecar.Read(slot);
+			// The older shape: mod_b's hold carries its own copy of the shared sword.
+			sidecar.Mods!.Held["mod_b"] = ModSaveFilter.Part(sidecar.Mods.Held["mod_a"], new HashSet<uint> { ModSword });
+			sidecar.Write(slot);
+			AssertThat(CountItems(main, ModSword)).IsEqual(0);
+
+			SaveSidecar loaded = SaveSidecar.Read(slot);
+			ModSaveGate.PutHeldBackFiles(slot, loaded, loaded.Mods!,
+				new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "mod_b" }, out List<string> heroless,
+				providedNow: new HashSet<uint> { ModSword });
+			AssertThat(heroless).IsEmpty();
+			AssertThat(CountItems(main, ModSword)).IsEqual(swords);
+			SaveSidecar.HeldRecords left = SaveSidecar.Read(slot).Mods!.Held["mod_a"];
+			AssertThat(HoldsRecord(left, ModSword)).IsFalse();
+			AssertThat(HoldsRecord(left, ModHat)).IsTrue();
+
+			SaveSidecar again = SaveSidecar.Read(slot);
+			ModSaveGate.PutHeldBackFiles(slot, again, again.Mods!,
+				new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "mod_a", "mod_b" }, out _);
+			AssertThat(CountItems(main, ModSword)).IsEqual(swords);
+			AssertThat(CountItems(main, ModHat)).IsEqual(hats);
 		}
 		finally
 		{

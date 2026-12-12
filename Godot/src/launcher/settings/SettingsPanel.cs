@@ -1365,7 +1365,7 @@ public partial class SettingsPanel : VBoxContainer
 			MakeCostBadge(definition.Name)));
 
 		string current = _model.Values.TryGetValue(definition.Name, out string? v) ? v : definition.DefaultValue;
-		string baseline = BaselineFor(definition, _model.CurrentGraphicsPreset());
+		string baseline = BaselineFor(definition, _model.BaseGraphicsPreset());
 		bool isModified = !GraphicsPresets.SameValue(current, baseline);
 
 		Button resetBtn = BuildInlineResetButton(isModified, () =>

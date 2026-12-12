@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Godot;
 using Refii.Host;
 using Refii.Save;
@@ -367,7 +368,7 @@ public static class ModSaveGate
 		// PHASE 1, in memory: parse and filter every file, compute the sidecar and the new store text. A
 		// parse error throws here with nothing on disk changed.
 		PendingHold pending = Refii.Core.Engine_TitleGame.Active.FiltersSaveRecords
-			? HoldRecords(directory, sidecar, diff.Missing, keepUnfiltered: true)
+			? HoldRecords(directory, sidecar, diff.Missing, keepUnfiltered: true, keep: EnabledNowRecords(diff))
 			: new PendingHold();
 		SaveSidecar.HeldRecords held = pending.Held;
 
@@ -432,6 +433,22 @@ public static class ModSaveGate
 			$"{(held.Melee != 0 ? 1 : 0) + (held.Ranged != 0 ? 1 : 0)} weapon id(s), {storeHeld.Count} store key(s) held for {diff.Missing.Count} mod(s)");
 	}
 
+	/// <summary>
+	/// The records the mods enabled now add: an item a missing mod shares with an enabled mod stays in the
+	/// save, the enabled mod still provides its record. RecordsByMod is set at mount from the live GDB composite.
+	/// </summary>
+	private static HashSet<uint> EnabledNowRecords(ModSaveStamp.Diff diff)
+	{
+		var missing = new HashSet<string>(diff.Missing.Select(m => m.Name), StringComparer.OrdinalIgnoreCase);
+		var keep = new HashSet<uint>();
+		foreach ((string name, IReadOnlyCollection<uint> records) in ModSaveStamp.RecordsByMod)
+		{
+			if (!missing.Contains(name)) keep.UnionWith(records);
+		}
+
+		return keep;
+	}
+
 	/// <summary>The game's files that carry the world's entities, so the records a mod added.</summary>
 	private static readonly string[] EntityFiles = { "mainsave.bin", "failquestsave.bin" };
 
@@ -472,17 +489,39 @@ public static class ModSaveGate
 	/// Holds every record of <paramref name="mods"/> out of the game's files in <paramref name="directory"/>
 	/// (<see cref="ModSaveFilter.Filter"/>: inventory items, the worn modifiers on them, weapon ids — the
 	/// hero's, and every other entity's by UniqueID), each mod's share into <paramref name="sidecar"/>'s held
-	/// set, an earlier hold of the same mod kept. TWO PHASES: this is the first, all in memory (a file that
-	/// fails to parse throws here, with nothing on disk changed); the caller writes the sidecar, and only
+	/// set, an earlier hold of the same mod kept. A record two mods add is held once, under the one first in
+	/// load order. <paramref name="keep"/> names records that are never held (an enabled mod still provides
+	/// them). TWO PHASES: this is the first, all in memory (a file that fails to parse throws here, with
+	/// nothing on disk changed); the caller writes the sidecar, and only
 	/// then <see cref="PendingHold.Commit"/>s the game files, so a held record is never only in memory.
 	/// </summary>
 	private static PendingHold HoldRecords(string directory, SaveSidecar sidecar,
-		IReadOnlyList<SaveSidecar.ModEntry> mods, bool keepUnfiltered)
+		IReadOnlyList<SaveSidecar.ModEntry> mods, bool keepUnfiltered, ISet<uint>? keep)
 	{
 		var pending = new PendingHold();
 		var all = new SaveSidecar.HeldRecords();
 		var records = new HashSet<uint>();
 		foreach (SaveSidecar.ModEntry mod in mods) records.UnionWith(mod.Records);
+		if (keep is { Count: > 0 })
+		{
+			records.ExceptWith(keep);
+		}
+
+		// A record two mods add has ONE owner: the mod first in load order (Order ascending, ties in list
+		// order). It is held once under that mod, and comes back once.
+		var ownedBy = new Dictionary<SaveSidecar.ModEntry, HashSet<uint>>();
+		var claimed = new HashSet<uint>();
+		foreach (SaveSidecar.ModEntry mod in mods.Select((m, i) => (m, i)).OrderBy(t => t.m.Order).ThenBy(t => t.i).Select(t => t.m))
+		{
+			var owned = new HashSet<uint>();
+			foreach (uint record in mod.Records)
+			{
+				if (records.Contains(record) && claimed.Add(record)) owned.Add(record);
+			}
+
+			ownedBy[mod] = owned;
+		}
+
 		if (records.Count == 0)
 		{
 			return pending;
@@ -524,7 +563,7 @@ public static class ModSaveGate
 		sidecar.Mods ??= new SaveSidecar.ModsLayer();
 		foreach (SaveSidecar.ModEntry mod in mods)
 		{
-			SaveSidecar.HeldRecords own = ModSaveFilter.Part(all, new HashSet<uint>(mod.Records));
+			SaveSidecar.HeldRecords own = ModSaveFilter.Part(all, ownedBy[mod]);
 			if (own.IsEmpty)
 			{
 				continue;
@@ -584,7 +623,7 @@ public static class ModSaveGate
 			string failQuest = Path.Combine(directory, EntityFiles[1]);
 			bool failQuestAsLeft = previous is { FailQuestDigest.Length: > 0 } && File.Exists(failQuest) &&
 				Digest(failQuest) == previous.FailQuestDigest;
-			PendingHold pending = HoldRecords(directory, sidecar, running, keepUnfiltered: false);
+			PendingHold pending = HoldRecords(directory, sidecar, running, keepUnfiltered: false, keep: null);
 			SaveSidecar.HeldRecords held = pending.Held;
 			sidecar.Mods ??= new SaveSidecar.ModsLayer();
 			if (failQuestAsLeft)
@@ -667,7 +706,14 @@ public static class ModSaveGate
 
 	private static void PutHeldBack(string directory, SaveSidecar sidecar, SaveSidecar.ModsLayer mods, HashSet<string> enabled)
 	{
-		List<string> restored = PutHeldBackFiles(directory, sidecar, mods, enabled, out List<string> heroless);
+		// The records the enabled mods add (the mount's live set): a missing mod's hold gives those back.
+		var providedNow = new HashSet<uint>();
+		foreach ((string name, IReadOnlyCollection<uint> records) in ModSaveStamp.RecordsByMod)
+		{
+			if (enabled.Contains(name)) providedNow.UnionWith(records);
+		}
+
+		List<string> restored = PutHeldBackFiles(directory, sidecar, mods, enabled, out List<string> heroless, providedNow);
 		foreach (string name in heroless)
 		{
 			GD.PushWarning($"[mod-save] '{Path.GetFileName(directory)}' has no hero to give {name}'s held records back to");
@@ -715,10 +761,12 @@ public static class ModSaveGate
 	/// <summary>
 	/// <see cref="RestoreHeld"/>'s files: every held record of a mod in <paramref name="enabled"/> back where it
 	/// was taken from, the hold dropped and the sidecar written. Returns the mods put back; a mod whose
-	/// main save has no hero stays held (<paramref name="heroless"/>).
+	/// main save has no hero stays held (<paramref name="heroless"/>). A mod NOT enabled gives back only the
+	/// items whose records an enabled mod still provides (<paramref name="providedNow"/>: a record two mods
+	/// add is held under one of them, so it comes back when either is enabled); the rest stays held.
 	/// </summary>
 	public static List<string> PutHeldBackFiles(string directory, SaveSidecar sidecar, SaveSidecar.ModsLayer mods,
-		ISet<string> enabled, out List<string> heroless)
+		ISet<string> enabled, out List<string> heroless, ISet<uint>? providedNow = null)
 	{
 		var restored = new List<string>();
 		heroless = new List<string>();
@@ -736,13 +784,96 @@ public static class ModSaveGate
 		string store = Path.Combine(directory, SaveSidecar.PlayerStateFiles[0]);
 		string storeText = File.Exists(store) ? File.ReadAllText(store) : string.Empty;
 		bool storeChanged = false;
+		var kept = new Dictionary<string, SaveSidecar.HeldRecords>(StringComparer.Ordinal);
+		// Records this pass gives back: every enabled hold's, then each missing mod's given-back part. A sidecar
+		// written before a shared record had one owner holds it under BOTH mods; it must come back once.
+		var givenBack = new HashSet<uint>();
+		foreach ((string name, SaveSidecar.HeldRecords held) in mods.Held)
+		{
+			if (enabled.Contains(name)) givenBack.UnionWith(HeldRecordIds(held));
+		}
+
 		foreach ((string name, SaveSidecar.HeldRecords held) in mods.Held)
 		{
 			if (!enabled.Contains(name))
 			{
+				// The part another, enabled mod still provides comes back (once); the rest of the hold stays.
+				if (providedNow is not { Count: > 0 })
+				{
+					continue;
+				}
+
+				var ids = new HashSet<uint>(HeldRecordIds(held));
+				var provided = new HashSet<uint>(ids);
+				provided.IntersectWith(providedNow);
+				if (provided.Count == 0)
+				{
+					continue;
+				}
+
+				var give = new HashSet<uint>(provided);
+				give.ExceptWith(givenBack);
+				if (give.Count != 0 && !PutFilesBack(ModSaveFilter.Part(held, give)))
+				{
+					heroless.Add(name);
+					continue;
+				}
+
+				givenBack.UnionWith(give);
+				ids.ExceptWith(providedNow);
+				SaveSidecar.HeldRecords left = ModSaveFilter.Part(held, ids);
+				left.Title = held.Title;
+				left.Version = held.Version;
+				left.Player = held.Player;
+				kept[name] = left;
 				continue;
 			}
 
+			if (!PutFilesBack(held))
+			{
+				heroless.Add(name);
+				continue;
+			}
+
+			if (held.Player.TryGetValue("1", out Dictionary<string, string>? values) && values.Count != 0)
+			{
+				storeText = ModSaveFilter.RestorePlayerStore(storeText, values);
+				storeChanged = true;
+			}
+
+			restored.Add(name);
+		}
+
+		if (restored.Count == 0 && kept.Count == 0)
+		{
+			return restored;
+		}
+
+		stream?.WriteFile(main);
+		failQuestStream?.WriteFile(failQuestFile);
+
+		if (storeChanged)
+		{
+			Refii.Launcher.Core.AtomicFile.WriteAllText(store, storeText, new System.Text.UTF8Encoding(false));
+		}
+
+		foreach (string name in restored)
+		{
+			mods.Held.Remove(name);
+		}
+
+		foreach ((string name, SaveSidecar.HeldRecords left) in kept)
+		{
+			if (left.IsEmpty) mods.Held.Remove(name);
+			else mods.Held[name] = left;
+		}
+
+		sidecar.Write(directory);
+		return restored;
+
+		// A hold's records back into the entity files (not the player store); false when the main save has no hero.
+		bool PutFilesBack(SaveSidecar.HeldRecords held)
+		{
 			if ((held.Inventory.Count != 0 || held.Worn.Count != 0 || held.Melee != 0 || held.Ranged != 0 || held.Entities.Count != 0) &&
 				File.Exists(main) && Refii.Core.Engine_TitleGame.Active.FiltersSaveRecords)
 			{
@@ -758,8 +889,7 @@ public static class ModSaveGate
 				// would duplicate the items: count the mod as restored and drop its hold.
 				if (!AllItemsIn(held, mainSnapshot) && !ModSaveFilter.Restore(stream, held))
 				{
-					heroless.Add(name);
-					continue;
+					return false;
 				}
 			}
 
@@ -778,35 +908,21 @@ public static class ModSaveGate
 				}
 			}
 
-			if (held.Player.TryGetValue("1", out Dictionary<string, string>? values) && values.Count != 0)
-			{
-				storeText = ModSaveFilter.RestorePlayerStore(storeText, values);
-				storeChanged = true;
-			}
-
-			restored.Add(name);
+			return true;
 		}
+	}
 
-		if (restored.Count == 0)
-		{
-			return restored;
-		}
-
-		stream?.WriteFile(main);
-		failQuestStream?.WriteFile(failQuestFile);
-
-		if (storeChanged)
-		{
-			Refii.Launcher.Core.AtomicFile.WriteAllText(store, storeText, new System.Text.UTF8Encoding(false));
-		}
-
-		foreach (string name in restored)
-		{
-			mods.Held.Remove(name);
-		}
-
-		sidecar.Write(directory);
-		return restored;
+	/// <summary>Every record id a hold carries: its items, worn modifiers, weapon ids, other entities' and its fail-quest part.</summary>
+	private static IEnumerable<uint> HeldRecordIds(SaveSidecar.HeldRecords held)
+	{
+		var ids = new HashSet<uint>();
+		AddItemRecords(ids, held);
+		foreach ((uint record, _) in held.Worn) ids.Add(record);
+		if (held.Melee != 0) ids.Add(held.Melee);
+		if (held.Ranged != 0) ids.Add(held.Ranged);
+		foreach (SaveSidecar.HeldEntity other in held.Entities) ids.UnionWith(HeldRecordIds(other.Held));
+		if (held.FailQuest is { } failQuest) ids.UnionWith(HeldRecordIds(failQuest));
+		return ids;
 	}
 
 	// ---------------------------------------------------------------- the stamp
