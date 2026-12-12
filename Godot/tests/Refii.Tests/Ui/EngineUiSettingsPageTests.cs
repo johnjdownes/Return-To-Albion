@@ -151,6 +151,7 @@ public class EngineUiSettingsPageTests
 		["volumetric_fog"] = ("src/Engine/Lighting/Engine_LightingFrame.cs", new[] { "Engine_Switches.Generation", "\"volumetric_fog\"" }),
 		["sun_shadows"] = ("src/Engine/Lighting/Engine_LightingFrame.cs", new[] { "Engine_Switches.Generation", "\"sun_shadows\"" }),
 		["bloom_scale"] = ("src/Engine/Lighting/Engine_PostFxParams.cs", new[] { "Engine_Switches.Generation", "\"bloom_scale\"" }),
+		[Refii.Lighting.Engine_ColourGrade.Key] = ("src/Engine/Lighting/Engine_PostFxParams.cs", new[] { "Engine_Switches.Generation", "Engine_ColourGrade.Key" }),
 		[Refii.Game.GameFpsCounter.Key] = ("src/game/GameFpsCounter.cs", new[] { "OnConfigChanged" }),
 		[Refii.Game.GamePerfOverlay.ModeKey] = ("src/game/GamePerfOverlay.cs", new[] { "OnConfigChanged", "ModeKey or CornerKey" }),
 		[Refii.Game.GamePerfOverlay.CornerKey] = ("src/game/GamePerfOverlay.cs", new[] { "OnConfigChanged", "ModeKey or CornerKey" }),

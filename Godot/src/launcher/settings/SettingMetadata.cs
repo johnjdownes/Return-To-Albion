@@ -1171,6 +1171,10 @@ public static partial class SettingMetadata
                 SettingsTab.Graphics, "Lighting & Shadows", SettingTier.Essential, "HDR Display Output",
                 "Outputs unclamped high-dynamic-range highlights on supported HDR monitors.",
                 Order: 60),
+            ["colour_grading"] = new(
+                SettingsTab.Graphics, "Lighting & Shadows", SettingTier.Essential, "Colour Grading",
+                "The picture's colour look: Original (as shipped), Natural, Storybook (warm, soft highlights) or Muted (dark and cool). Modern look only; the Classic look keeps the original picture. In HDR, highlights above paper white are left as they are.",
+                Order: 65),
             ["bloom_scale"] = new(
                 SettingsTab.Graphics, "Lighting & Shadows", SettingTier.Essential, "Bloom Intensity",
                 "Dreamy Fable highlight glow strength (0.25 is calibrated default; 0 turns scene bloom off).",

@@ -16,7 +16,7 @@ namespace Refii.Launcher.Core;
 /// member keys to active capabilities (<see cref="SettingMetadata.ActiveCapabilities"/>) while
 /// leaving the user's Look (<c>lighting_model</c>, <c>materials_modernized</c>,
 /// <c>modern_tone_curve</c>), <c>texture_upscaling_enabled</c>, <c>hdr_output</c>, and
-/// <c>bloom_scale</c> untouched.
+/// <c>bloom_scale</c>, and <c>colour_grading</c> untouched.
 /// </remarks>
 public static class GraphicsPresets
 {

@@ -26,6 +26,10 @@ layout(set = 0, binding = 2, std140) uniform PostFxParams {
 	vec4 reserved0;
 	vec4 reserved1;
 	vec4 reserved2;
+	// The colour grading look (Engine_ColourGrade.Pack): x = active, y = saturation, z = contrast,
+	// w = shadow depth; then gain rgb and the highlight roll-off. All zero for Original.
+	vec4 grade0;
+	vec4 grade1;
 } params;
 
 layout(set = 0, binding = 3) uniform sampler2D bloom_tex;
@@ -156,6 +160,34 @@ vec3 fable_gamma_toe_hdr(vec3 col, float gamma_ratio, float headroom) {
 		step(vec3(0.0031308), sdr));
 	vec3 curved = pow(max(srgb, vec3(0.0)), vec3(2.2 * g));
 	return min(curved + max(col - 1.0, 0.0), vec3(headroom));
+}
+
+const float GRADE_PIVOT = 0.18;
+const float GRADE_KNEE = 0.7;
+const float GRADE_SHARPNESS = 1.5;
+const float GRADE_BLEND = 0.75;
+const float GRADE_SHADOW_END = 0.3;
+
+/// The look's grade (`colour_grading`), the mirror of Engine_ColourGrade.Apply. It runs last, on
+/// the display-linear colour, so it composes with the tone curve and the HDR ceiling: the part
+/// above 1 (HDR highlights) passes through the contrast and roll-off untouched.
+vec3 colour_grade(vec3 col) {
+	vec3 c = max(col * params.grade1.xyz, vec3(0.0));
+	float lum = dot(c, LUMINANCE_WEIGHTS);
+	c = max(vec3(lum) + (c - vec3(lum)) * params.grade0.y, vec3(0.0));
+	float shadow = 1.0 - params.grade0.w * (1.0 - smoothstep(0.0, GRADE_SHADOW_END, lum));
+	vec3 low = min(c, vec3(1.0));
+	vec3 excess = c - low;
+	vec3 lo = GRADE_PIVOT * pow(min(low, vec3(GRADE_PIVOT)) / GRADE_PIVOT, vec3(params.grade0.z));
+	vec3 hi = 1.0 - (1.0 - GRADE_PIVOT) * pow((1.0 - max(low, vec3(GRADE_PIVOT))) / (1.0 - GRADE_PIVOT), vec3(params.grade0.z));
+	vec3 h = mix(lo, hi, step(vec3(GRADE_PIVOT), low));
+	float room = 1.0 - GRADE_KNEE;
+	vec3 rolled = GRADE_KNEE + room * tanh(GRADE_SHARPNESS * (h - GRADE_KNEE) / room) / tanh(GRADE_SHARPNESS);
+	rolled = mix(h, rolled, step(vec3(GRADE_KNEE), h));
+	h = mix(h, rolled, params.grade1.w);
+	// Blend back to the identity by 1, with slope 1 there, so the pass-through above 1 has no kink.
+	low = mix(h, low, smoothstep(GRADE_BLEND, 1.0, low));
+	return low * shadow + excess;
 }
 
 // A COLOUR OVER THE CEILING CLIPS PER CHANNEL. The title's tonemap (shader 0509) ends in
@@ -290,5 +322,9 @@ void main() {
 		}
 	}
 
+	// ORIGINAL ENABLES NOTHING: the grade is skipped outright, not run at identity values.
+	if (params.grade0.x > 0.5) {
+		col = clamp(colour_grade(col), 0.0, headroom);
+	}
 	imageStore(color_image, coord, vec4(col, texel.a));
 }

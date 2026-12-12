@@ -461,6 +461,13 @@ public partial class Engine_PostFxEffect
             Engine_PostFxParams.MaterialExposureFollowsApplied ? 1.0f : 0.0f,
             Engine_PostFxParams.BloomThresholdScale);
 
+        // Colour grading: Original packs all zeros, so the composite never runs the grade. The
+        // classic look's composite is its own generated pass and has no grade.
+        if (!classic)
+        {
+            Engine_ColourGrade.Pack(Engine_PostFxParams.ColourGrade, p, 16);
+        }
+
         System.Buffer.BlockCopy(p, 0, _paramsBytes, 0, ParamsBytes);
         if (!_paramsUploaded || !_paramsBytes.AsSpan().SequenceEqual(_lastParamsBytes))
         {

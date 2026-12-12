@@ -126,6 +126,13 @@ public static partial class RuntimeCVarsGodot
             + "uses what the display reports; set it when that report is wrong.",
             Capabilities: SettingCapabilities.ForwardPlus),
 
+        new("colour_grading", LightingCategory, RuntimeCVarType.String, "original",
+            "The picture's colour look, applied after tone mapping (and after the HDR ceiling, so it works with HDR output). "
+            + "Original: the game exactly as it shipped, nothing applied. Natural: slightly less saturated, neutral white balance, "
+            + "gentle contrast. Storybook: warmer, a little more colour and a soft highlight roll-off. Muted: desaturated, "
+            + "cooler, deeper shadows. In HDR the look leaves highlights above paper white as they are. Modern look only; the Classic look keeps the original picture. Applies immediately.",
+            "original|Original,natural|Natural,storybook|Storybook,muted|Muted"),
+
         new("placed_shadow_range", LightingCategory, RuntimeCVarType.Double, "50.0",
             "Maximum distance from the eye in metres beyond which placed light shadows fade and cull (Performance: 30m, Balanced: 50m, Quality: 70m)."),
 
