@@ -2175,6 +2175,8 @@ public partial class Engine_FrontEndMenuView : Node3D
 			LabelsWithoutGlyphs++;
 		}
 
+		CarryArtClip(_rows[row], label);
+
 		// THE LABEL STAYS ON ITS ROW. Wrap mode 0 never folds, so a long name ran past the tab
 		// and across the gutter; it is drawn smaller instead, down to a floor, so the whole
 		// name stays readable inside the slot's truncate width.
@@ -2189,6 +2191,48 @@ public partial class Engine_FrontEndMenuView : Node3D
 			? Mathf.Max(truncate / width, MinimumLabelFit)
 			: 1f;
 		label.Scale = new Vector3(baseScale.X * fit, baseScale.Y * fit, baseScale.Z);
+	}
+
+	/// <summary>
+	/// THE LABEL TAKES THE ROW ART'S CLIP. The row's bar art carries the mask it inherits from the
+	/// file (baked into its `clip_rect` when the pattern book was built), but a label is painted on
+	/// a fresh text material that carries none, so a row at the list's edge lost its bar to the
+	/// mask while its text stood on whatever was there (the pause list's last row over the Back bar).
+	/// The art is left as it is; the label, and its inline icons, get the same band and seat. An art
+	/// with no band leaves the label unclipped.
+	/// </summary>
+	/// <param name="row">The row node holding the art and the label.</param>
+	/// <param name="label">The row's label mesh, freshly painted.</param>
+	internal static void CarryArtClip(Node row, MeshInstance3D label)
+	{
+		if (ArtClipOf(row, label) is { } art)
+		{
+			Engine_UiClipBand.Stamp(label, art.Rect, art.Seat);
+		}
+	}
+
+	/// <summary>The first band an art mesh under <paramref name="row"/> (not the label, not its icons) carries.</summary>
+	private static (Vector4 Rect, Vector4 Seat)? ArtClipOf(Node node, MeshInstance3D label)
+	{
+		foreach (Node child in node.GetChildren())
+		{
+			if (child == label)
+			{
+				continue;
+			}
+
+			if (child is MeshInstance3D mesh && Engine_UiClipBand.TryRead(mesh, out Vector4 rect, out Vector4 seat))
+			{
+				return (rect, seat);
+			}
+
+			if (ArtClipOf(child, label) is { } deeper)
+			{
+				return deeper;
+			}
+		}
+
+		return null;
 	}
 
 	private static readonly StringName LabelBaseScaleMeta = "label_base_scale";

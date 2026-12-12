@@ -41,6 +41,13 @@ public static class Engine_UiSeats
     public const string MenuLayerGroup = "refii_ui_menu_layer";
 
     /// <summary>
+    /// <see cref="MenuLayerGroup"/> as one StringName: the parent walks below run per paint, and a
+    /// string literal converts to a fresh StringName on every <c>IsInGroup</c>. Lazy, because a
+    /// static initializer that makes a Godot native crashes the test host.
+    /// </summary>
+    public static readonly System.Lazy<StringName> MenuLayerGroupName = new(() => new StringName(MenuLayerGroup));
+
+    /// <summary>
     /// A node's transform in the laid-out UI space: its global transform with any menu seat
     /// taken back out. Clip rects are measured in this space (the UI shaders un-seat the
     /// fragment the same way), so a list opened while its menu is seated clips where it is laid
@@ -51,7 +58,7 @@ public static class Engine_UiSeats
         Transform3D world = node.GlobalTransform;
         for (Node? up = node.GetParent(); up is not null; up = up.GetParent())
         {
-            if (up is Node3D layer && layer.IsInGroup(MenuLayerGroup))
+            if (up is Node3D layer && layer.IsInGroup(MenuLayerGroupName.Value))
             {
                 // world = H * L * local, with H the layer's parent: laid out = H * local.
                 Transform3D parent = layer.GetParent() is Node3D above ? above.GlobalTransform : Transform3D.Identity;
@@ -70,7 +77,7 @@ public static class Engine_UiSeats
     {
         for (Node? up = node.GetParent(); up is not null; up = up.GetParent())
         {
-            if (up is Node3D layer && layer.IsInGroup(MenuLayerGroup))
+            if (up is Node3D layer && layer.IsInGroup(MenuLayerGroupName.Value))
             {
                 Transform3D parent = layer.GetParent() is Node3D above ? above.GlobalTransform : Transform3D.Identity;
                 return parent * layer.Transform * parent.AffineInverse();

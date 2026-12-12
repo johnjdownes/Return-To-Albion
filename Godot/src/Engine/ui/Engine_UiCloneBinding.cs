@@ -380,7 +380,8 @@ public sealed class Engine_UiCloneBinding
 	/// </summary>
 	public float ClipShiftX { get; set; }
 
-	private Rect2 Spread(Rect2 band)
+	/// <summary>A band moved with the wide layout, as the masks it paints are.</summary>
+	internal Rect2 Spread(Rect2 band)
 	{
 		if (ClipShiftX <= 0f)
 		{
@@ -417,7 +418,7 @@ public sealed class Engine_UiCloneBinding
 	}
 
 	/// <summary>A mask element's canvas rect — the 100-unit base quad through its own chain.</summary>
-	private static Rect2? Clip(UiNode node)
+	internal static Rect2? Clip(UiNode node)
 	{
 		float cx = node.PositionX;
 		float cy = node.PositionY;
