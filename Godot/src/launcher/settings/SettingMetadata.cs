@@ -1480,6 +1480,11 @@ public static partial class SettingMetadata
                 "Pulls the HUD in from the screen edges, for a TV that crops its picture.",
                 new NumericRange(Refii.Core.Engine_Accessibility.MinSafeZone, Refii.Core.Engine_Accessibility.MaxSafeZone, 1, "%"), Order: 20),
 
+            [Refii.Core.Engine_Accessibility.MenuTextScaleKey] = new(
+                SettingsTab.Display, InterfaceSection, SettingTier.Essential, "Menu Text Size",
+                "Makes the text in the in-game menus (pause book, options, inventory, map, logbook) larger or smaller; lower it if text overflows its boxes. The HUD, subtitles, loading screens and credits are not changed.",
+                new NumericRange(Refii.Core.Engine_Accessibility.MinMenuTextScale, Refii.Core.Engine_Accessibility.MaxMenuTextScale, 5, "%"), Order: 25),
+
             [LauncherScale.UserScaleKey] = new(
                 SettingsTab.Display, InterfaceSection, SettingTier.Essential, "Launcher Size",
                 "Makes the launcher's text and controls bigger or smaller. 100% fits the window; raise it on a large or high-DPI screen.",

@@ -208,7 +208,68 @@ public partial class Engine_UiPresentationHost : Node3D
 		}
 	}
 
-	public override void _Process(double delta) => FitToViewport();
+	public override void _Process(double delta)
+	{
+		FitToViewport();
+		ApplyMenuTextScale();
+	}
+
+	/// <summary>The accessibility generation last looked at, so a frame with no change costs one compare.</summary>
+	private int _menuTextSeen = Engine_Accessibility.Generation;
+
+	/// <summary>The menu text factor the cached template trees were built with.</summary>
+	private float _menuTextBuiltAt = Engine_Accessibility.MenuTextScale;
+
+	/// <summary>
+	/// True while an options or settings page is open (set by the game's UI), so a changed menu text
+	/// size waits: releasing the books under the page the player is stepping a row on would rebuild
+	/// it on every press. It applies once the page is left.
+	/// </summary>
+	public Func<bool>? MenuTextDeferred { get; set; }
+
+	/// <summary>
+	/// The player changed the menu text size: the cached MENU pattern books (never the HUD's, the
+	/// front end's or the pause banner's: <see cref="Engine_UiMenuText.AppliesTo"/>) are released as a
+	/// mount change retires them (<see cref="ReleasePatternBooks"/>), so their owners rebuild from
+	/// trees baked at the new size. The host's own theme and the shown screen's catalogue follow.
+	/// </summary>
+	private void ApplyMenuTextScale()
+	{
+		if (Engine_Accessibility.Generation == _menuTextSeen)
+		{
+			return;
+		}
+
+		if (MenuTextDeferred?.Invoke() == true)
+		{
+			return;
+		}
+
+		_menuTextSeen = Engine_Accessibility.Generation;
+		float now = Engine_Accessibility.MenuTextScale;
+		if (now == _menuTextBuiltAt)
+		{
+			return;
+		}
+
+		_menuTextBuiltAt = now;
+		string[] menus = Engine_UiMenuText.MenuNames(_templateTrees.Keys.Union(_templateScreens.Keys, StringComparer.OrdinalIgnoreCase));
+		if (menus.Length == 0)
+		{
+			return;
+		}
+
+		ReleasePatternBooks(menus);
+		if (CurrentScreen is { } current && Engine_UiMenuText.AppliesTo(current.Name))
+		{
+			Templates = null;
+			CatalogueTemplates(current.Name);
+			if (!MountMirrorTree && PatternBookFor(current.Name) is { } book)
+			{
+				Theme?.CopyFrom(book);
+			}
+		}
+	}
 
 	public override void _Ready()
 	{
@@ -966,6 +1027,7 @@ public partial class Engine_UiPresentationHost : Node3D
 		{
 			TextureResolver = rel => Textures?.Load(rel),
 			FontResolver = size => Fonts?.For(size),
+			TextScale = Engine_UiMenuText.For(name, Engine_Accessibility.MenuTextScale),
 
 			// The CATALOGUE build keeps slide-parked art, hidden and marked; a drawn build
 			// never does — see Engine_UiSceneBuilder.KeepInactiveForCatalogue.
@@ -1102,6 +1164,7 @@ public partial class Engine_UiPresentationHost : Node3D
 		{
 			TextureResolver = rel => Textures?.Load(rel),
 			FontResolver = size => Fonts?.For(size),
+			TextScale = Engine_UiMenuText.For(name, Engine_Accessibility.MenuTextScale),
 		};
 		Built = builder.Build(screen);
 		// BUILT HIDDEN: the mirror is a data source — the owned books draw. Godot owns every
@@ -1189,7 +1252,12 @@ public partial class Engine_UiPresentationHost : Node3D
 		// it is restated on every hand-out.
 		if (!_patternBooks.TryGet(name, out Engine_UiTheme book, tree, Fonts))
 		{
-			book = new Engine_UiTheme { Fonts = Fonts, Strings = Strings, Textures = LoadTexture };
+			// The factor is fixed when the book is made: it is the one its tree was baked at.
+			book = new Engine_UiTheme
+			{
+				Fonts = Fonts, Strings = Strings, Textures = LoadTexture,
+				TextScale = Engine_UiMenuText.For(name, Engine_Accessibility.MenuTextScale),
+			};
 			book.Catalogue(tree, name);
 			_patternBooks.Put(name, book, tree, Fonts);
 		}

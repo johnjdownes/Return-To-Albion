@@ -160,6 +160,7 @@ public class EngineUiSettingsPageTests
 		[Refii.Camera.Engine_CameraComfort.ShakeKey] = ("src/Engine/camera/Engine_CameraComfort.cs", new[] { "OnConfigChanged", "ShakeKey" }),
 		[Refii.Core.Engine_Accessibility.HudScaleKey] = ("src/Engine/core/Engine_Accessibility.cs", new[] { "OnConfigChanged", "HudScaleKey, HudSafeZoneKey" }),
 		[Refii.Core.Engine_Accessibility.HudSafeZoneKey] = ("src/Engine/core/Engine_Accessibility.cs", new[] { "OnConfigChanged", "HudScaleKey, HudSafeZoneKey" }),
+		[Refii.Core.Engine_Accessibility.MenuTextScaleKey] = ("src/Engine/ui/Engine_UiPresentationHost.cs", new[] { "Engine_Accessibility.Generation", "ApplyMenuTextScale" }),
 		[Refii.Core.Engine_Accessibility.ColorblindModeKey] = ("src/Engine/ui/Engine_ColorblindFilter.cs", new[] { "Engine_Accessibility.Generation" }),
 		[Refii.Core.Engine_Accessibility.ColorblindStrengthKey] = ("src/Engine/ui/Engine_ColorblindFilter.cs", new[] { "Engine_Accessibility.Generation" }),
 		[Refii.Core.Engine_Accessibility.ReduceFlashesKey] = ("src/Engine/core/Engine_Accessibility.cs", new[] { "OnConfigChanged", "ReduceFlashesKey," }),
@@ -289,7 +290,7 @@ public class EngineUiSettingsPageTests
 		AssertThat(fable2).Contains("Engine_UiCameraOptions.OpenCommand");
 		AssertThat(fable2).Contains("Engine_UiAccessibilityOptions.OpenCommand");
 		AssertThat(Engine_UiCameraOptions.PageRows().Count).IsEqual(3);
-		AssertThat(Engine_UiAccessibilityOptions.PageRows().Count).IsEqual(11);
+		AssertThat(Engine_UiAccessibilityOptions.PageRows().Count).IsEqual(12);
 	}
 
 	[TestCase]

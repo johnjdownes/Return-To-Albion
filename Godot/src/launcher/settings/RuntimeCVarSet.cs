@@ -177,6 +177,9 @@ public static partial class RuntimeCVarsGodot
             new(Refii.Core.Engine_Accessibility.HudSafeZoneKey, AccessibilityCategory, RuntimeCVarType.Int, "100",
                 "How much of the screen the HUD may use, 80 to 100 percent: lower pulls every piece in from "
                 + "the edges, for a TV that crops its picture."),
+            new(Refii.Core.Engine_Accessibility.MenuTextScaleKey, AccessibilityCategory, RuntimeCVarType.Int, "100",
+                "The text size in the in-game menus (pause book, options, inventory, map, logbook), 75 to 125 "
+                + "percent. The HUD, subtitles, loading screens and credits are not changed."),
             new(Refii.Core.Engine_Accessibility.ColorblindModeKey, AccessibilityCategory, RuntimeCVarType.String, "off",
                 "Colour-blind correction over the whole screen: shifts colours so those a colour vision "
                 + "deficiency confuses are easier to tell apart.",

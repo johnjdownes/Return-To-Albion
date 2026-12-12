@@ -39,6 +39,13 @@ public sealed class Engine_UiSceneBuilder
 	public Func<int, (UiFont Font, float Scale)?>? FontResolver;
 
 	/// <summary>
+	/// The player's menu text size (1 = as authored), multiplied into every text element's residual
+	/// glyph scale, so the wrap, the line advance and the glyphs of the baked mesh all see it. The
+	/// host sets it for menu screens only (<see cref="Engine_UiMenuText.AppliesTo"/>).
+	/// </summary>
+	public float TextScale = 1f;
+
+	/// <summary>
 	/// Authored rotations are RADIANS: every non-zero rotation in the shipped `.bgf` is a
 	/// multiple of π/4, and the guest's transform build (`sub_821E52F8`) feeds the raw floats to
 	/// `sin`/`cos` with no π/180 anywhere.
@@ -664,6 +671,11 @@ public sealed class Engine_UiSceneBuilder
 			return node;
 
 		(UiFont font, float scale) = selection;
+		if (TextScale != 1f)
+		{
+			scale *= TextScale;
+		}
+
 		Engine_UiTextMesh.Built built = Engine_UiTextMesh.Build(text, font.Font, scale);
 		int lines = built.LineCount;
 
