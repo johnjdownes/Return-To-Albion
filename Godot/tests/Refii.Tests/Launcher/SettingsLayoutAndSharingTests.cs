@@ -157,8 +157,8 @@ public sealed class SettingsLayoutAndSharingTests
     {
         SettingMetadata.CapabilitiesOverride = SettingMetadata.DesktopForwardPlus;
         AssertThat(SettingMetadata.IsTouchLayout).IsFalse();
-        AssertThat(SettingMetadata.Baseline("render_scale_percent")).IsEqual("100");
-        AssertThat(SettingMetadata.Baseline("max_fps")).IsNull();
+        AssertThat(SettingMetadata.Baseline("render_scale_percent", null)).IsEqual("100");
+        AssertThat(SettingMetadata.Baseline("max_fps", null)).IsNull();
         AssertThat(SettingMetadata.TabDefaults()).IsNotNull();
         RuntimeCVarDefinition scale = RuntimeCVarSet.All.First(d => d.Name == "render_scale_percent");
         AssertThat(SettingMetadata.Label(scale)).IsEqual("3D Render Scale");
@@ -222,9 +222,9 @@ public sealed class SettingsLayoutAndSharingTests
     public void ResetsGoBackToThePhonesBalancedPreset()
     {
         IReadOnlyDictionary<string, string> balanced = GraphicsPresets.Values(GraphicsPresets.Balanced, SettingMetadata.MobilePhone)!;
-        AssertThat(SettingMetadata.Baseline("max_fps")).IsEqual(GraphicsPresets.TouchFrameCap);
-        AssertThat(SettingMetadata.Baseline("render_scale_percent")).IsEqual(balanced["render_scale_percent"]);
-        AssertThat(SettingMetadata.Baseline("camera_invert_x")).IsNull();
+        AssertThat(SettingMetadata.Baseline("max_fps", null)).IsEqual(GraphicsPresets.TouchFrameCap);
+        AssertThat(SettingMetadata.Baseline("render_scale_percent", null)).IsEqual(balanced["render_scale_percent"]);
+        AssertThat(SettingMetadata.Baseline("camera_invert_x", null)).IsNull();
 
         string root = NewFolder();
         try

@@ -72,8 +72,11 @@ public static class Engine_TexCache
 	/// ran for anything already cached, so the version moves and v1 is simply not read.
 	/// 4 (2026-11-19): bare-chain raw mips (<c>compFlag == 7</c>) byte-swap Xbox 360 16-bit
 	/// words, slice full BC3 blocks, and de-interleave BC4 plane 0 from BC5 pairs.
+	/// 5 (2026-12-12): a short BC1 bare chain with punch-through texels is no longer extended with
+	/// opaque synthesized mips (<see cref="Engine_TexData.ShouldSynthesizeMips"/>); the image builder
+	/// extends it alpha-aware instead. v4 entries hold the opaque small mips (dark cut-out quads).
 	/// </remarks>
-	public const int ConverterVersion = 4;
+	public const int ConverterVersion = 5;
 
 	/// <summary>Where converted textures live for <paramref name="title"/>: <c>&lt;app&gt;/cache/&lt;Title&gt;/textures</c>.</summary>
 	public static string CacheRootFor(Refii.Core.Engine_Title title) =>

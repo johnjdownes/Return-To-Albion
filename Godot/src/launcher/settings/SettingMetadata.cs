@@ -208,18 +208,16 @@ public static partial class SettingMetadata
             : null;
     }
 
-    /// <summary>Baseline reset value for <paramref name="name"/> under active preset rules, or null to use CVar default.</summary>
-    public static string? Baseline(string name)
-    {
-        if (IsTouchLayout && name == "max_fps")
-        {
-            return GraphicsPresets.TouchFrameCap;
-        }
-
-        return GraphicsPresets.Values(GraphicsPresets.DefaultPreset)?.TryGetValue(name, out string? presetVal) == true
-            ? presetVal
-            : null;
-    }
+    /// <summary>
+    /// Baseline reset value for <paramref name="name"/> under the active preset's rules, or null to use the CVar
+    /// default. It is the same table a tab reset writes (<see cref="TabDefaults"/>): with High active a row resets
+    /// to High's value, so a preset that is on shows no row as modified. Custom, or no preset, falls back to the
+    /// default preset.
+    /// </summary>
+    /// <param name="name">The setting's name.</param>
+    /// <param name="activePreset">The graphics preset the settings are on now, or null.</param>
+    public static string? Baseline(string name, string? activePreset) =>
+        TabDefaults(activePreset)?.TryGetValue(name, out string? value) == true ? value : null;
 
     /// <summary>Bulk tab-reset overrides for the given preset (or active capability profile's default preset).</summary>
     public static IReadOnlyDictionary<string, string>? TabDefaults(string? activePreset = null)

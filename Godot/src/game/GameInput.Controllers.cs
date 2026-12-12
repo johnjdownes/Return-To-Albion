@@ -96,13 +96,32 @@ public partial class GameInput
 			return;
 		}
 
-		// A Nintendo pad's printed A (east) confirms with nintendo_confirm_swap: south and east trade first.
-		if (Engine_ControllerOptions.Current.ConfirmSwap && FamilyOfJoypad(joypad) == ControllerFamily.Nintendo)
+		SwapAndRemap(joypad, ref buttons, ref leftTrigger, ref rightTrigger);
+	}
+
+	/// <summary>
+	/// One joypad's raw buttons through the Nintendo confirm swap, then its player's remap. One path for the
+	/// guest's pad (<see cref="RemapPad"/>) and the mods' button reads (<see cref="GameButtonsOf"/>), so a mod
+	/// binding sees the same A and B the player confirms with.
+	/// </summary>
+	private static void SwapAndRemap(int joypad, ref uint buttons, ref uint leftTrigger, ref uint rightTrigger) =>
+		SwapAndRemap(Engine_ControllerOptions.Current.ConfirmSwap && FamilyOfJoypad(joypad) == ControllerFamily.Nintendo,
+			Engine_PadRemap.For(PlayerOfJoypad(joypad)), ref buttons, ref leftTrigger, ref rightTrigger);
+
+	/// <summary>
+	/// The pure core of <see cref="SwapAndRemap(int, ref uint, ref uint, ref uint)"/>: with
+	/// <paramref name="swapConfirm"/> a Nintendo pad's printed A (east) confirms with nintendo_confirm_swap, so
+	/// south and east trade first; the player's remap applies to what is left.
+	/// </summary>
+	internal static void SwapAndRemap(bool swapConfirm, Engine_PadRemap remap,
+		ref uint buttons, ref uint leftTrigger, ref uint rightTrigger)
+	{
+		if (swapConfirm)
 		{
 			buttons = Engine_ControllerOptions.SwapConfirm(buttons);
 		}
 
-		Engine_PadRemap.For(PlayerOfJoypad(joypad)).Apply(ref buttons, ref leftTrigger, ref rightTrigger);
+		remap.Apply(ref buttons, ref leftTrigger, ref rightTrigger);
 	}
 
 	/// <summary>
@@ -165,7 +184,7 @@ public partial class GameInput
 	/// <summary>The controller family the player with the input is holding, as the prompts draw it.</summary>
 	public static ControllerFamily PromptFamily => Engine_UiKeyGlyphs.PadFamily;
 
-	/// <summary>One joypad's game buttons this frame: its raw buttons and triggers through its player's remap.</summary>
+	/// <summary>One joypad's game buttons this frame: its raw buttons and triggers through the confirm swap and its player's remap.</summary>
 	private static readonly Dictionary<int, (ulong Frame, uint Buttons, uint Left, uint Right)> _gameButtons = new();
 
 	private static (uint Buttons, uint Left, uint Right) GameButtonsOf(int joypad)
@@ -178,7 +197,7 @@ public partial class GameInput
 
 		uint buttons = JoypadButtons(joypad);
 		uint left = Trigger(joypad, JoyAxis.TriggerLeft), right = Trigger(joypad, JoyAxis.TriggerRight);
-		Engine_PadRemap.For(PlayerOfJoypad(joypad)).Apply(ref buttons, ref left, ref right);
+		SwapAndRemap(joypad, ref buttons, ref left, ref right);
 		_gameButtons[joypad] = (frame, buttons, left, right);
 		return (buttons, left, right);
 	}

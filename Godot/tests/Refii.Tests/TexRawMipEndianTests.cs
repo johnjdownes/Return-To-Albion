@@ -56,7 +56,8 @@ public sealed class TexRawMipEndianTests
     [TestCase]
     public void ConverterVersionIsBumpedForCompFlag7EndianFix()
     {
-        AssertThat(Engine_TexCache.ConverterVersion).IsEqual(4);
+        // At least the compFlag 7 epoch; later decode fixes bump it further (DecoderBoundsFixTests).
+        AssertThat(Engine_TexCache.ConverterVersion).IsGreaterEqual(4);
     }
 
     [TestCase]

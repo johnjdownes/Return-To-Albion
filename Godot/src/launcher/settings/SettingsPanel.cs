@@ -1365,7 +1365,7 @@ public partial class SettingsPanel : VBoxContainer
 			MakeCostBadge(definition.Name)));
 
 		string current = _model.Values.TryGetValue(definition.Name, out string? v) ? v : definition.DefaultValue;
-		string baseline = BaselineFor(definition);
+		string baseline = BaselineFor(definition, _model.CurrentGraphicsPreset());
 		bool isModified = !GraphicsPresets.SameValue(current, baseline);
 
 		Button resetBtn = BuildInlineResetButton(isModified, () =>
@@ -1886,8 +1886,8 @@ public partial class SettingsPanel : VBoxContainer
 		resetBtn.Modulate = modified ? Colors.White : Colors.Transparent;
 	}
 
-	private static string BaselineFor(RuntimeCVarDefinition definition) =>
-		SettingMetadata.Baseline(definition.Name) ?? definition.DefaultValue;
+	private static string BaselineFor(RuntimeCVarDefinition definition, string activePreset) =>
+		SettingMetadata.Baseline(definition.Name, activePreset) ?? definition.DefaultValue;
 
 	/// <summary>The setting's cost badge ("GPU ●●● · VRAM ●●"), or null when it is unrated or costs nothing.</summary>
 	private Label? MakeCostBadge(string key)

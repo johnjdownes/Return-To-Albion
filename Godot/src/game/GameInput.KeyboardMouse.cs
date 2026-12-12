@@ -485,6 +485,15 @@ public partial class GameInput
 	public static bool InOverlay => Engine_TitleGame.Active.Input.PointerOverlay;
 
 	/// <summary>
+	/// Whether this class writes <c>Input.MouseMode</c> this frame. It does not while another owner manages the
+	/// mode itself: the free camera's freeze, Photo Mode (it captures the mouse while the right button is held, to
+	/// look) or a title's interaction that owns the devices (Decorate, Morph Mirror). Writing it every frame
+	/// there undid theirs before the next read, so right-mouse look never turned the camera.
+	/// </summary>
+	internal static bool WritesMouseMode(bool freeCamFrozen, bool photoModeActive, bool interactionOwnsDevices) =>
+		!freeCamFrozen && !photoModeActive && !interactionOwnsDevices;
+
+	/// <summary>
 	/// Whether the mouse is captured (hidden, driving the camera) rather than visible.
 	/// An overlay (expression wheel, spell blade) frees the cursor only while the keyboard and
 	/// mouse are the device, so the mouse can point at it. With a controller the cursor stays
@@ -527,7 +536,8 @@ public partial class GameInput
 		// A guest map's cursor is a stick the mouse drives: captured there too (FeedMouseMotion).
 		bool capture = ShouldCaptureMouse(MouseInput, MouseLock, devices, Playing, MapHasMouse, InOverlay,
 			Engine_UiInputMode.KeyboardMouse, blocksInput, GameDevMenu.KeyboardCaptured, Engine_UiInputMode.Touch);
-		if (!Refii.Core.Engine_CullingAudit.FreezeFreeCamActive)
+		if (WritesMouseMode(Refii.Core.Engine_CullingAudit.FreezeFreeCamActive, GamePhotoMode.Active,
+			Engine_TitleGame.Active.InteractionOwnsDevices))
 		{
 			Godot.Input.MouseModeEnum wanted =
 				capture ? Godot.Input.MouseModeEnum.Captured : Godot.Input.MouseModeEnum.Visible;

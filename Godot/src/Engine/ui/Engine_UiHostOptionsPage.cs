@@ -132,15 +132,27 @@ public abstract class Engine_UiHostOptionsPage
 			return null;
 		}
 
-		foreach ((string prefix, Func<string, Engine_UiHostOptionsPage?> resolve) in Openers)
+		return Longest(Openers, command) is { } match ? match.Resolve(command[match.Prefix.Length..]) : null;
+	}
+
+	/// <summary>
+	/// The family whose prefix is the longest one <paramref name="command"/> starts with, or null. The longest,
+	/// not the first registered: <c>options:controller</c> is registered before <c>options:controller-sticks</c>,
+	/// and the first match would open the Controller page for the sticks page's command.
+	/// </summary>
+	internal static (string Prefix, Func<string, Engine_UiHostOptionsPage?> Resolve)? Longest(
+		IEnumerable<KeyValuePair<string, Func<string, Engine_UiHostOptionsPage?>>> openers, string command)
+	{
+		(string Prefix, Func<string, Engine_UiHostOptionsPage?> Resolve)? best = null;
+		foreach ((string prefix, Func<string, Engine_UiHostOptionsPage?> resolve) in openers)
 		{
-			if (command.StartsWith(prefix, StringComparison.Ordinal))
+			if (command.StartsWith(prefix, StringComparison.Ordinal) && (best is null || prefix.Length > best.Value.Prefix.Length))
 			{
-				return resolve(command[prefix.Length..]);
+				best = (prefix, resolve);
 			}
 		}
 
-		return null;
+		return best;
 	}
 
 	/// <summary>Opens the page a command names. False when the command is not a page's.</summary>
