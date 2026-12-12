@@ -191,6 +191,16 @@ public partial class GameInput
 		new("screenshot", "F12", "Save a screenshot in the photo folder (F7 while RenderDoc's capture layer has F12).")
 			{ Press = KeyPress.None };
 
+	/// <summary>
+	/// The texture comparison key (<see cref="GameTexCompare"/>), unbound by default so no existing key
+	/// gives way: each press flips between the AI-enhanced textures and the originals. It presses
+	/// nothing on the pad and only acts while enhancement is on with a model in use.
+	/// </summary>
+	public static readonly KeyAction TexCompareAction =
+		new("compare_enhanced_textures", "", "Flip between the AI-enhanced textures and the original ones, to judge the upscaler " +
+			"from the same spot. Only works while texture enhancement is on.")
+			{ Press = KeyPress.None };
+
 	/// <summary>The shell's table — Fable 2's: one action per game button, Fable III's 1/2/3 for the attack modes.</summary>
 	public static readonly KeyAction[] DefaultKeyActions =
 	{
@@ -224,6 +234,7 @@ public partial class GameInput
 		QuickSaveAction,
 		QuickLoadAction,
 		ScreenshotAction,
+		TexCompareAction,
 		new("go_to_partner", "P", "Co-op: go to your partner (on a controller: the Back wheel's Go to Partner wedge).")
 			{ Press = KeyPress.None, When = KeyContext.Play },
 		new("pause", "Escape,Tab", "Pause and open the book (Start). Escape is back in menus.") { Press = KeyPress.Pause },

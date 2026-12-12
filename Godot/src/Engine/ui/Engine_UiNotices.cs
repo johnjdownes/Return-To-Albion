@@ -17,6 +17,16 @@ namespace Refii.Ui;
 /// </remarks>
 public static class Engine_UiNotices
 {
+	/// <summary>
+	/// The first notice id reserved for the host's own notices (the texture comparison key and the like).
+	/// A mod's notice may name any id, but <see cref="Post"/> posts one in this range anonymously (id 0) so a mod can
+	/// never replace, or be replaced by, a host notice; its own events still carry the id it gave. Only <see cref="Replace"/> keeps it.
+	/// </summary>
+	public const uint HostIdBase = 0xFFFF0000u;
+
+	/// <summary>Whether <paramref name="id"/> is in the host's reserved range.</summary>
+	public static bool IsHostId(uint id) => id >= HostIdBase;
+
 	/// <summary>The info box name a mod's notice stands under in game.</summary>
 	public const string ModBoxName = "RefiiModNotice";
 
@@ -38,7 +48,12 @@ public static class Engine_UiNotices
 
 	/// <summary>Queues a notice: <paramref name="title"/> above <paramref name="text"/>, for <paramref name="seconds"/> (0: the default).</summary>
 	public static Notice Post(
-		uint id, int player, string title, string text, float seconds, string boxName = ModBoxName, Action<int>? done = null)
+		uint id, int player, string title, string text, float seconds, string boxName = ModBoxName, Action<int>? done = null) =>
+		// An id in the host's reserved range is posted anonymously: only <see cref="Replace"/> may use it.
+		Enqueue(IsHostId(id) ? 0u : id, player, title, text, seconds, boxName, done);
+
+	private static Notice Enqueue(
+		uint id, int player, string title, string text, float seconds, string boxName, Action<int>? done)
 	{
 		var notice = new Notice(id, player, Engine_UiModRequest.Body(title, text),
 			seconds > 0f ? seconds : DefaultSeconds, boxName, done);
@@ -49,6 +64,50 @@ public static class Engine_UiNotices
 
 		_queue.Enqueue(notice);
 		return notice;
+	}
+
+	/// <summary>
+	/// Posts a notice that REPLACES any of the same non-zero <paramref name="id"/> waiting or standing, so a
+	/// key pressed again says its new answer at once instead of queueing behind the old one.
+	/// </summary>
+	public static Notice Replace(
+		uint id, int player, string title, string text, float seconds, string boxName = ModBoxName)
+	{
+		for (int i = _queue.Count; i > 0; --i)
+		{
+			Notice waiting = _queue.Dequeue();
+			if (id != 0u && waiting.Id == id)
+			{
+				waiting.Done?.Invoke(-1);
+			}
+			else
+			{
+				_queue.Enqueue(waiting);
+			}
+		}
+
+		if (id != 0u && Current is { } standing && standing.Id == id)
+		{
+			// It had shown, so it is done 0 ("shown and gone"), not -1; the presenter is told to take its
+			// box down now so the new text is not held back behind it (TakeSupersededBox).
+			_supersededBox = standing.BoxName;
+			Finish(0);
+		}
+
+		return Enqueue(id, player, title, text, seconds, boxName, null);
+	}
+
+	private static string? _supersededBox;
+
+	/// <summary>
+	/// The box name of a standing notice that <see cref="Replace"/> ended early, once (null when none):
+	/// the in-game presenter removes that box at once so the replacement shows immediately.
+	/// </summary>
+	public static string? TakeSupersededBox()
+	{
+		string? name = _supersededBox;
+		_supersededBox = null;
+		return name;
 	}
 
 	/// <summary>The next notice to show, now on screen; null while one stands or none waits.</summary>

@@ -405,6 +405,10 @@ public partial class GameSession : Node
 		// The screenshot key (9B-6a AAA-36, key_screenshot and screenshot_hide_hud), every title alike.
 		AddChild(new GameScreenshot { Name = "Screenshot" });
 
+		// The texture comparison key (key_compare_enhanced_textures): enhanced against original. Fable 2's key table binds it
+		// (unbound by default); Fable 3's table does not carry it yet, so the node stays idle there.
+		AddChild(new GameTexCompare { Name = "TexCompare" });
+
 		// Only after a successful boot: a failed init leaves the title's UI on its authored
 		// stand-in.
 		Engine_TitleGame.Active.AddSessionNodes(this, AsyncGuestThread ? held => Paused = held : null);

@@ -592,6 +592,7 @@ public static partial class SettingMetadata
             "quick_save" => ("Camera & Interaction", "Quicksave", 253),
             "quick_load" => ("Camera & Interaction", "Quickload", 254),
             "go_to_partner" => ("Camera & Interaction", "Go to Partner (Co-op)", 255),
+            "compare_enhanced_textures" => ("Camera & Interaction", "Compare Enhanced Textures", 256),
 
             "pause" => ("Menus & Item Slots", "Pause / Sanctuary Book", 310),
             "back" => ("Menus & Item Slots", "Menu Back", 320),
