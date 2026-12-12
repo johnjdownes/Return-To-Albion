@@ -249,6 +249,18 @@ public static class Engine_HudTextBlock
 		return meets && block.Size.X > 0f && block.Size.Y > 0f ? Mathf.Max(block.End.Y + gap - span.Position.Y, 0f) : 0f;
 	}
 
+	/// <summary>
+	/// A RAISE KEPT ON SCREEN: <paramref name="lift"/> cut so the raised <paramref name="span"/>'s top stays within the
+	/// safe zone's top edge (the same <see cref="BottomMargin"/> of the height inside it as a block keeps at the
+	/// bottom), never below zero. Pure; <paramref name="extentY"/> is the view's height in canvas units, the origin its centre.
+	/// </summary>
+	public static float KeepLiftOnScreen(Rect2 span, float lift, float extentY, float zone)
+	{
+		float inset = (1f - System.Math.Clamp(zone, 0.5f, 1f)) * 0.5f;
+		float top = (0.5f - BottomMargin - inset) * extentY;
+		return Mathf.Clamp(lift, 0f, Mathf.Max(top - span.End.Y, 0f));
+	}
+
 	/// <summary>One frame of a raise easing toward <paramref name="target"/> at <paramref name="rate"/> per second; within half a unit it is there.</summary>
 	public static float Ease(float now, float target, float delta, float rate)
 	{

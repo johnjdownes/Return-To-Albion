@@ -214,6 +214,11 @@ public sealed class Engine_UiFontLibrary
 	/// </summary>
 	public Engine_UiTextContract Contract { get; set; } = Engine_UiTextContract.Active;
 
+	/// <summary>Test seam: stands a font in a bucket without a game install.</summary>
+	/// <param name="bucket">The bucket to fill.</param>
+	/// <param name="font">The font to stand in it.</param>
+	internal void Adopt(UiFontBucket bucket, UiFont font) => _fonts[bucket] = font;
+
 	/// <summary>The bucket's own font at its authored size, or null when that file did not load.</summary>
 	public UiFont? Get(UiFontBucket bucket) => _fonts.TryGetValue(bucket, out UiFont? font) ? font : null;
 

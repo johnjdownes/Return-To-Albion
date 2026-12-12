@@ -439,6 +439,9 @@ public partial class GameUi : Node, IGameTitleUi
 
 		_presentation.PatternBooksRetired += OnPatternBooksRetired;
 
+		// A changed menu text size waits while an options page is open (see MenuTextDeferred).
+		_presentation.MenuTextDeferred = static () => Engine_UiHostOptionsPage.Open || Engine_UiOptionsPending.Open;
+
 		_books.Host = _presentation;
 		_books.Registry = () => _hud?.Values;
 		_books.BehaviourFired = PostPresentationEvent;

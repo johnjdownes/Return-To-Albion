@@ -190,7 +190,8 @@ public partial class GameUi
 			}
 		}
 
-		_rowActionPrompt.SetState(theme, action.Button, RowActionCaption(action.Tag), onPage: screen != 0);
+		// On a page, paint through the page's own book so the caption takes the page's menu text size.
+		_rowActionPrompt.SetState(book?.Book ?? theme, action.Button, RowActionCaption(action.Tag), onPage: screen != 0);
 		if (anchor is not null)
 		{
 			_rowActionPrompt.PlaceAt(anchor, below);

@@ -99,6 +99,7 @@ public static partial class SettingMetadata
         // Display: interface (9B-2a). Where the HUD sits and how big it is: no cost.
         [Refii.Core.Engine_Accessibility.HudScaleKey] = new(N, N, N),
         [Refii.Core.Engine_Accessibility.HudSafeZoneKey] = new(N, N, N),
+        [Refii.Core.Engine_Accessibility.MenuTextScaleKey] = new(N, N, N),
         [LauncherScale.UserScaleKey] = new(N, N, N),
 
         // Display: upscaling and anti-aliasing.

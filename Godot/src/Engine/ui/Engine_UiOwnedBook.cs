@@ -1374,7 +1374,7 @@ public sealed partial class Engine_UiOwnedBook : Node3D
 		// have both stood everything at its stated place — these move nodes directly, exactly as
 		// the page widgets above do, so per frame the deltas start from authored, never compound.
 		FlowMeasuredText();
-		DriveScrollRegion();
+		DriveScrollRegion(textMoved);
 		FitTextToPage();
 		ApplyWideSpread();
 
@@ -3345,6 +3345,13 @@ public sealed partial class Engine_UiOwnedBook : Node3D
 			if (Document is not null)
 			{
 				_masked = _binding.ApplyMasks(Document);
+
+				// The repaint just overwrote the region's texts with the file's rect; the scroll
+				// region ran before it this frame, so it states its band again now, not next frame.
+				if (_regionContent is { } content && GodotObject.IsInstanceValid(content))
+				{
+					StampRegionClip(content, _regionMaskPath, true);
+				}
 			}
 		}
 
@@ -3657,10 +3664,11 @@ public sealed partial class Engine_UiOwnedBook : Node3D
 	/// <summary>
 	/// THE SCROLL REGION — `sub_828C3250`/`sub_829ED788`. The right stick slides the content
 	/// group inside the mask's band; the clip is the mask's and already painted on the content
-	/// by the binding. The guest moves each registered row; moving the group is the same
+	/// by the binding and kept on every text of the region (<see cref="StampRegionClip"/>).
+	/// The guest moves each registered row; moving the group is the same
 	/// transform. Arrows dim at their limit (slide 1 of 2) and the thumb rides the fraction.
 	/// </summary>
-	private void DriveScrollRegion()
+	private void DriveScrollRegion(bool textMoved)
 	{
 		if (Template is not { ScrollContent.Length: > 0 } template || Document is null)
 		{
@@ -3700,6 +3708,7 @@ public sealed partial class Engine_UiOwnedBook : Node3D
 			_scroll.Reset();
 			ScrollRegionRect = null;
 			_scrollBarSpan = null;
+			_regionContent = null;
 			return;
 		}
 
@@ -3766,6 +3775,10 @@ public sealed partial class Engine_UiOwnedBook : Node3D
 			// layout — this frame's offset has not been applied yet.
 			range = Mathf.Max(0f, (windowY - windowHalf) - lowest + lead);
 		}
+
+		_regionContent = content;
+		_regionMaskPath = maskPath;
+		StampRegionClip(content, maskPath, textMoved);
 
 		// The guest's rate (`sub_828C30A8`, ~3 units a 30 Hz tick at full stick) is the region's.
 		float offset = _scroll.Step(Refii.Game.GameInput.RightStickY, ScrollDelta, range);
@@ -3874,6 +3887,124 @@ public sealed partial class Engine_UiOwnedBook : Node3D
 			}
 		}
 	}
+
+	/// <summary>The content the region's clip was last stamped on.</summary>
+	private Node3D? _regionClipContent;
+
+	/// <summary>The window's band the region's clip was last stamped with, in the book's space.</summary>
+	private Rect2 _regionClipBand;
+
+	/// <summary>
+	/// The book's own transform when the clip was last stamped. A seated menu moves its layer, and
+	/// the book with it, so this also catches a split-screen seat change without walking the parents
+	/// for the layout transform and the seat on every frame.
+	/// </summary>
+	private Transform3D _regionClipBook;
+
+	/// <summary>The scroll content and mask path of the last frame, for a stamp the wide layout asks for.</summary>
+	private Node3D? _regionContent;
+
+	private string _regionMaskPath = string.Empty;
+
+	/// <summary>
+	/// THE REGION CLIPS ITS OWN TEXT. The binding's mask pass (<see cref="Engine_UiCloneBinding.ApplyMasks"/>)
+	/// paints only the nodes it bound, and it states the document's canvas rect as if the book stood
+	/// at the canvas. A line the book gave a mesh after that pass, a mesh it never bound, or a book
+	/// that is not at the canvas origin, drew past the window's edge while its neighbours clipped
+	/// (the abilities page's description over the stats heading below it). So the scroll region,
+	/// which knows its content and its mask, puts the mask's band on the meshes under the content
+	/// that belong to the region (see <see cref="ClipRegion"/>) through the book's own layout
+	/// transform, as <see cref="Engine_UiClipBand"/> does for the host's windows. Keyed on the band,
+	/// the content, the book's transform and <paramref name="force"/> (a text was re-meshed, or the
+	/// masks were just repainted), so a still frame costs a few comparisons.
+	/// </summary>
+	/// <param name="content">The scroll content group.</param>
+	/// <param name="maskPath">The path of the region's mask element.</param>
+	/// <param name="force">Stamp even when nothing the key holds has moved.</param>
+	private void StampRegionClip(Node3D content, string maskPath, bool force)
+	{
+		if (Document is null || !IsInsideTree() || OrdinalForPath(maskPath) is not { } ordinal ||
+			ordinal < 0 || ordinal >= Document.Nodes.Length ||
+			Engine_UiCloneBinding.Clip(Document.Nodes[ordinal]) is not { } rect)
+		{
+			return;
+		}
+
+		// A mask the book cloned is already stated in the world by the binding's own pass.
+		if (_binding.NodeFor(ordinal) is not null)
+		{
+			return;
+		}
+
+		Rect2 band = _binding.Spread(rect);
+		Transform3D book = GlobalTransform;
+		if (!force && ReferenceEquals(_regionClipContent, content) && band == _regionClipBand &&
+			book.IsEqualApprox(_regionClipBook))
+		{
+			return;
+		}
+
+		_regionClipContent = content;
+		_regionClipBand = band;
+		_regionClipBook = book;
+		ClipRegion(content, this, band, ordinal,
+			mesh => _binding.OrdinalOf(mesh) is var bound && bound >= 0 && bound < Document.MaskByOrdinal.Length
+				? Document.MaskByOrdinal[bound]
+				: -1);
+	}
+
+	/// <summary>
+	/// Puts the region's band on the UI meshes under <paramref name="content"/> that belong to the
+	/// region: those whose element's mask IS the region's, and those with no mask and no band at
+	/// all. A mesh whose element authors a mask of its own, or already carries a band the region
+	/// did not give it, keeps it, so a tighter nested window is never widened. The band resolves
+	/// once, however many meshes take it.
+	/// </summary>
+	/// <param name="content">The scroll content group.</param>
+	/// <param name="space">The node the band is stated in (the book).</param>
+	/// <param name="band">The window, in <paramref name="space"/>.</param>
+	/// <param name="regionMask">The ordinal of the region's mask element.</param>
+	/// <param name="maskOf">A mesh's own mask ordinal, or -1 when it has none (or is not bound).</param>
+	/// <returns>How many meshes took the band.</returns>
+	internal static int ClipRegion(
+		Node content, Node3D space, Rect2 band, int regionMask, System.Func<MeshInstance3D, int> maskOf)
+	{
+		if (!Engine_UiClipBand.Resolve(space, band, out Vector4 rect, out Vector4 seat))
+		{
+			return 0;
+		}
+
+		int stamped = 0;
+		Stamp(content);
+		return stamped;
+
+		void Stamp(Node node)
+		{
+			if (node is MeshInstance3D { Mesh: not null } mesh && !Engine_UiTheme.IsInlineIcon(mesh) &&
+				mesh.MaterialOverride is ShaderMaterial material && Engine_UiSceneBuilder.IsUiShader(material.Shader) &&
+				CarriesRegionMask(maskOf(mesh), regionMask, Engine_UiClipBand.TryRead(mesh, out _, out _)))
+			{
+				Engine_UiClipBand.Stamp(mesh, rect, seat);
+				++stamped;
+			}
+
+			foreach (Node child in node.GetChildren())
+			{
+				Stamp(child);
+			}
+		}
+	}
+
+	/// <summary>
+	/// Whether a mesh takes the region's band: its element's mask is the region's, or it has no
+	/// mask (-1) and carries no band yet. Pure.
+	/// </summary>
+	/// <param name="elementMask">The mask ordinal of the mesh's element, -1 for none.</param>
+	/// <param name="regionMask">The region's mask ordinal.</param>
+	/// <param name="carriesBand">Whether the mesh's material already has a band.</param>
+	/// <returns>True to stamp.</returns>
+	internal static bool CarriesRegionMask(int elementMask, int regionMask, bool carriesBand) =>
+		elementMask == regionMask || (elementMask < 0 && !carriesBand);
 
 	/// <summary>The runtime border cloner — `framecloning.lua`.</summary>
 	private Engine_UiFrameCloning? _frameCloning;

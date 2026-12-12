@@ -32,6 +32,27 @@ public sealed class Engine_UiTheme
 	public Engine_BabelDatabase? Strings { get; set; }
 
 	/// <summary>
+	/// The player's menu text size against the authored one (1 = as authored), multiplied into the
+	/// residual glyph scale of every string this theme measures or lays out, so the wrap width, the
+	/// line advance and the drawn glyphs all see it. The host sets it on the pattern books of the
+	/// menu screens only; the theme the HUD draws with stays at 1. A truncate limit is not rescaled. See <see cref="Engine_UiMenuText"/>.
+	/// </summary>
+	public float TextScale { get; set; } = 1f;
+
+	/// <summary>The font for a point size and the scale to draw it at, with <see cref="TextScale"/> folded in.</summary>
+	/// <param name="pointSize">The authored point size.</param>
+	/// <returns>The font and scale, or null when no font loaded.</returns>
+	private (UiFont Font, float Scale)? Pick(int pointSize)
+	{
+		if (Fonts?.For(pointSize) is not { } selection)
+		{
+			return null;
+		}
+
+		return TextScale == 1f ? selection : (selection.Font, selection.Scale * TextScale);
+	}
+
+	/// <summary>
 	/// The canvas a sourced screen was authored on — the space a custom screen places itself in.
 	/// Read off the presentation in <see cref="Catalogue"/>, never assumed: it is 1280x720 on the
 	/// front end but the value belongs to the file.
@@ -298,7 +319,7 @@ public sealed class Engine_UiTheme
 		}
 
 		int size = node.HasMeta("text_size") ? (int)node.GetMeta("text_size") : 18;
-		if (Fonts?.For(size) is not { } selection)
+		if (Pick(size) is not { } selection)
 		{
 			return false;
 		}
@@ -644,7 +665,7 @@ public sealed class Engine_UiTheme
 	/// </summary>
 	public (int Lines, float Width, float Height) Measure(string display, int pointSize, float boxWidth, int wrapMode)
 	{
-		if (display.Length == 0 || Fonts?.For(pointSize) is not { } selection)
+		if (display.Length == 0 || Pick(pointSize) is not { } selection)
 		{
 			return (0, 0f, 0f);
 		}
@@ -791,7 +812,7 @@ public sealed class Engine_UiTheme
 		float boxWidth, float boxHeight, int wrapMode, out Texture2D? atlas, int truncate = 0, int style = 3)
 	{
 		atlas = null;
-		if (display.Length == 0 || Fonts?.For(pointSize) is not { } selection)
+		if (display.Length == 0 || Pick(pointSize) is not { } selection)
 		{
 			// An empty list, not a default struct: `Paint` walks it unconditionally.
 			return new Engine_UiTextMesh.Built(

@@ -231,9 +231,14 @@ public sealed partial class Fable2HudLayout : Engine_HudTitleLayout
     /// The LT look-at prompt (`Layer/LookAt`) stands at the bottom centre and in the file rides the
     /// subtitles' height meter (`meter.SubtitlesY.LookAt` inside its group); our runtime's box
     /// calibrates to one size, so the guest never states that meter (`sub_823FE638` writes it only when
-    /// the box's two extents differ, 0x823fe674). It is raised past the subtitle block instead.
+    /// the box's two extents differ, 0x823fe674). It is raised past the subtitle block instead. The quest / info box
+    /// (`group.QuestBox.TopBox`, where place names and notices show) and the interaction prompt
+    /// (`group.TargetedQuery.TargetedQuery`) stand in the same centre column and, when tall or low, can reach the
+    /// subtitle's place: they ride it too. A rider moves only by the part that overlaps the subtitle block, so
+    /// with no subtitle, or none in the way, it stays exactly where it was placed.
     /// </summary>
-    public override bool RidesSubtitle(Piece piece) => piece.Id == "group.LookAt.LookAt";
+    public override bool RidesSubtitle(Piece piece) =>
+        piece.Id is "group.LookAt.LookAt" or "group.QuestBox.TopBox" or "group.TargetedQuery.TargetedQuery";
 
     /// <summary>
     /// The shared couch screen has player one's readout, spells column and d-pad at the left edge and

@@ -5224,6 +5224,7 @@ public sealed partial class Engine_HudView : Node3D, IEvaluatedExpressionHud
             {
                 var rest = new Rect2(now.Position.X, now.Position.Y - built.Lift, now.Size.X, now.Size.Y);
                 target = Engine_HudTextBlock.Lift(rest, blocked, Engine_HudTextBlock.ClearGap * extent.Y);
+                target = Engine_HudTextBlock.KeepLiftOnScreen(rest, target, extent.Y, Refii.Core.Engine_Accessibility.Current.SafeZone);
             }
 
             float next = !built.Node.Visible ? target : Engine_HudTextBlock.Ease(built.Lift, target, delta, LiftEase);

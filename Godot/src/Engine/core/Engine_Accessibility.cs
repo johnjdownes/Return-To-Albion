@@ -6,7 +6,7 @@ namespace Refii.Core;
 
 /// <summary>
 /// THE PLAYER'S ACCESSIBILITY AND INTERFACE SETTINGS, read once and again on each live change: HUD size
-/// and safe zone, the colour-blind correction, fewer screen flashes, hold-to-toggle, and the subtitle
+/// and safe zone, the menu text size, the colour-blind correction, fewer screen flashes, hold-to-toggle, and the subtitle
 /// style. Every title and platform reads the same keys; each consumer asks here (the HUD's scale and
 /// anchors, the colour-blind overlay, the drunk warp and lightning, the input fold, the subtitle block).
 /// </summary>
@@ -19,6 +19,7 @@ public static class Engine_Accessibility
 {
 	public const string HudScaleKey = "hud_scale";
 	public const string HudSafeZoneKey = "hud_safe_zone";
+	public const string MenuTextScaleKey = "menu_text_scale";
 	public const string ColorblindModeKey = "colorblind_mode";
 	public const string ColorblindStrengthKey = "colorblind_strength";
 	public const string ReduceFlashesKey = "reduce_screen_flashes";
@@ -34,11 +35,13 @@ public static class Engine_Accessibility
 	{
 		HudScaleKey, HudSafeZoneKey, ColorblindModeKey, ColorblindStrengthKey, ReduceFlashesKey,
 		HoldToggleSprintKey, HoldToggleLockOnKey, HoldToggleAimKey, HoldToggleWheelsKey,
-		SubtitleSizeKey, SubtitleBackdropKey,
+		SubtitleSizeKey, SubtitleBackdropKey, MenuTextScaleKey,
 	};
 
 	public const int MinHudScale = 75;
 	public const int MaxHudScale = 150;
+	public const int MinMenuTextScale = 75;
+	public const int MaxMenuTextScale = 125;
 	public const int MinSafeZone = 80;
 	public const int MaxSafeZone = 100;
 
@@ -71,10 +74,11 @@ public static class Engine_Accessibility
 		bool ReduceFlashes,
 		Toggle Toggles,
 		SubtitleSize Subtitles,
-		SubtitleBackdrop Backdrop)
+		SubtitleBackdrop Backdrop,
+		float MenuTextScale = 1f)
 	{
 		public static readonly Settings Default = new(1f, 1f, Colorblind.Off, 1f, false, Toggle.None,
-			SubtitleSize.Default, SubtitleBackdrop.Light);
+			SubtitleSize.Default, SubtitleBackdrop.Light, 1f);
 	}
 
 	static Engine_Accessibility()
@@ -139,7 +143,8 @@ public static class Engine_Accessibility
 				"off" => SubtitleBackdrop.Off,
 				"solid" => SubtitleBackdrop.Solid,
 				_ => SubtitleBackdrop.Light,
-			});
+			},
+			Math.Clamp(Engine_RefiiConfig.Int(values, MenuTextScaleKey, 100), MinMenuTextScale, MaxMenuTextScale) / 100f);
 	}
 
 	private static Settings Read()
@@ -156,6 +161,9 @@ public static class Engine_Accessibility
 
 	/// <summary>The HUD's size, 1 at 100%.</summary>
 	public static float HudScale => Current.HudScale;
+
+	/// <summary>The menu text's size against the authored one, 1 at 100%.</summary>
+	public static float MenuTextScale => Current.MenuTextScale;
 
 	/// <summary>
 	/// An anchor (0..1 of the view) pulled toward the centre so the anchor frame is

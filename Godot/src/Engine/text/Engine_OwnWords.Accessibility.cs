@@ -81,6 +81,24 @@ public static partial class Engine_OwnWords
 			"体力表示やボタン表示などの画面上の要素を大きくしたり小さくしたりします。",
 			"체력, 안내 표시 등 화면 요소를 크게 또는 작게 만듭니다.",
 			"放大或縮小畫面上的生命值、提示與其他介面元素。")
+		// The menu text.
+		.Add("REFII_SET_MENU_TEXT_SCALE", "Menu Text Size", "Taille du texte des menus", "Menütextgröße",
+			"Dimensione testo dei menu", "Tamaño del texto de los menús", "Размер текста меню",
+			"Rozmiar tekstu menu", "Velikost textu nabídek", "Menüszöveg mérete", "メニュー文字サイズ",
+			"메뉴 글자 크기", "選單文字大小")
+		.Add("REFII_SET_MENU_TEXT_SCALE_DESC",
+			"Makes the text in the pause book, options, inventory, map and other menus larger or smaller. Lower it if text runs out of its box.",
+			"Agrandit ou réduit le texte du livre de pause, des options, de l'inventaire, de la carte et des autres menus. Réduisez-le si le texte déborde de son cadre.",
+			"Macht den Text im Pausenbuch, in den Optionen, im Inventar, auf der Karte und in anderen Menüs größer oder kleiner. Verkleinern Sie ihn, wenn Text aus seinem Feld läuft.",
+			"Ingrandisce o rimpicciolisce il testo del libro di pausa, delle opzioni, dell'inventario, della mappa e degli altri menu. Riducilo se il testo esce dal suo riquadro.",
+			"Agranda o reduce el texto del libro de pausa, las opciones, el inventario, el mapa y otros menús. Redúcelo si el texto se sale de su recuadro.",
+			"Увеличивает или уменьшает текст в книге паузы, настройках, инвентаре, карте и других меню. Уменьшите его, если текст не помещается в рамку.",
+			"Powiększa lub zmniejsza tekst w księdze pauzy, opcjach, ekwipunku, mapie i innych menu. Zmniejsz go, jeśli tekst wychodzi poza ramkę.",
+			"Zvětší nebo zmenší text v knize pauzy, nastavení, inventáři, mapě a dalších nabídkách. Zmenšete ho, pokud text přesahuje své pole.",
+			"Nagyobbra vagy kisebbre állítja a szünetkönyv, a beállítások, a készlet, a térkép és a többi menü szövegét. Csökkentse, ha a szöveg kilóg a keretéből.",
+			"ポーズブック、オプション、所持品、マップなどのメニューの文字を大きくしたり小さくしたりします。文字が枠からはみ出す場合は小さくしてください。",
+			"일시정지 책, 옵션, 인벤토리, 지도 등 메뉴의 글자를 크게 또는 작게 만듭니다. 글자가 상자를 벗어나면 줄이세요.",
+			"放大或縮小暫停書、選項、物品欄、地圖等選單中的文字。若文字超出方框，請調小。")
 		.Add("REFII_SET_HUD_SAFE_ZONE", "HUD Safe Zone", "Zone sûre de l'interface", "HUD-Sicherheitsbereich",
 			"Area sicura HUD", "Zona segura de la interfaz", "Безопасная зона интерфейса",
 			"Bezpieczny obszar interfejsu", "Bezpečná zóna rozhraní", "Kezelőfelület biztonsági zónája",
