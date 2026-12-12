@@ -798,6 +798,20 @@ public partial class GameInput : Node
 		return false;
 	}
 
+	/// <summary>
+	/// Whether a known, unassigned joypad's input counts as its first press and claims a guest pad.
+	/// A trigger past <see cref="TriggerSwitchThreshold"/> counts like a button, because
+	/// <see cref="AxisSwitchesToPad"/> already makes that pull switch the device to the pad: without
+	/// it a pad whose first input is a trigger pull would show pad prompts while the trigger never
+	/// reached the game. Sticks do not count (resting sticks drift).
+	/// </summary>
+	/// <param name="buttons">The joypad's pressed button bits.</param>
+	/// <param name="leftTrigger">The left trigger, 0..255.</param>
+	/// <param name="rightTrigger">The right trigger, 0..255.</param>
+	/// <returns>True when the joypad should claim the lowest free pad.</returns>
+	internal static bool ClaimsFreePad(uint buttons, uint leftTrigger, uint rightTrigger) =>
+		buttons != 0 || leftTrigger > TriggerSwitchThreshold || rightTrigger > TriggerSwitchThreshold;
+
 	/// <summary>Preserves first-press assignment, including an Android tap already released before this frame.</summary>
 	/// <param name="devices">Whether real devices have application/window focus.</param>
 	private void AssignPads(bool devices)
@@ -816,7 +830,8 @@ public partial class GameInput : Node
 		foreach ((int joypad, bool known) in connected)
 		{
 			if (!(devices || GameDebugJoypad.Scripted(joypad)) || !known || System.Array.IndexOf(_padDevice, joypad) >= 0 ||
-				(JoypadButtons(joypad) | PendingPhysicalButtons(joypad)) == 0)
+				!ClaimsFreePad(JoypadButtons(joypad) | PendingPhysicalButtons(joypad),
+					Trigger(joypad, JoyAxis.TriggerLeft), Trigger(joypad, JoyAxis.TriggerRight)))
 			{
 				continue;
 			}
@@ -1118,6 +1133,7 @@ public partial class GameInput : Node
 		// The host's own presses (the focus-loss pause's Start) are not a device: they pass the focus gate
 		// like the debug channel's, or the one press that exists because focus was lost would be dropped.
 		FoldHostPress(ref state, PressedOnce);
+		NotePressOncePublished();
 
 		// The debug channel's held sticks and triggers merge like one more device.
 		if (GameDebugServer.Sticks(0, out int debugLX, out int debugLY, out int debugRX,

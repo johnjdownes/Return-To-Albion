@@ -115,6 +115,37 @@ public sealed class GameInputTouchTests
         AssertThat(GameInput.AxisSwitchesToPad(axis: JoyAxis.TriggerRight, value: 30f / 255f)).IsFalse();
     }
 
+    /// <summary>A pressed-once press outlives its hold time until a publish carried it, then ends; a new press re-arms.</summary>
+    [TestCase]
+    public void PressedOnceStaysDownUntilPublished()
+    {
+        var hold = new GameInput.PressOnceHold();
+        hold.Arm(buttons: 8, now: 0, holdMs: 120);
+        // Unpublished: held past its 120 ms (a slow background frame), up to the wait limit.
+        AssertThat(hold.Held(now: 500)).IsEqual(8u);
+        AssertThat(hold.Held(now: GameInput.PressOnceMaxWaitMs)).IsEqual(0u);
+        // The hold runs from the first publish: published at 500, still down at 600, gone at 620.
+        hold.NotePublished(now: 500);
+        AssertThat(hold.Held(now: 600)).IsEqual(8u);
+        AssertThat(hold.Held(now: 620)).IsEqual(0u);
+        // A later publish does not extend it; a new press re-arms.
+        hold.NotePublished(now: 610);
+        AssertThat(hold.Held(now: 625)).IsEqual(0u);
+        hold.Arm(buttons: 4, now: 10000, holdMs: 120);
+        AssertThat(hold.Held(now: 10500)).IsEqual(4u);
+    }
+
+    /// <summary>A first trigger pull past the threshold claims a free pad, like a button; a rest, a light touch and nothing do not.</summary>
+    [TestCase]
+    public void TriggerPastThresholdClaimsAFreePad()
+    {
+        AssertThat(GameInput.ClaimsFreePad(buttons: 0, leftTrigger: 0, rightTrigger: 31)).IsTrue();
+        AssertThat(GameInput.ClaimsFreePad(buttons: 0, leftTrigger: 31, rightTrigger: 0)).IsTrue();
+        AssertThat(GameInput.ClaimsFreePad(buttons: 0, leftTrigger: 30, rightTrigger: 30)).IsFalse();
+        AssertThat(GameInput.ClaimsFreePad(buttons: 0, leftTrigger: 0, rightTrigger: 0)).IsFalse();
+        AssertThat(GameInput.ClaimsFreePad(buttons: 1, leftTrigger: 0, rightTrigger: 0)).IsTrue();
+    }
+
     /// <summary>A trigger just past the press threshold makes the controller the device, on either trigger.</summary>
     [TestCase]
     public void TriggerPastThresholdSwitchesToPad()

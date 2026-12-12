@@ -539,12 +539,26 @@ public static class Engine_TexData
 	/// chain from the top level.
 	/// </summary>
 	/// <param name="format">The surface's block format.</param>
-	/// <param name="topLevel">Level 0's blocks.</param>
+	/// <param name="levels">The blocks of every level the file ships: a cut-out that shows only in a lower
+	/// level still counts, as it does in <c>Engine_TexImage.CreateImage</c>.</param>
 	/// <param name="levelCount">Levels the file ships.</param>
 	/// <param name="expectedLevels">Levels a full chain has.</param>
-	internal static bool ShouldSynthesizeMips(TexSurfaceFormat format, byte[] topLevel, int levelCount, int expectedLevels) =>
+	internal static bool ShouldSynthesizeMips(TexSurfaceFormat format, IReadOnlyList<byte[]> levels, int levelCount, int expectedLevels) =>
 		levelCount < expectedLevels && format != TexSurfaceFormat.Bc3 &&
-		!(format == TexSurfaceFormat.Bc1 && Engine_TexImage.Bc1HasPunchThrough(topLevel));
+		!(format == TexSurfaceFormat.Bc1 && AnyHasPunchThrough(levels));
+
+	private static bool AnyHasPunchThrough(IReadOnlyList<byte[]> levels)
+	{
+		foreach (byte[] level in levels)
+		{
+			if (Engine_TexImage.Bc1HasPunchThrough(level))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
 
 	private static bool TryDecodePyramid(byte[] d, out TexSurface surface, out string error)
 	{
@@ -675,7 +689,7 @@ public static class Engine_TexData
 		}
 
 		int expectedLevels = ExpectedLevelCount(width, height);
-		if (ShouldSynthesizeMips(format, levels[0], levels.Count, expectedLevels))
+		if (ShouldSynthesizeMips(format, levels, levels.Count, expectedLevels))
 		{
 			bool bc4 = format == TexSurfaceFormat.Bc4;
 			int channels = bc4 ? 1 : 4;

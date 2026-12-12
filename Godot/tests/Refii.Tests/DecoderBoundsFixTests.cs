@@ -39,15 +39,19 @@ public sealed class DecoderBoundsFixTests
 	{
 		byte[] cutOut = PunchThroughBlocks();
 		AssertThat(Engine_TexImage.Bc1HasPunchThrough(cutOut)).IsTrue();
-		AssertThat(Engine_TexData.ShouldSynthesizeMips(TexSurfaceFormat.Bc1, cutOut, 1, 5)).IsFalse();
+		AssertThat(Engine_TexData.ShouldSynthesizeMips(TexSurfaceFormat.Bc1, new[] { cutOut }, 1, 5)).IsFalse();
 
 		// An opaque BC1 chain, and a BC4 one, are still extended; BC3 and a full chain never are.
 		byte[] opaque = new byte[8];
 		opaque[0] = 0xFF; opaque[1] = 0xFF;
-		AssertThat(Engine_TexData.ShouldSynthesizeMips(TexSurfaceFormat.Bc1, opaque, 1, 5)).IsTrue();
-		AssertThat(Engine_TexData.ShouldSynthesizeMips(TexSurfaceFormat.Bc4, cutOut, 1, 5)).IsTrue();
-		AssertThat(Engine_TexData.ShouldSynthesizeMips(TexSurfaceFormat.Bc3, opaque, 1, 5)).IsFalse();
-		AssertThat(Engine_TexData.ShouldSynthesizeMips(TexSurfaceFormat.Bc1, opaque, 5, 5)).IsFalse();
+		AssertThat(Engine_TexData.ShouldSynthesizeMips(TexSurfaceFormat.Bc1, new[] { opaque }, 1, 5)).IsTrue();
+		AssertThat(Engine_TexData.ShouldSynthesizeMips(TexSurfaceFormat.Bc4, new[] { cutOut }, 1, 5)).IsTrue();
+		AssertThat(Engine_TexData.ShouldSynthesizeMips(TexSurfaceFormat.Bc3, new[] { opaque }, 1, 5)).IsFalse();
+		AssertThat(Engine_TexData.ShouldSynthesizeMips(TexSurfaceFormat.Bc1, new[] { opaque }, 5, 5)).IsFalse();
+
+		// A cut-out that only the shipped level 1 has still keeps the chain from being extended.
+		AssertThat(Engine_TexData.ShouldSynthesizeMips(TexSurfaceFormat.Bc1, new[] { opaque, cutOut }, 2, 5)).IsFalse();
+		AssertThat(Engine_TexData.ShouldSynthesizeMips(TexSurfaceFormat.Bc1, new[] { opaque, opaque }, 2, 5)).IsTrue();
 
 		// The fix changes the bytes a cached BC1 cut-out holds, so the cache epoch moved past v4.
 		AssertThat(Engine_TexCache.ConverterVersion).IsGreaterEqual(5);

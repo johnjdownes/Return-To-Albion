@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using Refii.Text;
 
 namespace Refii.Video;
 
@@ -153,7 +154,44 @@ public sealed class Engine_VideoLibrary
 		}
 
 		string key = Path.GetFileNameWithoutExtension(relative);
-		return key.Length != 0 && _byName.TryGetValue(key, out string? byName) ? byName : null;
+		if (key.Length == 0)
+		{
+			return null;
+		}
+
+		string? byCulture = ResolveByCulture(relative, key);
+		return byCulture ?? (_byName.TryGetValue(key, out string? byName) ? byName : null);
+	}
+
+	/// <summary>
+	/// The culture fallback a missing exact path takes before the bare-name index: a stated culture
+	/// whose folder lacks the file reads the same file under <see cref="Engine_GameCulture.SearchOrder"/>
+	/// (that culture, en-uk, then the installed ones), as cultures.txt does for every language. The
+	/// bare-name index alone would hand back whichever culture sorts first, so an es-es request on an
+	/// install without es-es could play the German narration. A bare name with no culture prefers
+	/// <c>art/videos</c>, then the culture in force.
+	/// </summary>
+	private string? ResolveByCulture(string relative, string key)
+	{
+		string file = key + ".bik";
+		string[] parts = relative.Split('/');
+		bool stated = parts.Length == 4 &&
+			parts[0].Equals("language", StringComparison.OrdinalIgnoreCase) &&
+			parts[2].Equals("videos", StringComparison.OrdinalIgnoreCase);
+		if (!stated && _byRelativePath.TryGetValue("art/videos/" + file, out string? art))
+		{
+			return art;
+		}
+
+		foreach (string culture in Engine_GameCulture.SearchOrder(stated ? parts[1] : Engine_GameCulture.Current))
+		{
+			if (_byRelativePath.TryGetValue("language/" + culture + "/videos/" + file, out string? found))
+			{
+				return found;
+			}
+		}
+
+		return null;
 	}
 
 	/// <summary>

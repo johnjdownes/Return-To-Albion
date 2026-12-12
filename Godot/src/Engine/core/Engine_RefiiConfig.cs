@@ -445,12 +445,18 @@ public static class Engine_RefiiConfig
         }
 
         string text = raw.Trim().Trim('"');
-        if (text.Equals("true", StringComparison.OrdinalIgnoreCase) || text == "1")
+        // yes/on and no/off match the launcher's RuntimeConfig.NormalizeBoolValue, so a hand-edited
+        // file shows the same value in the launcher and in the game.
+        if (text.Equals("true", StringComparison.OrdinalIgnoreCase) || text == "1" ||
+            text.Equals("yes", StringComparison.OrdinalIgnoreCase) ||
+            text.Equals("on", StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }
 
-        if (text.Equals("false", StringComparison.OrdinalIgnoreCase) || text == "0")
+        if (text.Equals("false", StringComparison.OrdinalIgnoreCase) || text == "0" ||
+            text.Equals("no", StringComparison.OrdinalIgnoreCase) ||
+            text.Equals("off", StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }

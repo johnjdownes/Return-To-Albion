@@ -48,22 +48,74 @@ public partial class GameInput
 	/// <summary>How long a button pressed once stays down: a few of the guest's 30 Hz reads.</summary>
 	public const double PressOnceSeconds = 0.12;
 
-	private static uint _pressOnce;
+	/// <summary>The longest a pressed-once press waits for its first publish before it is dropped (ms).</summary>
+	public const long PressOnceMaxWaitMs = 2000;
 
-	private static long _pressOnceUntil;
+	/// <summary>
+	/// One pressed-once press: the buttons, when it was armed, the time it is held until, and whether a
+	/// publish has carried it. The guest only sees what a publish carried, and the host publishes once per
+	/// rendered frame, so at a low background frame cap the first frame after the press can fall past a
+	/// hold measured from the press, and the focus-loss pause would silently do nothing. So the hold is
+	/// measured from the FIRST PUBLISH: the press stays down for <see cref="PressOnceSeconds"/> of
+	/// published frames. A press no publish carries within <see cref="PressOnceMaxWaitMs"/> is dropped,
+	/// so one armed as the guest went down cannot press Start in a later session.
+	/// </summary>
+	internal struct PressOnceHold
+	{
+		private uint _buttons;
+		private long _armedAt;
+		private long _holdMs;
+		private long _until;
+		private bool _published;
+
+		/// <summary>Arms a press of <paramref name="buttons"/> at <paramref name="now"/> (a tick count, ms), to be held <paramref name="holdMs"/> from its first publish.</summary>
+		public void Arm(uint buttons, long now, long holdMs)
+		{
+			_buttons = buttons;
+			_armedAt = now;
+			_holdMs = holdMs;
+			_until = now + holdMs;
+			_published = false;
+		}
+
+		/// <summary>The buttons while held: within the hold after the first publish, or, before it, within the wait limit.</summary>
+		public readonly uint Held(long now) =>
+			(_published ? now < _until : now - _armedAt < PressOnceMaxWaitMs) ? _buttons : 0u;
+
+		/// <summary>Records that a publish at <paramref name="now"/> carried the press: the hold runs from the first one.</summary>
+		public void NotePublished(long now)
+		{
+			if (_published || _buttons == 0u)
+			{
+				return;
+			}
+
+			_published = true;
+			_until = System.Math.Max(_until, now + _holdMs);
+		}
+	}
+
+	private static PressOnceHold _pressOnce;
 
 	/// <summary>
 	/// Presses buttons on pad 0 for a moment, as a tap would: the host's own keys (the phone's back
 	/// gesture, the app's return) pressing the pad's Start or B.
 	/// </summary>
-	public static void PressOnce(uint buttons)
-	{
-		_pressOnce = buttons;
-		_pressOnceUntil = System.Environment.TickCount64 + (long)(PressOnceSeconds * 1000.0);
-	}
+	public static void PressOnce(uint buttons) =>
+		_pressOnce.Arm(buttons, System.Environment.TickCount64, (long)(PressOnceSeconds * 1000.0));
 
-	/// <summary>The buttons pressed once and still down.</summary>
-	public static uint PressedOnce => System.Environment.TickCount64 < _pressOnceUntil ? _pressOnce : 0u;
+	/// <summary>The buttons pressed once and still down (see <see cref="PressOnceHold"/>).</summary>
+	public static uint PressedOnce => _pressOnce.Held(System.Environment.TickCount64);
+
+	/// <summary>Marks the pressed-once buttons as published; <c>Publish0</c> calls it after folding them.</summary>
+	internal static void NotePressOncePublished()
+	{
+		long now = System.Environment.TickCount64;
+		if (_pressOnce.Held(now) != 0u)
+		{
+			_pressOnce.NotePublished(now);
+		}
+	}
 
 	/// <summary>The touch controls as pad 0's buttons, triggers and left stick.</summary>
 	internal static void TouchState(ref PadState state)
