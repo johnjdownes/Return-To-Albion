@@ -96,6 +96,11 @@ public static class Engine_SaveSlots
 		string name = Engine_SaveMigration.FreeName(saves, headers, slot.Name);
 		string target = Path.Combine(saves, name);
 		string partial = target + ".partial";
+		string headerFinal = Path.Combine(headers, name + ".header");
+		string headerScratch = headerFinal + ".partial";
+		// True once THIS call put the header under its final name; only then may a failure delete it
+		// (a header that was there before is never ours to delete).
+		bool headerMade = false;
 		try
 		{
 			DeleteIfThere(partial);
@@ -103,19 +108,43 @@ public static class Engine_SaveSlots
 			if (slot.Header is not null)
 			{
 				System.IO.Directory.CreateDirectory(headers);
-				string header = Path.Combine(headers, name + ".header");
-				string headerPartial = header + ".partial";
+				string header = headerFinal;
+				string headerPartial = headerScratch;
 				File.Copy(slot.Header, headerPartial, overwrite: true);
 				Engine_SaveMigration.RenameHeader(headerPartial, name);
 				WriteDisplayName(headerPartial, displayName);
 				File.Move(headerPartial, header, overwrite: false);
+				headerMade = true;
 			}
 
 			System.IO.Directory.Move(partial, target);
 		}
 		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
 		{
+			// Nothing half-made is left: the header would otherwise stay with no package, and the name
+			// would never be free again.
 			DeleteIfThere(partial);
+			// Separate tries: one failing cleanup must not skip the other. The clone failed already, so the
+			// original error is the one to report.
+			try
+			{
+				File.Delete(headerScratch);
+			}
+			catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException)
+			{
+			}
+
+			if (headerMade)
+			{
+				try
+				{
+					File.Delete(headerFinal);
+				}
+				catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException)
+				{
+				}
+			}
+
 			error = exception.Message;
 			return null;
 		}

@@ -40,6 +40,10 @@ public sealed class BnkFileSystem : IDisposable
     /// <summary>The <c>.dat</c> files on disk that nested header banks read their data from.</summary>
     private readonly Dictionary<string, BnkMappedRange> _dataFiles = new(StringComparer.Ordinal);
     private readonly List<FileStream> _dataFileStreams = new();
+    private readonly List<Refii.Mods.F2ModPackage> _packages = new();
+
+    /// <summary>The `.f2mod` packages held open for reads until <see cref="Dispose"/>.</summary>
+    internal int OpenPackageCount => _packages.Count;
 
     // RAM-tier budget for managed nested-bank containers; see BnkNestedCachePolicy.
     private static readonly long NestedCacheBudget = BnkNestedCachePolicy.DefaultBytes(Refii.Core.Engine_MemoryTier.EffectiveTier);
@@ -286,6 +290,8 @@ public sealed class BnkFileSystem : IDisposable
         {
             if (Refii.Mods.F2ModPackage.TryOpen(assetRoot, out Refii.Mods.F2ModPackage? package, out string pkgError) && package is not null)
             {
+                // The read closures below keep the package (and its file handle) alive: Dispose closes it.
+                _packages.Add(package);
                 foreach (Refii.Mods.F2ModEntry entry in package.Entries)
                 {
                     // native/ is compiled into the game module by the launcher, not served.
@@ -371,7 +377,34 @@ public sealed class BnkFileSystem : IDisposable
     /// </summary>
     public bool Promote(string virtualPath, string modName)
     {
-        if (string.IsNullOrEmpty(modName) || !TryGetFile(virtualPath, out BnkFile winner))
+        if (string.IsNullOrEmpty(modName))
+        {
+            return false;
+        }
+
+        string normalized = Normalize(virtualPath);
+        bool pinned = PromoteAt(normalized, modName);
+
+        // EVERY SPELLING OF THE PATH IS ITS OWN NODE: a mod's file is inserted under the path and under each
+        // alias (with or without `data/`, with or without the culture folder), each with its own alternates.
+        // Pinning only the requested spelling would leave another one serving the load-order winner, so the
+        // host and the guest could read different files. Each alias is moved too (a miss there is a no-op).
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { normalized };
+        foreach (string alias in AliasesFor(normalized))
+        {
+            if (seen.Add(alias))
+            {
+                PromoteAt(alias, modName);
+            }
+        }
+
+        return pinned;
+    }
+
+    /// <summary>The swap of <see cref="Promote"/> at one spelling of a path.</summary>
+    private bool PromoteAt(string normalized, string modName)
+    {
+        if (!TryGetFile(normalized, out BnkFile winner))
         {
             return false;
         }
@@ -396,7 +429,6 @@ public sealed class BnkFileSystem : IDisposable
             return false;
         }
 
-        string normalized = Normalize(virtualPath);
         int split = normalized.LastIndexOf('/');
         Node? node = Resolve(split < 0 ? string.Empty : normalized[..split]);
         if (node is null)
@@ -821,7 +853,7 @@ public sealed class BnkFileSystem : IDisposable
             {
                 BnkEntry? data = null;
                 bankData?.TryGetValue(normalized + ".dat", out data);
-                if (TryExpandNested(archive, entry, read, depth, normalized, data, dataRoot, sourceMod))
+                if (TryExpandNested(archive, entry, read, depth, normalized, data, dataRoot, sourceMod, preferNew))
                 {
                     continue;
                 }
@@ -842,7 +874,8 @@ public sealed class BnkFileSystem : IDisposable
         string normalized,
         BnkEntry? dataEntry,
         string dataRoot,
-        string sourceMod = "")
+        string sourceMod = "",
+        bool? preferNew = null)
     {
         BnkArchive? nested = null;
         BnkMappedRange? map = null;
@@ -920,7 +953,7 @@ public sealed class BnkFileSystem : IDisposable
 
                 return contents;
             });
-            Index(nested, nestedRead, depth + 1, true, dataRoot, sourceMod);
+            Index(nested, nestedRead, depth + 1, true, dataRoot, sourceMod, preferNew);
         }
         finally
         {
@@ -945,7 +978,7 @@ public sealed class BnkFileSystem : IDisposable
         Insert(
             normalized,
             new BnkFile(archive.ArchivePath, entry, normalized, read, sourceMod: sourceMod),
-            preferNew: sourceMod.Length != 0);
+            preferNew: preferNew ?? sourceMod.Length != 0);   // as Index: the title update's banks win too
         return true;
     }
 
@@ -1162,6 +1195,13 @@ public sealed class BnkFileSystem : IDisposable
 
         _dataFiles.Clear();
         _dataFileStreams.Clear();
+
+        foreach (Refii.Mods.F2ModPackage package in _packages)
+        {
+            package.Dispose();
+        }
+
+        _packages.Clear();
     }
 }
 

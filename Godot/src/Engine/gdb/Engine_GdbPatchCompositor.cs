@@ -356,14 +356,7 @@ public static class GdbPatchCompositor
 
                 try
                 {
-                    string? dir = Path.GetDirectoryName(cachePath);
-                    if (!string.IsNullOrEmpty(dir))
-                    {
-                        Directory.CreateDirectory(dir);
-                    }
-
-                    File.WriteAllBytes(cachePath, binary);
-                    File.WriteAllText(stampPath, currentStamp);
+                    WriteCache(cachePath, stampPath, binary, currentStamp);
                     LogPrint($"[gdb_compositor] Composited {completeDb.Entries.Count} record(s) across {modFiles.Count} mod(s) into {cachePath}");
                 }
                 catch (Exception ex)
@@ -983,6 +976,30 @@ public static class GdbPatchCompositor
         {
         }
         return $"0x{hash:X8}";
+    }
+
+    /// <summary>
+    /// Writes a composite and its stamp so a crash can never leave a stamp that vouches for a half-written
+    /// file: the old stamp goes FIRST (without it the cache is a miss), then the cache and the new stamp are
+    /// written atomically, stamp last. A cache hit is only "the stamp text equals the current stamp", so
+    /// this order is what makes a stamp trustworthy.
+    /// KNOWN RESIDUAL: <see cref="ComputeCompositeStamp"/> covers the base's view and record counts, not its content.
+    /// </summary>
+    internal static void WriteCache(string cachePath, string stampPath, byte[] binary, string stamp)
+    {
+        string? dir = Path.GetDirectoryName(cachePath);
+        if (!string.IsNullOrEmpty(dir))
+        {
+            Directory.CreateDirectory(dir);
+        }
+
+        if (File.Exists(stampPath))
+        {
+            File.Delete(stampPath);
+        }
+
+        Refii.Launcher.Core.AtomicFile.WriteAllBytes(cachePath, binary);
+        Refii.Launcher.Core.AtomicFile.WriteAllText(stampPath, stamp, new System.Text.UTF8Encoding(false));
     }
 
     /// <summary>

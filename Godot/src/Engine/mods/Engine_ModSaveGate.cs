@@ -364,18 +364,22 @@ public static class ModSaveGate
 		List<string> keys = diff.MissingKeys();
 		SaveSidecar sidecar = SaveSidecar.Read(directory);
 		sidecar.Mods ??= new SaveSidecar.ModsLayer();
-		SaveSidecar.HeldRecords held = Refii.Core.Engine_TitleGame.Active.FiltersSaveRecords
+		// PHASE 1, in memory: parse and filter every file, compute the sidecar and the new store text. A
+		// parse error throws here with nothing on disk changed.
+		PendingHold pending = Refii.Core.Engine_TitleGame.Active.FiltersSaveRecords
 			? HoldRecords(directory, sidecar, diff.Missing, keepUnfiltered: true)
-			: new SaveSidecar.HeldRecords();
+			: new PendingHold();
+		SaveSidecar.HeldRecords held = pending.Held;
 
 		string store = Path.Combine(directory, SaveSidecar.PlayerStateFiles[0]);
 		Dictionary<string, string> storeHeld = new();
+		string? newStoreText = null;
 		if (keys.Count != 0 && File.Exists(store))
 		{
 			(string text, storeHeld) = ModSaveFilter.FilterPlayerStore(File.ReadAllText(store), keys);
 			if (storeHeld.Count != 0)
 			{
-				Refii.Launcher.Core.AtomicFile.WriteAllText(store, text, new System.Text.UTF8Encoding(false));
+				newStoreText = text;
 			}
 		}
 
@@ -412,7 +416,18 @@ public static class ModSaveGate
 			foreach ((string key, string value) in values) mine[key] = value;
 		}
 
+		// PHASE 2, the writes: the sidecar FIRST, so the hold is durable before any game file loses a record.
+		// If a game-file write then fails, the save still carries the records and the sidecar holds them
+		// too, so nothing is lost. Guaranteed against doubling: a later hold does not merge an earlier hold's
+		// file part that the file still carries (see HoldRecords), and the put-back skips a part whose items
+		// the file already has (see PutHeldBackFiles). It is not guaranteed for a file changed by hand in between.
 		sidecar.Write(directory);
+		pending.Commit();
+		if (newStoreText is not null)
+		{
+			Refii.Launcher.Core.AtomicFile.WriteAllText(store, newStoreText, new System.Text.UTF8Encoding(false));
+		}
+
 		GD.Print($"[mod-save] filtered '{Path.GetFileName(directory)}': {held.Inventory.Count} item(s), {held.Worn.Count} worn, " +
 			$"{(held.Melee != 0 ? 1 : 0) + (held.Ranged != 0 ? 1 : 0)} weapon id(s), {storeHeld.Count} store key(s) held for {diff.Missing.Count} mod(s)");
 	}
@@ -421,22 +436,62 @@ public static class ModSaveGate
 	private static readonly string[] EntityFiles = { "mainsave.bin", "failquestsave.bin" };
 
 	/// <summary>
+	/// What <see cref="HoldRecords"/> computed in memory: the records held, and the game-file writes that
+	/// take them out of the files. Nothing is on disk until <see cref="Commit"/>.
+	/// </summary>
+	private sealed class PendingHold
+	{
+		public SaveSidecar.HeldRecords Held { get; set; } = new();
+
+		/// <summary>The file and the bytes it will have after <see cref="Commit"/>, in write order.</summary>
+		public List<(string Path, byte[] Bytes)> Writes { get; } = new();
+
+		/// <summary>A copy to make (source, target) before the first write; the unfiltered main save.</summary>
+		public (string Source, string Target)? Copy { get; set; }
+
+		/// <summary>The bytes <paramref name="path"/> will hold after <see cref="Commit"/>, or null when it is not rewritten.</summary>
+		// Find returns a default tuple (null Bytes) when the path is not in Writes, which is the "not rewritten" answer.
+		public byte[]? BytesFor(string path) =>
+			Writes.Find(w => string.Equals(w.Path, path, StringComparison.Ordinal)).Bytes;
+
+		public void Commit()
+		{
+			if (Copy is { } copy && !File.Exists(copy.Target))
+			{
+				File.Copy(copy.Source, copy.Target);
+			}
+
+			foreach ((string path, byte[] bytes) in Writes)
+			{
+				Refii.Launcher.Core.AtomicFile.WriteAllBytes(path, bytes);
+			}
+		}
+	}
+
+	/// <summary>
 	/// Holds every record of <paramref name="mods"/> out of the game's files in <paramref name="directory"/>
 	/// (<see cref="ModSaveFilter.Filter"/>: inventory items, the worn modifiers on them, weapon ids — the
 	/// hero's, and every other entity's by UniqueID), each mod's share into <paramref name="sidecar"/>'s held
-	/// set, an earlier hold of the same mod kept. The caller writes the sidecar. Returns all that was taken.
+	/// set, an earlier hold of the same mod kept. TWO PHASES: this is the first, all in memory (a file that
+	/// fails to parse throws here, with nothing on disk changed); the caller writes the sidecar, and only
+	/// then <see cref="PendingHold.Commit"/>s the game files, so a held record is never only in memory.
 	/// </summary>
-	public static SaveSidecar.HeldRecords HoldRecords(string directory, SaveSidecar sidecar,
+	private static PendingHold HoldRecords(string directory, SaveSidecar sidecar,
 		IReadOnlyList<SaveSidecar.ModEntry> mods, bool keepUnfiltered)
 	{
+		var pending = new PendingHold();
 		var all = new SaveSidecar.HeldRecords();
 		var records = new HashSet<uint>();
 		foreach (SaveSidecar.ModEntry mod in mods) records.UnionWith(mod.Records);
 		if (records.Count == 0)
 		{
-			return all;
+			return pending;
 		}
 
+		// What each file carried as read from disk, before this pass filtered it: a hold made earlier whose
+		// items are still in the file never had its game-file commit, so it must not be merged again.
+		HashSet<uint>? mainSnapshot = null;
+		HashSet<uint>? failQuestSnapshot = null;
 		foreach (string file in EntityFiles)
 		{
 			string path = Path.Combine(directory, file);
@@ -446,7 +501,10 @@ public static class ModSaveGate
 			}
 
 			SaveStream stream = SaveStream.ReadFile(path);
-			if (!ModSaveFilter.RecordsIn(stream).Overlaps(records))
+			HashSet<uint> carried = ModSaveFilter.RecordsIn(stream);
+			if (file == EntityFiles[0]) mainSnapshot = carried;
+			else failQuestSnapshot = carried;
+			if (!carried.Overlaps(records))
 			{
 				continue;
 			}
@@ -455,10 +513,10 @@ public static class ModSaveGate
 			string unfiltered = Path.Combine(directory, UnfilteredName);
 			if (keepUnfiltered && file == EntityFiles[0] && !File.Exists(unfiltered))
 			{
-				File.Copy(path, unfiltered);
+				pending.Copy = (path, unfiltered);
 			}
 
-			stream.WriteFile(path);
+			pending.Writes.Add((path, stream.ToFileBytes()));
 			if (file == EntityFiles[0]) all = taken;
 			else all.FailQuest = taken;
 		}
@@ -476,13 +534,34 @@ public static class ModSaveGate
 			own.Version = mod.Version;
 			if (sidecar.Mods.Held.TryGetValue(mod.Name, out SaveSidecar.HeldRecords? before))
 			{
+				// An earlier hold whose items the file still carries was written to the sidecar but never
+				// committed to the file: the fresh part already has them, so only its other parts are kept.
+				bool mainUncommitted = AllItemsIn(before, mainSnapshot);
+				bool failQuestUncommitted = before.FailQuest is { } bf && AllItemsIn(bf, failQuestSnapshot);
+				if (mainUncommitted || failQuestUncommitted)
+				{
+					before = new SaveSidecar.HeldRecords
+					{
+						Title = before.Title,
+						Version = before.Version,
+						Inventory = mainUncommitted ? new() : before.Inventory,
+						Worn = mainUncommitted ? new() : before.Worn,
+						Melee = mainUncommitted ? 0u : before.Melee,
+						Ranged = mainUncommitted ? 0u : before.Ranged,
+						Entities = mainUncommitted ? new() : before.Entities,
+						Player = before.Player,
+						FailQuest = failQuestUncommitted ? null : before.FailQuest,
+					};
+				}
+
 				ModSaveFilter.Merge(own, before);
 			}
 
 			sidecar.Mods.Held[mod.Name] = own;
 		}
 
-		return all;
+		pending.Held = all;
+		return pending;
 	}
 
 	/// <summary>
@@ -505,7 +584,8 @@ public static class ModSaveGate
 			string failQuest = Path.Combine(directory, EntityFiles[1]);
 			bool failQuestAsLeft = previous is { FailQuestDigest.Length: > 0 } && File.Exists(failQuest) &&
 				Digest(failQuest) == previous.FailQuestDigest;
-			SaveSidecar.HeldRecords held = HoldRecords(directory, sidecar, running, keepUnfiltered: false);
+			PendingHold pending = HoldRecords(directory, sidecar, running, keepUnfiltered: false);
+			SaveSidecar.HeldRecords held = pending.Held;
 			sidecar.Mods ??= new SaveSidecar.ModsLayer();
 			if (failQuestAsLeft)
 			{
@@ -524,8 +604,14 @@ public static class ModSaveGate
 				}
 			}
 
-			sidecar.Mods.FailQuestDigest = File.Exists(failQuest) ? Digest(failQuest) : string.Empty;
+			// The digest is of the file AS IT WILL BE after the commit: the bytes about to be written, or the
+			// file itself when it is not rewritten. That lets the sidecar be written first.
+			byte[]? failQuestBytes = pending.BytesFor(failQuest);
+			sidecar.Mods.FailQuestDigest = failQuestBytes is not null
+				? Convert.ToHexString(Refii.Core.Engine_Hash.Sha256(failQuestBytes))
+				: File.Exists(failQuest) ? Digest(failQuest) : string.Empty;
 			sidecar.Write(directory);
+			pending.Commit();
 			return held;
 		}
 		finally
@@ -594,6 +680,39 @@ public static class ModSaveGate
 	}
 
 	/// <summary>
+	/// True when <paramref name="carried"/> (the item records a file had) holds EVERY item record of
+	/// <paramref name="held"/>'s file part (the hero's and other entities' inventory; not its fail-quest
+	/// part) and there is at least one.
+	/// </summary>
+	private static bool AllItemsIn(SaveSidecar.HeldRecords held, HashSet<uint>? carried)
+	{
+		if (carried is null)
+		{
+			return false;
+		}
+
+		var wanted = new HashSet<uint>();
+		AddItemRecords(wanted, held);
+		foreach (SaveSidecar.HeldEntity other in held.Entities)
+		{
+			AddItemRecords(wanted, other.Held);
+		}
+
+		return wanted.Count != 0 && wanted.IsSubsetOf(carried);
+	}
+
+	private static void AddItemRecords(HashSet<uint> into, SaveSidecar.HeldRecords held)
+	{
+		foreach (SaveNode item in held.Inventory)
+		{
+			if (item.Child("RecordID")?.Text is uint r && r != 0u)
+			{
+				into.Add(r);
+			}
+		}
+	}
+
+	/// <summary>
 	/// <see cref="RestoreHeld"/>'s files: every held record of a mod in <paramref name="enabled"/> back where it
 	/// was taken from, the hold dropped and the sidecar written. Returns the mods put back; a mod whose
 	/// main save has no hero stays held (<paramref name="heroless"/>).
@@ -605,6 +724,13 @@ public static class ModSaveGate
 		heroless = new List<string>();
 		SaveStream? stream = null;
 		SaveStream? failQuestStream = null;
+		// What each file carried as read, before any put-back of this pass. ALL mods' put-backs for a file
+		// are written in one write, so after a crash before the sidecar write either all of them are in the
+		// file or none: a hold's part is "already restored" only when all its items are in this snapshot.
+		// (A snapshot, not the live stream: mod A's freshly restored items must not hide mod B's, and two
+		// mods may share a record.)
+		HashSet<uint>? mainSnapshot = null;
+		HashSet<uint>? failQuestSnapshot = null;
 		string main = Path.Combine(directory, EntityFiles[0]);
 		string failQuestFile = Path.Combine(directory, EntityFiles[1]);
 		string store = Path.Combine(directory, SaveSidecar.PlayerStateFiles[0]);
@@ -620,8 +746,17 @@ public static class ModSaveGate
 			if ((held.Inventory.Count != 0 || held.Worn.Count != 0 || held.Melee != 0 || held.Ranged != 0 || held.Entities.Count != 0) &&
 				File.Exists(main) && Refii.Core.Engine_TitleGame.Active.FiltersSaveRecords)
 			{
-				stream ??= SaveStream.ReadFile(main);
-				if (!ModSaveFilter.Restore(stream, held))
+				if (stream is null)
+				{
+					stream = SaveStream.ReadFile(main);
+					mainSnapshot = ModSaveFilter.RecordsIn(stream);
+				}
+
+				// IDEMPOTENT: after a successful hold the save never carries a held mod's records (every save
+				// strips them), so a file that already has all of this hold's items was put back before and the
+				// sidecar write that drops the hold did not happen (a crash, or a failed write). Restoring again
+				// would duplicate the items: count the mod as restored and drop its hold.
+				if (!AllItemsIn(held, mainSnapshot) && !ModSaveFilter.Restore(stream, held))
 				{
 					heroless.Add(name);
 					continue;
@@ -631,8 +766,16 @@ public static class ModSaveGate
 			if (held.FailQuest is { IsEmpty: false } failQuest && File.Exists(failQuestFile) &&
 				Refii.Core.Engine_TitleGame.Active.FiltersSaveRecords)
 			{
-				failQuestStream ??= SaveStream.ReadFile(failQuestFile);
-				ModSaveFilter.Restore(failQuestStream, failQuest);
+				if (failQuestStream is null)
+				{
+					failQuestStream = SaveStream.ReadFile(failQuestFile);
+					failQuestSnapshot = ModSaveFilter.RecordsIn(failQuestStream);
+				}
+
+				if (!AllItemsIn(failQuest, failQuestSnapshot))
+				{
+					ModSaveFilter.Restore(failQuestStream, failQuest);
+				}
 			}
 
 			if (held.Player.TryGetValue("1", out Dictionary<string, string>? values) && values.Count != 0)

@@ -354,4 +354,42 @@ public class GdbCompositorTests
         AssertThat(fullDb.Names.ContainsKey(hashWeaponType)).IsTrue();
         AssertThat(fullDb.Names[hashWeaponType]).IsEqual("WeaponType");
     }
+
+    /// <summary>
+    /// The old stamp goes before a new cache is written: a write that fails (here the cache path is a
+    /// directory) leaves no stamp that could vouch for a half-written file later. A good write leaves both.
+    /// </summary>
+    [TestCase]
+    public void TestTheCacheWriteDropsTheOldStampFirst()
+    {
+        string dir = Path.Combine(Refii.Tests.TestTemp.Root, "refii_gdbcache_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string cache = Path.Combine(dir, "sub", "x.gdb.tu");
+            string stamp = cache + ".stamp";
+            GdbPatchCompositor.WriteCache(cache, stamp, new byte[] { 1, 2, 3 }, "stamp-a");
+            AssertThat(File.ReadAllBytes(cache)).IsEqual(new byte[] { 1, 2, 3 });
+            AssertThat(File.ReadAllText(stamp)).IsEqual("stamp-a");
+
+            File.Delete(cache);
+            Directory.CreateDirectory(cache);
+            bool failed = false;
+            try
+            {
+                GdbPatchCompositor.WriteCache(cache, stamp, new byte[] { 4 }, "stamp-b");
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                failed = true;
+            }
+
+            AssertThat(failed).IsTrue();
+            AssertThat(File.Exists(stamp)).IsFalse();
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
 }

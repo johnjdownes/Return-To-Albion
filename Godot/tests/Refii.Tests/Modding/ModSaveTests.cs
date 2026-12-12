@@ -369,6 +369,153 @@ public class ModSaveTests
 		}
 	}
 
+	/// <summary>
+	/// A filter that fails partway loses nothing: the main save holds mod records, the fail-quest save is
+	/// corrupt, so the filter throws while nothing is on disk yet. mainsave.bin stays byte for byte.
+	/// </summary>
+	[TestCase]
+	public void TestAFilterThatFailsPartwayChangesNoFile()
+	{
+		string slot = NewSlot();
+		try
+		{
+			string failQuest = Path.Combine(slot, "failquestsave.bin");
+			File.WriteAllBytes(failQuest, new byte[] { 1, 2, 3, 4, 5, 6, 7, 8, 9 });
+			string store = Path.Combine(slot, SaveSidecar.PlayerStateFiles[0]);
+			File.WriteAllText(store, "souls_combat.a=1\nother=2\n");
+			byte[] main = File.ReadAllBytes(Path.Combine(slot, "mainsave.bin"));
+
+			var diff = new ModSaveStamp.Diff(Running, new List<(SaveSidecar.ModEntry, ModFingerprint.Mod)>(), new List<ModFingerprint.Mod>());
+			bool threw = false;
+			try
+			{
+				ModSaveGate.FilterSave(slot, diff);
+			}
+			catch (Exception e) when (e is InvalidDataException or IOException)
+			{
+				threw = true;
+			}
+
+			AssertThat(threw).IsTrue();
+			AssertThat(File.ReadAllBytes(Path.Combine(slot, "mainsave.bin"))).IsEqual(main);
+			AssertThat(File.ReadAllText(store)).IsEqual("souls_combat.a=1\nother=2\n");
+			AssertThat(File.Exists(Path.Combine(slot, ModSaveGate.UnfilteredName))).IsFalse();
+		}
+		finally
+		{
+			Directory.Delete(slot, true);
+		}
+	}
+
+	/// <summary>
+	/// A put-back that crashed after the game files were written but before the hold was dropped runs
+	/// again at the next load: the items already in the file are not added twice, and the hold goes.
+	/// </summary>
+	[TestCase]
+	public void TestPuttingHeldRecordsBackTwiceDoesNotDuplicateThem()
+	{
+		string slot = NewSlot();
+		try
+		{
+			ModSaveGate.HoldOnSave(slot, Running, previous: null);
+			SaveSidecar sidecar = SaveSidecar.Read(slot);
+			SaveSidecar again = SaveSidecar.Read(slot);   // the hold as it was before the put-back
+			var enabled = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "souls_combat", "fancy_hats" };
+			ModSaveGate.PutHeldBackFiles(slot, sidecar, sidecar.Mods!, enabled, out _);
+
+			// The crash: the files were written, the sidecar kept the hold.
+			ModSaveGate.PutHeldBackFiles(slot, again, again.Mods!, enabled, out List<string> heroless);
+			AssertThat(heroless).IsEmpty();
+			AssertThat(again.Mods!.Held).IsEmpty();
+			foreach (string file in new[] { "mainsave.bin", "failquestsave.bin" })
+			{
+				SaveStream stream = SaveStream.ReadFile(Path.Combine(slot, file));
+				AssertThat(Inventory(Hero(stream)).OrderBy(i => i.Record).ToList())
+					.OverrideFailureMessage(file).IsEqual(Inventory(Hero(Synthetic())).OrderBy(i => i.Record).ToList());
+				AssertThat(Inventory(stream.Document("EntityManager")!.Child("Entities")!.All("Entity").Last()).Count)
+					.OverrideFailureMessage(file).IsEqual(2);
+			}
+		}
+		finally
+		{
+			Directory.Delete(slot, true);
+		}
+	}
+
+	/// <summary>Two mods may add the same record: both holds carry it, and putting both back loses neither mod's items.</summary>
+	[TestCase]
+	public void TestTwoModsSharingARecordAreBothPutBack()
+	{
+		string slot = NewSlot();
+		try
+		{
+			var mods = new List<SaveSidecar.ModEntry>
+			{
+				new() { Name = "mod_a", Records = { ModSword } },
+				new() { Name = "mod_b", Records = { ModSword, ModHat } },
+			};
+			ModSaveGate.HoldOnSave(slot, mods, previous: null);
+			SaveSidecar sidecar = SaveSidecar.Read(slot);
+			ModSaveGate.PutHeldBackFiles(slot, sidecar, sidecar.Mods!,
+				new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "mod_a", "mod_b" }, out List<string> heroless);
+			AssertThat(heroless).IsEmpty();
+			AssertThat(sidecar.Mods!.Held).IsEmpty();
+			HashSet<uint> back = ModSaveFilter.RecordsIn(SaveStream.ReadFile(Path.Combine(slot, "mainsave.bin")));
+			AssertThat(back.IsSupersetOf(new[] { ModSword, ModHat })).IsTrue();
+		}
+		finally
+		{
+			Directory.Delete(slot, true);
+		}
+	}
+
+	/// <summary>
+	/// A hold whose sidecar was written but whose game-file commit failed leaves the items in mainsave.bin;
+	/// holding again must not merge the earlier hold's copy of them, or the re-enable restores each twice.
+	/// </summary>
+	[TestCase]
+	public void TestAHoldAgainAfterAFailedCommitHoldsEachItemOnce()
+	{
+		string slot = NewSlot();
+		try
+		{
+			string main = Path.Combine(slot, "mainsave.bin");
+			byte[] unfiltered = File.ReadAllBytes(main);
+			byte[] failQuest = File.ReadAllBytes(Path.Combine(slot, "failquestsave.bin"));
+			ModSaveGate.HoldOnSave(slot, Running, previous: null);
+			// The commit "failed": the sidecar has the hold, the files are as the game wrote them.
+			File.WriteAllBytes(main, unfiltered);
+			File.WriteAllBytes(Path.Combine(slot, "failquestsave.bin"), failQuest);
+
+			ModSaveGate.HoldOnSave(slot, Running, previous: null);
+			SaveSidecar.HeldRecords souls = SaveSidecar.Read(slot).Mods!.Held["souls_combat"];
+			AssertThat(souls.Inventory.Count).IsEqual(1);
+			AssertThat(souls.Entities.Single().Held.Inventory.Count).IsEqual(1);
+			AssertThat(souls.FailQuest!.Inventory.Count).IsEqual(1);
+		}
+		finally
+		{
+			Directory.Delete(slot, true);
+		}
+	}
+
+	/// <summary>The digest the sidecar keeps is that of failquestsave.bin as it is on disk after the hold.</summary>
+	[TestCase]
+	public void TestTheFailQuestDigestIsTheFileOnDisk()
+	{
+		string slot = NewSlot();
+		try
+		{
+			ModSaveGate.HoldOnSave(slot, Running, previous: null);
+			string onDisk = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(Path.Combine(slot, "failquestsave.bin"))));
+			AssertThat(SaveSidecar.Read(slot).Mods!.FailQuestDigest).IsEqual(onDisk);
+		}
+		finally
+		{
+			Directory.Delete(slot, true);
+		}
+	}
+
 	/// <summary>A save that holds no record of a running mod — or a game with no mod — is left byte for byte as the game wrote it.</summary>
 	[TestCase]
 	public void TestASaveWithNoModRecordIsLeftAsTheGameWroteIt()

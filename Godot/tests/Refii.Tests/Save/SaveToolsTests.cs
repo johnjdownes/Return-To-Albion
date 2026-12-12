@@ -240,6 +240,30 @@ public class SaveToolsTests
 		AssertThat(Directory.GetDirectories(Engine_SaveLayout.SaveGames(profile, Fable2)).Length).IsEqual(2);
 	}
 
+	/// <summary>
+	/// A clone that fails after its header copy was made (a directory sits where the header goes, which the
+	/// name check, looking for a file, does not see) leaves no header partial behind, no package partial,
+	/// and does not touch what was there.
+	/// </summary>
+	[TestCase]
+	public void AFailedCloneLeavesNoHeaderPartialBehind()
+	{
+		string profile = NewProfile(NewRoot());
+		Hero(profile, "Hero000", "A", "a");
+		Engine_SaveSlots.Slot slot = Engine_SaveSlots.List(profile, Fable2)[0];
+		string saves = Engine_SaveLayout.SaveGames(profile, Fable2);
+		string headers = Engine_SaveLayout.Headers(profile, Fable2);
+		Directory.CreateDirectory(Path.Combine(headers, "Hero001.header"));
+
+		AssertThat(Engine_SaveSlots.Clone(profile, Fable2, slot, "C", 10, out string error)).IsNull();
+		AssertThat(error).IsNotEmpty();
+		AssertThat(File.Exists(Path.Combine(headers, "Hero001.header.partial"))).IsFalse();
+		AssertThat(Directory.Exists(Path.Combine(headers, "Hero001.header"))).IsTrue();
+		AssertThat(Directory.Exists(Path.Combine(saves, "Hero001.partial"))).IsFalse();
+		AssertThat(Directory.Exists(Path.Combine(saves, "Hero001"))).IsFalse();
+		AssertThat(File.Exists(Path.Combine(headers, "Hero000.header"))).IsTrue();
+	}
+
 	[TestCase]
 	public void ALongDisplayNameIsCutToTheHeadersField()
 	{
