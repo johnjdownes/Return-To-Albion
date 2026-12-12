@@ -30,6 +30,7 @@ public partial class LauncherApp : Control
 		"Open Fable 3 Folder",
 		"Open Saves Folder",
 		"Open Logs Folder",
+		"Survey Character Textures",
 		"",
 		"Show Announcements",
 		"Show Debug Panel",
@@ -47,6 +48,7 @@ public partial class LauncherApp : Control
 		"Open Fable 3 Folder" => LauncherText.Get("launcher.menu.open_fable3_folder"),
 		"Open Saves Folder" => LauncherText.Get("launcher.menu.open_saves_folder"),
 		"Open Logs Folder" => LauncherText.Get("launcher.menu.open_logs_folder"),
+		"Survey Character Textures" => LauncherText.Get("launcher.menu.survey_character_textures"),
 		"Show Announcements" => LauncherText.Get("launcher.menu.show_announcements"),
 		"Show Debug Panel" => LauncherText.Get("launcher.menu.show_debug_panel"),
 		"Close" => LauncherText.Get("launcher.menu.close"),
@@ -1733,6 +1735,10 @@ public partial class LauncherApp : Control
 				OS.ShellOpen(Refii.Core.Engine_AppRoot.LogsDirectory);
 				break;
 
+			case "Survey Character Textures":
+				StartCharacterTextureSurvey();
+				break;
+
 			case "Uninstall":
 				OnUninstallTitle(_selectedManageTitle);
 				break;
@@ -1754,6 +1760,146 @@ public partial class LauncherApp : Control
 				}
 
 				break;
+		}
+	}
+
+	private static int _characterSurveyRunning;
+	private static string _characterSurveyStatus = string.Empty;
+
+	/// <summary>A dialog the player cannot miss (the launcher has no visible console).</summary>
+	private void ShowSurveyDialog(string text)
+	{
+		var dialog = new AcceptDialog
+		{
+			Title = LauncherText.Get("launcher.menu.survey_character_textures"),
+			DialogText = text,
+			DialogAutowrap = true,
+			MinSize = new Vector2I(520, 0),
+		};
+		dialog.Confirmed += dialog.QueueFree;
+		dialog.Canceled += dialog.QueueFree;
+		AddChild(dialog);
+		dialog.PopupCentered();
+	}
+
+	/// <summary>Shows or clears the survey's "running" line on the warning pill (RefreshState keeps it).</summary>
+	private void SetSurveyStatus(string status)
+	{
+		_characterSurveyStatus = status;
+		if (_warningLabel is not null && _warningPanel is not null)
+		{
+			_warningLabel.Text = status;
+			_warningPanel.Visible = status.Length != 0;
+		}
+
+		if (status.Length == 0)
+		{
+			RefreshState();
+		}
+	}
+
+	/// <summary>
+	/// File menu "Survey Character Textures": lists the textures every character model in the player's
+	/// Fable 2 data uses, into the logs folder. Off the main thread; one run at a time.
+	/// </summary>
+	private void StartCharacterTextureSurvey()
+	{
+		if (_pipeline.Running)
+		{
+			ShowSurveyDialog(LauncherText.Get("launcher.survey.install_running"));
+			return;
+		}
+
+		if (System.Threading.Interlocked.CompareExchange(ref _characterSurveyRunning, 1, 0) != 0)
+		{
+			ShowSurveyDialog(LauncherText.Get("launcher.survey.already_running"));
+			return;
+		}
+
+		string dataRoot = Installer.ResolveGameDataDirectory(Refii.Core.Engine_Title.Fable2);
+		if (dataRoot.Length == 0)
+		{
+			_characterSurveyRunning = 0;
+			ShowSurveyDialog(LauncherText.Get("launcher.survey.no_data"));
+			return;
+		}
+
+		string logs = Refii.Core.Engine_AppRoot.LogsDirectory;
+		string file = System.IO.Path.Combine(logs, Refii.Models.Engine_CharacterTextureSurvey.FileName);
+		string version = BuildStamp();
+		SetSurveyStatus(LauncherText.Get("launcher.survey.started"));
+		Log(LauncherText.Get("launcher.survey.started"));
+
+		void Say(string line) => Callable.From(() =>
+		{
+			if (IsInstanceValid(this) && _characterSurveyRunning != 0)
+			{
+				SetSurveyStatus(line);
+			}
+		}).CallDeferred();
+
+		System.Threading.Tasks.Task.Factory.StartNew(() =>
+		{
+			string finished;
+			bool ok = false;
+			try
+			{
+				// A file from an earlier run must never be mistaken for this one.
+				System.IO.Directory.CreateDirectory(logs);
+				if (System.IO.File.Exists(file))
+				{
+					System.IO.File.Delete(file);
+				}
+
+				using Refii.Bnk.BnkFileSystem filesystem = Refii.Bnk.BnkFileSystem.Mount(
+					dataRoot,
+					looseExtensions: Array.Empty<string>(),
+					updateRoot: Refii.Core.Engine_GameData.UpdateRootFor(dataRoot));
+				string report = Refii.Models.Engine_CharacterTextureSurvey.Run(
+					filesystem, dataRoot, version,
+					progress => Say(LauncherText.Format("launcher.survey.progress", progress)));
+				AtomicFile.WriteAllText(file, report, new System.Text.UTF8Encoding(false));
+				finished = LauncherText.Format("launcher.survey.done", Refii.Models.Engine_CharacterTextureSurvey.FileName, logs);
+				ok = true;
+			}
+			catch (Exception exception)
+			{
+				finished = LauncherText.Format("launcher.survey.failed", exception.Message);
+			}
+
+			Callable.From(() =>
+			{
+				_characterSurveyRunning = 0;
+				_characterSurveyStatus = string.Empty;
+				if (!IsInstanceValid(this))
+				{
+					return;
+				}
+
+				SetSurveyStatus(string.Empty);
+				Log(finished);
+				ShowSurveyDialog(finished);
+				if (ok)
+				{
+					OS.ShellOpen(logs);
+				}
+			}).CallDeferred();
+		}, System.Threading.Tasks.TaskCreationOptions.LongRunning);
+	}
+
+	/// <summary>When this launcher's own executable was built, as text; empty when unknown.</summary>
+	private static string BuildStamp()
+	{
+		try
+		{
+			string path = OS.GetExecutablePath();
+			return System.IO.File.Exists(path)
+				? System.IO.File.GetLastWriteTimeUtc(path).ToString("yyyy-MM-dd HH:mm 'UTC'", System.Globalization.CultureInfo.InvariantCulture)
+				: string.Empty;
+		}
+		catch (Exception)
+		{
+			return string.Empty;
 		}
 	}
 
@@ -2071,7 +2217,12 @@ public partial class LauncherApp : Control
 
 		if (_warningLabel is not null && _warningPanel is not null)
 		{
-			if (_pipeline.Error.Length != 0 && !_pipeline.Running)
+			if (_characterSurveyStatus.Length != 0)
+			{
+				_warningLabel.Text = _characterSurveyStatus;
+				_warningPanel.Visible = true;
+			}
+			else if (_pipeline.Error.Length != 0 && !_pipeline.Running)
 			{
 				string prefix = _pipeline.LastErrorTitle is { } failedTitle ? failedTitle.Name + ": " : string.Empty;
 				_warningLabel.Text = prefix + _pipeline.Error;
