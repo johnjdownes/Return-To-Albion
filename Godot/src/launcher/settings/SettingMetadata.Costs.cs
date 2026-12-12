@@ -136,6 +136,7 @@ public static partial class SettingMetadata
         [Refii.Lighting.Engine_ScreenSpaceAoEffect.QualityKey] = new(N, M, L),
         [Refii.Lighting.Engine_BakePolicy.Key] = new(M, L, M),
         ["bloom_scale"] = new(N, L, N),
+        ["colour_grading"] = new(N, L, N),
         ["volumetric_fog"] = new(N, M, L),
 
         // Graphics: world detail and atmosphere.

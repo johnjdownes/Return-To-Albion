@@ -54,7 +54,7 @@ public enum TexPriority
 public static class Engine_TexLibrary
 {
 	/// <summary>What has been decided about one texture's enhancement.</summary>
-	private enum EnhancementState
+	internal enum EnhancementState
 	{
 		/// <summary>Not attempted, or reverted. A candidate.</summary>
 		None = 0,
@@ -126,7 +126,7 @@ public static class Engine_TexLibrary
 		public required Func<string, byte[]?> Read { get; init; }
 	}
 
-	private enum JobKind
+	internal enum JobKind
 	{
 		Enhance = 0,
 		Revert = 1,
@@ -139,6 +139,88 @@ public static class Engine_TexLibrary
 		public required Entry Entry { get; init; }
 
 		public required JobKind Kind { get; init; }
+
+		/// <summary>The enhancement mode generation when the job was queued (<see cref="_modeGeneration"/>).</summary>
+		public int Generation { get; init; }
+
+		/// <summary>True for a job <see cref="ApplyEnhancementSetting"/> queued: it is counted by <see cref="_flipJobs"/>.</summary>
+		public bool Flip { get; init; }
+	}
+
+	/// <summary>
+	/// Bumped by every <see cref="ApplyEnhancementSetting"/>. A job carries the value it was queued under;
+	/// a result whose generation is no longer current belongs to the other mode and is dropped, so an
+	/// enhance finishing after a revert started (or the reverse) can never land. Guarded by Gate.
+	/// </summary>
+	private static int _modeGeneration;
+
+	/// <summary>Whether <paramref name="jobGeneration"/> is still the current mode's. Pure.</summary>
+	internal static bool IsCurrentGeneration(int jobGeneration, int currentGeneration) => jobGeneration == currentGeneration;
+
+	/// <summary>
+	/// What a finished job does with its result. Pure, so the race rules are testable without images:
+	/// a stale job is dropped and leaves the entry alone; an enhance that produced nothing leaves the
+	/// entry None when enhancement is off (it was not declined, it was not asked) and Declined otherwise.
+	/// </summary>
+	/// <param name="stale">The job's generation is no longer current.</param>
+	/// <param name="enhance">The job was an enhance (not a revert).</param>
+	/// <param name="produced">The job produced an image.</param>
+	/// <param name="enabled">Enhancement is on now.</param>
+	internal static JobOutcome Settle(bool stale, bool enhance, bool produced, bool enabled)
+	{
+		if (stale)
+		{
+			return JobOutcome.Drop;
+		}
+
+		if (produced)
+		{
+			return enhance && !enabled ? JobOutcome.Drop : JobOutcome.Apply;
+		}
+
+		return enhance && enabled ? JobOutcome.Decline : JobOutcome.Drop;
+	}
+
+	/// <summary>
+	/// Whether a request for <paramref name="kind"/> joins the job already held for the texture rather
+	/// than queueing another: only a job of the same kind queued under the current mode.
+	/// </summary>
+	internal static bool ShouldCoalesce(int existingGeneration, JobKind existingKind, JobKind kind, int currentGeneration) =>
+		IsCurrentGeneration(existingGeneration, currentGeneration) && existingKind == kind;
+
+	/// <summary>Whether a flip back to the originals queues a revert for a texture: enhanced, and not a UI texture (its size change is never shown live).</summary>
+	internal static bool ShouldRevert(EnhancementState state, TexSemantic semantic) =>
+		state == EnhancementState.Enhanced && semantic != TexSemantic.Ui;
+
+	/// <summary>Whether a flip back to enhanced queues an enhance for a texture.</summary>
+	internal static bool ShouldReEnhance(EnhancementState state) => state == EnhancementState.None;
+
+	/// <summary>
+	/// Whether the "already cached, mark Enhanced without producing an image" shortcut may run: only while
+	/// enhancement is on (off, the entry must stay None), and only where the live swap is skipped anyway.
+	/// </summary>
+	internal static bool CacheShortcutAllowed(bool enabled, bool d3d12, TexSemantic semantic) =>
+		enabled && (d3d12 || semantic == TexSemantic.Ui);
+
+	/// <summary>The state after a result that could not be shown live was skipped: an enhance is persisted so it settles Enhanced; a revert leaves it Enhanced.</summary>
+	internal static EnhancementState StateAfterSkippedLive(JobKind kind, EnhancementState current) =>
+		kind == JobKind.Enhance ? EnhancementState.Enhanced : current;
+
+	/// <summary>The flip count after a job finished: only a flip job of the latest flip's generation counts down. Pure.</summary>
+	internal static int FlipCountAfterDone(int count, bool jobIsFlip, int jobGeneration, int flipGeneration) =>
+		jobIsFlip && jobGeneration == flipGeneration && count > 0 ? count - 1 : count;
+
+	/// <summary>What <see cref="Settle"/> decided.</summary>
+	internal enum JobOutcome
+	{
+		/// <summary>Swap the image in.</summary>
+		Apply,
+
+		/// <summary>Discard the result and leave the entry's state as it is.</summary>
+		Drop,
+
+		/// <summary>Mark the entry Declined: nothing to make for it.</summary>
+		Decline,
 	}
 
 	private static readonly Dictionary<string, Entry> Live = new(StringComparer.Ordinal);
@@ -588,6 +670,9 @@ public static class Engine_TexLibrary
 		var queued = 0;
 		lock (Gate)
 		{
+			// A new mode: every job still queued or running under the old one is now stale and is
+			// dropped when it surfaces, and an opposite job already queued for an entry is replaced.
+			++_modeGeneration;
 			foreach ((string memKey, Entry entry) in Live)
 			{
 				if (entry.Target is null)
@@ -595,19 +680,41 @@ public static class Engine_TexLibrary
 					continue;
 				}
 
-				if (enabled && entry.State == EnhancementState.None)
+				if (enabled && ShouldReEnhance(entry.State))
 				{
 					// Ui first: it is what the player is looking at while they change a setting.
-					Enqueue(
+					if (Enqueue(
 						memKey, entry, JobKind.Enhance,
-						entry.Semantic == TexSemantic.Ui ? TexPriority.Ui : TexPriority.Scene);
-					++queued;
+						entry.Semantic == TexSemantic.Ui ? TexPriority.Ui : TexPriority.Scene, flip: true))
+					{
+						++queued;
+					}
 				}
-				else if (!enabled && entry.State == EnhancementState.Enhanced)
+				else if (!enabled && ShouldRevert(entry.State, entry.Semantic))
 				{
-					Enqueue(memKey, entry, JobKind.Revert, TexPriority.Ui);
-					++queued;
+					// UI textures change size between the two forms, and a size-changing live replace is
+					// not done for them (see the apply), so they are left as they are rather than queued
+					// for a swap that would be dropped. Revert stays at Ui priority so it is never stuck
+					// behind the scene's enhance backlog.
+					if (Enqueue(memKey, entry, JobKind.Revert, TexPriority.Ui, flip: true))
+					{
+						++queued;
+					}
 				}
+			}
+		}
+
+		// A deliberate flip (the compare key) is drained at the faster budget until its own jobs are done.
+		// Every job of an older flip went stale with the generation bump, so the count restarts at this
+		// flip's own jobs (nothing queued: nothing left to drain).
+		lock (Gate)
+		{
+			_flipGeneration = _modeGeneration;
+			_flipJobs = queued;
+			if (queued > 0)
+			{
+				_flipDeadline = System.Diagnostics.Stopwatch.GetTimestamp() +
+					(long)(FlipTimeLimitSeconds * System.Diagnostics.Stopwatch.Frequency);
 			}
 		}
 
@@ -628,14 +735,75 @@ public static class Engine_TexLibrary
 	private static long _syncUiEnhancedBytesThisFrame;
 	private static long _pumpedBytesThisFrame;
 
+	/// <summary>Per-frame limits <see cref="Pump"/> works to.</summary>
+	/// <param name="MinApplies">Completions applied per call at least (a caller's larger budget wins).</param>
+	/// <param name="MaxMilliseconds">Wall-clock cap for the frame's applies.</param>
+	/// <param name="ByteCap">Cap on swapped image bytes in the frame.</param>
+	internal readonly record struct PumpLimits(int MinApplies, double MaxMilliseconds, long ByteCap);
+
+	/// <summary>
+	/// The limits for a frame: the normal 1.5 ms / 16 MB cap, or while a deliberate flip of the whole
+	/// texture set is draining (the compare key) about 6 ms / 32 MB with many more applies per call,
+	/// so a side-by-side comparison settles in seconds. Pure, so the choice is testable.
+	/// </summary>
+	/// <param name="flipping">True while a flip's jobs are still draining.</param>
+	internal static PumpLimits LimitsFor(bool flipping) =>
+		flipping
+			? new PumpLimits(64, 6.0, 2 * MaxPumpBytesPerFrame)
+			: new PumpLimits(0, 1.5, MaxPumpBytesPerFrame);
+
+	/// <summary>How many of a flip's own jobs have not finished (applied, dropped or skipped).</summary>
+	private static int _flipJobs;
+
+	/// <summary>The mode generation of the latest flip; only its jobs count down <see cref="_flipJobs"/>. Guarded by Gate.</summary>
+	private static int _flipGeneration;
+
+	/// <summary>Stopwatch timestamp after which a flip stops getting the raised budget whatever is left.</summary>
+	private static long _flipDeadline;
+
+	/// <summary>The most a flip may hold the raised budget, so a stuck job cannot keep it for good.</summary>
+	public const double FlipTimeLimitSeconds = 30.0;
+
+	/// <summary>Whether a flip still has jobs outstanding and time left. Pure.</summary>
+	/// <param name="outstanding">Flip jobs not yet finished.</param>
+	/// <param name="nowTicks">Current stopwatch timestamp.</param>
+	/// <param name="deadlineTicks">The flip's deadline.</param>
+	internal static bool IsFlipping(int outstanding, long nowTicks, long deadlineTicks) =>
+		outstanding > 0 && nowTicks < deadlineTicks;
+
+	/// <summary>A flip job finished one way or another (<see cref="Job.Flip"/>).</summary>
+	private static void FlipJobDone(Job job)
+	{
+		if (!job.Flip)
+		{
+			return;
+		}
+
+		lock (Gate)
+		{
+			_flipJobs = FlipCountAfterDone(_flipJobs, job.Flip, job.Generation, _flipGeneration);
+		}
+	}
+
+	/// <summary>Whether a whole-set flip is still draining at the faster pump budget.</summary>
+	public static bool Flipping =>
+		IsFlipping(Volatile.Read(ref _flipJobs), System.Diagnostics.Stopwatch.GetTimestamp(), Volatile.Read(ref _flipDeadline));
+
 	public static int Pump(int budget = 2)
 	{
 		Interlocked.Exchange(ref _syncUiEnhancedBytesThisFrame, 0);
 		Interlocked.Exchange(ref _pumpedBytesThisFrame, 0);
 		int applied = 0;
 		long startStamp = System.Diagnostics.Stopwatch.GetTimestamp();
-		long maxTicks = (long)(1.5 * (System.Diagnostics.Stopwatch.Frequency / 1000.0));
-		bool enforceTimeBudget = budget <= 8;
+		bool flipping = Flipping;
+		PumpLimits limits = LimitsFor(flipping);
+		if (budget < limits.MinApplies)
+		{
+			budget = limits.MinApplies;
+		}
+
+		long maxTicks = (long)(limits.MaxMilliseconds * (System.Diagnostics.Stopwatch.Frequency / 1000.0));
+		bool enforceTimeBudget = budget <= (flipping ? limits.MinApplies : 8);
 		while (applied < budget && Completions.TryDequeue(out Action? action))
 		{
 			try
@@ -650,7 +818,7 @@ public static class Engine_TexLibrary
 			++applied;
 			if (enforceTimeBudget && (
 				(System.Diagnostics.Stopwatch.GetTimestamp() - startStamp) >= maxTicks ||
-				Interlocked.Read(ref _pumpedBytesThisFrame) >= MaxPumpBytesPerFrame))
+				Interlocked.Read(ref _pumpedBytesThisFrame) >= limits.ByteCap))
 			{
 				break;
 			}
@@ -2874,19 +3042,25 @@ public static class Engine_TexLibrary
 	}
 
 	/// <summary>Queues one job. The caller must hold <see cref="Gate"/>.</summary>
-	private static void Enqueue(string memKey, Entry entry, JobKind kind, TexPriority priority)
+	/// <returns>True when a new job was queued; false when it coalesced with, or was refused for, an existing one.</returns>
+	private static bool Enqueue(string memKey, Entry entry, JobKind kind, TexPriority priority, bool flip = false)
 	{
 		// Coalesced. One texture is named by many materials — a road surface is named by every
 		// road segment — and without this each of them would queue its own run over the same
-		// image. A toggle flipped twice quickly would otherwise also queue two opposite jobs for
-		// the same texture and land on whichever finished last.
-		if (InFlight.ContainsKey(memKey) ||
-			(kind == JobKind.Enhance && (!Engine_TexEnhance.Enabled || Engine_TexEnhance.Backend is null)))
+		// image. A job of the CURRENT mode and the same kind is the one to keep; one of an older
+		// mode (a flip came in between) is replaced, and the old one is dropped when it surfaces.
+		if (kind == JobKind.Enhance && (!Engine_TexEnhance.Enabled || Engine_TexEnhance.Backend is null))
 		{
-			return;
+			return false;
 		}
 
-		var job = new Job { MemKey = memKey, Entry = entry, Kind = kind };
+		if (InFlight.TryGetValue(memKey, out Job? existing) &&
+			ShouldCoalesce(existing.Generation, existing.Kind, kind, _modeGeneration))
+		{
+			return false;
+		}
+
+		var job = new Job { MemKey = memKey, Entry = entry, Kind = kind, Generation = _modeGeneration, Flip = flip };
 		InFlight[memKey] = job;
 
 		// The sequence number is the tie break, so equal priorities stay in request order
@@ -2895,6 +3069,7 @@ public static class Engine_TexLibrary
 
 		EnsureWorkers();
 		Monitor.PulseAll(Gate);
+		return true;
 	}
 
 	private static void EnsureWorkers()
@@ -2938,6 +3113,19 @@ public static class Engine_TexLibrary
 				}
 
 				job = Queue.Dequeue();
+
+				// Queued under a mode that has since changed: nothing to produce, and the entry is
+				// left alone. Its InFlight slot belongs to the newer job when there is one.
+				if (!IsCurrentGeneration(job.Generation, _modeGeneration))
+				{
+					if (InFlight.TryGetValue(job.MemKey, out Job? current) && ReferenceEquals(current, job))
+					{
+						InFlight.Remove(job.MemKey);
+					}
+
+					FlipJobDone(job);
+					continue;
+				}
 			}
 
 			Image? produced = null;
@@ -2956,19 +3144,35 @@ public static class Engine_TexLibrary
 			Refii.Core.Engine_GcFrames.Note(ref Refii.Core.Engine_GcFrames.TextureWorkerBytes,
 				GC.GetAllocatedBytesForCurrentThread() - allocFrom);
 
+			bool stale;
 			lock (Gate)
 			{
-				InFlight.Remove(job.MemKey);
+				if (InFlight.TryGetValue(job.MemKey, out Job? current) && ReferenceEquals(current, job))
+				{
+					InFlight.Remove(job.MemKey);
+				}
+
+				stale = !IsCurrentGeneration(job.Generation, _modeGeneration);
 			}
 
-			if (produced is null || produced.IsEmpty())
+			bool hasImage = produced is not null && !produced.IsEmpty();
+			JobOutcome outcome = Settle(stale, job.Kind == JobKind.Enhance, hasImage, Engine_TexEnhance.Enabled);
+			if (outcome != JobOutcome.Apply)
 			{
-				// Settled, so the next material naming this texture does not queue it again. A
-				// declined texture would otherwise be a permanent source of work that never
-				// produces anything. A failed REVERT is left alone: it is still showing an
-				// enhanced image, so the state has to keep saying so.
-				if (job.Kind == JobKind.Enhance)
+				// Dropped results are disposed; an enhance that made nothing while enhancement is on
+				// is settled so the next material naming it does not queue it again. A stale or
+				// switched-off job leaves the entry None, so a flip back enhances it again.
+				if (hasImage)
 				{
+					produced!.Dispose();
+				}
+
+				if (outcome == JobOutcome.Decline)
+				{
+					// Settled, so the next material naming this texture does not queue it again. A
+					// declined texture would otherwise be a permanent source of work that never
+					// produces anything. A failed REVERT is left alone: it is still showing an
+					// enhanced image, so the state has to keep saying so.
 					lock (Gate)
 					{
 						if (job.Entry.State == EnhancementState.None)
@@ -2978,17 +3182,31 @@ public static class Engine_TexLibrary
 					}
 				}
 
+				FlipJobDone(job);
 				continue;
 			}
 
-			Image image = produced;
+			Image image = produced!;
 			Entry entry = job.Entry;
+			Job finished = job;
 			JobKind kind = job.Kind;
 			Completions.Enqueue(() =>
 			{
 				bool retired = false;
 				try
 				{
+					// The mode may have changed while this waited to be applied.
+					bool applyStale;
+					lock (Gate)
+					{
+						applyStale = !IsCurrentGeneration(finished.Generation, _modeGeneration);
+					}
+
+					if (applyStale)
+					{
+						return;
+					}
+
 					ImageTexture? target = entry.Target;
 					if (target is null || !GodotObject.IsInstanceValid(target) || image.IsEmpty())
 					{
@@ -3010,12 +3228,14 @@ public static class Engine_TexLibrary
 							(target.GetWidth() != image.GetWidth() || target.GetHeight() != image.GetHeight()));
 					if (skipLiveReplace)
 					{
+						// An enhance that cannot be shown live is still persisted for the next load, so it
+						// settles as Enhanced. A revert that cannot be shown leaves the state at Enhanced:
+						// the texture still IS enhanced, and saying otherwise would be a lie.
 						lock (Gate)
 						{
-							entry.State = kind == JobKind.Enhance
-								? EnhancementState.Enhanced
-								: EnhancementState.None;
+							entry.State = StateAfterSkippedLive(kind, entry.State);
 						}
+
 						return;
 					}
 
@@ -3049,6 +3269,8 @@ public static class Engine_TexLibrary
 					{
 						image.Dispose();
 					}
+
+					FlipJobDone(finished);
 				}
 			});
 		}
@@ -3079,7 +3301,8 @@ public static class Engine_TexLibrary
 		if (Engine_TextureUpload.IsD3D12Driver || entry.Semantic == TexSemantic.Ui)
 		{
 			string baseKey = Engine_TexCache.BaseKey(source);
-			if (Engine_TexCache.TryPeek(baseKey, out int peekW, out int peekH) &&
+			if (CacheShortcutAllowed(Engine_TexEnhance.Enabled, Engine_TextureUpload.IsD3D12Driver, entry.Semantic) &&
+				Engine_TexCache.TryPeek(baseKey, out int peekW, out int peekH) &&
 				Engine_TexSemantic.TargetScale(peekW, peekH, Engine_TexSemantic.For(entry.Semantic)) > 1 &&
 				EnhancementIsCached(source, peekW, peekH, entry.Semantic))
 			{
@@ -3102,8 +3325,7 @@ public static class Engine_TexLibrary
 
 		int scale = Engine_TexSemantic.TargetScale(
 			original.GetWidth(), original.GetHeight(), Engine_TexSemantic.For(entry.Semantic));
-		if (scale > 1 &&
-			(Engine_TextureUpload.IsD3D12Driver || entry.Semantic == TexSemantic.Ui) &&
+		if (scale > 1 && CacheShortcutAllowed(Engine_TexEnhance.Enabled, Engine_TextureUpload.IsD3D12Driver, entry.Semantic) &&
 			EnhancementIsCached(source, original.GetWidth(), original.GetHeight(), entry.Semantic))
 		{
 			// On D3D12 and live UI textures, scaled replacements hit `skipLiveReplace` and drop the

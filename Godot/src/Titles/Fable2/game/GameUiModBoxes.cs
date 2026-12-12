@@ -18,6 +18,12 @@ public partial class GameUi
 
 	private void DriveNotices(bool inGame)
 	{
+		// A notice replaced while it stood: its box comes down now, so the new text shows at once.
+		if (Engine_UiNotices.TakeSupersededBox() is { } superseded && inGame)
+		{
+			_boxes.Remove(superseded);
+		}
+
 		if (Engine_UiNotices.Current is { } up)
 		{
 			if (_noticeOnFrontEnd)

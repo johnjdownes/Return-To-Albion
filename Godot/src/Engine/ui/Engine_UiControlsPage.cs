@@ -299,7 +299,9 @@ public sealed class Engine_UiControlsPage : Engine_UiHostOptionsPage
 		public override string Caption(int index) => index switch
 		{
 			CaptureIndex => Refii.Text.Engine_OwnWords.Say("REFII_CONTROLS_PRESS_KEY"),
-			DefaultPosition => Refii.Text.Engine_OwnWords.Say("REFII_CONTROLS_DEFAULT_OF", Spaced(defaults)),
+			DefaultPosition => defaults.Length == 0
+				? Refii.Text.Engine_OwnWords.Say("REFII_CONTROLS_UNBOUND")
+				: Refii.Text.Engine_OwnWords.Say("REFII_CONTROLS_DEFAULT_OF", Spaced(defaults)),
 			UnboundIndex => Refii.Text.Engine_OwnWords.Say("REFII_CONTROLS_UNBOUND"),
 			_ => Spaced(Text(index) ?? defaults),
 		};

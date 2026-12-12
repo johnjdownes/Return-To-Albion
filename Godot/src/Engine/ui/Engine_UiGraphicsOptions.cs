@@ -7,8 +7,8 @@ namespace Refii.Ui;
 /// player reaches for most, on <see cref="Engine_UiSettingsPage"/> — the upscaler, its FSR quality
 /// and the 3D render scale, dynamic resolution with its target and range (9B-4 AAA-29), temporal, post-process and multisample anti-aliasing, anisotropic
 /// filtering, screen-space ambient occlusion and its quality, global illumination (SDFGI),
-/// volumetric fog, sun and lamp shadows and how many lamps cast them, water quality, bloom and HDR
-/// output. One page for every title; a row the renderer cannot use (TAA, MSAA, SDFGI on the Mobile
+/// volumetric fog, sun and lamp shadows and how many lamps cast them, water quality, bloom, colour grading
+/// and HDR output. One page for every title; a row the renderer cannot use (TAA, MSAA, SDFGI on the Mobile
 /// renderer) is not shown. A preset changes its members as the launcher's does, and a changed
 /// member makes the preset Custom. HDR output asks "Keep these changes?" for 15 s. Opened from
 /// Fable 2's Options › Video and Fable 3's Display tab and settings hub.
@@ -53,6 +53,7 @@ public sealed class Engine_UiGraphicsOptions : Engine_UiSettingsPage
 		Spec("placed_shadow_limit"),
 		Spec("water_quality"),
 		Spec("bloom_scale") with { Step = 0.25 },
+		Spec(Refii.Lighting.Engine_ColourGrade.Key),
 		Spec("hdr_output") with { Revertable = true },
 	};
 }

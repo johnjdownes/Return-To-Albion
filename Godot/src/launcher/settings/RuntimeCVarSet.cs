@@ -326,7 +326,7 @@ public static partial class RuntimeCVarsGodot
     private static IEnumerable<RuntimeCVarDefinition> KeyBindingsOf(IEnumerable<Refii.Game.GameInput.KeyAction> actions) =>
         actions.Select(action => new RuntimeCVarDefinition(
             "key_" + action.Name, ControlsCategory, RuntimeCVarType.String, action.Defaults,
-            action.Description + " Default: " + action.Defaults + "."));
+            action.Description + (action.Defaults.Length == 0 ? " Unbound by default." : " Default: " + action.Defaults + ".")));
 
     /// <summary>
     /// <paramref name="title"/>'s own keyboard table as settings: its names, descriptions and

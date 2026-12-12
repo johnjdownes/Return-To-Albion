@@ -52,7 +52,8 @@ public partial class Engine_PostFxEffect : CompositorEffect
 
     public const int StateBytes = Engine_PostFxState.Bytes;
 
-    public const int ParamsFloats = 64;
+    /// <summary>16 vec4s the chain's shaders share, then the composite's two colour-grading vec4s (slots 16 and 17).</summary>
+    public const int ParamsFloats = 72;
 
     public const int ParamsBytes = ParamsFloats * sizeof(float);
 

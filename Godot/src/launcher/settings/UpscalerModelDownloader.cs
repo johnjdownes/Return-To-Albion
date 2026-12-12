@@ -30,6 +30,9 @@ public static class UpscalerModelDownloader
 	/// <summary>The error for an entry whose URL or hash is still a placeholder.</summary>
 	public const string NotPublishedError = "This model has not been published yet.";
 
+	/// <summary>The error when the release has no such file (HTTP 404): the model is listed but not uploaded yet.</summary>
+	public const string NotAvailableError = "This model is not available yet: its files are not on the download page. Nothing was installed.";
+
 	/// <summary>The error for a file whose hash is not the pinned one.</summary>
 	public const string ChecksumError = "The download did not match its checksum; nothing was installed.";
 
@@ -120,6 +123,18 @@ public static class UpscalerModelDownloader
 		}
 	}
 
+	/// <summary>Empty for a success status, the not-available message for 404, else the refused message.</summary>
+	internal static string StatusError(System.Net.HttpStatusCode status)
+	{
+		if (status == System.Net.HttpStatusCode.NotFound)
+		{
+			return NotAvailableError;
+		}
+
+		int code = (int)status;
+		return code is >= 200 and < 300 ? string.Empty : "The download was refused (HTTP " + code + ").";
+	}
+
 	/// <summary>Empty for an absolute https URL, else why it is refused.</summary>
 	internal static string CheckUrl(string url) =>
 		Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) && uri.Scheme == Uri.UriSchemeHttps && uri.Host.Length != 0
@@ -165,9 +180,10 @@ public static class UpscalerModelDownloader
 	{
 		using HttpResponseMessage response = await Client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancel)
 			.ConfigureAwait(false);
-		if (!response.IsSuccessStatusCode)
+		string statusError = StatusError(response.StatusCode);
+		if (statusError.Length != 0)
 		{
-			return "The download was refused (HTTP " + (int)response.StatusCode + ").";
+			return statusError;
 		}
 
 		long? length = response.Content.Headers.ContentLength;

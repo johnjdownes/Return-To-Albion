@@ -80,6 +80,7 @@ public static class Engine_PostFxParams
     public const float OutdoorVolumetricShaftBaseline = 0.80f;
 
     private static float? _bloomGain;
+    private static Engine_ColourGrade.Parameters? _colourGrade;
     private static string? _shaftQuality;
     private static bool? _haloDistanceFade;
     private static float? _interiorVolumetricShaftScale;
@@ -96,6 +97,7 @@ public static class Engine_PostFxParams
             _toneCurve = null;
             _darkLift = null;
             _bloomGain = null;
+            _colourGrade = null;
             _shaftQuality = null;
             _haloDistanceFade = null;
             _interiorVolumetricShaftScale = null;
@@ -234,6 +236,20 @@ public static class Engine_PostFxParams
         {
             CheckGeneration();
             _bloomGain = System.Math.Clamp(value, 0.0f, 4.0f);
+        }
+    }
+
+    /// <summary>
+    /// The colour grading look (<c>colour_grading</c>, default Original) as the composite's parameters,
+    /// re-read when the config changes so the in-game row applies at once. Original is the identity
+    /// and enables nothing.
+    /// </summary>
+    public static Engine_ColourGrade.Parameters ColourGrade
+    {
+        get
+        {
+            CheckGeneration();
+            return _colourGrade ??= Engine_ColourGrade.For(ReadString(Engine_ColourGrade.Key, Engine_ColourGrade.Original));
         }
     }
 
