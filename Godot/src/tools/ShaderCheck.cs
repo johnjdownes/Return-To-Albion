@@ -45,6 +45,8 @@ public partial class ShaderCheck : Node
 		"res://src/Engine/entities/mobile_highlight_composite.gdshader",
 		"res://src/Engine/entities/mobile_highlight_composite_tested.gdshader",
 		"res://src/Engine/ui/colorblind_filter.gdshader",
+		"res://src/Engine/ui/ui_text.gdshader",
+		"res://src/Engine/ui/ui_world_marker.gdshader",
 	};
 
 	public override void _Ready()

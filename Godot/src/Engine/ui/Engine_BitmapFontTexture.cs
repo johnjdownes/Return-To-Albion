@@ -18,7 +18,7 @@ public static class Engine_BitmapFontTexture
 	private static readonly object CacheLock = new();
 	private static readonly Dictionary<string, (ImageTexture Texture, long Bytes)> CachedAtlases = new(StringComparer.Ordinal);
 
-	/// <summary>Number of deduplicated font atlas + SDF texture pairs currently resident.</summary>
+	/// <summary>Number of deduplicated two-channel (coverage + distance field) font atlas textures currently resident.</summary>
 	public static int CachedFontCount
 	{
 		get
@@ -30,7 +30,7 @@ public static class Engine_BitmapFontTexture
 		}
 	}
 
-	/// <summary>Estimated bytes held by cached font atlas + SDF textures.</summary>
+	/// <summary>Estimated bytes held by the cached two-channel font atlas textures, mips included.</summary>
 	public static long CachedFontBytes
 	{
 		get
@@ -88,16 +88,6 @@ public static class Engine_BitmapFontTexture
 		return image.IsEmpty() ? null! : Engine_TextureUpload.CreateTexture(image);
 	}
 
-	/// <summary>
-	/// The atlas as an RGBA coverage mask: white everywhere, with the decoded channel as
-	/// ALPHA.
-	///
-	/// This is the form a renderer wants. The atlas carries coverage in one channel and
-	/// nothing else, so a material has to turn that into opacity and take its colour
-	/// from the text element — sampling it as red would draw every string red. Doing the
-	/// conversion once here rather than in the shader keeps <c>ui_text.gdshader</c> to a
-	/// single coverage read, and keeps the atlas usable by anything that samples it plainly.
-	/// </summary>
 	private static StringName? _supersampleMeta;
 
 	/// <summary>Meta on the atlas texture: texture pixels per shipped atlas texel.</summary>
@@ -111,12 +101,38 @@ public static class Engine_BitmapFontTexture
 
 	private static StringName? _hasDistanceFieldMeta;
 
-	/// <summary>Meta on a packed RGBA8 font atlas indicating that `.g` carries its signed distance field.</summary>
+	/// <summary>Meta on a packed RG8 font atlas indicating that `.g` carries its signed distance field.</summary>
 	public static StringName HasDistanceFieldMeta => _hasDistanceFieldMeta ??= "has_distance_field";
 
 	/// <summary>True when <paramref name="atlas"/> packs its signed distance field in the green channel (`.g`).</summary>
 	public static bool HasDistanceField(Texture2D? atlas) =>
 		atlas is not null && atlas.HasMeta(HasDistanceFieldMeta) && atlas.GetMeta(HasDistanceFieldMeta).AsBool();
+
+	private static StringName? _coverageInRedMeta;
+
+	/// <summary>
+	/// Meta (on the image and on its texture) saying the atlas is the two-channel RG8 layout: coverage in
+	/// `.r`, signed distance in `.g`. A reader that finds it must take coverage from red, not alpha.
+	/// </summary>
+	public static StringName CoverageInRedMeta => _coverageInRedMeta ??= "coverage_in_red";
+
+	/// <summary>True when <paramref name="atlas"/> carries its coverage in red (the RG8 layout built here).</summary>
+	public static bool CoverageInRed(Texture2D? atlas) =>
+		atlas is not null && atlas.HasMeta(CoverageInRedMeta) && atlas.GetMeta(CoverageInRedMeta).AsBool();
+
+	/// <summary>
+	/// The longest supersampled output side, in texture pixels: an atlas is supersampled 2x only when its 2x
+	/// size fits, so shipped atlases up to 1024 on the long side. This is the rule the RGBA8 atlas used, kept
+	/// so the layout change is a pure memory saving: RG8 halves every atlas (a 1024 atlas at 2x is 2048 x 2048
+	/// x 2 bytes, about 8 MB, plus a third for mips, against about 16 MB before). Taking 2048 atlases to
+	/// factor 2 is a separate decision: 4096 x 4096 x 2 bytes is about 32 MB (about 43 MB with mips), twice
+	/// what a 2048 atlas costs unsupersampled today, so it is not done here.
+	/// </summary>
+	private const int MaxSupersampledSide = 2048;
+
+	/// <summary>Texture pixels per shipped texel for an atlas of this size: 2 up to <see cref="MaxSupersampledSide"/>, else 1.</summary>
+	public static int SupersampleFactorFor(int width, int height) =>
+		Mathf.Max(width, height) * 2 <= MaxSupersampledSide ? 2 : 1;
 
 	public static ImageTexture CreateAtlasTextureDecompressed(Engine_BitmapFont font) =>
 		CreateAtlasTexture(font, CreateAtlasImage(font, out int factor), factor);
@@ -124,14 +140,16 @@ public static class Engine_BitmapFontTexture
 	/// <summary>
 	/// The atlas as an image, before it becomes a texture: CPU work only, so a worker may build
 	/// one font's while another builds the next (<see cref="Engine_UiFontLibrary"/>).
-	/// Packs shipped coverage into `.a` and precomputed signed distance into `.g` of a single RGBA8
-	/// texture with mipmaps, halving UI text sampler bindings and font VRAM.
+	/// Packs shipped coverage into `.r` and precomputed signed distance into `.g` of a single RG8
+	/// texture with mipmaps, so UI text binds one sampler per material and font VRAM is half of
+	/// what the same pair in RGBA8 cost. `.g` is 0 (and <see cref="HasDistanceFieldMeta"/> false)
+	/// when no field could be packed.
 	/// </summary>
 	public static Image CreateAtlasImage(Engine_BitmapFont font, out int factor)
 	{
 		int width = font.AtlasWidth;
 		int height = font.AtlasHeight;
-		factor = Mathf.Max(width, height) * 2 <= 2048 ? 2 : 1;
+		factor = SupersampleFactorFor(width, height);
 
 		using Image image = Image.CreateFromData(
 			width, height,
@@ -144,34 +162,43 @@ public static class Engine_BitmapFontTexture
 			image.Convert(Image.Format.R8);
 		}
 
-		byte[] red = image.GetData();
-		int pixelCount = width * height;
-		var maskBytes = new byte[pixelCount * 4];
-		for (int i = 0; i < pixelCount; i++)
-		{
-			int dst = i * 4;
-			maskBytes[dst] = 255;
-			maskBytes[dst + 1] = 255;
-			maskBytes[dst + 2] = 255;
-			maskBytes[dst + 3] = red[i];
-		}
-
-		Image mask = Image.CreateFromData(width, height, false, Image.Format.Rgba8, maskBytes);
-
 		// SUPERSAMPLED, WITH MIPS. The shipped atlas is a 720p font; the UI's own art is
 		// enhanced x4 and the text was the one thing still magnified raw — 2x at 1440p, 3x at
 		// 2160p. A cubic upsample gives the coverage smooth contours for `ui_text.gdshader`
 		// to re-sharpen at the display's own pixel size; the mips are what its
 		// `filter_linear_mipmap` samples when a label draws smaller than authored.
+		// Resized as a single channel: the cubic filter works per channel, so red comes out
+		// exactly as the alpha of the old RGBA mask did, for a quarter of the transient memory.
 		if (factor > 1)
 		{
-			mask.Resize(width * factor, height * factor, Image.Interpolation.Cubic);
+			image.Resize(width * factor, height * factor, Image.Interpolation.Cubic);
 		}
 
-		bool packedField = PackDistanceFieldChannel(font, ref mask, factor);
-		mask.GenerateMipmaps();
-		mask.SetMeta(HasDistanceFieldMeta, packedField);
-		return mask;
+		int packedWidth = image.GetWidth();
+		int packedHeight = image.GetHeight();
+		byte[] coverage = image.GetData();
+		byte[]? field = BuildDistanceField(font, coverage, packedWidth, packedHeight, factor);
+
+		Image packed = PackCoverageAndField(coverage, field, packedWidth, packedHeight);
+		packed.GenerateMipmaps();
+		packed.SetMeta(HasDistanceFieldMeta, field is not null);
+		packed.SetMeta(CoverageInRedMeta, true);
+		return packed;
+	}
+
+	/// <summary>An RG8 image (no mips): <paramref name="coverage"/> in red, <paramref name="field"/> in green (0 when null).</summary>
+	private static Image PackCoverageAndField(byte[] coverage, byte[]? field, int width, int height)
+	{
+		int count = width * height;
+		var rg = new byte[count * 2];
+		for (int i = 0; i < count; i++)
+		{
+			int dst = i * 2;
+			rg[dst] = coverage[i];
+			rg[dst + 1] = field is null ? (byte)0 : field[i];
+		}
+
+		return Image.CreateFromData(width, height, false, Image.Format.Rg8, rg);
 	}
 
 	/// <summary>The texture for an atlas <see cref="CreateAtlasImage"/> built; null when it came out empty.</summary>
@@ -197,12 +224,37 @@ public static class Engine_BitmapFontTexture
 		Image? ownedUpload = null;
 		if (!mask.HasMeta(HasDistanceFieldMeta))
 		{
+			// A mask nobody packed: coverage in red when it is already RG8 (or the single red channel),
+			// in alpha otherwise (the plain white-RGB mask); the field is built here from it.
 			ownedUpload = (Image)mask.Duplicate();
 			if (ownedUpload.HasMipmaps())
 			{
 				ownedUpload.ClearMipmaps();
 			}
-			hasField = PackDistanceFieldChannel(font, ref ownedUpload, factor);
+
+			int maskWidth = ownedUpload.GetWidth();
+			int maskHeight = ownedUpload.GetHeight();
+			int maskCount = maskWidth * maskHeight;
+			Image.Format maskFormat = ownedUpload.GetFormat();
+			bool red = maskFormat == Image.Format.Rg8 || maskFormat == Image.Format.R8;
+			if (!red && maskFormat != Image.Format.Rgba8)
+			{
+				ownedUpload.Convert(Image.Format.Rgba8);
+			}
+
+			byte[] source = ownedUpload.GetData();
+			int stride = red ? (maskFormat == Image.Format.Rg8 ? 2 : 1) : 4;
+			int channel = red ? 0 : 3;
+			var coverage = new byte[maskCount];
+			for (int i = 0; i < maskCount; i++)
+			{
+				coverage[i] = source[(i * stride) + channel];
+			}
+
+			byte[]? field = BuildDistanceField(font, coverage, maskWidth, maskHeight, factor);
+			hasField = field is not null;
+			ownedUpload.Dispose();
+			ownedUpload = PackCoverageAndField(coverage, field, maskWidth, maskHeight);
 			ownedUpload.GenerateMipmaps();
 			upload = ownedUpload;
 		}
@@ -212,6 +264,11 @@ public static class Engine_BitmapFontTexture
 		Engine_TextureUpload.RetireTransientImage(ownedUpload);
 
 		texture.SetMeta(SupersampleMeta, factor);
+		if (upload.GetFormat() == Image.Format.Rg8)
+		{
+			texture.SetMeta(CoverageInRedMeta, true);
+		}
+
 		if (hasField)
 		{
 			texture.SetMeta(HasDistanceFieldMeta, true);
@@ -230,12 +287,13 @@ public static class Engine_BitmapFontTexture
 	/// <summary>
 	/// The atlas for a plain 2D draw (<see cref="Engine_UiCanvasText"/>): <c>DrawTextureRectRegion</c>
 	/// multiplies the texel's RGB by the text colour, and a packed atlas's RGB is (1, field, 1), which
-	/// drew every canvas string magenta. A packed atlas gets a copy with white RGB and the same
-	/// coverage and mips, built once per font on its first canvas draw; the 3D text keeps the packed one.
+	/// drew every canvas string magenta (and the RG8 layout has no alpha at all). A packed atlas gets a copy
+	/// with white RGB and its coverage (red, or alpha for an RGBA8 one) in alpha, with the same mips, built
+	/// once per font on its first canvas draw; the 3D text keeps the packed one.
 	/// </summary>
 	public static Texture2D PlainAtlasOf(Texture2D atlas)
 	{
-		if (!HasDistanceField(atlas))
+		if (!HasDistanceField(atlas) && !CoverageInRed(atlas))
 		{
 			return atlas;
 		}
@@ -254,17 +312,35 @@ public static class Engine_BitmapFontTexture
 			return atlas;
 		}
 
-		if (image.GetFormat() != Image.Format.Rgba8)
+		// The two-channel layout carries coverage in red; an older packed RGBA8 carried it in alpha.
+		byte[] rgba;
+		if (image.GetFormat() == Image.Format.Rg8)
 		{
-			image.Convert(Image.Format.Rgba8);
+			// Mips included: the data is one pixel after another across the whole chain.
+			byte[] rg = image.GetData();
+			rgba = new byte[rg.Length * 2];
+			for (int i = 0, o = 0; i + 1 < rg.Length; i += 2, o += 4)
+			{
+				rgba[o] = 255;
+				rgba[o + 1] = 255;
+				rgba[o + 2] = 255;
+				rgba[o + 3] = rg[i];
+			}
 		}
-
-		byte[] rgba = image.GetData();
-		for (int i = 0; i + 3 < rgba.Length; i += 4)
+		else
 		{
-			rgba[i] = 255;
-			rgba[i + 1] = 255;
-			rgba[i + 2] = 255;
+			if (image.GetFormat() != Image.Format.Rgba8)
+			{
+				image.Convert(Image.Format.Rgba8);
+			}
+
+			rgba = image.GetData();
+			for (int i = 0; i + 3 < rgba.Length; i += 4)
+			{
+				rgba[i] = 255;
+				rgba[i + 1] = 255;
+				rgba[i + 2] = 255;
+			}
 		}
 
 		Image white = Image.CreateFromData(image.GetWidth(), image.GetHeight(), image.HasMipmaps(), Image.Format.Rgba8, rgba);
@@ -285,16 +361,16 @@ public static class Engine_BitmapFontTexture
 	private const int DistanceFieldVersion = 1;
 
 	/// <summary>
-	/// Packs the supersampled coverage's signed distance field into the green channel (`.g`) of
-	/// <paramref name="mask"/> while preserving `.a` coverage and `.r = 255, .b = 255`.
+	/// The signed distance field of <paramref name="coverage"/> (one byte a texel, supersampled by
+	/// <paramref name="factor"/>), encoded <c>0.5 - s / (2 * spread)</c> with <c>spread = 2 * factor</c>;
+	/// read from the on-disk cache when one of the right size exists. Null when there is nothing to build from.
 	/// </summary>
-	private static bool PackDistanceFieldChannel(Engine_BitmapFont font, ref Image mask, int factor)
+	private static byte[]? BuildDistanceField(Engine_BitmapFont font, byte[] coverage, int width, int height, int factor)
 	{
-		int width = mask.GetWidth();
-		int height = mask.GetHeight();
-		if (mask.GetFormat() != Image.Format.Rgba8)
+		int count = width * height;
+		if (coverage.Length < count)
 		{
-			mask.Convert(Image.Format.Rgba8);
+			return null;
 		}
 
 		string path = DistanceFieldCachePath(font, factor);
@@ -319,22 +395,15 @@ public static class Engine_BitmapFontTexture
 			field = null;
 		}
 
-		byte[] rgba = mask.GetData();
-		int count = width * height;
-		if (rgba.Length < count * 4)
-		{
-			return false;
-		}
-
 		if (field is null || field.Length != count)
 		{
-			var coverage = new float[count];
+			var floats = new float[count];
 			for (int i = 0; i < count; ++i)
 			{
-				coverage[i] = rgba[(i * 4) + 3] / 255f;
+				floats[i] = coverage[i] / 255f;
 			}
 
-			field = Engine_SdfField.FromCoverage(coverage, width, height,
+			field = Engine_SdfField.FromCoverage(floats, width, height,
 				spread: 2f * factor, edgeWidth: factor);
 			try
 			{
@@ -348,18 +417,7 @@ public static class Engine_BitmapFontTexture
 			}
 		}
 
-		for (int i = 0; i < count; ++i)
-		{
-			int dst = i * 4;
-			rgba[dst] = 255;
-			rgba[dst + 1] = field[i];
-			rgba[dst + 2] = 255;
-		}
-
-		Image packed = Image.CreateFromData(width, height, false, Image.Format.Rgba8, rgba);
-		mask.Dispose();
-		mask = packed;
-		return true;
+		return field;
 	}
 
 	private static string FontDigestKey(Engine_BitmapFont font, int factor)

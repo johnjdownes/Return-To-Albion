@@ -5,10 +5,11 @@
 
 // The outlined coverage: `centre` (the pixel's own) maxed with its eight neighbours one shipped
 // texel apart (`texel_step` in UV units, precomputed in uniform control flow).
-// Both coverage (`.a`) and signed distance (`.g`) live in the single `glyph_atlas` texture so UI text
-// binds one sampler per material on D3D12 while keeping `from_field` hoisted outside the 8-tap loop.
+// Both coverage (`.r` when `red_coverage`, else `.a`) and signed distance (`.g`) live in the single
+// `glyph_atlas` texture so UI text binds one sampler per material on D3D12 while keeping `from_field`
+// hoisted outside the 8-tap loop.
 float ui_text_outline_cover(sampler2D glyph_atlas, vec2 uv, float centre,
-		vec2 uv_dx, vec2 uv_dy, bool from_field, float field_width, float contrast, vec2 texel_step) {
+		vec2 uv_dx, vec2 uv_dy, bool from_field, float field_width, float contrast, vec2 texel_step, bool red_coverage) {
 	float cover = centre;
 	if (from_field) {
 		for (int y = -1; y <= 1; y++) {
@@ -23,7 +24,8 @@ float ui_text_outline_cover(sampler2D glyph_atlas, vec2 uv, float centre,
 		for (int y = -1; y <= 1; y++) {
 			for (int x = -1; x <= 1; x++) {
 				if (x != 0 || y != 0) {
-					float a = textureGrad(glyph_atlas, uv + vec2(float(x), float(y)) * texel_step, uv_dx, uv_dy).a;
+					vec4 tap = textureGrad(glyph_atlas, uv + vec2(float(x), float(y)) * texel_step, uv_dx, uv_dy);
+					float a = red_coverage ? tap.r : tap.a;
 					cover = max(cover, contrast > 0.0 ? clamp((a - 0.5) * contrast + 0.5, 0.0, 1.0) : a);
 				}
 			}
