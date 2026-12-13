@@ -507,12 +507,22 @@ public static partial class Engine_MdlMaterial
     }
 
     /// <summary>
+    /// Whether and how a surface takes Skin Scattering: read once per material, in
+    /// <see cref="TryCreateShared"/>, so its key and its parameter come from the same decision.
+    /// </summary>
+    private static float SkinFor(MdlMaterial material) =>
+        Refii.Hero.Engine_SkinSurfaces.ParameterFor(
+            Refii.Hero.Engine_SkinSurfaces.Enabled,
+            Refii.Hero.Engine_SkinSurfaces.ShaderHasSkin(Engine_ShaderVariant.Lite, Refii.Core.Engine_Platform.IsMobileRenderer),
+            material.Diffuse);
+
+    /// <summary>
     /// Builds the cache key for <see cref="TryCreateShared"/>, including quantized
     /// <see cref="WindDirection"/> for materials that respond to regional wind.
     /// </summary>
     internal static string BuildSharedKey(
         MdlMaterial material, Refii.Models.MdlInfo info, bool authoredNormals, bool tangentBasis = true,
-        bool explicitBothSides = false)
+        bool explicitBothSides = false, bool skin = false)
     {
         bool usesWind = info.SwaysInWind || info.MovementMode != 0;
         string windPart = usesWind
@@ -536,6 +546,7 @@ public static partial class Engine_MdlMaterial
             tangentBasis ? "t" : "-",
             explicitBothSides ? "2" : "-",
             Engine_TranslucentPass.KeyPart(info),
+            skin ? "s" : string.Empty,
             windPart);
     }
 
@@ -568,7 +579,8 @@ public static partial class Engine_MdlMaterial
 
         // Built once per surface at BUILD time, not per frame; the string is the cheap part of a
         // call that otherwise decodes textures.
-        string key = BuildSharedKey(material, info, authoredNormals, tangentBasis, explicitBothSides);
+        float skin = SkinFor(material);
+        string key = BuildSharedKey(material, info, authoredNormals, tangentBasis, explicitBothSides, skin > 0f);
 
         if (_shared.TryGetValue(key, out Material? hit))
         {
@@ -578,7 +590,7 @@ public static partial class Engine_MdlMaterial
 
         Material? built = TryCreateCore(material, out bool overridden, info,
             applySharedPostSteps: true, authoredNormals: authoredNormals, tangentBasis: tangentBasis,
-            explicitBothSides: explicitBothSides);
+            explicitBothSides: explicitBothSides, skinParameter: skin);
         if (built is null)
         {
             return null;
@@ -617,13 +629,17 @@ public static partial class Engine_MdlMaterial
         bool applySharedPostSteps,
         bool authoredNormals,
         bool tangentBasis,
-        bool explicitBothSides)
+        bool explicitBothSides,
+        float skinParameter = float.NaN)
     {
         overridden = false;
         if (material is null || Refii.Core.Engine_RdHealth.IsDeviceLost)
         {
             return null;
         }
+
+        // A shared build passes the decision its key was made from; an unshared one decides here, once.
+        float skin = float.IsNaN(skinParameter) ? SkinFor(material) : skinParameter;
 
         PrepareSlot(material.Diffuse, TexSemantic.Albedo, out Texture2D? albedoOverride,
             out Engine_TexLibrary.PreparedTexture? albedoPrep, out bool albedoHasAlpha, out bool albedoOverridden);
@@ -814,6 +830,12 @@ public static partial class Engine_MdlMaterial
                 float specMin = rangedExponent ? material.SpecularPowerMin : FixedSpecularPower;
                 float specMax = rangedExponent ? material.SpecularPowerMax : FixedSpecularPower;
                 mat.SetMeta(OrmParamsMeta, new Vector3(orm is not null ? 1f : 0f, specMin, specMax));
+                // Skin Scattering: a skin surface carries the parameter only while the setting is on, so
+                // with it off the material has exactly the parameters it always had.
+                if (skin > 0f)
+                {
+                    mat.SetShaderParameter(Refii.Hero.Engine_SkinSurfaces.ShaderParameter, skin);
+                }
                 if (albedo is not null)
                 {
                     mat.SetShaderParameter("albedo_tex", albedo);

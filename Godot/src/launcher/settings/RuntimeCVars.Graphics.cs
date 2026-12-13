@@ -53,6 +53,15 @@ public static partial class RuntimeCVarsGodot
             + "Applies at the next level load, not immediately.",
             ApplyTiming: SettingApplyTiming.NextLevelLoad),
 
+        new("skin_scattering", Category, RuntimeCVarType.Bool, "false",
+            "Skin Scattering: softer light on skin, so faces and bare skin look less plastic. "
+            + "Light wraps a little past the shadow edge on the hero's face and body, with a warm edge where light grazes the skin. "
+            + "Every standard-material pixel pays a negligible check; skin pixels pay a few extra instructions. "
+            + "Needs the Modern look (the launcher's Look option); the Classic look keeps skin as it shipped. "
+            + "Does nothing on the Low and Ultra Low presets or the Mobile renderer. Only the hero's skin is recognised so far. "
+            + "Applies to characters that load after the change (the next level load), not to ones already in the world.",
+            ApplyTiming: SettingApplyTiming.NextLevelLoad),
+
         new("texture_orm_ao_strength_percent", Category, RuntimeCVarType.Int, "50",
             "How strongly cavity occlusion derived from the normal map fills the ORM's red "
             + "channel. 0 disables it; the original game applies no occlusion at all."),

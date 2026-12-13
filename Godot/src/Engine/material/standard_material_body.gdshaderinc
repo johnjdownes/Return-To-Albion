@@ -165,6 +165,22 @@ uniform float spec_power_max = 100.0;
 /// intensity is what carries the effect.
 uniform float self_illum_scale = 1.0;
 
+#ifndef FABLE_LITE
+/// SKIN SCATTERING (`skin_scattering`): 0 for every surface but human skin, which Engine_SkinSurfaces
+/// picks out by its diffuse path when the setting is on and sets this to 1 at material build. Only the
+/// modern lighting model honours it (`fable_unified`). It is compiled out of the lite builds (the PC
+/// Low and Ultra Low presets and mobile lite) and is not set on the Mobile renderer, whose sun-shadow
+/// skip assumes a light reads its shadow only above N.L of about -0.1; the wrap goes a little past that.
+uniform float skin_scatter : hint_range(0.0, 1.0) = 0.0;
+
+/// How far past the terminator a light wraps round skin (0 = plain Lambert), the warm tint of the
+/// wrapped light, and the small extra warm edge where light grazes skin (shadowed like any light, so
+/// it never leaks through a shadow).
+const float SKIN_WRAP = 0.2;
+const vec3 SKIN_TINT = vec3(1.0, 0.42, 0.28);
+const float SKIN_TRANSMIT = 0.35;
+#endif
+
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 
 /// Whether this surface sways (the mesh header's movement byte 1 with an amplitude): the WIND1
@@ -1093,6 +1109,14 @@ void light() {
 #endif
     if (has_surface_response) {
     float ndotl = dot(NORMAL, LIGHT);
+#ifdef FABLE_LITE
+    float lit_dot = ndotl;
+#else
+    // Skin takes light a little past the terminator: its wrapped N.L stands for N.L in every gate
+    // below, so a light just behind the surface still reaches it. Everything else: lit_dot == ndotl.
+    float skin = FABLE_UNIFIED > 0.5 ? skin_scatter : 0.0;
+    float lit_dot = skin > 0.0 ? max(ndotl, (ndotl + SKIN_WRAP) / (1.0 + SKIN_WRAP)) : ndotl;
+#endif
 #if !defined(FABLE_LITE) || defined(FABLE_LITE_DEBUG_VIEWS)
     // VIEW 6: the directional light's RAW shadow term, greyscale, on every surface — white
     // is unshadowed, black fully shadowed. The one view that separates "the shadow map does
@@ -1108,17 +1132,28 @@ void light() {
         }
     } else
 #endif
-    if (FABLE_LIGHT_LIVE(ndotl > 1e-4)) {
+    if (FABLE_LIGHT_LIVE(lit_dot > 1e-4)) {
         // FACING AWAY, BOTH TERMS ARE EXACTLY ZERO — the diffuse's saturate(NdotL) and the
         // specular's saturate(4 NdotL) gate scale finite factors — so the light is skipped there,
         // and wherever its attenuation is zero, without changing a bit of the sum.
         float spec_amb;
-        FABLE_LITE_MP float atten = fable_attenuation_weighted_spec(ATTENUATION, LIGHT_IS_DIRECTIONAL, SPECULAR_AMOUNT, fable_world, ndotl, spec_amb) * fable_direct_ao_for_light(v_combined_ao, LIGHT_IS_DIRECTIONAL);
+        FABLE_LITE_MP float atten = fable_attenuation_weighted_spec(ATTENUATION, LIGHT_IS_DIRECTIONAL, SPECULAR_AMOUNT, fable_world, lit_dot, spec_amb) * fable_direct_ao_for_light(v_combined_ao, LIGHT_IS_DIRECTIONAL);
         if (atten > 0.0) {
             // Plain Lambert, no specular, on foliage: every shipped tree draws the TRUNK1 pair,
             // leaves included (blob 0559 `saturate(dot(L, N))` x the shadow; the canopy wrap of
             // 0524 is never reached), and a one-light tree has no specular (559 also serves SP1).
             DIFFUSE_LIGHT += fable_direct(NORMAL, LIGHT, atten, LIGHT_COLOR);
+#ifndef FABLE_LITE
+            if (skin > 0.0) {
+                // The wrap's extra light past plain Lambert, warm; plus a faint warm edge where the light
+                // grazes the skin seen from the side. Both take the light's attenuation, shadow included.
+                float wrapped = clamp((ndotl + SKIN_WRAP) / (1.0 + SKIN_WRAP), 0.0, 1.0) - clamp(ndotl, 0.0, 1.0);
+                vec3 half_back = LIGHT + NORMAL * 0.3;
+                float back = pow(clamp(dot(VIEW, -normalize(half_back)), 0.0, 1.0), 3.0);
+                float through = back * SKIN_TRANSMIT * (1.0 - clamp(ndotl, 0.0, 1.0));
+                DIFFUSE_LIGHT += skin * (wrapped + through) * SKIN_TINT * atten * (LIGHT_COLOR / PI);
+            }
+#endif
             // A black specular colour (no map, grass, a black texel) takes no highlight.
 #ifndef FABLE_LITE_NO_SPEC
 #ifdef FABLE_LITE

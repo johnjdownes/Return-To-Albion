@@ -803,30 +803,14 @@ public static class Engine_HeroTextureMorph
         string texture, Refii.Host.HostBridge.GuestTextureLayer[]? layers, float tan)
     {
         if (!float.IsFinite(tan) || tan == 0.5f) return layers;
-        string path = texture.Replace('\\', '/').ToLowerInvariant();
-        const string root = "art/characters/heros/unclothed ";
-        string sex;
-        string prefix;
-        string suffix;
-        if (path.StartsWith(root + "male/pictures/_sharedtextures/", StringComparison.Ordinal))
+        if (!Engine_SkinSurfaces.TryHeroSheet(texture, out Engine_SkinSurfaces.HeroSheet sheet, out string part))
         {
-            sex = "male";
-            prefix = "mhero_";
-            suffix = "_01.tex";
+            return layers;
         }
-        else if (path.StartsWith(root + "female/pictures/_sharedtextures/", StringComparison.Ordinal))
-        {
-            sex = "female";
-            prefix = "fhero_";
-            suffix = "_02.tex";
-        }
-        else return layers;
 
-        string name = path[(path.LastIndexOf('/') + 1)..];
-        string part = name == prefix + "face" + suffix ? "face" :
-            name == prefix + "torso" + suffix ? "torso" :
-            name == prefix + "legs" + suffix ? "legs" : string.Empty;
-        if (part.Length == 0) return layers;
+        string root = Engine_SkinSurfaces.HeroRoot;
+        string sex = sheet.Sex;
+        string prefix = sheet.Prefix;
         string target = root + sex + "/pictures/_sharedtextures/" + prefix + part +
             (tan < 0.5f ? "_pale_01.tex" : "_tanned_01.tex");
         uint hash = Engine_TexPathIndex.PathHash(target);
