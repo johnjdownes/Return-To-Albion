@@ -51,8 +51,10 @@ converted in memory against the shipped model.
 - **Parts**: a model can be several mesh parts (a body and its head, a tree's trunk and its
   canopy). A glTF mesh NAMED `part0`, `part1`, ... (`Part 2` and `part_2` work too) replaces that
   part; a mesh with any other name replaces the first part, which is what a single-mesh glTF
-  always did. Parts no mesh names are carried. The Studio exports a model as one mesh, so to
-  replace a second part, split it out in your editor and name the mesh `part1`.
+  always did. Parts no mesh names are carried. The Studio's **Export Model (.glb)** names each part's glTF mesh
+  `part0`, `part1`, ... (a model with one part, or one the Studio cannot split by part, writes one
+  mesh named `part0`), so a model exported and re-imported unchanged replaces every part, not only
+  the first. Keep the mesh names when you edit; a part that holds no triangles is not written.
 - **Big meshes**: a part's indices are 16-bit and its sections state no base vertex, so one part
   holds at most 65,535 vertices. A bigger mesh is cut into pieces that fit and spread over as many
   parts as it needs: each extra part is a copy of the part it overflows (same name, mesh and

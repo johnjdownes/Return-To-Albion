@@ -1,6 +1,6 @@
 key,value
 QUICKSAVE_MOD_NAME,Rychlé uložení
-QUICKSAVE_MOD_DESCRIPTION,"Rychlé uložení a načtení ve stylu Bethesdy: F8 uloží hru a ponechá rychlé uložení vedle tvé uložené hry, F9 načte toto rychlé uložení, aniž bys opustil hru. Rychlé načtení ponechá tvou vlastní uloženou hru tak, jak byla."
+QUICKSAVE_MOD_DESCRIPTION,"Rychlé uložení a načtení ve stylu Bethesdy: F9 uloží hru a ponechá rychlé uložení vedle tvé uložené hry, F8 načte toto rychlé uložení, aniž bys opustil hru. Rychlé načtení ponechá tvou vlastní uloženou hru tak, jak byla."
 QUICKSAVE_INPUT_QUICKSAVE,Rychlé uložení
 QUICKSAVE_INPUT_QUICKLOAD,Rychlé načtení
 QUICKSAVE_SAVE_ALONE_ONLY,Rychlé uložení funguje jen ve hře pro jednoho hráče.

@@ -1,6 +1,6 @@
 key,value
 QUICKSAVE_MOD_NAME,クイックセーブ
-QUICKSAVE_MOD_DESCRIPTION,Bethesda風のクイックセーブとクイックロード: F8でゲームをセーブし、セーブデータの隣にクイックセーブを残す。F9でゲームを終了せずにそのクイックセーブをロードする。クイックロードしても自分のセーブデータはそのまま。
+QUICKSAVE_MOD_DESCRIPTION,Bethesda風のクイックセーブとクイックロード: F9でゲームをセーブし、セーブデータの隣にクイックセーブを残す。F8でゲームを終了せずにそのクイックセーブをロードする。クイックロードしても自分のセーブデータはそのまま。
 QUICKSAVE_INPUT_QUICKSAVE,クイックセーブ
 QUICKSAVE_INPUT_QUICKLOAD,クイックロード
 QUICKSAVE_SAVE_ALONE_ONLY,クイックセーブはシングルプレイ時のみ使用できます。

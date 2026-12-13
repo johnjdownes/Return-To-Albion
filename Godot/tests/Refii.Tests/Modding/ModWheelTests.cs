@@ -290,6 +290,27 @@ public class ModWheelTests
         }
     }
 
+    /// <summary>
+    /// The bundled quicksave mod binds the same keys as the built-in quicksave (F9 save, F8 load): the built-in one stands
+    /// down while the mod is on, so the pair must agree and one key never does two things.
+    /// </summary>
+    [TestCase]
+    public void TheQuicksaveModKeysMatchTheBuiltInQuicksave()
+    {
+        string? root = GodotModScripts.RepoRoot();
+        if (root == null)
+        {
+            return;
+        }
+
+        using System.Text.Json.JsonDocument doc = System.Text.Json.JsonDocument.Parse(Read(root, "quicksave", "input.json"));
+        string Key(string action) => doc.RootElement.GetProperty(action).GetProperty("keys")[0].GetString()!;
+        AssertThat(Key("quicksave")).IsEqual("F9");
+        AssertThat(Key("quickload")).IsEqual("F8");
+        AssertThat(Refii.Game.GameInput.QuickSaveAction.Defaults).IsEqual(Key("quicksave"));
+        AssertThat(Refii.Game.GameInput.QuickLoadAction.Defaults).IsEqual(Key("quickload"));
+    }
+
     /// <summary>Every entry names a picture its mod really ships.</summary>
     [TestCase]
     public void EveryBundledEntryShipsItsIcon()

@@ -1,6 +1,6 @@
 key,value
 QUICKSAVE_MOD_NAME,빠른 저장
-QUICKSAVE_MOD_DESCRIPTION,"Bethesda 스타일의 빠른 저장과 빠른 불러오기: F8 키는 게임을 저장하고 저장 파일 옆에 빠른 저장을 보관하며, F9 키는 게임을 나가지 않고 그 빠른 저장을 불러옵니다. 빠른 불러오기는 원래 저장 파일을 그대로 둡니다."
+QUICKSAVE_MOD_DESCRIPTION,"Bethesda 스타일의 빠른 저장과 빠른 불러오기: F9 키는 게임을 저장하고 저장 파일 옆에 빠른 저장을 보관하며, F8 키는 게임을 나가지 않고 그 빠른 저장을 불러옵니다. 빠른 불러오기는 원래 저장 파일을 그대로 둡니다."
 QUICKSAVE_INPUT_QUICKSAVE,빠른 저장
 QUICKSAVE_INPUT_QUICKLOAD,빠른 불러오기
 QUICKSAVE_SAVE_ALONE_ONLY,빠른 저장은 싱글 플레이 게임에서만 작동합니다.

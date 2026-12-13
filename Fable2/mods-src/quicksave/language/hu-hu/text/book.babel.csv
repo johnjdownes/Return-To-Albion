@@ -1,6 +1,6 @@
 key,value
 QUICKSAVE_MOD_NAME,Gyorsmentés
-QUICKSAVE_MOD_DESCRIPTION,"Gyorsmentés és gyorsbetöltés Bethesda-stílusban: az F8 elmenti a játékot, és gyorsmentést tart a mentésed mellett, az F9 pedig a játék elhagyása nélkül tölti vissza ezt a gyorsmentést. A gyorsbetöltés a saját mentésedet érintetlenül hagyja."
+QUICKSAVE_MOD_DESCRIPTION,"Gyorsmentés és gyorsbetöltés Bethesda-stílusban: az F9 elmenti a játékot, és gyorsmentést tart a mentésed mellett, az F8 pedig a játék elhagyása nélkül tölti vissza ezt a gyorsmentést. A gyorsbetöltés a saját mentésedet érintetlenül hagyja."
 QUICKSAVE_INPUT_QUICKSAVE,Gyorsmentés
 QUICKSAVE_INPUT_QUICKLOAD,Gyorsbetöltés
 QUICKSAVE_SAVE_ALONE_ONLY,A gyorsmentés csak egyjátékos játékban működik.

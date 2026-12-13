@@ -1,6 +1,6 @@
 key,value
 QUICKSAVE_MOD_NAME,Szybki zapis
-QUICKSAVE_MOD_DESCRIPTION,"Szybki zapis i szybkie wczytywanie w stylu Bethesdy: F8 zapisuje grę i przechowuje szybki zapis obok twojego zapisu, F9 wczytuje ten szybki zapis bez wychodzenia z gry. Szybkie wczytanie pozostawia twój własny zapis bez zmian."
+QUICKSAVE_MOD_DESCRIPTION,"Szybki zapis i szybkie wczytywanie w stylu Bethesdy: F9 zapisuje grę i przechowuje szybki zapis obok twojego zapisu, F8 wczytuje ten szybki zapis bez wychodzenia z gry. Szybkie wczytanie pozostawia twój własny zapis bez zmian."
 QUICKSAVE_INPUT_QUICKSAVE,Szybki zapis
 QUICKSAVE_INPUT_QUICKLOAD,Szybkie wczytanie
 QUICKSAVE_SAVE_ALONE_ONLY,Szybki zapis działa tylko w grze jednoosobowej.

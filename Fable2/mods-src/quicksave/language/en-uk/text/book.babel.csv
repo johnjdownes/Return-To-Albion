@@ -1,6 +1,6 @@
 key,value
 QUICKSAVE_MOD_NAME,Quicksave
-QUICKSAVE_MOD_DESCRIPTION,"Bethesda-style quicksave and quickload: F8 saves the game and keeps a quicksave beside your save, F9 loads that quicksave back without leaving the game. A quickload leaves your own save as it was."
+QUICKSAVE_MOD_DESCRIPTION,"Bethesda-style quicksave and quickload: F9 saves the game and keeps a quicksave beside your save, F8 loads that quicksave back without leaving the game. A quickload leaves your own save as it was."
 QUICKSAVE_INPUT_QUICKSAVE,Quicksave
 QUICKSAVE_INPUT_QUICKLOAD,Quickload
 QUICKSAVE_SAVE_ALONE_ONLY,Quicksave works in a single-player game only.

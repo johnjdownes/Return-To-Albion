@@ -15,8 +15,8 @@ namespace Refii.Titles.Fable2;
 /// <c>save_snapshot</c>, <c>load_snapshot</c>). The rules are <see cref="Engine_QuickSave"/>'s.
 /// </summary>
 /// <remarks>
-/// While the bundled quicksave mod is enabled this stands down: the mod binds the same two keys the
-/// other way round (F8 save, F9 load), and both answering one press would save and load at once.
+/// While the bundled quicksave mod is enabled this stands down: the mod binds the same two keys
+/// (F9 save, F8 load), and both answering one press would do each thing twice.
 /// The mod's snapshot is the one this keeps, so its quicksaves carry over.
 /// </remarks>
 public sealed partial class Fable2QuickSave : Node, IQuickSaveHost
@@ -37,7 +37,7 @@ public sealed partial class Fable2QuickSave : Node, IQuickSaveHost
 		_standsDown = BundledModEnabled();
 		if (_standsDown)
 		{
-			GD.Print("[quicksave] the bundled quicksave mod is enabled: its F8/F9 keys answer, not these");
+			GD.Print("[quicksave] the bundled quicksave mod is enabled: its F9/F8 keys answer, not these");
 		}
 	}
 

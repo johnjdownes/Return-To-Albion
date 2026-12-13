@@ -1,6 +1,6 @@
 key,value
 QUICKSAVE_MOD_NAME,Salvataggio rapido
-QUICKSAVE_MOD_DESCRIPTION,"Salvataggio e caricamento rapidi in stile Bethesda: F8 salva la partita e tiene un salvataggio rapido accanto al tuo salvataggio, F9 ricarica quel salvataggio rapido senza uscire dalla partita. Un caricamento rapido lascia il tuo salvataggio com'era."
+QUICKSAVE_MOD_DESCRIPTION,"Salvataggio e caricamento rapidi in stile Bethesda: F9 salva la partita e tiene un salvataggio rapido accanto al tuo salvataggio, F8 ricarica quel salvataggio rapido senza uscire dalla partita. Un caricamento rapido lascia il tuo salvataggio com'era."
 QUICKSAVE_INPUT_QUICKSAVE,Salvataggio rapido
 QUICKSAVE_INPUT_QUICKLOAD,Caricamento rapido
 QUICKSAVE_SAVE_ALONE_ONLY,Il salvataggio rapido funziona solo nelle partite a giocatore singolo.
