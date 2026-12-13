@@ -54,6 +54,9 @@ varying float v_weather_power;
 #endif
 
 global uniform int fable_light_debug;
+#ifndef FABLE_LITE
+global uniform int fable_parallax_quality;
+#endif
 // fable_lighting.gdshaderinc owns the diagnostic global shared by lit materials.
 global uniform bool fable_sparse_terrain_work;
 global uniform bool fable_zero_cliff_work;
@@ -445,7 +448,9 @@ void fragment() {
 	// the ground UV's axes, so this IS the props' offset-mapping line on the ground's UVs.
 	vec2 par_dir = vec2(0.0);
 #ifndef FABLE_LITE
-	if (has_height && parallax_scale > 0.0) {
+	// fable_parallax_quality (Parallax Quality): the terrain only honours Off for now; any other
+	// value keeps today's offset mapping (terrain occlusion mapping is a later item).
+	if (fable_parallax_quality > 0 && has_height && parallax_scale > 0.0) {
 		float view_dist_sq = dot(VERTEX, VERTEX);
 		if (view_dist_sq < 324.0) {
 			float par_fade = clamp((18.0 - sqrt(view_dist_sq)) * (1.0 / 6.0), 0.0, 1.0);

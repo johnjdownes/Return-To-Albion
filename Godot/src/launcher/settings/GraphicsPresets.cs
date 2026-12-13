@@ -43,8 +43,9 @@ public static class GraphicsPresets
     /// AA in desktop High and Ultra, and `ssao_quality` in every desktop preset, reach saved named presets.
     /// 33: texture_compression_quality (BC7 colour maps) in desktop Ultra reaches saved named presets.
     /// 34: shaft_quality and sdfgi_quality (auto) in every desktop preset.
+    /// 35: parallax_quality in every desktop preset that states texture_orm_height_enabled.
     /// </summary>
-    public const int Revision = 34;
+    public const int Revision = 35;
 
     private const int LowRamTierRevision = 21;
     private const int PromotedLosslessDefaultsRevision = 24;
@@ -197,6 +198,7 @@ public static class GraphicsPresets
             ["terrain_ao_resolution"] = "4096",
             ["static_shadow_resolution"] = "2048",
             ["texture_orm_height_enabled"] = "true",
+            ["parallax_quality"] = "offset",
             ["texture_compression_quality"] = "standard",
             ["terrain_normal_maps"] = "true",
             ["anisotropic_filtering"] = "4",
@@ -280,6 +282,7 @@ public static class GraphicsPresets
             ["placed_shadow_range"] = "30.0",
             ["terrain_ao_resolution"] = "2048",
             ["texture_orm_height_enabled"] = "false",
+            ["parallax_quality"] = "off",
             ["terrain_normal_maps"] = "false",
             ["anisotropic_filtering"] = "4",
             ["debanding"] = "false",
@@ -317,6 +320,7 @@ public static class GraphicsPresets
             ["placed_shadow_range"] = "30.0",
             ["terrain_ao_resolution"] = "2048",
             ["texture_orm_height_enabled"] = "false",
+            ["parallax_quality"] = "off",
             ["anisotropic_filtering"] = "4",
             ["debanding"] = "false",
             [Refii.Level.Engine_TreeCards.Key] = "true",
@@ -355,6 +359,8 @@ public static class GraphicsPresets
             ["placed_shadow_limit"] = "4",
             ["anisotropic_filtering"] = "16",
             ["debanding"] = "true",
+            // Parallax occlusion on top of the heights the Balanced base already solves.
+            ["parallax_quality"] = "pom",
             ["tree_card_lod"] = "false",
             ["mesh_lod_pixels"] = "1",
             ["prop_cull_distance_scale"] = "1",
@@ -377,6 +383,8 @@ public static class GraphicsPresets
             ["placed_light_range"] = "85.0",
             ["placed_shadow_range"] = "70.0",
             ["terrain_ao_resolution"] = "8192",
+            // Occlusion mapping plus the sun's self-shadow inside the relief.
+            ["parallax_quality"] = "pom_shadow",
             // The 8192 ground AO bake would put GTAO at full resolution (Auto): 40 taps a pixel at
             // 4K. High keeps Full's rays at half resolution, about a quarter of the cost.
             ["ssao_quality"] = "high",

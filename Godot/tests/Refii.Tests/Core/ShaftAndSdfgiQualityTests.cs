@@ -107,7 +107,7 @@ public class ShaftAndSdfgiQualityTests
 	[TestCase]
 	public void EveryDesktopPresetStatesBothAsAutoAtRevision34()
 	{
-		AssertThat(GraphicsPresets.Revision).IsEqual(34);
+		AssertThat(GraphicsPresets.Revision).IsGreaterEqual(34);
 		foreach (string preset in GraphicsPresets.Order)
 		{
 			AssertThat(Desktop(preset)["shaft_quality"]).OverrideFailureMessage(preset).IsEqual("auto");

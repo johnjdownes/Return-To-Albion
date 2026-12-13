@@ -16,6 +16,10 @@ public partial class ShaderCheck : Node
 		"res://src/Engine/material/standard_material.gdshader",
 		"res://src/Engine/material/standard_material_phong.gdshader",
 		Refii.Models.Engine_ShaderFamily.StandardCulledPath,
+		// Every other file that includes standard_material_body.gdshaderinc: a shader not listed here
+		// can fail to compile and still leave this check green.
+		Refii.Models.Engine_ShaderFamily.StandardCutoutCulledPath,
+		Refii.Models.Engine_ShaderFamily.StandardTranslucentCulledPath,
 		Refii.Models.Engine_ShaderFamily.StandardTranslucentPath,
 		Refii.Models.Engine_ShaderFamily.StandardWindPath,
 		Refii.Models.Engine_ShaderFamily.StandardTreePath,

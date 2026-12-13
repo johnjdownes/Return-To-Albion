@@ -25,9 +25,9 @@ public sealed class TextureCompressionQualityTests
 	[AfterTest]
 	public void RestorePlatform() => SettingMetadata.CapabilitiesOverride = null;
 
-	/// <summary>Revision 34 follows the one (33) that brings the setting into saved presets.</summary>
+	/// <summary>Revision 34 added the setting to saved presets; later revisions only move it on.</summary>
 	[TestCase]
-	public void TheRevisionIs34() => AssertThat(GraphicsPresets.Revision).IsEqual(34);
+	public void TheRevisionIsAtLeast34() => AssertThat(GraphicsPresets.Revision).IsGreaterEqual(34);
 
 	/// <summary>A saved Ultra at revision 32 picks up high, stays Ultra and moves to the current revision.</summary>
 	[TestCase]
