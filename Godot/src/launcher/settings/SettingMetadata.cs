@@ -1327,6 +1327,10 @@ public static partial class SettingMetadata
                 SettingsTab.Graphics, "Advanced Graphics", SettingTier.Advanced, "Max Persistent Corpses",
                 "Maximum fallen corpses kept in the active region before the oldest distant corpse fades early (0 = Auto; -1 = Unlimited).",
                 new NumericRange(0, 256, 4, "", ZeroLabel: "Auto", AllowGreater: true), Order: 685),
+            [Refii.Camera.Engine_SeeThrough.Key] = new(
+                SettingsTab.Graphics, "Advanced Graphics", SettingTier.Advanced, "See-Through Trees",
+                "Thins out tree leaves between the camera and your hero so a canopy overhead never hides them. Off draws every tree as the original game did.",
+                Order: 684),
             ["fx_remaster_magic_circle"] = new(
                 SettingsTab.Graphics, "Advanced Graphics", SettingTier.Advanced, "Remaster Will Magic Circle",
                 "Adds layered arcane Will rings, rising perimeter motes, and dynamic cyan ground light to spell circles.",

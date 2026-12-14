@@ -390,6 +390,7 @@ public partial class GameEntities : Node3D
         {
             HeroPosition = null;
             PlayerTwoPosition = null;
+            Refii.Camera.Engine_SeeThrough.Clear();
         }
         GameCurrentOwner.Retire(ref Current, this);
         _retirementWorkers.Retire(() => { while (_completions.TryDequeue(out _)) { } });
@@ -440,6 +441,7 @@ public partial class GameEntities : Node3D
 		{
 			RefreshCollectedKeys(delta);
 			entities_processBody(delta);
+			ApplySeeThrough();
 			if (_corpses.Count > 0)
 			{
 				if (_shuttingDown || (HostBridge.IsInGame && !HostBridge.WorldIsActive()))
@@ -452,6 +454,22 @@ public partial class GameEntities : Node3D
 				}
 			}
 		}
+	}
+
+	/// <summary>
+	/// Hands the tree shaders the hero's see-through disc (Engine_SeeThrough): off in first person, in a
+	/// cutscene or in photo mode, and with no hero.
+	/// </summary>
+	private void ApplySeeThrough()
+	{
+		bool firstPerson = Refii.Mods.ModGodot.Host is { } host
+			&& Refii.Entities.Engine_FirstPersonView.HeadHidden(1, host.camera_mode(1));
+		Godot.Camera3D? camera = GetViewport()?.GetCamera3D();
+		bool suppressed = firstPerson
+			|| camera is null
+			|| GamePhotoMode.Active
+			|| (HostBridge.IsInGame && Refii.Core.Engine_TitleGame.Active.OneScreen);
+		Refii.Camera.Engine_SeeThrough.Apply(HeroPosition, suppressed, camera?.GlobalPosition ?? default);
 	}
 
 	/// <summary>What the last entity walk's loop cost, in milliseconds.</summary>

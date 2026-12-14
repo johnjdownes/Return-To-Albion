@@ -210,6 +210,12 @@ uniform vec3 grass_normal_gradient = vec3(0.0);
 
 global uniform vec3 fable_wind_direction;
 global uniform vec2 fable_wind_factors;
+#ifdef FABLE_TREE_WIND
+// The hero's see-through disc (Engine_SeeThrough): xyz the hero's chest in world space, w the
+// disc's radius in metres at the hero's depth; w <= 0 is off. Trees only.
+global uniform vec4 fable_see_through;
+global uniform vec3 fable_see_through_eye;
+#endif
 
 
 // A MATERIAL'S OWN FLAGS AS CONSTANTS, for a lite build specialised to them
@@ -552,6 +558,28 @@ void fragment() {
             should_discard = true;
         }
     }
+#ifdef FABLE_TREE_WIND
+    // See-through: a leaf in front of the hero (by over 0.75 m) and inside a screen disc around them
+    // dithers away, keeping a quarter of the leaves at the centre. Only in the pass drawn from the
+    // main camera (fable_see_through_eye): a light's shadow pass looks from elsewhere, so the tree
+    // still casts.
+    if (!should_discard && fable_see_through.w > 0.0
+        && distance(CAMERA_POSITION_WORLD, fable_see_through_eye) < 1.0) {
+        vec3 focus_v = (VIEW_MATRIX * vec4(fable_see_through.xyz, 1.0)).xyz;
+        float frag_depth = -VERTEX.z;
+        float focus_depth = -focus_v.z;
+        if (frag_depth > 0.0 && frag_depth < focus_depth - 0.75) {
+            vec2 frag_dir = VERTEX.xy / frag_depth;
+            vec2 focus_dir = focus_v.xy / max(focus_depth, 0.01);
+            float see_r = fable_see_through.w / max(focus_depth, 0.01);
+            float see_k = length(frag_dir - focus_dir) / see_r;
+            float see_keep = mix(0.25, 1.0, smoothstep(0.55, 1.0, see_k));
+            if (see_keep <= fable_bayer_threshold(FRAGCOORD.xy)) {
+                should_discard = true;
+            }
+        }
+    }
+#endif
 #endif
 
     // Stage 1: Coverage & Albedo. Bayer-discarded fragments/quads skip parallax and albedo_tex.
