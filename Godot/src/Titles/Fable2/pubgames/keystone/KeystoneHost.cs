@@ -214,15 +214,27 @@ public partial class KeystoneHost : Node, IPubGameSession
                 return;
             case PubGameAsyncLoad<Node2D>.State.Failed:
                 _sceneLoad = null;
-                FailStart(GameName + ": the scene ui did not load; the board does not open");
+                FailStart(GameName + $": the scene ui did not load ({load.Error}); the board does not open");
                 return;
         }
 
         _sceneLoad = null;
-        _sceneUi = ui;
-        _root = ui!.Root;
-        _stageSize = ui.StageSize;
-        if (!FinishLoad())
+        bool started;
+        try
+        {
+            _sceneUi = ui;
+            _root = ui!.Root;
+            _stageSize = ui.StageSize;
+            started = FinishLoad();
+        }
+        catch (Exception exception)
+        {
+            GD.PrintErr($"[pubgame] {GameName}: finishing the start threw: {exception}");
+            FailStart(GameName + ": the board did not start");
+            return;
+        }
+
+        if (!started)
         {
             FailStart(GameName + ": the board did not start");
             return;

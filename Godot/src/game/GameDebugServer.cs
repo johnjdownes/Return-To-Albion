@@ -181,6 +181,9 @@ public partial class GameDebugServer : Node
 
 	private System.Threading.Tasks.Task? _flightTask;
 
+	/// <summary>Set when the server is leaving the tree: a write still to start its bridge read does not.</summary>
+	private volatile bool _flightStopping;
+
 	private long _flightLastWarned;
 
 	/// <summary>Plain Godot lights spawned by `render testLights=` — see its use.</summary>

@@ -608,6 +608,10 @@ public static class Engine_TexLibrary
 			prepared.EstimatedBytes, () => prepared.CommitOnMainThread());
 	}
 
+	/// <summary>Whether a policy can make any texture bigger: false when its ceiling is not above its floor (the Source tier).</summary>
+	internal static bool CanEnlargeAny(TexPolicy policy) =>
+		policy.Filter != TexFilterClass.None && policy.MaxEdge > policy.MinEdge;
+
 	/// <summary>
 	/// Asks for an enhanced version of a texture <see cref="Get"/> has already returned.
 	/// </summary>
@@ -629,6 +633,14 @@ public static class Engine_TexLibrary
 
 		if (!Engine_TexEnhance.Enabled || Engine_TexEnhance.Backend is null ||
 			Engine_TexSemantic.For(semantic).Filter == TexFilterClass.None)
+		{
+			return;
+		}
+
+		// A tier that cannot enlarge any size (Source) would only re-read and fully decode the texture
+		// on a worker to decline it. Nothing is queued and the entry stays None, so a later relax to a
+		// roomier tier can still enhance it.
+		if (!CanEnlargeAny(Engine_TexSemantic.For(semantic)))
 		{
 			return;
 		}
@@ -3310,6 +3322,9 @@ public static class Engine_TexLibrary
 			return null;
 		}
 
+		// Read once: a tier change while this job runs must not give the shortcut a different tier
+		// from the rest of the job, which could mark an un-enhanced texture Enhanced.
+		TexPolicy policy = Engine_TexSemantic.For(entry.Semantic);
 		byte[]? source = entry.Read(entry.Path);
 		if (source is null)
 		{
@@ -3321,8 +3336,8 @@ public static class Engine_TexLibrary
 			string baseKey = Engine_TexCache.BaseKey(source);
 			if (CacheShortcutAllowed(Engine_TexEnhance.Enabled, Engine_TextureUpload.IsD3D12Driver, entry.Semantic) &&
 				Engine_TexCache.TryPeek(baseKey, out int peekW, out int peekH) &&
-				Engine_TexSemantic.TargetScale(peekW, peekH, Engine_TexSemantic.For(entry.Semantic)) > 1 &&
-				EnhancementIsCached(source, peekW, peekH, entry.Semantic))
+				Engine_TexSemantic.TargetScale(peekW, peekH, policy) > 1 &&
+				EnhancementIsCached(source, peekW, peekH, entry.Semantic, policy))
 			{
 				lock (Gate)
 				{
@@ -3342,9 +3357,9 @@ public static class Engine_TexLibrary
 		}
 
 		int scale = Engine_TexSemantic.TargetScale(
-			original.GetWidth(), original.GetHeight(), Engine_TexSemantic.For(entry.Semantic));
+			original.GetWidth(), original.GetHeight(), policy);
 		if (scale > 1 && CacheShortcutAllowed(Engine_TexEnhance.Enabled, Engine_TextureUpload.IsD3D12Driver, entry.Semantic) &&
-			EnhancementIsCached(source, original.GetWidth(), original.GetHeight(), entry.Semantic))
+			EnhancementIsCached(source, original.GetWidth(), original.GetHeight(), entry.Semantic, policy))
 		{
 			// On D3D12 and live UI textures, scaled replacements hit `skipLiveReplace` and drop the
 			// decoded image; when the upscaled entry is already cached on disk for the next load,
@@ -3381,7 +3396,8 @@ public static class Engine_TexLibrary
 		(compress && colourBc7 && semantic != TexSemantic.Normal ? "-bc7" : string.Empty);
 
 	/// <summary>Whether <see cref="EnhanceDecoded"/>, with its defaults, would have nothing to make.</summary>
-	private static bool EnhancementIsCached(byte[] source, int width, int height, TexSemantic semantic)
+	private static bool EnhancementIsCached(
+		byte[] source, int width, int height, TexSemantic semantic, TexPolicy? policy = null)
 	{
 		ITexUpscaler? backend = Engine_TexEnhance.Backend;
 		if (!Engine_TexEnhance.Enabled || backend is null)
@@ -3389,7 +3405,7 @@ public static class Engine_TexLibrary
 			return true;
 		}
 
-		int scale = Engine_TexSemantic.TargetScale(width, height, Engine_TexSemantic.For(semantic));
+		int scale = Engine_TexSemantic.TargetScale(width, height, policy ?? Engine_TexSemantic.For(semantic));
 		return scale <= 1 ||
 			Engine_TexCache.TryPeek(
 				Engine_TexCache.Key(

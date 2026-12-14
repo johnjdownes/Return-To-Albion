@@ -76,6 +76,7 @@ public class EngineVramPressureTests
 		AssertThat(target).IsEqual(1000 * Mb - (7600 * Mb - (long)(budget * Engine_VramPressure.TargetShare)));
 		AssertThat(Engine_VramPressure.TrimTarget(300 * Mb, Card(budget, 7900 * Mb))).IsEqual(0L);
 	}
+
 	[TestCase]
 	public void DecideTierFollowsTheThresholdsAndRelaxesOneStepAtATime()
 	{
@@ -119,7 +120,7 @@ public class EngineVramPressureTests
 	}
 
 	[TestCase]
-	public void RetunePrintsOnceAPerChangeAndNothingWhenUnchanged()
+	public void RetunePrintsOncePerChangeAndNothingWhenUnchanged()
 	{
 		TexMemoryTier saved = Engine_TexSemantic.WorldTier;
 		var lines = new System.Collections.Generic.List<string>();
@@ -128,9 +129,9 @@ public class EngineVramPressureTests
 		{
 			Engine_VramPressure.Reset();
 			Engine_VramPressure.LogOverride = lines.Add;
+			Engine_VramPressure.SettingOverride = () => "auto";
 			Engine_TexSemantic.WorldTier = TexMemoryTier.Full;
 
-			// A test host has no refii.toml pinning the tier, so the setting reads as auto.
 			Engine_VramPressure.Retune(Card(10000 * Mb, 8200 * Mb));
 			Engine_VramPressure.Retune(Card(10000 * Mb, 8300 * Mb));
 			AssertThat(Engine_TexSemantic.WorldTier).IsEqual(TexMemoryTier.Tight);
@@ -145,6 +146,46 @@ public class EngineVramPressureTests
 		finally
 		{
 			Engine_VramPressure.LogOverride = null;
+			Engine_VramPressure.SettingOverride = null;
+			Engine_VramPressure.Reset();
+			Engine_TexSemantic.WorldTier = saved;
+		}
+	}
+
+	[TestCase]
+	public void APinnedTierAppliesWithoutAReadingAndFollowsAnEditedSetting()
+	{
+		TexMemoryTier saved = Engine_TexSemantic.WorldTier;
+		var lines = new System.Collections.Generic.List<string>();
+		string setting = "source";
+		try
+		{
+			Engine_VramPressure.Reset();
+			Engine_VramPressure.LogOverride = lines.Add;
+			Engine_VramPressure.SettingOverride = () => setting;
+			Engine_TexSemantic.WorldTier = TexMemoryTier.Full;
+
+			// Before the first world build, with no reading of the card.
+			Engine_VramPressure.ApplyPin();
+			AssertThat(Engine_TexSemantic.WorldTier).IsEqual(TexMemoryTier.Source);
+			AssertThat(lines.Count).IsEqual(1);
+			AssertThat(lines[0]).IsEqual("[vram] world texture tier Full -> Source: memory unknown");
+
+			// The setting is edited in session: the next apply (a region change) follows it.
+			setting = "tight";
+			Engine_VramPressure.ApplyPin();
+			AssertThat(Engine_TexSemantic.WorldTier).IsEqual(TexMemoryTier.Tight);
+
+			// Auto changes nothing without a reading.
+			setting = "auto";
+			Engine_VramPressure.ApplyPin();
+			AssertThat(Engine_TexSemantic.WorldTier).IsEqual(TexMemoryTier.Tight);
+			AssertThat(lines.Count).IsEqual(2);
+		}
+		finally
+		{
+			Engine_VramPressure.LogOverride = null;
+			Engine_VramPressure.SettingOverride = null;
 			Engine_VramPressure.Reset();
 			Engine_TexSemantic.WorldTier = saved;
 		}

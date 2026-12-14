@@ -72,10 +72,17 @@ public static class Engine_LevelCaches
 		// One reading serves both the world texture tier and the cache budget, so a region change that
 		// starts with the card nearly full loads its destination at the lower tier.
 		GpuMemoryInfo gpu = default;
+		Engine_VramPressure.ReloadSetting();
 		if (!lowRamClear && !Refii.Models.Engine_ClassicMaterial.Active)
 		{
 			gpu = Engine_GpuMemory.Refresh();
 			Engine_VramPressure.Retune(gpu);
+		}
+		else
+		{
+			// No reading of the card here (low memory clears the cache; Classic keeps its own): a
+			// pinned tier still applies, and auto leaves the tier as it is.
+			Engine_VramPressure.Retune(GpuMemoryInfo.Unknown);
 		}
 
 		if (lowRamClear || Refii.Models.Engine_ClassicMaterial.Active)

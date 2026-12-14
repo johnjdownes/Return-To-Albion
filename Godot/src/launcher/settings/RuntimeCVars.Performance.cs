@@ -46,7 +46,7 @@ public static partial class RuntimeCVarsGodot
             ApplyTiming: SettingApplyTiming.NextLevelLoad),
 
         new(Refii.Core.Engine_VramPressure.TierKey, DisplayCategory, RuntimeCVarType.String, "auto",
-            "How large the game makes new world textures (ground, walls, props, characters' surroundings) "
+            "How large the game makes new world textures "
             + "when texture upscaling is on. 'auto' enlarges them fully while the graphics card has room, "
             + "steps down to half the size when it is 80% full and to the original size at 95%, and steps "
             + "back up when memory frees. 'full', 'tight' and 'source' hold one size. Takes effect on "

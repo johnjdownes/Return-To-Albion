@@ -28,12 +28,35 @@ internal sealed class Engine_UiPreviewLoad<T> where T : class
 		Failed,
 	}
 
+	/// <summary>What the panel does for a model it is asked to show.</summary>
+	internal enum Step
+	{
+		/// <summary>A load for it is held: ask <see cref="Check"/>.</summary>
+		Wait,
+
+		/// <summary>The streamer already holds the model: show it now, start nothing.</summary>
+		UseCached,
+
+		/// <summary>Not held and not cached: load it on a worker.</summary>
+		StartTask,
+	}
+
+	/// <summary>
+	/// The decision for a model the panel is asked about: a held load is waited on, an already
+	/// resolved model is shown at once (no blink, no task), anything else loads off-thread.
+	/// </summary>
+	public static Step Decide(bool loadHeld, bool cached) =>
+		loadHeld ? Step.Wait : cached ? Step.UseCached : Step.StartTask;
+
 	private Task<T>? _task;
 	private uint _hash;
 	private ulong _dye;
 
 	/// <summary>True when a load is held, whatever model it is for.</summary>
 	public bool Holds => _task is not null;
+
+	/// <summary>True when a load is held and has finished, its result not yet taken.</summary>
+	public bool HoldsFinished => _task is { IsCompleted: true };
 
 	/// <summary>True when the held load is for this model, finished or not.</summary>
 	public bool Matches(uint hash, ulong dye) => _task is not null && _hash == hash && _dye == dye;

@@ -439,8 +439,8 @@ public partial class GameUi : Node, IGameTitleUi
 
 		_presentation.PatternBooksRetired += OnPatternBooksRetired;
 
-		// A changed menu text size waits until the menus are closed (see MenuTextDeferred). Read only on
-		// a frame the setting changed, from already-held state: no new guest poll.
+		// A changed menu text size waits until the menus are closed (see MenuTextDeferred). The check
+		// runs every frame while a change waits (two cheap native calls, from already-held state): no new guest poll.
 		_presentation.MenuTextDeferred = () => Engine_UiPresentationHost.MenuTextWaits(
 			Engine_UiHostOptionsPage.Open || Engine_UiOptionsPending.Open,
 			_screenMenuView is { } list && GodotObject.IsInstanceValid(list) && list.Visible,
@@ -5683,6 +5683,7 @@ public partial class GameUi : Node, IGameTitleUi
 			if (_previewObject is not null)
 			{
 				_previewObject.Visible = false;
+				_previewObject.ForgetFinishedLoad();
 			}
 
 			// THE SILENT CASE, said out loud once. The bridge answers nothing both when no
@@ -5765,6 +5766,7 @@ public partial class GameUi : Node, IGameTitleUi
 			if (_previewObject is not null)
 			{
 				_previewObject.Visible = false;
+				_previewObject.ForgetFinishedLoad();
 			}
 
 			// Named once per change: the guest states a model and we have nowhere to hang it,

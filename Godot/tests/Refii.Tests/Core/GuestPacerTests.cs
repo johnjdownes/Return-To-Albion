@@ -275,6 +275,7 @@ public sealed class GuestPacerTests
 		AssertThat(GameEntities.ResolvePlacementStamp(10u, 10.0, bodyEmpty: false, moved: true)).IsEqual(11.0);
 		AssertThat(GameEntities.ResolvePlacementStamp(10u, 11.0, bodyEmpty: false, moved: true)).IsEqual(11.0);
 	}
+
 	[TestCase]
 	public void BackpressureLossIsTheAccumulatorBeforeTheClampMinusAfter()
 	{
@@ -293,6 +294,18 @@ public sealed class GuestPacerTests
 		PacerLosses again = pacer.TakeLosses();
 		AssertThat(again.GuestBehindSeconds).IsEqual(0.0);
 		AssertThat(again.WithheldFrames).IsEqual(0);
+	}
+
+	[TestCase]
+	public void ALongFrameWhileTheGuestIsBehindCountsItsLongLossToo()
+	{
+		var pacer = new Engine_GuestPacer();
+		AssertThat(pacer.Advance(0.5, 0.0, withholdGrant: true)).IsEqual(0);
+		PacerLosses losses = pacer.TakeLosses();
+		AssertThat(losses.LongFrameSeconds).IsEqualApprox(0.5 - Engine_GuestPacer.Period, 1e-12);
+		AssertThat(losses.GuestBehindSeconds).IsEqualApprox(Engine_GuestPacer.Period * 0.001, 1e-12);
+		AssertThat(losses.WithheldFrames).IsEqual(1);
+		AssertThat(losses.FrameCapSeconds).IsEqual(0.0);
 	}
 
 	[TestCase]

@@ -96,4 +96,27 @@ public sealed class PreviewLoadTests
         AssertThat(load.Matches(7, 0)).IsFalse();
         AssertThat((int)load.Check(7, 0, out _, out _)).IsEqual((int)Engine_UiPreviewLoad<string>.State.Idle);
     }
+
+    [TestCase]
+    public void ACachedModelIsShownAtOnceAndOnlyAMissStartsATask()
+    {
+        AssertThat((int)Engine_UiPreviewLoad<string>.Decide(false, true)).IsEqual((int)Engine_UiPreviewLoad<string>.Step.UseCached);
+        AssertThat((int)Engine_UiPreviewLoad<string>.Decide(false, false)).IsEqual((int)Engine_UiPreviewLoad<string>.Step.StartTask);
+        // A load already held is waited on whether or not the cache has the model by now.
+        AssertThat((int)Engine_UiPreviewLoad<string>.Decide(true, true)).IsEqual((int)Engine_UiPreviewLoad<string>.Step.Wait);
+        AssertThat((int)Engine_UiPreviewLoad<string>.Decide(true, false)).IsEqual((int)Engine_UiPreviewLoad<string>.Step.Wait);
+    }
+
+    [TestCase]
+    public void AFinishedUncollectedLoadIsSeenSoItCanBeForgotten()
+    {
+        var load = new Engine_UiPreviewLoad<string>();
+        var source = new TaskCompletionSource<string>();
+        load.Start(7, 0, source.Task);
+        AssertThat(load.HoldsFinished).IsFalse();
+        source.SetResult("mesh");
+        AssertThat(load.HoldsFinished).IsTrue();
+        load.Clear();
+        AssertThat(load.HoldsFinished).IsFalse();
+    }
 }

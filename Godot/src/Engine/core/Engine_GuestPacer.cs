@@ -143,6 +143,8 @@ public struct Engine_GuestPacer
 				double before = _accumulated + Period;
 				_accumulated = System.Math.Min(before, Period * 0.999);
 				_lostBehind += before - _accumulated;
+				// The frame was also long: the time past one period is lost whether or not a step is granted.
+				_lostLong += delta - Period;
 				++_withheldFrames;
 				return 0;
 			}

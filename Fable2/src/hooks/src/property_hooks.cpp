@@ -460,8 +460,9 @@ uint32_t RepairableRecord(uint8_t* base, uint32_t hero, uint64_t uid) {
 
 // The repair (the pump's Property:repair:<uid> for `hero`): the record of hero's CECPlayerProperties
 // (comp69) with that building — or the partner's, for a purchase of theirs shared with hero
-// (RepairableRecord); the bill from its value (+44, else what it was bought for at +48; free when neither is known); charged through the guest's money change on hero's
-// CECMoney (comp81, gold at +12) when the hero can pay; the condition then 1.
+// (RepairableRecord); the bill from its value (+44, else what it was bought for at +48; free when
+// neither is known); charged through the guest's money change on hero's CECMoney (comp81, gold at
+// +12) when the hero can pay; the condition then 1.
 // Returns 1 repaired, 0 not owned / nothing to repair, -1 not enough gold.
 extern "C" int32_t RefiiPropertyRepair(PPCContext& ctx, uint8_t* base, uint32_t hero, uint64_t uid) {
   const uint32_t money = hero != 0u ? refii_mod_component(base, hero, 81u) : 0u;
@@ -524,9 +525,9 @@ extern "C" void RefiiPropertyRepairAll(PPCContext& ctx, uint8_t* base, uint32_t 
       }
       const float condition = RefiiPropertyCondition(uid);
       const int32_t cost = refii::property::RepairCost(
-      refii::property::RepairValue(static_cast<int32_t>(Load32(base, record + 44u)),
-                                   static_cast<int32_t>(Load32(base, record + 48u))),
-      condition);
+          refii::property::RepairValue(static_cast<int32_t>(Load32(base, record + 44u)),
+                                       static_cast<int32_t>(Load32(base, record + 48u))),
+          condition);
       if (condition < 1.0f) {
         worn.emplace_back(cost, uid);
       }

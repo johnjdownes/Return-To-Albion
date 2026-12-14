@@ -27,24 +27,37 @@ public sealed class PubGameAsyncLoad<T> where T : class
     private readonly Task<T?> _task;
     private long _workerTicks;
 
-    private PubGameAsyncLoad(Func<T?> work)
+    private PubGameAsyncLoad(Func<T?> work, PubGameLoadCounter counter)
     {
-        _task = Task.Run(() =>
+        counter.Started();
+        try
         {
-            long started = System.Diagnostics.Stopwatch.GetTimestamp();
-            try
+            _task = Task.Run(() =>
             {
-                return work();
-            }
-            finally
-            {
-                _workerTicks = System.Diagnostics.Stopwatch.GetTimestamp() - started;
-            }
-        });
+                long started = System.Diagnostics.Stopwatch.GetTimestamp();
+                try
+                {
+                    return work();
+                }
+                finally
+                {
+                    _workerTicks = System.Diagnostics.Stopwatch.GetTimestamp() - started;
+                    counter.Finished();
+                }
+            });
+        }
+        catch
+        {
+            counter.Finished();
+            throw;
+        }
     }
 
-    /// <summary>Starts <paramref name="work"/> on a worker thread.</summary>
-    public static PubGameAsyncLoad<T> Run(Func<T?> work) => new(work);
+    /// <summary>Starts <paramref name="work"/> on a worker thread, counted in <see cref="PubGameLoadCounter.Shared"/>.</summary>
+    public static PubGameAsyncLoad<T> Run(Func<T?> work) => new(work, PubGameLoadCounter.Shared);
+
+    /// <summary>Starts <paramref name="work"/> on a worker thread, counted in <paramref name="counter"/>.</summary>
+    public static PubGameAsyncLoad<T> Run(Func<T?> work, PubGameLoadCounter counter) => new(work, counter);
 
     /// <summary>How long the work took on its worker, in milliseconds; 0 until it is done.</summary>
     public double WorkerMilliseconds =>

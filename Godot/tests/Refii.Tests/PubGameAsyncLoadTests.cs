@@ -87,4 +87,58 @@ public sealed class PubGameAsyncLoadTests
         AssertThat(disposed.Wait(10000)).IsTrue();
         AssertThat(seen).IsEqual("late stage");
     }
+
+    [TestCase]
+    public void TheInFlightCountRisesWhileRunningAndFallsBackOnAnyEnding()
+    {
+        var counter = new PubGameLoadCounter();
+        using var release = new ManualResetEventSlim(false);
+        var ok = PubGameAsyncLoad<string>.Run(() =>
+        {
+            release.Wait(10000);
+            return "stage";
+        }, counter);
+        var nothing = PubGameAsyncLoad<string>.Run(() =>
+        {
+            release.Wait(10000);
+            return null;
+        }, counter);
+        var throws = PubGameAsyncLoad<string>.Run(() =>
+        {
+            release.Wait(10000);
+            throw new InvalidOperationException("gone");
+        }, counter);
+        AssertThat(counter.InFlight).IsEqual(3);
+
+        release.Set();
+        WaitUntilDone(ok);
+        WaitUntilDone(nothing);
+        WaitUntilDone(throws);
+        AssertThat(counter.InFlight).IsEqual(0);
+    }
+
+    [TestCase]
+    public void TheBoardReleaseWaitsWhileAnyLoadIsInFlight()
+    {
+        AssertThat(PubGameLoadCounter.ShouldDeferRelease(0)).IsFalse();
+        AssertThat(PubGameLoadCounter.ShouldDeferRelease(1)).IsTrue();
+        AssertThat(PubGameLoadCounter.ShouldDeferRelease(3)).IsTrue();
+    }
+
+    [TestCase]
+    public void AnEndFromTheGuestDuringTheLoadIsDeliveredOnceWhenTheGameIsThere()
+    {
+        var request = new PubGameEndRequest();
+        AssertThat(request.TakeWhenReady(true)).IsFalse();
+
+        request.Remember();
+        AssertThat(request.TakeWhenReady(false)).IsFalse();
+        AssertThat(request.TakeWhenReady(false)).IsFalse();
+        AssertThat(request.TakeWhenReady(true)).IsTrue();
+        AssertThat(request.TakeWhenReady(true)).IsFalse();
+
+        request.Remember();
+        request.Clear();
+        AssertThat(request.TakeWhenReady(true)).IsFalse();
+    }
 }

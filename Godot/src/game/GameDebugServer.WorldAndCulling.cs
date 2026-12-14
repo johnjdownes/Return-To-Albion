@@ -88,7 +88,12 @@ public partial class GameDebugServer
 			{
 				try
 				{
-					FlightRecorder.Write(path, line, checkSize);
+					if (_flightStopping)
+					{
+						return;
+					}
+
+					FlightRecorder.Write(path, line, checkSize, () => _flightStopping);
 				}
 				catch (System.Exception)
 				{
@@ -109,13 +114,20 @@ public partial class GameDebugServer
 	/// <summary>Waits briefly for a flight write in progress, so the last line is not torn at shutdown.</summary>
 	private void FinishFlight()
 	{
+		// Set before the wait: a write that has not started its bridge read by now never will.
+		_flightStopping = true;
 		try
 		{
-			_flightTask?.Wait(200);
+			_flightTask?.Wait(500);
 		}
 		catch (System.Exception)
 		{
 			// A failed beat is already swallowed on the worker.
+		}
+
+		if (_flightGate.Skipped > 0)
+		{
+			GD.Print($"[flight] {_flightGate.Skipped} beat(s) skipped this run because the last write was still running");
 		}
 	}
 
@@ -1662,13 +1674,20 @@ internal static class FlightRecorder
 	}
 
 	/// <summary>One beat's file work. Runs on the worker; touches no Godot object.</summary>
-	public static void Write(string path, Dictionary<string, object?> line, bool checkSize)
+	public static void Write(
+		string path, Dictionary<string, object?> line, bool checkSize, System.Func<bool>? stopping = null)
 	{
 		if (checkSize &&
 			System.IO.File.Exists(path) &&
 			new System.IO.FileInfo(path).Length > RotateBytes)
 		{
 			System.IO.File.Move(path, path + ".1", overwrite: true);
+		}
+
+		// Shutdown has begun: the bridge may be going away, so it is not called.
+		if (stopping?.Invoke() == true)
+		{
+			return;
 		}
 
 		var threads = new List<string>();

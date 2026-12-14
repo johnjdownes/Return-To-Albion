@@ -187,7 +187,7 @@ public partial class GameWorld
 			GD.Print($"[region-retirement] completed in {_retirement.Status.ElapsedSeconds:0.00}s after {_retirement.Status.FinalizerPasses} pass(es): " +
 				$"managed {_retirementManagedBefore}->{_retirementManagedAfter} B, textures {_retirementTextureBefore}->{_retirementTextureAfter} B, " +
 				$"buffers {_retirementBufferBefore}->{_retirementBufferAfter} B; unreferenced retirement measured, allocation release not guaranteed");
-			Refii.Core.GpuMemoryInfo vram = Refii.Core.Engine_GpuMemory.Current;
+			Refii.Core.GpuMemoryInfo vram = Refii.Core.Engine_GpuMemory.Refresh(force: true);
 			string vramText = vram.Known && vram.UsageBytes > 0
 				? $"{vram.UsageBytes >> 20} of {vram.PlanBytes >> 20} MB in use"
 				: "unknown";

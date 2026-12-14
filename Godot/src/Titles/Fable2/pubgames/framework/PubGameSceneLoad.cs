@@ -21,6 +21,9 @@ public sealed class PubGameSceneLoad
         _load = load;
     }
 
+    /// <summary>Stage loads running on workers right now (see <see cref="PubGameLoadCounter"/>).</summary>
+    public static int InFlight => PubGameLoadCounter.Shared.InFlight;
+
     /// <summary>
     /// Mounts the pub games' files and the SWF loaders, which stay on the main thread, then reads or
     /// builds the stage on a worker (<see cref="SwfSceneUi.LoadStage"/>).
@@ -39,6 +42,9 @@ public sealed class PubGameSceneLoad
         return new PubGameSceneLoad(game, mounted, PubGameAsyncLoad<Node2D>.Run(() => SwfSceneUi.LoadStage(game)));
     }
 
+    /// <summary>Why the last <see cref="Poll"/> answered Failed; empty otherwise.</summary>
+    public string Error { get; private set; } = string.Empty;
+
     /// <summary>
     /// Pending while the worker runs. When it is done: the stage wrapped and put under
     /// <paramref name="view"/> (the main thread's part), and Ready with it; or Failed.
@@ -54,14 +60,33 @@ public sealed class PubGameSceneLoad
 
         if (state == PubGameAsyncLoad<Node2D>.State.Failed)
         {
-            GD.PushWarning($"[pubgame] {_game}: the scene ui did not load ({error})");
+            Error = error;
             return state;
         }
 
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        scene = SwfSceneUi.FromNode(_game, node!);
-        double wrapped = clock.Elapsed.TotalMilliseconds;
-        view.AddChild(scene.Node);
+        double wrapped;
+        try
+        {
+            scene = SwfSceneUi.FromNode(_game, node!);
+            wrapped = clock.Elapsed.TotalMilliseconds;
+            view.AddChild(scene.Node);
+        }
+        catch (System.Exception exception)
+        {
+            // The main thread's part of the start threw: answer Failed so the host ends the game
+            // instead of leaving the guest in its loading screen.
+            scene = null;
+            Error = exception.Message;
+            GD.PrintErr($"[pubgame] {_game}: wrapping the scene ui threw: {exception}");
+            if (GodotObject.IsInstanceValid(node) && node!.GetParent() is null)
+            {
+                node.QueueFree();
+            }
+
+            return PubGameAsyncLoad<Node2D>.State.Failed;
+        }
+
         GD.Print(
             $"[pubgame] scene ui: mount {_mountedMilliseconds:0} ms, load+instantiate {_load.WorkerMilliseconds:0} ms on a worker, " +
             $"wrap {wrapped:0} ms, in tree {clock.Elapsed.TotalMilliseconds - wrapped:0} ms (main thread)");

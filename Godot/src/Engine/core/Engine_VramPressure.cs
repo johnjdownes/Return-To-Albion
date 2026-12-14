@@ -56,7 +56,10 @@ public static class Engine_VramPressure
 	private static bool _tierRead;
 	private static TexMemoryTier? _pinned;
 
-	/// <summary>Trims made this session, for the dev overlay and tests.</summary>
+	/// <summary>
+	/// Trims made this session that freed at least 1 MB, for the dev overlay and tests. A pass that
+	/// found nothing to drop is not counted (it used to be).
+	/// </summary>
 	public static int Trims { get; private set; }
 
 	/// <summary>Times the world texture tier changed this session, for the dev overlay and tests.</summary>
@@ -77,6 +80,9 @@ public static class Engine_VramPressure
 			_ => null,
 		};
 
+	/// <summary>Stands in for the config file's tier setting when set (tests); otherwise the file is read.</summary>
+	internal static System.Func<string?>? SettingOverride { get; set; }
+
 	/// <summary>Forgets the read setting so the next <see cref="Retune"/> reads it again (tests, settings reload).</summary>
 	public static void Reset()
 	{
@@ -89,21 +95,43 @@ public static class Engine_VramPressure
 	{
 		if (!_tierRead)
 		{
-			string setting = "auto";
-			try
-			{
-				setting = Engine_RefiiConfig.String(Engine_RefiiConfig.Read(out _), TierKey, "auto");
-			}
-			catch (System.Exception)
-			{
-				setting = "auto";
-			}
-
-			_pinned = ParseTierSetting(setting);
-			_tierRead = true;
+			ReloadSetting();
 		}
 
 		return _pinned;
+	}
+
+	/// <summary>
+	/// Reads the setting again (the config is cached by modification time, so this is cheap), so an
+	/// edit made during the session is followed at the next region change.
+	/// </summary>
+	public static void ReloadSetting()
+	{
+		string setting = "auto";
+		try
+		{
+			setting = SettingOverride is { } over
+				? over() ?? "auto"
+				: Engine_RefiiConfig.String(Engine_RefiiConfig.Read(out _), TierKey, "auto");
+		}
+		catch (System.Exception)
+		{
+			setting = "auto";
+		}
+
+		_pinned = ParseTierSetting(setting);
+		_tierRead = true;
+	}
+
+	/// <summary>
+	/// Applies a pinned tier without a reading of the card: the setting is read afresh and, when it
+	/// pins a tier, the tier is set; <c>auto</c> changes nothing. Called before the first world build
+	/// and at each region change, so a pin holds from the first area and follows edits.
+	/// </summary>
+	public static void ApplyPin()
+	{
+		ReloadSetting();
+		Retune(GpuMemoryInfo.Unknown);
 	}
 
 	/// <summary>
@@ -151,9 +179,12 @@ public static class Engine_VramPressure
 
 		Engine_TexSemantic.WorldTier = next;
 		++TierChanges;
-		string line = string.Format(CultureInfo.InvariantCulture,
-			"[vram] world texture tier {0} -> {1}: {2:N0} of {3:N0} MB in use",
-			current, next, gpu.UsageBytes >> 20, gpu.PlanBytes >> 20);
+		string line = gpu.Known && gpu.PlanBytes > 0
+			? string.Format(CultureInfo.InvariantCulture,
+				"[vram] world texture tier {0} -> {1}: {2:N0} of {3:N0} MB in use",
+				current, next, gpu.UsageBytes >> 20, gpu.PlanBytes >> 20)
+			: string.Format(CultureInfo.InvariantCulture,
+				"[vram] world texture tier {0} -> {1}: memory unknown", current, next);
 		if (LogOverride is { } log)
 		{
 			log(line);
@@ -194,6 +225,7 @@ public static class Engine_VramPressure
 			// The first look starts the query off the main thread (NVML's first call takes tens of
 			// milliseconds); the next one, an interval later, finds it answered.
 			_lastLook = now;
+			ApplyPin();
 			Engine_GpuMemory.Prefetch();
 			return;
 		}

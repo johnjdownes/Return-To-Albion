@@ -129,29 +129,44 @@ public partial class Engine_UiPreviewObject : Node3D
 		// THE MODEL LOADS OFF THE MAIN THREAD, the way the entity workers load theirs: a chest's
 		// potion bottle read and decoded here held the frame for 1.8 s. The panel stays empty while
 		// it runs, and a later call for the same model takes the finished mesh.
-		if (!_load.Matches(modelHash, dyeSignature))
+		LoadedModel? loaded = null;
+		bool fromCache = false;
+		ArrayMesh? cachedMesh = null;
+		bool cached = !_load.Matches(modelHash, dyeSignature) &&
+			Refii.Level.Engine_PropStreamer.TryPeek(path, out cachedMesh, out _) && cachedMesh is not null;
+		switch (Engine_UiPreviewLoad<LoadedModel>.Decide(_load.Matches(modelHash, dyeSignature), cached))
 		{
-			_loadStartedTextureBytes = TextureBytes();
-			_load.Start(modelHash, dyeSignature, System.Threading.Tasks.Task.Run(() => LoadModel(path)));
+			case Engine_UiPreviewLoad<LoadedModel>.Step.UseCached:
+				// Already resolved by the streamer: shown this frame, so the panel does not blink
+				// empty between two items whose models are cached.
+				loaded = new LoadedModel(cachedMesh, false, string.Empty, 0.0);
+				fromCache = true;
+				break;
+			case Engine_UiPreviewLoad<LoadedModel>.Step.StartTask:
+				_loadStartedTextureBytes = TextureBytes();
+				_load.Start(modelHash, dyeSignature, System.Threading.Tasks.Task.Run(() => LoadModel(path)));
+				break;
 		}
 
-		LoadedModel? loaded;
-		switch (_load.Check(modelHash, dyeSignature, out loaded, out System.Exception? failure))
+		if (loaded is null)
 		{
-			case Engine_UiPreviewLoad<LoadedModel>.State.Pending:
-				LastReport = $"loading {path}";
-				Visible = false;
-				return false;
-			case Engine_UiPreviewLoad<LoadedModel>.State.Failed:
-				LastReport = $"{path}: {failure?.Message}";
-				Visible = false;
-				return false;
-			case Engine_UiPreviewLoad<LoadedModel>.State.Ready when loaded is not null:
-				break;
-			default:
-				LastReport = $"{path} loaded no mesh";
-				Visible = false;
-				return false;
+			switch (_load.Check(modelHash, dyeSignature, out loaded, out System.Exception? failure))
+			{
+				case Engine_UiPreviewLoad<LoadedModel>.State.Pending:
+					LastReport = $"loading {path}";
+					Visible = false;
+					return false;
+				case Engine_UiPreviewLoad<LoadedModel>.State.Failed:
+					LastReport = $"{path}: {failure?.Message}";
+					Visible = false;
+					return false;
+				case Engine_UiPreviewLoad<LoadedModel>.State.Ready when loaded is not null:
+					break;
+				default:
+					LastReport = $"{path} loaded no mesh";
+					Visible = false;
+					return false;
+			}
 		}
 
 		Mesh? mesh = loaded.Mesh;
@@ -177,10 +192,13 @@ public partial class Engine_UiPreviewObject : Node3D
 			return false;
 		}
 
-		long textureNow = TextureBytes();
-		GD.Print($"[item-preview] 0x{modelHash:X8} ready in {loaded.Milliseconds:F0} ms off-thread; " +
-			$"texture memory {(textureNow - _loadStartedTextureBytes) / 1048576.0:+0;-0;+0} MB");
-		_arrived = true;
+		if (!fromCache)
+		{
+			long textureNow = TextureBytes();
+			GD.Print($"[item-preview] 0x{modelHash:X8} ready in {loaded.Milliseconds:F0} ms off-thread; " +
+				$"texture memory {(textureNow - _loadStartedTextureBytes) / 1048576.0:+0;-0;+0} MB");
+			_arrived = true;
+		}
 
 		// A DYED GARMENT SHOWS DYED. The guest's own dye builder states the item's layers
 		// (RefiiHostGetItemDyeLayers) and the hero's compositor lays them on a PRIVATE copy of
@@ -287,6 +305,21 @@ public partial class Engine_UiPreviewObject : Node3D
 		LastReport = $"live entity 0x{key:X8}: {Draw() ?? "on the stage"}";
 		Visible = true;
 		return true;
+	}
+
+	/// <summary>
+	/// The panel was hidden: a load that finished while no mesh was taken from it is let go (its
+	/// mesh stays in the streamer's cache), and the model is forgotten so the next show starts afresh.
+	/// </summary>
+	public void ForgetFinishedLoad()
+	{
+		if (_mesh is null && _liveKey == 0 && _load.HoldsFinished)
+		{
+			_load.Clear();
+			_loadPath = string.Empty;
+			ModelHash = 0;
+			_dyeSignature = 0;
+		}
 	}
 
 	/// <summary>The model load under way, if any.</summary>
