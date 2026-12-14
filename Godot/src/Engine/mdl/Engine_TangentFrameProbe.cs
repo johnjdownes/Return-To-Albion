@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using Vector3 = System.Numerics.Vector3;
 using Godot;
 
@@ -200,10 +201,20 @@ public static class Engine_TangentFrameProbe
 	/// the props: check `surfacesUnrecorded` (surfaces whose arrays were dropped for memory or never
 	/// recorded by the prop streamer) and `surfacesUnusable` before trusting the verdict. `mostMinusV`
 	/// and `mostPlusV` list the 20 meshes with the most corners on each side.
+	/// `tangentsGeneratedSurfaces`, `tangentsRepairedSurfaces` and `tangentsRepairedVertices` are run
+	/// totals from the model loader (<see cref="Engine_MdlMesh"/>), reported even without a root;
+	/// `tangentsAffectedSurfaces` names the first 16 surfaces it generated or repaired a frame for.
 	/// </remarks>
 	public static Dictionary<string, object?> Describe(Node? root)
 	{
 		var reply = new Dictionary<string, object?>();
+
+		// How many surfaces the model loader gave a frame of its own, or repaired, this run: the
+		// meshes walked below already carry those frames, so the walk alone cannot say.
+		reply["tangentsGeneratedSurfaces"] = Volatile.Read(ref Engine_MdlMesh.SurfacesWithGeneratedTangents);
+		reply["tangentsRepairedSurfaces"] = Volatile.Read(ref Engine_MdlMesh.SurfacesWithRepairedTangents);
+		reply["tangentsRepairedVertices"] = Interlocked.Read(ref Engine_MdlMesh.TangentsRepaired);
+		reply["tangentsAffectedSurfaces"] = Engine_MdlMesh.TangentSurfaceNames();
 		if (root is null)
 		{
 			return reply;

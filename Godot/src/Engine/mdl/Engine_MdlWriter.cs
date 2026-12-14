@@ -103,6 +103,13 @@ public sealed class MdlGeometryEdit
 /// </summary>
 public static class Engine_MdlWriter
 {
+	/// <summary>
+	/// The tangent written for a vertex of a model that supplied none (x, y, z, w). The tangent
+	/// generator treats a surface holding exactly this at every vertex as having no frame
+	/// (<see cref="Engine_MdlTangents.IsPlaceholder"/>), so both read these constants.
+	/// </summary>
+	public const float PlaceholderTangentX = 1f, PlaceholderTangentY = 0f, PlaceholderTangentZ = 0f, PlaceholderTangentW = 1f;
+
 	/// <summary>The rigid stream-0 layout, from the guest's own declaration builder.</summary>
 	public const int RigidStride = 20;
 
@@ -1546,7 +1553,7 @@ public static class Engine_MdlWriter
 			WriteU32(vertices, p + tangentAt, tangents.Length >= (v + 1) * 4
 				? EncodeTangent_DEC3N(
 					tangents[v * 4], tangents[(v * 4) + 1], tangents[(v * 4) + 2], tangents[(v * 4) + 3])
-				: EncodeTangent_DEC3N(1f, 0f, 0f, 1f));
+				: EncodeTangent_DEC3N(PlaceholderTangentX, PlaceholderTangentY, PlaceholderTangentZ, PlaceholderTangentW));
 		}
 
 		return vertices;
