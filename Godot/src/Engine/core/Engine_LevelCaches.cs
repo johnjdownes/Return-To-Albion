@@ -69,6 +69,15 @@ public static class Engine_LevelCaches
 		Refii.Models.Engine_MdlMaterial.ClearSharedCache();
 		Refii.Level.Engine_PropStreamer.ClearCache();
 
+		// One reading serves both the world texture tier and the cache budget, so a region change that
+		// starts with the card nearly full loads its destination at the lower tier.
+		GpuMemoryInfo gpu = default;
+		if (!lowRamClear && !Refii.Models.Engine_ClassicMaterial.Active)
+		{
+			gpu = Engine_GpuMemory.Refresh();
+			Engine_VramPressure.Retune(gpu);
+		}
+
 		if (lowRamClear || Refii.Models.Engine_ClassicMaterial.Active)
 		{
 			Refii.Textures.Engine_TexLibrary.Clear();
@@ -89,7 +98,7 @@ public static class Engine_LevelCaches
 				setting = "auto";
 			}
 
-			long budgetBytes = ResolveRegionCacheBudgetBytes(setting, defaultBudgetMb, Engine_GpuMemory.Refresh());
+			long budgetBytes = ResolveRegionCacheBudgetBytes(setting, defaultBudgetMb, gpu);
 			if (budgetBytes <= 0)
 			{
 				Refii.Textures.Engine_TexLibrary.Clear();

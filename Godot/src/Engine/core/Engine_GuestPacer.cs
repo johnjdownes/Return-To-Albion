@@ -1,6 +1,17 @@
 namespace Refii.Core;
 
 /// <summary>
+/// Real time the pacer discarded since the last <see cref="Engine_GuestPacer.TakeLosses"/>, by cause.
+/// Measurement only: it says where a world running under real time lost it.
+/// </summary>
+/// <param name="GuestBehindSeconds">Discarded while backpressure held grants (the guest still had too many steps queued).</param>
+/// <param name="WithheldFrames">Frames on which backpressure withheld the grant.</param>
+/// <param name="LongFrameSeconds">Discarded by frames at or over <see cref="Engine_GuestPacer.HitchThresholdSeconds"/>, which grant one step.</param>
+/// <param name="FrameCapSeconds">Discarded because more than <see cref="Engine_GuestPacer.MaxStepsPerFrame"/> steps were due.</param>
+public readonly record struct PacerLosses(
+	double GuestBehindSeconds, int WithheldFrames, double LongFrameSeconds, double FrameCapSeconds);
+
+/// <summary>
 /// Paces host-to-guest simulation step grants at an exact 1.0x real-time fixed-step cadence
 /// (<see cref="StepsPerSecond"/> = 30.0 HF steps/s, 15.0 game ticks/s), independent of host FPS.
 /// </summary>
@@ -47,6 +58,21 @@ public struct Engine_GuestPacer
 	public const ulong MaxUnconsumedHfSteps = 4UL;
 
 	private double _accumulated;
+	private double _lostBehind;
+	private int _withheldFrames;
+	private double _lostLong;
+	private double _lostCap;
+
+	/// <summary>Returns the time discarded since the last call, by cause, and zeroes the counters.</summary>
+	public PacerLosses TakeLosses()
+	{
+		var losses = new PacerLosses(_lostBehind, _withheldFrames, _lostLong, _lostCap);
+		_lostBehind = 0.0;
+		_withheldFrames = 0;
+		_lostLong = 0.0;
+		_lostCap = 0.0;
+		return losses;
+	}
 
 	/// <summary>Normalized sub-step draw phase in <c>[0, 1)</c> for <see cref="Engine_TickClock.PublishHostTicks"/>.</summary>
 	public readonly double Phase => System.Math.Clamp(_accumulated / Period, 0.0, 0.999999);
@@ -114,10 +140,14 @@ public struct Engine_GuestPacer
 		{
 			if (withholdGrant)
 			{
-				_accumulated = System.Math.Min(_accumulated + Period, Period * 0.999);
+				double before = _accumulated + Period;
+				_accumulated = System.Math.Min(before, Period * 0.999);
+				_lostBehind += before - _accumulated;
+				++_withheldFrames;
 				return 0;
 			}
 
+			_lostLong += (delta - Period) + _accumulated;
 			_accumulated = 0.0;
 			return 1;
 		}
@@ -127,7 +157,10 @@ public struct Engine_GuestPacer
 		if (withholdGrant)
 		{
 			// Hold just short of the period boundary rather than zeroing so the draw phase never jumps backwards.
+			double beforeClamp = _accumulated;
 			_accumulated = System.Math.Min(_accumulated, Period * 0.999);
+			_lostBehind += beforeClamp - _accumulated;
+			++_withheldFrames;
 			return 0;
 		}
 
@@ -139,6 +172,7 @@ public struct Engine_GuestPacer
 		int steps = (int)(_accumulated / Period);
 		if (steps > MaxStepsPerFrame)
 		{
+			_lostCap += _accumulated - (MaxStepsPerFrame * Period);
 			_accumulated = 0.0;
 			return MaxStepsPerFrame;
 		}

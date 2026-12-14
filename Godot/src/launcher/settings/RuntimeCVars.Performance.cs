@@ -45,6 +45,15 @@ public static partial class RuntimeCVarsGodot
             "auto|Auto,0|Off (clear at each region),256|256 MB,512|512 MB,1024|1 GB,2048|2 GB",
             ApplyTiming: SettingApplyTiming.NextLevelLoad),
 
+        new(Refii.Core.Engine_VramPressure.TierKey, DisplayCategory, RuntimeCVarType.String, "auto",
+            "How large the game makes new world textures (ground, walls, props, characters' surroundings) "
+            + "when texture upscaling is on. 'auto' enlarges them fully while the graphics card has room, "
+            + "steps down to half the size when it is 80% full and to the original size at 95%, and steps "
+            + "back up when memory frees. 'full', 'tight' and 'source' hold one size. Takes effect on "
+            + "textures loaded after the change.",
+            "auto|Auto,full|Full,tight|Tight (half size),source|Original size",
+            ApplyTiming: SettingApplyTiming.NextLevelLoad),
+
         new("corpse_lifetime_seconds", DisplayCategory, RuntimeCVarType.Int, "45",
             "How long fallen physical enemy and creature corpses remain on the ground before fading out, in seconds. "
             + "0 restores the original game's quick despawn. Hot-reloadable."),

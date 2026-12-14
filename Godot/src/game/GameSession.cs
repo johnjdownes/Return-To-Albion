@@ -539,6 +539,8 @@ public partial class GameSession : Node
 
 	private int _paceFrames;
 
+	private ulong? _paceWatchdog;
+
 	/// <summary>
 	/// Halts the simulation without stopping it: the UI still draws and the bridge still reads.
 	/// </summary>
@@ -1057,12 +1059,21 @@ public partial class GameSession : Node
 		if (_paceSeconds >= PaceWindowSeconds)
 		{
 			double perSecond = _paceSteps / _paceSeconds;
+
+			// Taken every window, printed or not, so no window inherits another's losses.
+			Refii.Core.PacerLosses losses = _guestPacer.TakeLosses();
+			ulong? watchdog = HostBridge.TimeBase()?.Watchdog;
+			ulong lapses = watchdog is { } now && _paceWatchdog is { } was && now > was ? now - was : 0UL;
+			_paceWatchdog = watchdog;
 			if (perSecond < StepsPerSecond * 0.9)
 			{
 				GD.Print($"[game-pace] the guest advanced {perSecond:0.0} step(s)/s against a " +
 					$"{StepsPerSecond:0} Hz target while Godot drew " +
 					$"{_paceFrames / _paceSeconds:0.0} frame(s)/s — the world is running at " +
-					$"{perSecond / StepsPerSecond:P0} of real time");
+					$"{perSecond / StepsPerSecond:P0} of real time; lost to: " +
+					$"guest behind {losses.GuestBehindSeconds:0.0}s ({losses.WithheldFrames} frames held), " +
+					$"long frames {losses.LongFrameSeconds:0.0}s, frame cap {losses.FrameCapSeconds:0.0}s" +
+					(lapses != 0UL ? $"; watchdog lapses +{lapses}" : string.Empty));
 			}
 
 			_paceSeconds = 0.0;

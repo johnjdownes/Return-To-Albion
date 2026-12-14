@@ -47,19 +47,12 @@ public partial class GameDebugServer
 		}
 
 		_flightDue = 1.0;
+		long started = System.Diagnostics.Stopwatch.GetTimestamp();
 		try
 		{
-			string path = _flightLogPath ??= FlightLogPath;
-			if (++_flightWritesSinceSizeCheck >= 60)
-			{
-				_flightWritesSinceSizeCheck = 0;
-				if (System.IO.File.Exists(path) &&
-					new System.IO.FileInfo(path).Length > 2_000_000)
-				{
-					System.IO.File.Move(path, path + ".1", overwrite: true);
-				}
-			}
-
+			// Only what belongs to the main thread is read here: the clock, the boot id, the bridge's
+			// liveness and the UI model. The thread table (a native read under the kernel's lock), the
+			// JSON and the file work go to the worker, so a beat never holds up a frame.
 			var line = new Dictionary<string, object?>
 			{
 				["t"] = System.DateTime.UtcNow.ToString("HH:mm:ss"),
@@ -72,26 +65,57 @@ public partial class GameDebugServer
 				line["screen"] = screens.Current.ToString();
 			}
 
-			var threads = new List<string>();
-			foreach (Refii.Host.HostBridge.GuestThreadInfo info in
-				Refii.Host.HostBridge.GetGuestThreads())
+			double mainMs = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+			if (mainMs > 5.0 && System.Diagnostics.Stopwatch.GetElapsedTime(_flightLastWarned).TotalSeconds >= 60.0)
 			{
-				if (info.IsGuestThread)
+				_flightLastWarned = System.Diagnostics.Stopwatch.GetTimestamp();
+				GD.Print($"[flight] main-thread part took {mainMs:0.0} ms");
+			}
+
+			if (!_flightGate.TryBegin())
+			{
+				return;
+			}
+
+			string path = _flightLogPath ??= FlightLogPath;
+			bool checkSize = ++_flightWritesSinceSizeCheck >= 60;
+			if (checkSize)
+			{
+				_flightWritesSinceSizeCheck = 0;
+			}
+
+			_flightTask = System.Threading.Tasks.Task.Run(() =>
+			{
+				try
 				{
-					threads.Add($"{info.Tid}:{info.R1:X8}:{info.Lr:X8}");
+					FlightRecorder.Write(path, line, checkSize);
 				}
-			}
-
-			if (threads.Count > 0)
-			{
-				line["threads"] = threads;
-			}
-
-			System.IO.File.AppendAllText(path, Refii.Core.Engine_Json.Serialize(line) + "\n");
+				catch (System.Exception)
+				{
+					// The recorder must never take the game down; a missed beat is a missed beat.
+				}
+				finally
+				{
+					_flightGate.End();
+				}
+			});
 		}
 		catch (System.Exception)
 		{
 			// The recorder must never take the game down; a missed beat is a missed beat.
+		}
+	}
+
+	/// <summary>Waits briefly for a flight write in progress, so the last line is not torn at shutdown.</summary>
+	private void FinishFlight()
+	{
+		try
+		{
+			_flightTask?.Wait(200);
+		}
+		catch (System.Exception)
+		{
+			// A failed beat is already swallowed on the worker.
 		}
 	}
 
@@ -1592,5 +1616,70 @@ public partial class GameDebugServer
 			default:
 				return null;
 		}
+	}
+}
+
+/// <summary>At most one flight-recorder write in flight: a beat that finds the last still running is skipped and counted.</summary>
+internal sealed class FlightBeatGate
+{
+	private int _busy;
+	private int _skipped;
+
+	/// <summary>Beats skipped because a write was still running.</summary>
+	public int Skipped => System.Threading.Volatile.Read(ref _skipped);
+
+	/// <summary>Claims the worker for one write; false (and a counted skip) when it is taken.</summary>
+	public bool TryBegin()
+	{
+		if (System.Threading.Interlocked.CompareExchange(ref _busy, 1, 0) == 0)
+		{
+			return true;
+		}
+
+		System.Threading.Interlocked.Increment(ref _skipped);
+		return false;
+	}
+
+	/// <summary>Releases the worker.</summary>
+	public void End() => System.Threading.Volatile.Write(ref _busy, 0);
+}
+
+/// <summary>The flight recorder's off-main-thread half: thread snapshot, JSON line, rotation, append.</summary>
+internal static class FlightRecorder
+{
+	/// <summary>The size past which the file is rotated once to <c>.1</c>.</summary>
+	public const long RotateBytes = 2_000_000;
+
+	/// <summary>Adds the guest thread snapshot (when any) to <paramref name="line"/> and returns the JSON line, newline included.</summary>
+	public static string Assemble(Dictionary<string, object?> line, IReadOnlyList<string> threads)
+	{
+		if (threads.Count > 0)
+		{
+			line["threads"] = threads;
+		}
+
+		return Refii.Core.Engine_Json.Serialize(line) + "\n";
+	}
+
+	/// <summary>One beat's file work. Runs on the worker; touches no Godot object.</summary>
+	public static void Write(string path, Dictionary<string, object?> line, bool checkSize)
+	{
+		if (checkSize &&
+			System.IO.File.Exists(path) &&
+			new System.IO.FileInfo(path).Length > RotateBytes)
+		{
+			System.IO.File.Move(path, path + ".1", overwrite: true);
+		}
+
+		var threads = new List<string>();
+		foreach (Refii.Host.HostBridge.GuestThreadInfo info in Refii.Host.HostBridge.GetGuestThreads())
+		{
+			if (info.IsGuestThread)
+			{
+				threads.Add($"{info.Tid}:{info.R1:X8}:{info.Lr:X8}");
+			}
+		}
+
+		System.IO.File.AppendAllText(path, Assemble(line, threads));
 	}
 }

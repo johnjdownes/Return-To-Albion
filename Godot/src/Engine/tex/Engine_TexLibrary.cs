@@ -850,6 +850,24 @@ public static class Engine_TexLibrary
 		Refii.Core.Engine_TracedMemory.FreeAll(TracedPool);
 	}
 
+	/// <summary>How many cached textures are held only weakly and are still alive (something is drawing with them), for the post-retirement log line.</summary>
+	public static int WeakAliveCount()
+	{
+		int count = 0;
+		lock (Gate)
+		{
+			foreach (Entry entry in Live.Values)
+			{
+				if (entry.Texture is null && entry.WeakTexture is not null && entry.WeakTexture.TryGetTarget(out _))
+				{
+					++count;
+				}
+			}
+		}
+
+		return count;
+	}
+
 	/// <summary>The textures and ORM packs the cache holds strongly, in bytes (their upload sizes), for the VRAM-pressure trim.</summary>
 	public static long LiveBytes()
 	{

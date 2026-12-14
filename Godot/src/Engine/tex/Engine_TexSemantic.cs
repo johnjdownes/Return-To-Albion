@@ -76,6 +76,25 @@ public enum TexFilterClass
 	Scalar = 3,
 }
 
+/// <summary>
+/// How much video memory the world textures may cost, set at run time from the card's headroom.
+/// </summary>
+/// <remarks>
+/// It changes only how far NEW world textures are enhanced (<see cref="TexPolicy.MaxEdge"/>); textures
+/// already built keep their size until they are rebuilt. UI and environment maps ignore it.
+/// </remarks>
+public enum TexMemoryTier
+{
+	/// <summary>The normal ceilings: 1024 colour, normal and ORM, 512 specular.</summary>
+	Full = 0,
+
+	/// <summary>Half of each ceiling, a quarter of the memory per texture that was still being enlarged.</summary>
+	Tight = 1,
+
+	/// <summary>No enlargement at all: the source texture is used as shipped.</summary>
+	Source = 2,
+}
+
 /// <summary>What may be done to a texture of one semantic, and how far.</summary>
 public sealed class TexPolicy
 {
@@ -256,6 +275,33 @@ public static class Engine_TexSemantic
 		MinEdge = 128,
 	};
 
+	// The tiered world policies. Tight halves each ceiling. Source keeps the filter (the library asks
+	// `Filter != None` about other things, such as ORM and slots) and sets the ceiling to 1, so
+	// TargetScale answers 1 for every size and the source is used as it is.
+	private static readonly TexPolicy ColourTight = new() { Filter = TexFilterClass.Perceptual, MaxEdge = EnhancedEdgeCap / 2, MinEdge = 128 };
+	private static readonly TexPolicy NormalTight = new() { Filter = TexFilterClass.NormalAware, MaxEdge = EnhancedEdgeCap / 2, MinEdge = 128 };
+	private static readonly TexPolicy ScalarTight = new() { Filter = TexFilterClass.Scalar, MaxEdge = 512, MinEdge = 128 };
+	private static readonly TexPolicy SpecularTight = new() { Filter = TexFilterClass.Scalar, MaxEdge = 256, MinEdge = 128 };
+	private static readonly TexPolicy ColourSource = new() { Filter = TexFilterClass.Perceptual, MaxEdge = 1, MinEdge = 128 };
+	private static readonly TexPolicy NormalSource = new() { Filter = TexFilterClass.NormalAware, MaxEdge = 1, MinEdge = 128 };
+	private static readonly TexPolicy ScalarSource = new() { Filter = TexFilterClass.Scalar, MaxEdge = 1, MinEdge = 128 };
+
+	private static volatile int _worldTier;
+
+	/// <summary>
+	/// The memory tier world textures are enhanced at. Read by the texture workers through
+	/// <see cref="For"/>; set by <c>Engine_VramPressure</c>. Defaults to <see cref="TexMemoryTier.Full"/>.
+	/// </summary>
+	/// <remarks>
+	/// The disk cache key carries the scale a texture was enhanced at, so a lower tier reads and writes
+	/// other artefacts and never serves a wrong one; <see cref="PolicyVersion"/> is not involved.
+	/// </remarks>
+	public static TexMemoryTier WorldTier
+	{
+		get => (TexMemoryTier)_worldTier;
+		set => _worldTier = (int)value;
+	}
+
 	private static readonly TexPolicy NoPolicy = new()
 	{
 		Filter = TexFilterClass.None,
@@ -265,20 +311,20 @@ public static class Engine_TexSemantic
 
 	public static TexPolicy For(TexSemantic semantic) => semantic switch
 	{
-		TexSemantic.Albedo => ColourPolicy,
-		TexSemantic.SelfIllumination => ColourPolicy,
+		TexSemantic.Albedo => WorldTier switch { TexMemoryTier.Tight => ColourTight, TexMemoryTier.Source => ColourSource, _ => ColourPolicy },
+		TexSemantic.SelfIllumination => WorldTier switch { TexMemoryTier.Tight => ColourTight, TexMemoryTier.Source => ColourSource, _ => ColourPolicy },
 		TexSemantic.Ui => UiMaxEdge >= 4096 ? UiPolicy4096 : UiPolicy2048,
-		TexSemantic.Normal => NormalPolicy,
+		TexSemantic.Normal => WorldTier switch { TexMemoryTier.Tight => NormalTight, TexMemoryTier.Source => NormalSource, _ => NormalPolicy },
 
 		// SCALAR, not perceptual, and the reason is the alpha channel. The specular map's alpha
 		// is the exponent selector — the shipped pixel shader builds
 		// `power = lerp(c24.x, c24.y, spec.a)` — so it is a control signal, not an image, and a
 		// model trained to invent plausible image detail has no business in it.
-		TexSemantic.Specular => SpecularPolicy,
+		TexSemantic.Specular => WorldTier switch { TexMemoryTier.Tight => SpecularTight, TexMemoryTier.Source => ScalarSource, _ => SpecularPolicy },
 
 		// SCALAR for the same reason as the specular it is derived from: every channel is a
 		// control signal, and a perceptual filter has no business inventing detail in one.
-		TexSemantic.Orm => ScalarPolicy,
+		TexSemantic.Orm => WorldTier switch { TexMemoryTier.Tight => ScalarTight, TexMemoryTier.Source => ScalarSource, _ => ScalarPolicy },
 
 		// A cube map is six faces with shared edges. Resampling the faces independently opens a
 		// visible seam at every edge, so it stays out until the filter is cube aware.
