@@ -447,19 +447,7 @@ public static class EditorModExporter
 
         string stem = Path.GetFileNameWithoutExtension(normalized);
         var root = new Node3D { Name = stem };
-        var instance = new MeshInstance3D { Mesh = mesh, Name = "Mesh" };
-        root.AddChild(instance);
-        instance.Owner = root;
-
-        // Convert surfaces to standard glTF PBR materials with uncompressed textures
-        // so Blender, Maya, Substance, and other DCC tools load with materials and textures intact.
-        int surfaceCount = mesh.GetSurfaceCount();
-        for (int i = 0; i < surfaceCount; i++)
-        {
-            Material? surfaceMat = mesh.SurfaceGetMaterial(i);
-            BaseMaterial3D pbrMat = ConvertToPbrMaterial(surfaceMat, stem, i);
-            instance.SetSurfaceOverrideMaterial(i, pbrMat);
-        }
+        AddModelPartInstances(root, mesh, normalized, null, stem);
 
         byte[]? gmdBytes = EditorModValueService.ReadVirtualAssetBytes(normalized + ".gmd");
         var gmdSkeleton = gmdBytes is not null && gmdBytes.Length > 0
@@ -596,6 +584,41 @@ public static class EditorModExporter
     }
 
     /// <summary>
+    /// Puts a model's geometry under <paramref name="root"/> as one <c>MeshInstance3D</c> per LOD-0 part, each
+    /// glTF mesh named <c>part0</c>, <c>part1</c> and so on: the names <see cref="ModMeshOverlays.PartOf"/> reads on
+    /// import, so a round trip replaces every part instead of folding the whole model into part 0.
+    /// </summary>
+    /// <remarks>
+    /// The split itself is <see cref="Engine_MdlPartExport"/>. This reads the model's part vertex counts and
+    /// converts each surface to a standard glTF PBR material with uncompressed textures, so Blender, Maya,
+    /// Substance and other DCC tools load the result intact. A single-part model, or a mesh that cannot be
+    /// split, is written as one mesh named <c>part0</c>.
+    /// </remarks>
+    /// <param name="root">The scene root the instances are added to.</param>
+    /// <param name="mesh">The loaded model mesh.</param>
+    /// <param name="normalized">The model's normalized virtual path.</param>
+    /// <param name="filesystem">The mounted bank filesystem the model's bytes are read from, if any.</param>
+    /// <param name="stem">The model's file stem, for material names.</param>
+    private static void AddModelPartInstances(
+        Node3D root, ArrayMesh mesh, string normalized, BnkFileSystem? filesystem, string stem)
+    {
+        List<int>? partCounts = null;
+        byte[]? bytes = EditorModValueService.ReadVirtualAssetBytes(normalized, filesystem);
+        if (bytes is not null && bytes.Length > 0 &&
+            Engine_MdlData.TryParseInfo(bytes, normalized, out MdlInfo info, out _))
+        {
+            partCounts = new List<int>(info.MeshBuffers.Count);
+            foreach (MdlMeshBuffer buffer in info.MeshBuffers)
+            {
+                partCounts.Add((int)buffer.VertexCount);
+            }
+        }
+
+        Engine_MdlPartExport.AddParts(
+            root, mesh, partCounts, i => ConvertToPbrMaterial(mesh.SurfaceGetMaterial(i), stem, i));
+    }
+
+    /// <summary>
     /// Exports a 3D model (.mdl) and all of its referenced surface textures into a clean subfolder
     /// inside the active mod's creator directory (<c>res://creator/&lt;ActiveMod&gt;/&lt;subFolderSlug&gt;/</c>).
     /// </summary>
@@ -673,17 +696,7 @@ public static class EditorModExporter
         }
 
         var root = new Node3D { Name = stem };
-        var instance = new MeshInstance3D { Mesh = mesh, Name = "Mesh" };
-        root.AddChild(instance);
-        instance.Owner = root;
-
-        int surfaceCount = mesh.GetSurfaceCount();
-        for (int i = 0; i < surfaceCount; i++)
-        {
-            Material? surfaceMat = mesh.SurfaceGetMaterial(i);
-            BaseMaterial3D pbrMat = ConvertToPbrMaterial(surfaceMat, stem, i);
-            instance.SetSurfaceOverrideMaterial(i, pbrMat);
-        }
+        AddModelPartInstances(root, mesh, normalized, filesystem, stem);
 
         byte[]? gmdBytes = EditorModValueService.ReadVirtualAssetBytes(normalized + ".gmd", filesystem);
         var gmdSkeleton = gmdBytes is not null && gmdBytes.Length > 0

@@ -78,6 +78,17 @@ public static partial class RuntimeCVarsGodot
             + "from. Off buys back half the ORM's bytes — a varying alpha forces a larger "
             + "block format. Needs texture_orm_enabled."),
 
+        new(Refii.Models.Engine_ParallaxQuality.Key, Category, RuntimeCVarType.String, "offset",
+            "How surface relief (cobblestones, brickwork, planks) is drawn within 18 metres of the camera. "
+            + "Off: flat surfaces. Offset: the one-tap offset mapping the game has always used. "
+            + "POM: parallax occlusion mapping, which marches the height field so near parts of the relief hide the far parts. "
+            + "POM + Shadow: adds the sun's self-shadow inside the relief. Each step up costs graphics-card time on every nearby prop pixel. "
+            + "Does nothing while texture_orm_height_enabled is off (there are no heights to use). "
+            + "Modern look only (the Classic look keeps its own shading), and not used on the lite shader builds (Low, Ultra Low) or the Mobile renderer, which keeps Offset at most. "
+            + "Applies immediately; the terrain only honours Off for now.",
+            "off|Off,offset|Offset,pom|POM,pom_shadow|POM + Shadow",
+            Capabilities: SettingCapabilities.ForwardPlus),
+
         new("texture_cache_enabled", Category, RuntimeCVarType.Bool, "true",
             "Keep decoded and enhanced textures on disk so the work happens once per asset."),
 

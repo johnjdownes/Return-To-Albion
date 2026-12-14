@@ -1,4 +1,4 @@
--- Quicksave: the game's own save, asked for by godot/quicksave.gd when F8 is pressed.
+-- Quicksave: the game's own save, asked for by godot/quicksave.gd when F9 is pressed.
 --
 -- Refii.save_game(p) is the game's AutoSaveGame(true, true) where Player.IsAbleToSaveGame allows a
 -- save for p's hero, as the game's own saves are gated. Whether the save was started goes back to

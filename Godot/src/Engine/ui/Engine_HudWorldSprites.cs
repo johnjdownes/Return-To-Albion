@@ -395,7 +395,13 @@ public sealed partial class Engine_HudWorldSprites : Node3D
 		}
 
 		var material = new ShaderMaterial { Shader = MarkerShader };
-		material.SetShaderParameter(Param_tex, painted.GetShaderParameter(Param_atlas));
+		// The marker shader reads coverage from alpha, so it takes the plain (white RGB, coverage in alpha)
+		// copy of the two-channel atlas, the one canvas text draws with. That copy is made once per font and
+		// is normally already there (the loading screen's canvas text built it), so this costs no extra memory.
+		// Fable 2 and Fable 3 take the same path.
+		Variant atlas = painted.GetShaderParameter(Param_atlas);
+		material.SetShaderParameter(Param_tex,
+			atlas.As<Texture2D>() is { } atlasTexture ? Engine_BitmapFontTexture.PlainAtlasOf(atlasTexture) : atlas);
 		material.SetShaderParameter(Param_glyphs, true);
 		material.SetShaderParameter(Param_sight_view, SightView);
 		if (contract.Outlined(style))

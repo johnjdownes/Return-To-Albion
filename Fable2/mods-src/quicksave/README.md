@@ -4,8 +4,11 @@ Bethesda-style quicksave and quickload.
 
 | Key | Does |
 |---|---|
-| F8 | **Quicksave**: the game saves as it does itself, and a copy of that save is kept as your quicksave |
-| F9 | **Quickload**: loads your quicksave back, in the game, with the loading screen — no trip to the title |
+| F9 | **Quicksave**: the game saves as it does itself, and a copy of that save is kept as your quicksave |
+| F8 | **Quickload**: loads your quicksave back, in the game, with the loading screen — no trip to the title |
+
+The keys are the same as the game's built-in quicksave (F9 saves, F8 loads). The built-in one stands
+down while this mod is on, so one key never does two things.
 
 A notice says what happened: "Quicksaved.", "Quickloaded the save from 14:32.", or why not ("You
 can't save right now." where the game itself would not save, "There is no quicksave yet."). The keys
@@ -17,20 +20,20 @@ and a quickload reloads the world for one hero; in co-op player one's keys say t
 nothing. Player two's keys and pills (a couch partner's, an online joiner's own) say "Only Player One
 can quicksave." / "…quickload." on that player's screen or half, and do nothing.
 
-**Your own save is safe.** F8 is the game's normal save, so it updates your save as an autosave
-would. F9 leaves your save as it was: the quicksave stands in for it only while it loads, and your
+**Your own save is safe.** F9 is the game's normal save, so it updates your save as an autosave
+would. F8 leaves your save as it was: the quicksave stands in for it only while it loads, and your
 save (and the quest's own "fail quest" save) are put back once the level is up, or at the next
 start if the game crashed meanwhile. If you quickload and then quit without saving, Continue loads
 your last real save, not the quicksave.
 
-There is one quicksave per hero, replaced by each F8. It is kept beside the save, in
+There is one quicksave per hero, replaced by each F9. It is kept beside the save, in
 `<save root>/<profile>/refii-snapshots/<hero>/quicksave.quick/`, and never shows in Load Game.
 
 On a controller both are on player one's mod wheel: press **Back** and choose one. They are not on player two's
 wheel (a couch partner's or an online joiner's), since only player one's save is quicksaved.
 
-On a phone the **Quicksave** and **Quickload** pills in the top row of the touch controls are F8
-and F9.
+On a phone the **Quicksave** and **Quickload** pills in the top row of the touch controls are F9
+and F8.
 
 ## How it works
 

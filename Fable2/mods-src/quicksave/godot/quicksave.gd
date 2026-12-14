@@ -1,10 +1,10 @@
 extends Node
-## Quicksave: F8 saves and keeps a quicksave, F9 loads it back without leaving the game.
+## Quicksave: F9 saves and keeps a quicksave, F8 loads it back without leaving the game.
 ##
-## F8 asks mod/init.lua for the game's own save (Refii.save_game, where the game allows one), which
+## F9 asks mod/init.lua for the game's own save (Refii.save_game, where the game allows one), which
 ## answers with the signal quicksave.answer; once the save is written (save_written, ok) the save
 ## folder is copied to this mod's snapshot beside it (host.save_snapshot), never in the Load Game
-## list. F9 loads that snapshot through the game's own in-game reload (host.load_snapshot), loading
+## list. F8 loads that snapshot through the game's own in-game reload (host.load_snapshot), loading
 ## screen and all; the save folder gets its own files back once the level stands, so a quickload
 ## leaves the player's save as it was.
 ##

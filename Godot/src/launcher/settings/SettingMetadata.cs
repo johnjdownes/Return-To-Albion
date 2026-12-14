@@ -1289,6 +1289,10 @@ public static partial class SettingMetadata
                 SettingsTab.Graphics, "Advanced Texture & Material Tuning", SettingTier.Advanced, "Surface Parallax Height Maps",
                 "Solves normal-map height for close-up cobblestone and brickwork depth.",
                 Order: 610),
+            [Refii.Models.Engine_ParallaxQuality.Key] = new(
+                SettingsTab.Graphics, "Advanced Texture & Material Tuning", SettingTier.Advanced, "Parallax Quality",
+                "How close-up surface relief is drawn: Off (flat), Offset (the one-tap look the game has always used), POM (parallax occlusion, near relief hides far relief) or POM + Shadow (adds the sun's shadow inside the relief). Does nothing while Surface Parallax Height Maps is off. Modern look only; not used on the lite shader builds (Low, Ultra Low) or the Mobile renderer. The terrain only honours Off for now.",
+                Order: 615),
             ["texture_orm_ao_strength_percent"] = new(
                 SettingsTab.Graphics, "Advanced Texture & Material Tuning", SettingTier.Advanced, "Material Cavity AO Strength",
                 null, new NumericRange(0, 100, 5, "%"), Order: 620),

@@ -23,7 +23,8 @@ uniform int sight_view = 0;
 uniform sampler2D tex : source_color, filter_linear_mipmap, repeat_disable, hint_default_transparent;
 uniform vec4 tint = vec4(1.0);
 
-// `tex` is a glyph atlas: coverage in alpha, colour from the tint and the run's vertex colour.
+// `tex` is a glyph atlas (Engine_BitmapFontTexture.PlainAtlasOf, white RGB): coverage in alpha,
+// colour from the tint and the run's vertex colour.
 uniform bool glyphs = false;
 
 // A glyph label whose title outlines its world-icon text (Engine_UiTextContract.WorldIconTextStyle,
@@ -72,7 +73,7 @@ void fragment() {
 	if (outline && glyphs && UV2.x > 1.5) {
 		vec2 texel_step = max(supersample, 1.0) / tex_size;
 		colour = vec4(tint.rgb * COLOR.rgb * texel.a,
-			ui_text_outline_cover(tex, UV, texel.a, uv_dx, uv_dy, false, 1e-4, 0.0, texel_step) *
+			ui_text_outline_cover(tex, UV, texel.a, uv_dx, uv_dy, false, 1e-4, 0.0, texel_step, false) *
 				tint.a * COLOR.a);
 	}
 	float alpha = colour.a * smoothstep(0.1, 0.5, seen);

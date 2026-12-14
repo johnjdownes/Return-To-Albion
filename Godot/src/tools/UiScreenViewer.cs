@@ -620,16 +620,18 @@ public partial class UiScreenViewer : Engine_UiPresentationHost
 			if (image.IsCompressed())
 				image.Decompress();
 
-			// Channel ranges answer the question directly: a coverage mask is
-			// white-on-black in RGB with alpha pinned at 1.
+			// Channel ranges answer the question directly. The two-channel atlas carries coverage in red
+			// (alpha is pinned at 1); an older RGBA8 one carries it in alpha. Coverage is read from where it is.
+			bool coverageInRed = image.GetFormat() == Image.Format.Rg8;
 			float minA = 1f, maxA = 0f, minL = 1f, maxL = 0f;
 			for (int y = 0; y < image.GetHeight(); y += 4)
 			{
 				for (int x = 0; x < image.GetWidth(); x += 4)
 				{
 					Color c = image.GetPixel(x, y);
-					float l = Mathf.Max(c.R, Mathf.Max(c.G, c.B));
-					minA = Mathf.Min(minA, c.A); maxA = Mathf.Max(maxA, c.A);
+					float l = coverageInRed ? c.G : Mathf.Max(c.R, Mathf.Max(c.G, c.B));
+					float cover = coverageInRed ? c.R : c.A;
+					minA = Mathf.Min(minA, cover); maxA = Mathf.Max(maxA, cover);
 					minL = Mathf.Min(minL, l);   maxL = Mathf.Max(maxL, l);
 				}
 			}
@@ -638,7 +640,7 @@ public partial class UiScreenViewer : Engine_UiPresentationHost
 			string path = Path.Combine(directory!, $"font_{name}.png");
 			GD.Print($"font {name} (size {size} -> scale {scale:F3}): " +
 				$"{image.GetWidth()}x{image.GetHeight()} {image.GetFormat()}  " +
-				$"alpha [{minA:F2}..{maxA:F2}]  luma [{minL:F2}..{maxL:F2}]  " +
+				$"coverage [{minA:F2}..{maxA:F2}]  {(coverageInRed ? "field" : "luma")} [{minL:F2}..{maxL:F2}]  " +
 				$"lineHeight={font.Font.LineHeight} cellHeight={font.Font.CellHeight} " +
 				$"glyphs={font.Font.GlyphCount}");
 			GD.Print(image.SavePng(path) == Error.Ok ? $"  wrote {path}" : "  save failed");

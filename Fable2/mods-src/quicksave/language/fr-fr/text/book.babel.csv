@@ -1,6 +1,6 @@
 key,value
 QUICKSAVE_MOD_NAME,Sauvegarde rapide
-QUICKSAVE_MOD_DESCRIPTION,"Sauvegarde et chargement rapides à la Bethesda : F8 sauvegarde la partie et garde une sauvegarde rapide à côté de la vôtre, F9 recharge cette sauvegarde rapide sans quitter la partie. Un chargement rapide laisse votre propre sauvegarde intacte."
+QUICKSAVE_MOD_DESCRIPTION,"Sauvegarde et chargement rapides à la Bethesda : F9 sauvegarde la partie et garde une sauvegarde rapide à côté de la vôtre, F8 recharge cette sauvegarde rapide sans quitter la partie. Un chargement rapide laisse votre propre sauvegarde intacte."
 QUICKSAVE_INPUT_QUICKSAVE,Sauvegarde rapide
 QUICKSAVE_INPUT_QUICKLOAD,Chargement rapide
 QUICKSAVE_SAVE_ALONE_ONLY,La sauvegarde rapide ne fonctionne qu'en partie solo.

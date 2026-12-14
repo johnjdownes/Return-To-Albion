@@ -169,6 +169,132 @@ public static int SurfacesWithLods;
                   $"specular '{record.Specular}' self-illum '{record.SelfIllumination}' envmap '{record.EnvironmentMap}'");
     }
 
+    /// <summary>Surfaces whose tangent frame was generated because the file shipped none. Run total.</summary>
+    public static int SurfacesWithGeneratedTangents;
+
+    /// <summary>Surfaces that had at least one broken tangent repaired. Run total.</summary>
+    public static int SurfacesWithRepairedTangents;
+
+    /// <summary>Single vertices whose broken tangent was replaced. Run total.</summary>
+    public static long TangentsRepaired;
+
+    private const int TangentSurfaceNameLimit = 16;
+    private static readonly List<string> TangentSurfaceNamesSeen = new();
+
+    /// <summary>
+    /// The first surfaces (model path and surface name) that got a generated or repaired frame this
+    /// run, at most 16. Thread-safe; the list is a copy.
+    /// </summary>
+    public static string[] TangentSurfaceNames()
+    {
+        lock (TangentSurfaceNamesSeen)
+        {
+            return TangentSurfaceNamesSeen.ToArray();
+        }
+    }
+
+    private static void NoteTangentSurface(string virtualPath, string surfaceName, string kind)
+    {
+        lock (TangentSurfaceNamesSeen)
+        {
+            if (TangentSurfaceNamesSeen.Count >= TangentSurfaceNameLimit)
+            {
+                return;
+            }
+
+            TangentSurfaceNamesSeen.Add($"{kind}: {virtualPath} {surfaceName}");
+        }
+    }
+
+    /// <summary>
+    /// Puts the surface's tangent frame into <paramref name="arrays"/> and says whether the surface
+    /// has a usable one, which is what keeps its normal map on (see <c>TryCreateShared</c>).
+    /// </summary>
+    /// <param name="virtualPath">The model's path, for the probe's list of affected surfaces.</param>
+    /// <remarks>
+    /// A tangent array that is absent, zero throughout, or the writer's placeholder at every vertex (what it
+    /// fills in for a model that had none) is no basis. In the Modern look a surface that has a normal
+    /// map then gets a generated frame instead of losing the map, and a shipped frame that is valid
+    /// overall has only its individually broken vertices replaced; every other float is passed on
+    /// untouched. The frames also cover vertices only the coarser levels (<c>geo.Lods</c>) reach.
+    /// A surface with no normal map is left as it was, and so is the whole classic look, whose
+    /// translated shaders read the file's own frame.
+    ///
+    /// "Has a normal map" is the material record naming a normal texture. It is not the texture
+    /// having loaded: that is only known inside <c>TryCreateShared</c>, which needs this decision to
+    /// build its cache key. A texture that then fails to load turns the map off there, and the
+    /// generated frame is simply unused.
+    /// </remarks>
+    internal static bool ApplyTangents(
+        MdlGeometry geo, int vertexCount, ReadOnlySpan<Vector3> vertices, ReadOnlySpan<Vector3> normals,
+        ReadOnlySpan<Vector2> uvs, ReadOnlySpan<int> indices, Godot.Collections.Array arrays, bool classic,
+        string virtualPath = "")
+    {
+        bool tangentBasis = false;
+        for (int t = 0; t + 3 < geo.Tangents.Length && !tangentBasis; t += 4)
+        {
+            tangentBasis = geo.Tangents[t] != 0f || geo.Tangents[t + 1] != 0f || geo.Tangents[t + 2] != 0f;
+        }
+
+        bool shipped = geo.HasTangents && tangentBasis && geo.Tangents.Length >= vertexCount * 4;
+        bool normalMap = !classic && !string.IsNullOrEmpty(geo.Material?.Normal);
+        if (normalMap && shipped && Engine_MdlTangents.IsPlaceholder(geo.Tangents.AsSpan(0, vertexCount * 4), vertexCount))
+        {
+            shipped = false;
+        }
+
+        if (!normalMap)
+        {
+            if (shipped)
+            {
+                SetArray(arrays, Mesh.ArrayType.Tangent, Variant.CreateFrom(geo.Tangents.AsSpan(0, vertexCount * 4)));
+            }
+
+            return shipped;
+        }
+
+        ReadOnlySpan<float> position = MemoryMarshal.Cast<Vector3, float>(vertices);
+        ReadOnlySpan<float> normal = MemoryMarshal.Cast<Vector3, float>(normals);
+        ReadOnlySpan<float> uv = MemoryMarshal.Cast<Vector2, float>(uvs);
+
+        // The levels' triangles reach vertices appended only for them: give those a frame too.
+        uint[][]? levels = null;
+        if (geo.Lods.Count != 0)
+        {
+            levels = new uint[geo.Lods.Count][];
+            for (int l = 0; l < levels.Length; l++)
+            {
+                levels[l] = geo.Lods[l].Indices;
+            }
+        }
+
+        if (!shipped)
+        {
+            float[] generated = Engine_MdlTangents.Generate(position, normal, uv, indices, vertexCount, levels);
+            SetArray(arrays, Mesh.ArrayType.Tangent, Variant.CreateFrom(generated.AsSpan()));
+            System.Threading.Interlocked.Increment(ref SurfacesWithGeneratedTangents);
+            NoteTangentSurface(virtualPath, geo.Name, "generated");
+            return true;
+        }
+
+        // The shipped array is only copied when the cheap scan finds something to fix.
+        ReadOnlySpan<float> frame = geo.Tangents.AsSpan(0, vertexCount * 4);
+        int broken = Engine_MdlTangents.CountBroken(frame, normal, vertexCount);
+        if (broken != 0)
+        {
+            float[] repairedFrame = frame.ToArray();
+            int repaired = Engine_MdlTangents.Repair(repairedFrame, normal, position, uv, indices, vertexCount, broken, levels);
+            System.Threading.Interlocked.Add(ref TangentsRepaired, repaired);
+            System.Threading.Interlocked.Increment(ref SurfacesWithRepairedTangents);
+            NoteTangentSurface(virtualPath, geo.Name, "repaired");
+            SetArray(arrays, Mesh.ArrayType.Tangent, Variant.CreateFrom(repairedFrame.AsSpan()));
+            return true;
+        }
+
+        SetArray(arrays, Mesh.ArrayType.Tangent, Variant.CreateFrom(geo.Tangents.AsSpan(0, vertexCount * 4)));
+        return true;
+    }
+
     /// <summary>Surfaces refused for a non-finite or absurd vertex. Run total.</summary>
     public static int NonFiniteSurfaces;
 
@@ -374,17 +500,10 @@ public static int SurfacesWithLods;
                 ArrayPool<Vector2>.Shared.Return(rented);
             }
 
-            // A tangent array that is zero throughout is no basis: see TryCreateShared.
-            bool tangentBasis = false;
-            for (int t = 0; t + 3 < geo.Tangents.Length && !tangentBasis; t += 4)
-            {
-                tangentBasis = geo.Tangents[t] != 0f || geo.Tangents[t + 1] != 0f || geo.Tangents[t + 2] != 0f;
-            }
-
-            if (geo.HasTangents && tangentBasis)
-            {
-                SetArray(arrays, Mesh.ArrayType.Tangent, Variant.CreateFrom(geo.Tangents.AsSpan(0, vertexCount * 4)));
-            }
+            // The tangent frame goes into the arrays here, before they are recorded and uploaded,
+            // so the recorded copy, the GPU surface and any later reader hold the same frame.
+            bool tangentBasis = ApplyTangents(
+                geo, vertexCount, vertices, normals, uvs, indices, arrays, Engine_ClassicMaterial.Active, virtualPath);
 
             if (geo.HasBones)
             {

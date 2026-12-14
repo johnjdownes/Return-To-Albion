@@ -41,9 +41,9 @@ public sealed class UiFont
 /// <see cref="BankFileSystem"/>. Only a couple of cultures ship their own set; the rest
 /// fall back to the default, which is what <c>language/cultures.txt</c> describes.
 ///
-/// The atlas is decompressed to RGBA8 rather than handed over as DXT1. A glyph atlas is
+/// The atlas is decompressed to a two-channel RG8 image (coverage and distance field) rather than handed over as DXT1. A glyph atlas is
 /// sampled at close to 1:1 and BC1's 5:6:5 endpoints visibly fringe antialiased text at
-/// that size; the whole set is under a megabyte decompressed.
+/// that size; the whole set is a few megabytes decompressed.
 /// </summary>
 public sealed class Engine_UiFontLibrary
 {

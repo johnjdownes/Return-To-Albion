@@ -340,6 +340,18 @@ instance uniform float xr_fade_alpha : instance_index(13) = 1.0;
 varying FABLE_TREE_FADE_QUAL float v_tree_fade;
 #endif
 varying float v_combined_ao;
+#ifndef FABLE_LITE
+/// Parallax Quality (parallax_quality), delivered as a global so a change needs no material rebuild:
+/// 0 off, 1 offset mapping (the look before the setting), 2 parallax occlusion, 3 occlusion plus the
+/// sun's self-shadow. Outside the lite builds, which compile the parallax out.
+global uniform int fable_parallax_quality;
+/// The sun's self-shadow inside the relief, 1 lit .. 0 shadowed. Written once in fragment() (1 unless
+/// quality 3 marches it) and read by light(), which scales the DIRECTIONAL light's attenuation by it.
+/// A varying because light() cannot see fragment()'s locals; lamps are never scaled by it.
+varying float v_pom_shadow;
+/// The sun's direction toward it, world space (the same global the water reads).
+global uniform vec3 fable_sun_toward;
+#endif
 #if !defined(FABLE_LITE) || !defined(FABLE_SOLID)
 varying float v_model_height;
 #endif
@@ -525,6 +537,9 @@ void fragment() {
     v_specular_power = 1.0;
 #endif
     v_combined_ao = 1.0;
+#ifndef FABLE_LITE
+    v_pom_shadow = 1.0;
+#endif
 
     bool should_discard = false;
 
@@ -544,12 +559,14 @@ void fragment() {
     // PARALLAX FIRST, because every other fetch below has to use the displaced coordinate — a
     // shader that offset only the albedo would slide the colour off its own normal and specular.
     //
-    // OFFSET MAPPING, not the full occlusion march. One tap and no loop, which matters because this
-    // runs on every surface in the world; the march buys self-occlusion at a cost this does not
-    // need to pay for what is fundamentally a derived, band-limited height.
+    // Parallax Quality (fable_parallax_quality): 0 none, 1 OFFSET MAPPING, 2 and 3 PARALLAX OCCLUSION.
+    // Offset mapping is one tap and no loop, which matters because this runs on every surface in the
+    // world; the occlusion march is the opt-in step up (High and Ultra) that buys self-occlusion
+    // for what is fundamentally a derived, band-limited height. Both share the 18 m range, the
+    // fade and parallax_scale, so the relief reads the same depth whichever is chosen.
     vec2 uv = UV;
 #ifndef FABLE_LITE
-    if (FABLE_HAS_ORM && has_height && parallax_scale > 0.0) {
+    if (fable_parallax_quality > 0 && FABLE_HAS_ORM && has_height && parallax_scale > 0.0) {
         float view_dist_sq = dot(VERTEX, VERTEX);
         if (view_dist_sq < 324.0) {
             float par_fade = clamp((18.0 - sqrt(view_dist_sq)) * (1.0 / 6.0), 0.0, 1.0);
@@ -560,13 +577,74 @@ void fragment() {
                 ? normalize(tangent_view_raw)
                 : vec3(0.0, 0.0, 1.0);
 
-            // Centred on 0.5, so a texel at the solved mean does not move at all and the relief
-            // displaces both ways around it.
-            float relief = textureGrad(orm_tex, UV, base_uv_dx, base_uv_dy).a - 0.5;
+            if (fable_parallax_quality >= 2) {
+                // PARALLAX OCCLUSION: march the height field from the top of the relief (level 1) down
+                // to its floor (level 0) along the view ray, until the ray falls under the surface.
+                // The ray's UV at a level is UV + pom_full * (level - 0.5): the same 0.5-centred
+                // displacement offset mapping applies, so a flat mid-height surface does not move and
+                // the maximum offset is the same. tangent_view.z is floored as there, against the smear.
+                //
+                // CONSTANT LOOP BOUND (32) with an early break, and textureGrad with the gradients taken
+                // at the top of fragment(): a bound the compiler cannot see, or an implicit-derivative
+                // fetch inside a loop that leaves early, breaks quad derivatives and hangs D3D12.
+                float pom_count = clamp(round(mix(8.0, 24.0, 1.0 - tangent_view.z)), 8.0, 24.0);
+                float pom_inv = 1.0 / pom_count;
+                vec2 pom_full = tangent_view.xy * (parallax_scale * par_fade) / max(tangent_view.z, 0.4);
+                vec2 pom_step = pom_full * pom_inv;
+                vec2 pom_p = UV + pom_full * 0.5;
+                float pom_level = 1.0;
+                float pom_h = textureGrad(orm_tex, pom_p, base_uv_dx, base_uv_dy).a;
+                vec2 pom_prev_p = pom_p;
+                float pom_prev_level = pom_level;
+                float pom_prev_gap = 0.0;
+                for (int pom_i = 0; pom_i < 32; pom_i++) {
+                    if (pom_h >= pom_level || float(pom_i) >= pom_count) {
+                        break;
+                    }
+                    pom_prev_p = pom_p;
+                    pom_prev_level = pom_level;
+                    pom_prev_gap = pom_level - pom_h;
+                    pom_p -= pom_step;
+                    pom_level -= pom_inv;
+                    pom_h = textureGrad(orm_tex, pom_p, base_uv_dx, base_uv_dy).a;
+                }
+                // One linear interpolation between the last sample above the surface and the first
+                // under it, where the ray crosses the height field.
+                float pom_below = max(pom_h - pom_level, 0.0);
+                float pom_t = pom_prev_gap / max(pom_prev_gap + pom_below, 1e-5);
+                uv = mix(pom_prev_p, pom_p, pom_t);
 
-            // tangent_view.z FLOORED. It goes to zero at grazing incidence and the offset would go to
-            // infinity — the smear that makes bad parallax obvious.
-            uv = UV + (tangent_view.xy * (relief * parallax_scale * par_fade) / max(tangent_view.z, 0.4));
+                if (fable_parallax_quality >= 3) {
+                    // THE SUN'S SELF-SHADOW. The sun's direction in the same tangent basis, from world
+                    // space through the view matrix (VIEW_MATRIX is a view-from-world transform).
+                    vec3 sun_view = (VIEW_MATRIX * vec4(fable_sun_toward, 0.0)).xyz;
+                    vec3 sun_tangent = vec3(dot(sun_view, TANGENT), dot(sun_view, BINORMAL), dot(sun_view, NORMAL));
+                    float pom_hit_level = mix(pom_prev_level, pom_level, pom_t);
+                    if (sun_tangent.z > 0.02 && dot(sun_tangent, sun_tangent) > 1e-8) {
+                        sun_tangent = normalize(sun_tangent);
+                        // Per unit of height level, the UV travel toward the sun (offset mapping's scale).
+                        vec2 sun_uv_per_level = sun_tangent.xy * (parallax_scale * par_fade) / max(sun_tangent.z, 0.4);
+                        float pom_lit = 1.0;
+                        for (int pom_k = 1; pom_k <= 8; pom_k++) {
+                            float pom_rise = (1.0 - pom_hit_level) * (float(pom_k) * 0.125);
+                            float pom_blocked = textureGrad(orm_tex, uv + sun_uv_per_level * pom_rise,
+                                base_uv_dx, base_uv_dy).a - (pom_hit_level + pom_rise);
+                            // Soft: a ray grazing the crest dims the light, one deep inside kills it.
+                            pom_lit = min(pom_lit, 1.0 - clamp(pom_blocked * 8.0, 0.0, 1.0));
+                        }
+                        // The fade out to 18 m takes the shadow with it, so it cannot pop at the range.
+                        v_pom_shadow = mix(1.0, pom_lit, par_fade);
+                    }
+                }
+            } else {
+                // Centred on 0.5, so a texel at the solved mean does not move at all and the relief
+                // displaces both ways around it.
+                float relief = textureGrad(orm_tex, UV, base_uv_dx, base_uv_dy).a - 0.5;
+
+                // tangent_view.z FLOORED. It goes to zero at grazing incidence and the offset would go to
+                // infinity — the smear that makes bad parallax obvious.
+                uv = UV + (tangent_view.xy * (relief * parallax_scale * par_fade) / max(tangent_view.z, 0.4));
+            }
         }
     }
 #endif
@@ -1138,6 +1216,13 @@ void light() {
         // and wherever its attenuation is zero, without changing a bit of the sum.
         float spec_amb;
         FABLE_LITE_MP float atten = fable_attenuation_weighted_spec(ATTENUATION, LIGHT_IS_DIRECTIONAL, SPECULAR_AMOUNT, fable_world, lit_dot, spec_amb) * fable_direct_ao_for_light(v_combined_ao, LIGHT_IS_DIRECTIONAL);
+#ifndef FABLE_LITE
+        // The relief's self-shadow dims the DIRECTIONAL light only (1 everywhere unless Parallax
+        // Quality is POM + Shadow and this pixel is within the parallax range); lamps keep theirs.
+        if (LIGHT_IS_DIRECTIONAL) {
+            atten *= v_pom_shadow;
+        }
+#endif
         if (atten > 0.0) {
             // Plain Lambert, no specular, on foliage: every shipped tree draws the TRUNK1 pair,
             // leaves included (blob 0559 `saturate(dot(L, N))` x the shadow; the canopy wrap of

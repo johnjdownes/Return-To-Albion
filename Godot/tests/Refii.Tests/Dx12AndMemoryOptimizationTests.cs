@@ -1830,7 +1830,7 @@ public sealed class Dx12AndMemoryOptimizationTests
 
 		// Preserve synthesized ORM upscaling features (cavity AO + parallax height) on legacy assets.
 		AssertThat(body.Contains("ao = orm.r;", StringComparison.Ordinal)).IsTrue();
-		AssertThat(body.Contains("if (FABLE_HAS_ORM && has_height && parallax_scale > 0.0)", StringComparison.Ordinal)).IsTrue();
+		AssertThat(body.Contains("if (fable_parallax_quality > 0 && FABLE_HAS_ORM && has_height && parallax_scale > 0.0)", StringComparison.Ordinal)).IsTrue();
 	}
 
 	/// <summary>

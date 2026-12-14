@@ -1011,6 +1011,7 @@ public partial class GameWindow : Node
 		RenderingServer.DirectionalSoftShadowFilterSetQuality((RenderingServer.ShadowQuality)settings.SunShadowFilter);
 		Refii.Lighting.Engine_LevelLighting.SunShadowMap = sunShadowMap;
 		Refii.Lighting.Engine_LevelLighting.ReloadConfig();
+		Refii.Models.Engine_ParallaxQuality.Start();
 		if (root.FindChild(Refii.Lighting.Engine_LevelLighting.SunNodeName, true, false) is DirectionalLight3D activeSun)
 		{
 			activeSun.ShadowBias = Refii.Lighting.Engine_LevelLighting.SunBiasFor(sunShadowMap);

@@ -765,6 +765,7 @@ public sealed class Engine_UiSceneBuilder
 			material.SetShaderParameter(AtlasName, atlas);
 			material.SetShaderParameter("supersample", Engine_BitmapFontTexture.SupersampleOf(atlas));
 			material.SetShaderParameter("use_distance_field", Engine_BitmapFontTexture.HasDistanceField(atlas));
+			material.SetShaderParameter("coverage_in_red", Engine_BitmapFontTexture.CoverageInRed(atlas));
 		}
 
 		return material;

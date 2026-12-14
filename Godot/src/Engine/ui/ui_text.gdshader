@@ -9,11 +9,13 @@ render_mode unshaded, cull_disabled, blend_mix, depth_draw_never;
 // because the atlas is padded with transparent black — without the cut, the bilinear tail of
 // the neighbouring cell haloes every character.
 
-// Linear UNORM view (no `source_color`): `atlas.a` carries shipped glyph coverage and `atlas.g`
-// carries the precomputed signed distance field (0.5 on the half-coverage contour), keeping both
-// channels linear and halving per-material D3D12 shader-visible sampler descriptors and font VRAM.
+// Linear UNORM view (no `source_color`): the two-channel (RG8) atlas carries shipped glyph coverage in
+// `atlas.r` and the precomputed signed distance field in `atlas.g` (0.5 on the half-coverage contour),
+// keeping both channels linear and halving per-material D3D12 shader-visible sampler descriptors and font
+// VRAM. An atlas without `coverage_in_red` is the older RGBA8 one, coverage in `atlas.a`.
 uniform sampler2D atlas : filter_linear_mipmap, repeat_disable, hint_default_transparent;
 uniform bool use_distance_field = false;
+uniform bool coverage_in_red = false;
 
 // Texture pixels per SHIPPED atlas texel — the atlas is supersampled at load.
 uniform float supersample = 1.0;
@@ -100,6 +102,10 @@ void fragment() {
 	vec2 uv_dx = dFdx(UV);
 	vec2 uv_dy = dFdy(UV);
 
+	// Every later line reads coverage from `texel.a`, so the two-channel layout's red goes there once.
+	// A uniform select, after the derivatives, before any branch.
+	texel.a = coverage_in_red ? texel.r : texel.a;
+
 	// Screen pixels per SHIPPED atlas texel, plus UV step per shipped texel (computed once in uniform control flow).
 	vec2 atlas_size = max(vec2(textureSize(atlas, 0)), vec2(1.0));
 	float safe_supersample = max(supersample, 1.0);
@@ -177,7 +183,7 @@ void fragment() {
 	float cover = texel.a;
 	if (outline && outlined) {
 		if (!clipped && run_alpha >= 0.01) {
-			cover = ui_text_outline_cover(atlas, UV, texel.a, uv_dx, uv_dy, from_field, field_width, contrast, texel_step);
+			cover = ui_text_outline_cover(atlas, UV, texel.a, uv_dx, uv_dy, from_field, field_width, contrast, texel_step, coverage_in_red);
 		}
 	}
 

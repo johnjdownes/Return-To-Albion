@@ -1,6 +1,6 @@
 key,value
 QUICKSAVE_MOD_NAME,Schnellspeichern
-QUICKSAVE_MOD_DESCRIPTION,"Schnellspeichern und Schnellladen wie bei Bethesda: F8 speichert das Spiel und legt einen Schnellspeicherstand neben deinem Spielstand an, F9 lädt diesen Schnellspeicherstand, ohne das Spiel zu verlassen. Schnellladen lässt deinen eigenen Spielstand unverändert."
+QUICKSAVE_MOD_DESCRIPTION,"Schnellspeichern und Schnellladen wie bei Bethesda: F9 speichert das Spiel und legt einen Schnellspeicherstand neben deinem Spielstand an, F8 lädt diesen Schnellspeicherstand, ohne das Spiel zu verlassen. Schnellladen lässt deinen eigenen Spielstand unverändert."
 QUICKSAVE_INPUT_QUICKSAVE,Schnellspeichern
 QUICKSAVE_INPUT_QUICKLOAD,Schnellladen
 QUICKSAVE_SAVE_ALONE_ONLY,Schnellspeichern funktioniert nur im Einzelspielermodus.

@@ -1,6 +1,6 @@
 key,value
 QUICKSAVE_MOD_NAME,Guardado rápido
-QUICKSAVE_MOD_DESCRIPTION,"Guardado y carga rápidos al estilo de Bethesda: F8 guarda la partida y conserva un guardado rápido junto a tu partida guardada, F9 carga ese guardado rápido sin salir del juego. Una carga rápida deja tu propia partida guardada como estaba."
+QUICKSAVE_MOD_DESCRIPTION,"Guardado y carga rápidos al estilo de Bethesda: F9 guarda la partida y conserva un guardado rápido junto a tu partida guardada, F8 carga ese guardado rápido sin salir del juego. Una carga rápida deja tu propia partida guardada como estaba."
 QUICKSAVE_INPUT_QUICKSAVE,Guardado rápido
 QUICKSAVE_INPUT_QUICKLOAD,Carga rápida
 QUICKSAVE_SAVE_ALONE_ONLY,El guardado rápido solo funciona en partidas de un jugador.

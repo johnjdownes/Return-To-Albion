@@ -16,6 +16,10 @@ public partial class ShaderCheck : Node
 		"res://src/Engine/material/standard_material.gdshader",
 		"res://src/Engine/material/standard_material_phong.gdshader",
 		Refii.Models.Engine_ShaderFamily.StandardCulledPath,
+		// Every other file that includes standard_material_body.gdshaderinc: a shader not listed here
+		// can fail to compile and still leave this check green.
+		Refii.Models.Engine_ShaderFamily.StandardCutoutCulledPath,
+		Refii.Models.Engine_ShaderFamily.StandardTranslucentCulledPath,
 		Refii.Models.Engine_ShaderFamily.StandardTranslucentPath,
 		Refii.Models.Engine_ShaderFamily.StandardWindPath,
 		Refii.Models.Engine_ShaderFamily.StandardTreePath,
@@ -45,6 +49,8 @@ public partial class ShaderCheck : Node
 		"res://src/Engine/entities/mobile_highlight_composite.gdshader",
 		"res://src/Engine/entities/mobile_highlight_composite_tested.gdshader",
 		"res://src/Engine/ui/colorblind_filter.gdshader",
+		"res://src/Engine/ui/ui_text.gdshader",
+		"res://src/Engine/ui/ui_world_marker.gdshader",
 	};
 
 	public override void _Ready()
