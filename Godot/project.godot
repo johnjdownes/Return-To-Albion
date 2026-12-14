@@ -313,13 +313,9 @@ fable_tree_wind={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)
 }
-fable_see_through={
-"type": "vec4",
-"value": Vector4(0, 0, 0, 0)
-}
-fable_see_through_eye={
-"type": "vec3",
-"value": Vector3(0, 0, 0)
+fable_see_through_views={
+"type": "mat4",
+"value": Projection(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 }
 fable_tree_clock={
 "type": "vec2",

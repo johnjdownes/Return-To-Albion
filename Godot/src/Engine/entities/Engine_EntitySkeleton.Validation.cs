@@ -321,16 +321,17 @@ public sealed partial class Engine_EntitySkeleton
 		return (local, model, split);
 	}
 
-	/// <summary>
-	/// Names an exploded rig once: any bone farther from the skeleton's origin after a write than
-	/// <see cref="BonesOutThreshold"/> (4 m, or 1.5 times the rest pose's own reach if that is more,
-	/// so a door mechanism or floor cog whose bones sit metres out is not reported). A body drawn as a scarecrow is a bone-mapping fault, and which bones fly says
-	/// which side mapped them — checked every 64th follow, reported once per skeleton.
-	/// </summary>
 	/// <summary>How far from the origin a bone may sit before it is reported: 4 m, or 1.5 times the rest reach. Pure.</summary>
 	public static float BonesOutThreshold(float restReach) =>
 		Mathf.Max(4f, float.IsFinite(restReach) ? restReach * 1.5f : 0f);
 
+	/// <summary>
+	/// Names an exploded rig once: any bone farther from the skeleton's origin after a write than
+	/// <see cref="BonesOutThreshold"/> (4 m, or 1.5 times the rig's effective rest reach if that is
+	/// more, the same reach <c>Plausible</c> uses, so a door mechanism or floor cog whose bones sit
+	/// metres out is not reported). A body drawn as a scarecrow is a bone-mapping fault, and which
+	/// bones fly says which side mapped them. Checked every 64th follow, reported once per skeleton.
+	/// </summary>
 	private void ProbeBonesOut(uint entity)
 	{
 		if (IsDisarticulated || _bonesOutReported || (++_bonesOutTicks & 63) != 0)
@@ -340,7 +341,10 @@ public sealed partial class Engine_EntitySkeleton
 
 		var names = new System.Collections.Generic.List<string>();
 		float worst = 0f;
-		float limit = BonesOutThreshold(_restReach);
+		float reach = _reachIncludesGuestRest
+			? Mathf.Max(_restReach, GuestRestReach)
+			: _restReach;
+		float limit = BonesOutThreshold(reach);
 		for (int i = 0; i < _skeleton.GetBoneCount(); ++i)
 		{
 			float d = _skeleton.GetBoneGlobalPose(i).Origin.Length();

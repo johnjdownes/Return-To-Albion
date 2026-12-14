@@ -1329,7 +1329,7 @@ public static partial class SettingMetadata
                 new NumericRange(0, 256, 4, "", ZeroLabel: "Auto", AllowGreater: true), Order: 685),
             [Refii.Camera.Engine_SeeThrough.Key] = new(
                 SettingsTab.Graphics, "Advanced Graphics", SettingTier.Advanced, "See-Through Trees",
-                "Thins out tree leaves between the camera and your hero so a canopy overhead never hides them. Off draws every tree as the original game did.",
+                "Thins out tree branches and leaves between the camera and your hero so a canopy overhead never hides them. Off draws every tree as the original game did.",
                 Order: 684),
             ["fx_remaster_magic_circle"] = new(
                 SettingsTab.Graphics, "Advanced Graphics", SettingTier.Advanced, "Remaster Will Magic Circle",

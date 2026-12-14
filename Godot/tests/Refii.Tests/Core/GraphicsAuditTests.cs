@@ -14,6 +14,32 @@ public class GraphicsAuditTests
 	private static string Source(params string[] parts) =>
 		File.ReadAllText(Path.Combine(RepoSourceHelper.RepoRoot, Path.Combine(parts)));
 
+	// ---------------------------------------------------------------- tree see-through
+
+	/// <summary>
+	/// The see-through block sits inside the tree-wind build, only marks the fragment for the existing
+	/// discard (it never discards itself), and tests the camera position against the view's eye.
+	/// </summary>
+	[TestCase]
+	public void TheSeeThroughBlockIsTreeOnlyDiscardsThroughTheFlagAndTestsTheEye()
+	{
+		string body = Source("Godot", "src", "Engine", "material", "standard_material_body.gdshaderinc");
+		int start = body.IndexOf("// See-through:", StringComparison.Ordinal);
+		AssertThat(start).IsGreater(0);
+		int open = body.LastIndexOf("#ifdef FABLE_TREE_WIND", start, StringComparison.Ordinal);
+		AssertThat(open).IsGreater(0);
+		int close = body.IndexOf("#endif", start, StringComparison.Ordinal);
+		AssertThat(close).IsGreater(start);
+		// No other preprocessor block opens between the #ifdef and the see-through comment.
+		AssertThat(body.Substring(open + 1, start - open - 1)).NotContains("#endif");
+		string block = body.Substring(start, close - start);
+		AssertThat(block).Contains("should_discard = true;");
+		AssertThat(block).NotContains("discard;");
+		AssertThat(block).Contains("distance(CAMERA_POSITION_WORLD, fable_see_through_views[1].xyz) < 1.0");
+		AssertThat(block).Contains("distance(CAMERA_POSITION_WORLD, fable_see_through_views[3].xyz) < 1.0");
+		AssertThat(Source("Godot", "project.godot")).Contains("fable_see_through_views=");
+	}
+
 	// ---------------------------------------------------------------- tree sway motion vectors
 
 	/// <summary>The TIME mirror wraps where Godot's TIME wraps, and only there.</summary>

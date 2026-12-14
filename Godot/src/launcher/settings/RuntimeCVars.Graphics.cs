@@ -12,7 +12,7 @@ public static partial class RuntimeCVarsGodot
             + "single-band circle."),
 
         new(Refii.Camera.Engine_SeeThrough.Key, Category, RuntimeCVarType.Bool, "true",
-            "Thin out tree leaves between the camera and your hero so a canopy overhead never hides them. "
+            "Thin out tree branches and leaves between the camera and your hero so a canopy overhead never hides them. "
             + "Off draws every tree as the original game did."),
 
         new("texture_upscaling_enabled", Category, RuntimeCVarType.Bool, Refii.AndroidRuntime.AndroidPhoneLauncher.TextureUpscalingDefault,
