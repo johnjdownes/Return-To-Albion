@@ -141,4 +141,34 @@ public sealed class PubGameAsyncLoadTests
         request.Clear();
         AssertThat(request.TakeWhenReady(true)).IsFalse();
     }
+
+    private sealed class FakeSession : Refii.Titles.Fable2.PubGames.Framework.IPubGameSession
+    {
+        public bool IsFinished => false;
+        public bool ReloadRequested => false;
+        public bool TutorialRequested => false;
+        public Refii.Titles.Fable2.PubGames.Framework.PubGame? Game => null;
+        public bool Failed { get; set; }
+        public bool IsReady { get; set; }
+    }
+
+    [TestCase]
+    public void AnEndWaitsForAReadySessionAndAFailedStartForgetsIt()
+    {
+        var session = new FakeSession();
+        var request = new PubGameEndRequest();
+        request.Remember();
+        AssertThat(request.TakeFor(session)).IsFalse();
+        AssertThat(request.TakeFor(null)).IsFalse();
+
+        session.IsReady = true;
+        AssertThat(request.TakeFor(session)).IsTrue();
+        AssertThat(request.TakeFor(session)).IsFalse();
+
+        var failing = new FakeSession { IsReady = true, Failed = true };
+        request.Remember();
+        AssertThat(request.TakeFor(failing)).IsFalse();
+        failing.Failed = false;
+        AssertThat(request.TakeFor(failing)).IsFalse();
+    }
 }

@@ -9,6 +9,10 @@ namespace Refii.Entities;
 
 public sealed partial class Engine_EntitySkeleton
 {
+	/// <summary>The rest reach the checks measure against: the guest's own when this skeleton includes it.</summary>
+	private float EffectiveRestReach => _reachIncludesGuestRest
+		? Mathf.Max(_restReach, GuestRestReach)
+		: _restReach;
 
 	/// <summary>
 	/// Asks the DATA what space it is in, by comparing each bone's raw translation length
@@ -219,9 +223,7 @@ public sealed partial class Engine_EntitySkeleton
 			hasAnchor = false;
 		}
 
-		float effectiveReach = _reachIncludesGuestRest
-			? Mathf.Max(_restReach, GuestRestReach)
-			: _restReach;
+		float effectiveReach = EffectiveRestReach;
 
 		for (int m = 0; m < _modelToGuest.Length; ++m)
 		{
@@ -341,9 +343,7 @@ public sealed partial class Engine_EntitySkeleton
 
 		var names = new System.Collections.Generic.List<string>();
 		float worst = 0f;
-		float reach = _reachIncludesGuestRest
-			? Mathf.Max(_restReach, GuestRestReach)
-			: _restReach;
+		float reach = EffectiveRestReach;
 		float limit = BonesOutThreshold(reach);
 		for (int i = 0; i < _skeleton.GetBoneCount(); ++i)
 		{

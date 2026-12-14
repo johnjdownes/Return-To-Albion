@@ -118,7 +118,10 @@ public partial class GameDebugServer
 		_flightStopping = true;
 		try
 		{
-			_flightTask?.Wait(500);
+			if (_flightTask is { } task && !task.Wait(500))
+			{
+				GD.Print("[flight] a write was still running at shutdown");
+			}
 		}
 		catch (System.Exception)
 		{

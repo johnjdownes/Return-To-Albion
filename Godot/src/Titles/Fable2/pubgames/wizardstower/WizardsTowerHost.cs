@@ -91,6 +91,8 @@ public partial class WizardsTowerHost : Node, IPubGameSession
 
     public bool Failed => _failed;
 
+    public bool IsReady => _ready;
+
     PubGame? IPubGameSession.Game => _game;
 
     /// <summary>The board's timelines freed with it, when <c>pubgame_release_on_close</c> is on.</summary>

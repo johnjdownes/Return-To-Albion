@@ -61,7 +61,12 @@ public sealed class SeeThroughTests
     public void ASingleViewLeavesSlotTwoOff()
     {
         Vector4 f1 = Engine_SeeThrough.Compute(new Vector3(1f, 0f, 1f), true, false, Engine_SeeThrough.Radius);
-        Vector4 f2 = Engine_SeeThrough.Compute(null, true, true, Engine_SeeThrough.Radius);
+        AssertThat(Engine_SeeThrough.SlotSuppressed(false, true, false)).IsFalse();
+        bool slotTwoOff = Engine_SeeThrough.SlotSuppressed(false, false, false);
+        AssertThat(slotTwoOff).IsTrue();
+        AssertThat(Engine_SeeThrough.SlotSuppressed(true, true, false)).IsTrue();
+        AssertThat(Engine_SeeThrough.SlotSuppressed(false, true, true)).IsTrue();
+        Vector4 f2 = Engine_SeeThrough.Compute(null, true, slotTwoOff, Engine_SeeThrough.Radius);
         Projection m = Engine_SeeThrough.Pack(f1, new Vector3(0f, 5f, 0f), f2, default);
         AssertThat(m.X.W).IsEqual(1.6f);
         AssertThat(m.Z).IsEqual(Vector4.Zero);

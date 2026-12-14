@@ -475,10 +475,10 @@ public partial class GameEntities : Node3D
 		var host = Refii.Mods.ModGodot.Host;
 		bool has1 = Refii.Core.Engine_VisibilityOracle.TryGetViewEye(0, out Vector3 eye1);
 		bool has2 = Refii.Core.Engine_VisibilityOracle.TryGetViewEye(1, out Vector3 eye2);
-		bool suppressed1 = sceneOff || !has1
-			|| (host is not null && Refii.Entities.Engine_FirstPersonView.HeadHidden(1, host.camera_mode(1)));
-		bool suppressed2 = sceneOff || !has2
-			|| (host is not null && Refii.Entities.Engine_FirstPersonView.HeadHidden(2, host.camera_mode(2)));
+		bool suppressed1 = Refii.Camera.Engine_SeeThrough.SlotSuppressed(
+			sceneOff, has1, host is not null && Refii.Entities.Engine_FirstPersonView.HeadHidden(1, host.camera_mode(1)));
+		bool suppressed2 = Refii.Camera.Engine_SeeThrough.SlotSuppressed(
+			sceneOff, has2, host is not null && Refii.Entities.Engine_FirstPersonView.HeadHidden(2, host.camera_mode(2)));
 		Refii.Camera.Engine_SeeThrough.Apply(HeroPosition, suppressed1, eye1, PlayerTwoPosition, suppressed2, eye2);
 	}
 

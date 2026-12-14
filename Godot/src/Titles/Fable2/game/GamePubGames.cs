@@ -215,12 +215,6 @@ public partial class GamePubGames : Node
 			_endRequest.Remember();
 		}
 
-		// While the stage loads there is no game to tell; the request waits and goes once it is there.
-		if (_endRequest.TakeWhenReady(game is not null))
-		{
-			game!.EndGame();
-		}
-
 		if (_session is { Failed: true })
 		{
 			Report($"[pubgame] '{pub.Game}' could not open its board — ending it with nothing spent");
@@ -233,6 +227,13 @@ public partial class GamePubGames : Node
 		if (_session is null)
 		{
 			return;
+		}
+
+		// While the stage loads the game is not ready to be told; the request waits and goes once
+		// the board is fully loaded. A failed start never gets here, so it clears the request.
+		if (_endRequest.TakeFor(_session))
+		{
+			game?.EndGame();
 		}
 
 		if (_session.ReloadRequested || _session.TutorialRequested)

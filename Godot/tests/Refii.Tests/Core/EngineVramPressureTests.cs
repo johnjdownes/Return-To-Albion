@@ -176,11 +176,47 @@ public class EngineVramPressureTests
 			Engine_VramPressure.ApplyPin();
 			AssertThat(Engine_TexSemantic.WorldTier).IsEqual(TexMemoryTier.Tight);
 
-			// Auto changes nothing without a reading.
+			// Back to auto restarts the automatic choice from Full (no reading of the card yet).
 			setting = "auto";
 			Engine_VramPressure.ApplyPin();
-			AssertThat(Engine_TexSemantic.WorldTier).IsEqual(TexMemoryTier.Tight);
-			AssertThat(lines.Count).IsEqual(2);
+			AssertThat(Engine_TexSemantic.WorldTier).IsEqual(TexMemoryTier.Full);
+			AssertThat(lines.Count).IsEqual(3);
+
+			// Auto alone, with no reading, changes nothing more.
+			Engine_VramPressure.ApplyPin();
+			AssertThat(lines.Count).IsEqual(3);
+		}
+		finally
+		{
+			Engine_VramPressure.LogOverride = null;
+			Engine_VramPressure.SettingOverride = null;
+			Engine_VramPressure.Reset();
+			Engine_TexSemantic.WorldTier = saved;
+		}
+	}
+
+	[TestCase]
+	public void PinningBackToAutoRestartsTheAutomaticChoiceFromFull()
+	{
+		TexMemoryTier saved = Engine_TexSemantic.WorldTier;
+		try
+		{
+			foreach ((long usage, TexMemoryTier expected) in new[] { (6000L, TexMemoryTier.Full), (9000L, TexMemoryTier.Tight) })
+			{
+				string setting = "source";
+				Engine_VramPressure.Reset();
+				Engine_VramPressure.LogOverride = _ => { };
+				Engine_VramPressure.SettingOverride = () => setting;
+				Engine_TexSemantic.WorldTier = TexMemoryTier.Full;
+
+				Engine_VramPressure.ApplyPin();
+				AssertThat(Engine_TexSemantic.WorldTier).IsEqual(TexMemoryTier.Source);
+
+				setting = "auto";
+				Engine_VramPressure.ReloadSetting();
+				Engine_VramPressure.Retune(Card(10000 * Mb, usage * Mb));
+				AssertThat(Engine_TexSemantic.WorldTier).IsEqual(expected);
+			}
 		}
 		finally
 		{

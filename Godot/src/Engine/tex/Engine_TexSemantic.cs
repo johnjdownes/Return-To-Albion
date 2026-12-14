@@ -82,9 +82,10 @@ public enum TexFilterClass
 /// <remarks>
 /// It changes only how far NEW world textures are enhanced (<see cref="TexPolicy.MaxEdge"/>); textures
 /// already built keep their size until they are rebuilt. UI and environment maps ignore it.
-/// A lower tier applies to textures loaded after it: a texture already enlarged keeps its size, and
-/// one the library declined at a low tier (Source asks for no enhancement at all) is not revisited
-/// when the tier relaxes, until it is rebuilt.
+/// A lower tier applies to textures loaded after it: a texture already enlarged keeps its size.
+/// Tight declines a source at or over its cap. Under Source nothing is enlarged and the library
+/// exits early; a texture left un-enhanced that way is requested again only when a material using
+/// it is rebuilt, not when the tier relaxes.
 /// </remarks>
 public enum TexMemoryTier
 {

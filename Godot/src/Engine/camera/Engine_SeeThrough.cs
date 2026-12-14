@@ -104,8 +104,18 @@ public static class Engine_SeeThrough
 		}
 
 		_last = next;
-		RenderingServer.GlobalShaderParameterSet(Global.Value, next);
+		// The Projection's Variant registers a finalizable Disposer; disposed here it dies in gen0.
+		Variant value = next;
+		RenderingServer.GlobalShaderParameterSet(Global.Value, value);
+		value.Dispose();
 	}
+
+	/// <summary>
+	/// Whether a view's disc is off: the scene is off (photo mode, a cutscene), there is no view for
+	/// the slot, or the player's head is hidden (first person).
+	/// </summary>
+	public static bool SlotSuppressed(bool sceneOff, bool hasView, bool headHidden) =>
+		sceneOff || !hasView || headHidden;
 
 	/// <summary>Switches both discs off (no hero, region release, classic rendering).</summary>
 	public static void Clear() => Apply(null, true, default);

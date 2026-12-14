@@ -1,3 +1,5 @@
+using Refii.Titles.Fable2.PubGames.Framework;
+
 namespace Refii.Titles.Fable2.PubGames;
 
 /// <summary>
@@ -24,5 +26,20 @@ public sealed class PubGameEndRequest
 
         _pending = false;
         return true;
+    }
+
+    /// <summary>
+    /// True exactly once when the session is fully loaded and has not failed. A failed session
+    /// forgets the request: it takes the failure path instead.
+    /// </summary>
+    public bool TakeFor(IPubGameSession? session)
+    {
+        if (session is { Failed: true })
+        {
+            Clear();
+            return false;
+        }
+
+        return TakeWhenReady(session is { IsReady: true, Failed: false });
     }
 }

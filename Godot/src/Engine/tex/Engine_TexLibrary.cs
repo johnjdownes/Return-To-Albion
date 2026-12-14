@@ -3374,7 +3374,7 @@ public static class Engine_TexLibrary
 			return null;
 		}
 
-		return EnhanceDecoded(source, original, entry.Semantic, hasAlpha, entry.Path);
+		return EnhanceDecoded(source, original, entry.Semantic, hasAlpha, entry.Path, policy: policy);
 	}
 
 	/// <summary>
@@ -3434,6 +3434,9 @@ public static class Engine_TexLibrary
 	/// once, at load, and bakes the result into a canvas, so an image that arrived afterwards
 	/// would never be looked at again.
 	/// </remarks>
+	/// <param name="policy">
+	/// The policy the caller already read for this job, or null to read it now.
+	/// </param>
 	/// <param name="compress">
 	/// False when the result is to be sampled on the CPU rather than by the GPU. Block compression
 	/// is a decode cost and a quality loss for a caller that is only going to call
@@ -3447,7 +3450,8 @@ public static class Engine_TexLibrary
 		string label,
 		bool compress = true,
 		bool cacheOnly = false,
-		string? baseKey = null)
+		string? baseKey = null,
+		TexPolicy? policy = null)
 	{
 		ITexUpscaler? backend = Engine_TexEnhance.Backend;
 		if (!Engine_TexEnhance.Enabled || backend is null)
@@ -3455,7 +3459,8 @@ public static class Engine_TexLibrary
 			return null;
 		}
 
-		TexPolicy policy = Engine_TexSemantic.For(semantic);
+		// A caller that already read the policy passes it, so one tier governs the whole job.
+		policy ??= Engine_TexSemantic.For(semantic);
 		int scale = Engine_TexSemantic.TargetScale(
 			original.GetWidth(), original.GetHeight(), policy);
 		if (scale <= 1)

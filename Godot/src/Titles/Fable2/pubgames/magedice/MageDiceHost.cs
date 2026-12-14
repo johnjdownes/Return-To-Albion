@@ -376,6 +376,8 @@ public partial class MageDiceHost : Node, IPubGameSession
 
     public bool Failed => _failed;
 
+    public bool IsReady => _ready;
+
     PubGame? IPubGameSession.Game => _game;
 
     private void Report(double delta, GamePad pad)

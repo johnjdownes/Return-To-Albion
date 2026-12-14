@@ -55,6 +55,7 @@ public static class Engine_VramPressure
 	private static long _lastLook;
 	private static bool _tierRead;
 	private static TexMemoryTier? _pinned;
+	private static bool _wasPinned;
 
 	/// <summary>
 	/// Trims made this session that freed at least 1 MB, for the dev overlay and tests. A pass that
@@ -88,6 +89,7 @@ public static class Engine_VramPressure
 	{
 		_tierRead = false;
 		_pinned = null;
+		_wasPinned = false;
 		_lastLook = 0;
 	}
 
@@ -171,7 +173,17 @@ public static class Engine_VramPressure
 	public static void Retune(GpuMemoryInfo gpu)
 	{
 		TexMemoryTier current = Engine_TexSemantic.WorldTier;
-		TexMemoryTier next = PinnedTier() ?? DecideTier(current, gpu);
+		TexMemoryTier? pin = PinnedTier();
+		TexMemoryTier basis = current;
+		if (pin is null && _wasPinned)
+		{
+			// Back to auto: the automatic choice starts again from Full, so a card at 55-80 % is not
+			// left at the tier the pin set for the rest of the session.
+			basis = TexMemoryTier.Full;
+		}
+
+		_wasPinned = pin is not null;
+		TexMemoryTier next = pin ?? DecideTier(basis, gpu);
 		if (next == current)
 		{
 			return;

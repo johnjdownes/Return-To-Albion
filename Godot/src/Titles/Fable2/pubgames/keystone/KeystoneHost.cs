@@ -404,6 +404,8 @@ public partial class KeystoneHost : Node, IPubGameSession
 
     public bool Failed => _failed;
 
+    public bool IsReady => _ready;
+
     PubGame? IPubGameSession.Game => _keystone;
 
     public Keystone Game => _keystone;

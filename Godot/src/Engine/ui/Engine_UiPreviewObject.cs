@@ -132,9 +132,10 @@ public partial class Engine_UiPreviewObject : Node3D
 		LoadedModel? loaded = null;
 		bool fromCache = false;
 		ArrayMesh? cachedMesh = null;
-		bool cached = !_load.Matches(modelHash, dyeSignature) &&
+		bool matches = _load.Matches(modelHash, dyeSignature);
+		bool cached = !matches &&
 			Refii.Level.Engine_PropStreamer.TryPeek(path, out cachedMesh, out _) && cachedMesh is not null;
-		switch (Engine_UiPreviewLoad<LoadedModel>.Decide(_load.Matches(modelHash, dyeSignature), cached))
+		switch (Engine_UiPreviewLoad<LoadedModel>.Decide(matches, cached))
 		{
 			case Engine_UiPreviewLoad<LoadedModel>.Step.UseCached:
 				// Already resolved by the streamer: shown this frame, so the panel does not blink

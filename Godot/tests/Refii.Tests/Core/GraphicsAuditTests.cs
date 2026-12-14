@@ -35,6 +35,10 @@ public class GraphicsAuditTests
 		string block = body.Substring(start, close - start);
 		AssertThat(block).Contains("should_discard = true;");
 		AssertThat(block).NotContains("discard;");
+		AssertThat(block).Contains("fable_see_through_views[0].w > 0.0");
+		AssertThat(block).Contains("see_focus = fable_see_through_views[0];");
+		AssertThat(block).Contains("fable_see_through_views[2].w > 0.0");
+		AssertThat(block).Contains("see_focus = fable_see_through_views[2];");
 		AssertThat(block).Contains("distance(CAMERA_POSITION_WORLD, fable_see_through_views[1].xyz) < 1.0");
 		AssertThat(block).Contains("distance(CAMERA_POSITION_WORLD, fable_see_through_views[3].xyz) < 1.0");
 		AssertThat(Source("Godot", "project.godot")).Contains("fable_see_through_views=");
