@@ -221,11 +221,22 @@ public partial class Engine_UiPresentationHost : Node3D
 	private float _menuTextBuiltAt = Engine_Accessibility.MenuTextScale;
 
 	/// <summary>
-	/// True while an options or settings page is open (set by the game's UI), so a changed menu text
-	/// size waits: releasing the books under the page the player is stepping a row on would rebuild
-	/// it on every press. It applies once the page is left.
+	/// True while the player is anywhere in the menus (set by the game's UI), so a changed menu text
+	/// size waits until they are closed: an options or settings page, a menu list, the pause menu or
+	/// any in-game screen (<see cref="MenuTextWaits"/>). Releasing the books under a page the player
+	/// is stepping a row on would rebuild it on every press, and releasing them while a list is still
+	/// open rebuilds that list from the new book mid-flight, which crashed the engine (a native access
+	/// violation after "the mount changed ... owned book(s) ... go"). It applies once the menus are left.
 	/// </summary>
 	public Func<bool>? MenuTextDeferred { get; set; }
+
+	/// <summary>
+	/// Whether a changed menu text size must keep waiting: true when any one of the flags is set (an
+	/// options page open, a menu list up, the pause menu up, a guest in-game screen up). It applies
+	/// only when all are false.
+	/// </summary>
+	public static bool MenuTextWaits(bool optionsPageOpen, bool menuListUp, bool pauseMenuUp, bool guestScreenUp) =>
+		optionsPageOpen || menuListUp || pauseMenuUp || guestScreenUp;
 
 	/// <summary>
 	/// The player changed the menu text size: the cached MENU pattern books (never the HUD's, the

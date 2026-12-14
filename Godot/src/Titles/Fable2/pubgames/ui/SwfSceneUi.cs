@@ -130,7 +130,22 @@ public sealed class SwfSceneUi
     /// The mount key — see <see cref="ScenePathFor"/>. Must be the spelling
     /// <see cref="Engine_SwfAssets"/> indexed the game under, or the mount will not have it.
     /// </param>
-    public static SwfSceneUi? Load(string game)
+    public static SwfSceneUi? Load(string game) =>
+        LoadStage(game) is { } node ? new SwfSceneUi(game, node) : null;
+
+    /// <summary>
+    /// The stage as a node tree, not yet in a scene and not yet wrapped: the slow half of
+    /// <see cref="Load"/>, read from the project or baked from the SWF, instantiated and its caches saved.
+    /// </summary>
+    /// <remarks>
+    /// SAFE OFF THE MAIN THREAD (a pub game's host runs it on a worker so the game does not stall
+    /// while the board builds). It touches Engine_SwfAssets (its tables are locked, and its textures
+    /// go through the worker upload queue the main thread pumps every frame), Godot resource loading
+    /// and nodes that are not in a tree; it needs the mount and the SWF loaders in place first, which
+    /// are the main thread's to set up. Wrapping the stage (<see cref="FromNode"/>) reads the player's
+    /// button glyphs, so that part stays on the main thread.
+    /// </remarks>
+    internal static Node2D? LoadStage(string game)
     {
         string key = Engine_SwfAssets.SceneKey(game);
         if (key.Length == 0)
@@ -160,8 +175,11 @@ public sealed class SwfSceneUi
         }
 
         Engine_SwfAssets.SaveCaches(game);
-        return new SwfSceneUi(game, node);
+        return node;
     }
+
+    /// <summary>The stage <see cref="LoadStage"/> made, wrapped as a MovieClip tree. Main thread.</summary>
+    internal static SwfSceneUi FromNode(string game, Node2D node) => new(game, node);
 
     private static Node2D? LoadProjectScene(string scenePath, string key)
     {

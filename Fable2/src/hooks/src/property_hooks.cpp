@@ -460,7 +460,7 @@ uint32_t RepairableRecord(uint8_t* base, uint32_t hero, uint64_t uid) {
 
 // The repair (the pump's Property:repair:<uid> for `hero`): the record of hero's CECPlayerProperties
 // (comp69) with that building — or the partner's, for a purchase of theirs shared with hero
-// (RepairableRecord); the bill from its value (+44); charged through the guest's money change on hero's
+// (RepairableRecord); the bill from its value (+44, else what it was bought for at +48; free when neither is known); charged through the guest's money change on hero's
 // CECMoney (comp81, gold at +12) when the hero can pay; the condition then 1.
 // Returns 1 repaired, 0 not owned / nothing to repair, -1 not enough gold.
 extern "C" int32_t RefiiPropertyRepair(PPCContext& ctx, uint8_t* base, uint32_t hero, uint64_t uid) {
@@ -470,21 +470,28 @@ extern "C" int32_t RefiiPropertyRepair(PPCContext& ctx, uint8_t* base, uint32_t 
     return 0;
   }
   const float condition = RefiiPropertyCondition(uid);
-  const int32_t cost = refii::property::RepairCost(static_cast<int32_t>(Load32(base, record + 44u)), condition);
-  if (condition >= 1.0f || cost <= 0) {
+  const int32_t cost = refii::property::RepairCost(
+      refii::property::RepairValue(static_cast<int32_t>(Load32(base, record + 44u)),
+                                   static_cast<int32_t>(Load32(base, record + 48u))),
+      condition);
+  if (condition >= 1.0f) {
     RefiiPropertySetCondition(uid, 1.0f);
     return 0;
   }
-  if (static_cast<int32_t>(Load32(base, money + 12u)) < cost) {
-    return -1;
+  if (cost > 0) {
+    if (static_cast<int32_t>(Load32(base, money + 12u)) < cost) {
+      return -1;
+    }
+    PPCContext work = refii::mods::Frame(ctx);
+    work.r3.u64 = money;
+    work.r4.u64 = static_cast<uint32_t>(-cost);
+    work.r5.u64 = 1u;
+    work.r6.u64 = 1u;
+    work.r7.u64 = 0u;
+    refii::mods::CallGuest(work, base, refii::guest::Address(0x8242E578u));
   }
-  PPCContext work = refii::mods::Frame(ctx);
-  work.r3.u64 = money;
-  work.r4.u64 = static_cast<uint32_t>(-cost);
-  work.r5.u64 = 1u;
-  work.r6.u64 = 1u;
-  work.r7.u64 = 0u;
-  refii::mods::CallGuest(work, base, refii::guest::Address(0x8242E578u));
+  // A cost of 0 here means no value is known for the building at all (neither +44 nor +48): the
+  // repair is free rather than refused.
   RefiiPropertySetCondition(uid, 1.0f);
   refii_mod_raise_property_condition(&ctx, base, uid, refii_mod_player_of(base, hero), 1.0f, condition, 1);
   return 1;
@@ -516,8 +523,11 @@ extern "C" void RefiiPropertyRepairAll(PPCContext& ctx, uint8_t* base, uint32_t 
         continue;
       }
       const float condition = RefiiPropertyCondition(uid);
-      const int32_t cost = refii::property::RepairCost(static_cast<int32_t>(Load32(base, record + 44u)), condition);
-      if (condition < 1.0f && cost > 0) {
+      const int32_t cost = refii::property::RepairCost(
+      refii::property::RepairValue(static_cast<int32_t>(Load32(base, record + 44u)),
+                                   static_cast<int32_t>(Load32(base, record + 48u))),
+      condition);
+      if (condition < 1.0f) {
         worn.emplace_back(cost, uid);
       }
     }

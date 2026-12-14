@@ -77,7 +77,8 @@ public partial class Engine_UiPreviewObject : Node3D
 		System.Collections.Generic.IReadOnlyList<Refii.Host.HostBridge.GuestTextureComposite>? dye = null)
 	{
 		ulong dyeSignature = DyeSignature(dye);
-		if (modelHash == ModelHash && dyeSignature == _dyeSignature)
+		bool loading = _load.Matches(modelHash, dyeSignature);
+		if (modelHash == ModelHash && dyeSignature == _dyeSignature && (_mesh is not null || !loading))
 		{
 			// AND RE-ASSERT VISIBILITY. This path restored the placement but never the
 			// visibility, while every failure below and both null-frame sites in the caller
@@ -86,50 +87,100 @@ public partial class Engine_UiPreviewObject : Node3D
 			// retired, a sample gap — latched the preview off for the rest of that card AND for
 			// the next pickup of the same item, because the hash matched and this path took
 			// over. That is the empty oval that never comes back.
+			//
+			// A LOAD STILL RUNNING is not "no mesh": it skips this path (`loading`) so the frames
+			// of the wait do not latch the panel empty, and the finished mesh is taken below.
 			Apply(placement);
 			Visible = _mesh is not null;
 			return _mesh is not null;
 		}
 
-		ModelHash = modelHash;
-		_dyeSignature = dyeSignature;
-		_liveKey = 0;
-		_mesh?.QueueFree();
-		_mesh = null;
-
-		if (modelHash == 0)
+		if (modelHash != ModelHash || dyeSignature != _dyeSignature)
 		{
-			LastReport = "the guest names no model";
-			Visible = false;
-			return false;
+			ModelHash = modelHash;
+			_dyeSignature = dyeSignature;
+			_liveKey = 0;
+			_mesh?.QueueFree();
+			_mesh = null;
+			// A load for the model that stood before is no longer wanted: dropped, its result with it.
+			_load.Clear();
+			_loadPath = string.Empty;
+
+			if (modelHash == 0)
+			{
+				LastReport = "the guest names no model";
+				Visible = false;
+				return false;
+			}
+
+			string? resolved = Refii.Level.Engine_PropModelIndex.Resolve(modelHash, System.Array.Empty<string>());
+			if (resolved is null)
+			{
+				LastReport = $"0x{modelHash:X8} is not in the model index";
+				Visible = false;
+				return false;
+			}
+
+			_loadPath = resolved;
 		}
 
-		string? path = Refii.Level.Engine_PropModelIndex.Resolve(modelHash, System.Array.Empty<string>());
-		if (path is null)
+		string path = _loadPath;
+
+		// THE MODEL LOADS OFF THE MAIN THREAD, the way the entity workers load theirs: a chest's
+		// potion bottle read and decoded here held the frame for 1.8 s. The panel stays empty while
+		// it runs, and a later call for the same model takes the finished mesh.
+		if (!_load.Matches(modelHash, dyeSignature))
 		{
-			LastReport = $"0x{modelHash:X8} is not in the model index";
-			Visible = false;
-			return false;
+			_loadStartedTextureBytes = TextureBytes();
+			_load.Start(modelHash, dyeSignature, System.Threading.Tasks.Task.Run(() => LoadModel(path)));
 		}
 
-		Mesh? mesh;
-		try
+		LoadedModel? loaded;
+		switch (_load.Check(modelHash, dyeSignature, out loaded, out System.Exception? failure))
 		{
-			mesh = ResourceLoader.Load<Mesh>(Refii.Models.Engine_BnkMeshLoader.PathPrefix + path);
+			case Engine_UiPreviewLoad<LoadedModel>.State.Pending:
+				LastReport = $"loading {path}";
+				Visible = false;
+				return false;
+			case Engine_UiPreviewLoad<LoadedModel>.State.Failed:
+				LastReport = $"{path}: {failure?.Message}";
+				Visible = false;
+				return false;
+			case Engine_UiPreviewLoad<LoadedModel>.State.Ready when loaded is not null:
+				break;
+			default:
+				LastReport = $"{path} loaded no mesh";
+				Visible = false;
+				return false;
 		}
-		catch (System.Exception exception)
+
+		Mesh? mesh = loaded.Mesh;
+		if (mesh is null && loaded.HeaderOnly)
 		{
-			LastReport = $"{path}: {exception.Message}";
-			Visible = false;
-			return false;
+			// A header with no body in any bank: an empty mesh, as the entity feed draws it. Not
+			// given a resource path — see GameEntities.LoadMesh.
+			mesh = new ArrayMesh { ResourceName = path[(path.LastIndexOf('/') + 1)..] };
+		}
+		else if (mesh is ArrayMesh built && built.ResourcePath.Length == 0)
+		{
+			string fullPath = Refii.Models.Engine_BnkMeshLoader.PathPrefix + path;
+			if (!ResourceLoader.HasCached(fullPath))
+			{
+				built.ResourcePath = fullPath;
+			}
 		}
 
 		if (mesh is null)
 		{
-			LastReport = $"{path} loaded no mesh";
+			LastReport = loaded.Error.Length != 0 ? $"{path}: {loaded.Error}" : $"{path} loaded no mesh";
 			Visible = false;
 			return false;
 		}
+
+		long textureNow = TextureBytes();
+		GD.Print($"[item-preview] 0x{modelHash:X8} ready in {loaded.Milliseconds:F0} ms off-thread; " +
+			$"texture memory {(textureNow - _loadStartedTextureBytes) / 1048576.0:+0;-0;+0} MB");
+		_arrived = true;
 
 		// A DYED GARMENT SHOWS DYED. The guest's own dye builder states the item's layers
 		// (RefiiHostGetItemDyeLayers) and the hero's compositor lays them on a PRIVATE copy of
@@ -221,6 +272,7 @@ public partial class Engine_UiPreviewObject : Node3D
 		}
 
 		ModelHash = 0;
+		_load.Clear();
 		_liveKey = key;
 		_mesh?.QueueFree();
 		_mesh = new MeshInstance3D { Name = MeshName, Mesh = mesh, Skin = skin, Visible = false };
@@ -236,6 +288,54 @@ public partial class Engine_UiPreviewObject : Node3D
 		Visible = true;
 		return true;
 	}
+
+	/// <summary>The model load under way, if any.</summary>
+	private readonly Engine_UiPreviewLoad<LoadedModel> _load = new();
+
+	/// <summary>The path the load under way (or last finished) is for.</summary>
+	private string _loadPath = string.Empty;
+
+	/// <summary>Texture memory in use when the load started, for the report when the mesh is shown.</summary>
+	private long _loadStartedTextureBytes;
+
+	private bool _arrived;
+
+	/// <summary>
+	/// True once after a model that had to be loaded first is on the panel, so the caller can say
+	/// so (its report on the model's first call only knew the load had begun).
+	/// </summary>
+	public bool TakeArrived()
+	{
+		bool arrived = _arrived;
+		_arrived = false;
+		return arrived;
+	}
+
+	/// <summary>What the worker found for a model path.</summary>
+	internal sealed record LoadedModel(ArrayMesh? Mesh, bool HeaderOnly, string Error, double Milliseconds);
+
+	/// <summary>
+	/// The worker's half: resolves the model through the prop streamer, which the entity workers
+	/// use too and which is safe off the main thread. Never throws; a failure is carried in the result.
+	/// </summary>
+	private static LoadedModel LoadModel(string path)
+	{
+		long started = System.Diagnostics.Stopwatch.GetTimestamp();
+		try
+		{
+			ArrayMesh? mesh = Refii.Level.Engine_PropStreamer.Resolve(path, out bool present);
+			bool headerOnly = mesh is null && present && Refii.Level.Engine_PropStreamer.IsHeaderOnly(path);
+			return new LoadedModel(mesh, headerOnly, string.Empty,
+				System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+		}
+		catch (System.Exception exception)
+		{
+			return new LoadedModel(null, false, exception.Message,
+				System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+		}
+	}
+
+	private static long TextureBytes() => (long)Performance.GetMonitor(Performance.Monitor.RenderTextureMemUsed);
 
 	/// <summary>The entity a live body was last shown for; 0 when the hash path owns the mesh.</summary>
 	private uint _liveKey;

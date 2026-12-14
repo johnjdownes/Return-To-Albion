@@ -1264,6 +1264,13 @@ public partial class GameWindow : Node
 	private static Vector2I ApplyWindowShape(Window root, GameWindowSettings settings)
 	{
 		const int Main = (int)DisplayServer.MainWindowId;
+
+		// THE FRAME GOES FIRST. On Windows, dropping the frame keeps the window's outer rectangle, so
+		// the client area grows by the frame's thickness (22 x 56 px at 150% display scaling): a
+		// 3840x2160 borderless window came out 3862x2216, bigger than the screen. With the flag
+		// already set, the size below is the client area we asked for.
+		DisplayServer.WindowSetFlag(
+			DisplayServer.WindowFlags.Borderless, settings.Borderless, Main);
 		DisplayServer.WindowSetSize(settings.Size, Main);
 
 		// Centre on the configured monitor; an out-of-range index falls back to the primary.
@@ -1309,10 +1316,28 @@ public partial class GameWindow : Node
 		root.ContentScaleSize = settings.Size;
 		root.Size = settings.Size;
 
-		DisplayServer.WindowSetFlag(
-			DisplayServer.WindowFlags.Borderless, settings.Borderless, Main);
+		// The OS may still hand back another size (a frame, a display-scale rounding): ask again once
+		// and say so, rather than draw a window the screen cannot hold.
+		Vector2I got = DisplayServer.WindowGetSize(Main);
+		if (WindowNeedsReassert(settings.Size, got, settings.Fullscreen))
+		{
+			GD.Print($"[game] window: asked {settings.Size.X}x{settings.Size.Y}, the OS gave {got.X}x{got.Y} — reasserted");
+			DisplayServer.WindowSetSize(settings.Size, Main);
+			root.ContentScaleSize = settings.Size;
+			root.Size = settings.Size;
+			DisplayServer.WindowSetPosition(
+				((screen - settings.Size) / 2) + DisplayServer.ScreenGetPosition(monitor), Main);
+		}
+
 		return screen;
 	}
+
+	/// <summary>
+	/// Whether the window must be sized again: a windowed (not fullscreen) window whose size the OS
+	/// reports differently from the one asked for.
+	/// </summary>
+	internal static bool WindowNeedsReassert(Vector2I asked, Vector2I got, bool fullscreen) =>
+		!fullscreen && asked.X > 0 && asked.Y > 0 && asked != got;
 
 	/// <summary>
 	/// The Display rows' commit in game (<see cref="Refii.Ui.Engine_UiDisplayOptions"/>): the config

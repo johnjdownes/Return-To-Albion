@@ -122,7 +122,7 @@ public static class Engine_UiPropertySource
 		int worn = 0;
 		foreach (HostBridge.Property property in properties)
 		{
-			if (property.Condition < 1f && property.RepairCost > 0)
+			if (IsRepairable(property))
 			{
 				++worn;
 			}
@@ -147,7 +147,7 @@ public static class Engine_UiPropertySource
 		foreach (HostBridge.Property property in properties)
 		{
 			_known[property.Uid] = property;
-			bool repairable = property.Condition < 1f && property.RepairCost > 0;
+			bool repairable = IsRepairable(property);
 			rows.Add(new Engine_UiMenuSources.Row(
 				Name: $"Property:{property.Uid:X16}",
 				Label: Name(property),
@@ -162,6 +162,12 @@ public static class Engine_UiPropertySource
 
 		return rows;
 	}
+
+	/// <summary>
+	/// A building can be repaired when it is below full condition. Its bill may be 0 (no value known
+	/// for it); the host then repairs it for free, so a 0 bill must not hide the repair.
+	/// </summary>
+	internal static bool IsRepairable(HostBridge.Property property) => property.Condition < 1f;
 
 	private static Engine_UiMenuSources.Row PartnerRow(string verb, string label) => new(
 		Name: PartnerAction + verb,
@@ -252,7 +258,7 @@ public static class Engine_UiPropertySource
 		var worn = new List<HostBridge.Property>();
 		foreach (HostBridge.Property property in _known.Values)
 		{
-			if (property.Condition < 1f && property.RepairCost > 0)
+			if (IsRepairable(property))
 			{
 				worn.Add(property);
 			}
@@ -445,7 +451,7 @@ public static class Engine_UiPropertySource
 		if (decays || property.Condition < 1f)
 		{
 			lines.Add(Say("REFII_F2_PROPERTY_CONDITION", $"<s1>{Percent(property.Condition)}</s1>"));
-			if (property.Condition < 1f && property.RepairCost > 0)
+			if (IsRepairable(property) && property.RepairCost > 0)
 			{
 				lines.Add(Say("REFII_F2_PROPERTY_FULL_REPAIR", $"<s1>{Gold}{property.RepairCost.ToString(CultureInfo.InvariantCulture)}</s1>"));
 			}

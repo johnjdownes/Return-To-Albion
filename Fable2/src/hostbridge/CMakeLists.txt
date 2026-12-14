@@ -59,3 +59,13 @@ if(NOT CMAKE_CROSSCOMPILING)
         COMMAND refii_entity_walk_test
         COMMENT "Fable 2 entity walk: synthetic big-endian guest walk & P4 consumption")
 endif()
+
+# Header-only property condition numbers (property_condition.h): the repair bill's value fallback.
+if(NOT CMAKE_CROSSCOMPILING)
+    add_executable(refii_property_condition_test ${CMAKE_CURRENT_LIST_DIR}/tests/property_condition_test.cpp)
+    target_include_directories(refii_property_condition_test PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../vfs/include)
+    set_target_properties(refii_property_condition_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+    add_custom_command(TARGET refii_property_condition_test POST_BUILD
+        COMMAND refii_property_condition_test
+        COMMENT "Property condition: repair value fallback")
+endif()
