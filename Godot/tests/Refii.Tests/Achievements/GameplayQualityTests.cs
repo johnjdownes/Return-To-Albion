@@ -235,6 +235,23 @@ public class GameplayQualityTests
 	}
 
 	[TestCase]
+	public void AWornBuildingIsRepairableEvenWhenItsBillIsZero()
+	{
+		Refii.Host.HostBridge.Property Building(ulong uid, float condition, int cost) => new(uid, "B", 0, 0, 0, condition, cost);
+
+		AssertThat(Refii.Titles.Fable2.Engine_UiPropertySource.IsRepairable(Building(1, 0f, 0))).IsTrue();
+		AssertThat(Refii.Titles.Fable2.Engine_UiPropertySource.IsRepairable(Building(1, 0.5f, 0))).IsTrue();
+		AssertThat(Refii.Titles.Fable2.Engine_UiPropertySource.IsRepairable(Building(1, 0.5f, 80))).IsTrue();
+		AssertThat(Refii.Titles.Fable2.Engine_UiPropertySource.IsRepairable(Building(1, 1f, 0))).IsFalse();
+		AssertThat(Refii.Titles.Fable2.Engine_UiPropertySource.IsRepairable(Building(1, 1f, 80))).IsFalse();
+
+		// The auto-repair rule sees a worn building with no bill too, and Repair All is only idle when none is below 1.
+		AssertThat(Refii.Titles.Fable2.Fable2AutoRepairRule.Worn(new[] { Building(2, 0f, 0) })).IsEqual("0000000000000002:0;");
+		AssertThat(Refii.Titles.Fable2.Fable2AutoRepairRule.Worn(new[] { Building(2, 1f, 0), Building(3, 1f, 0) })).IsEqual(string.Empty);
+		AssertThat(new Refii.Titles.Fable2.Fable2AutoRepairRule().Due(new[] { Building(2, 0f, 0) }, 10, true, true, false)).IsTrue();
+	}
+
+	[TestCase]
 	public void AutoRepairRunsOncePerWornSetAndNotTooOften()
 	{
 		var rule = new Refii.Titles.Fable2.Fable2AutoRepairRule();

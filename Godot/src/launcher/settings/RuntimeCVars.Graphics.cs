@@ -11,6 +11,10 @@ public static partial class RuntimeCVarsGodot
             + "rings, rising Will motes, and cyan ground light. Off keeps the original "
             + "single-band circle."),
 
+        new(Refii.Camera.Engine_SeeThrough.Key, Category, RuntimeCVarType.Bool, "true",
+            "Thin out tree branches and leaves between the camera and your hero so a canopy overhead never hides them. "
+            + "Off draws every tree as the original game did."),
+
         new("texture_upscaling_enabled", Category, RuntimeCVarType.Bool, Refii.AndroidRuntime.AndroidPhoneLauncher.TextureUpscalingDefault,
             "Enhance textures at runtime. Off keeps the original assets exactly as shipped."),
 

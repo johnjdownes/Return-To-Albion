@@ -1327,6 +1327,10 @@ public static partial class SettingMetadata
                 SettingsTab.Graphics, "Advanced Graphics", SettingTier.Advanced, "Max Persistent Corpses",
                 "Maximum fallen corpses kept in the active region before the oldest distant corpse fades early (0 = Auto; -1 = Unlimited).",
                 new NumericRange(0, 256, 4, "", ZeroLabel: "Auto", AllowGreater: true), Order: 685),
+            [Refii.Camera.Engine_SeeThrough.Key] = new(
+                SettingsTab.Graphics, "Advanced Graphics", SettingTier.Advanced, "See-Through Trees",
+                "Thins out tree branches and leaves between the camera and your hero so a canopy overhead never hides them. Off draws every tree as the original game did.",
+                Order: 684),
             ["fx_remaster_magic_circle"] = new(
                 SettingsTab.Graphics, "Advanced Graphics", SettingTier.Advanced, "Remaster Will Magic Circle",
                 "Adds layered arcane Will rings, rising perimeter motes, and dynamic cyan ground light to spell circles.",
@@ -1391,6 +1395,9 @@ public static partial class SettingMetadata
             [Refii.Core.Engine_LevelCaches.RegionCacheBudgetKey] = new(
                 SettingsTab.Graphics, PerformanceTuningSection, SettingTier.Advanced, "Texture Cache Between Regions",
                 "How much of the texture cache a region change keeps; Auto follows the driver and your free video memory."),
+            [Refii.Core.Engine_VramPressure.TierKey] = new(
+                SettingsTab.Graphics, PerformanceTuningSection, SettingTier.Advanced, "World Texture Size Under Memory Pressure",
+                "How large new world textures are made when upscaling is on; Auto steps down as the graphics card fills and back up as it frees."),
             [Refii.Level.Engine_TreeCards.Key] = new(
                 SettingsTab.Graphics, PerformanceTuningSection, SettingTier.Advanced, "Far Tree Billboards",
                 "Draws distant trees as flat cards matching the original game's far silhouette. Applies the next time you start the game.",

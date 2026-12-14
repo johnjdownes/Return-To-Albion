@@ -9,6 +9,10 @@ namespace Refii.Entities;
 
 public sealed partial class Engine_EntitySkeleton
 {
+	/// <summary>The rest reach the checks measure against: the guest's own when this skeleton includes it.</summary>
+	private float EffectiveRestReach => _reachIncludesGuestRest
+		? Mathf.Max(_restReach, GuestRestReach)
+		: _restReach;
 
 	/// <summary>
 	/// Asks the DATA what space it is in, by comparing each bone's raw translation length
@@ -219,9 +223,7 @@ public sealed partial class Engine_EntitySkeleton
 			hasAnchor = false;
 		}
 
-		float effectiveReach = _reachIncludesGuestRest
-			? Mathf.Max(_restReach, GuestRestReach)
-			: _restReach;
+		float effectiveReach = EffectiveRestReach;
 
 		for (int m = 0; m < _modelToGuest.Length; ++m)
 		{
@@ -321,10 +323,16 @@ public sealed partial class Engine_EntitySkeleton
 		return (local, model, split);
 	}
 
+	/// <summary>How far from the origin a bone may sit before it is reported: 4 m, or 1.5 times the rest reach. Pure.</summary>
+	public static float BonesOutThreshold(float restReach) =>
+		Mathf.Max(4f, float.IsFinite(restReach) ? restReach * 1.5f : 0f);
+
 	/// <summary>
-	/// Names an exploded rig once: any bone more than 4 m from the skeleton's origin after a
-	/// write. A body drawn as a scarecrow is a bone-mapping fault, and which bones fly says
-	/// which side mapped them — checked every 64th follow, reported once per skeleton.
+	/// Names an exploded rig once: any bone farther from the skeleton's origin after a write than
+	/// <see cref="BonesOutThreshold"/> (4 m, or 1.5 times the rig's effective rest reach if that is
+	/// more, the same reach <c>Plausible</c> uses, so a door mechanism or floor cog whose bones sit
+	/// metres out is not reported). A body drawn as a scarecrow is a bone-mapping fault, and which
+	/// bones fly says which side mapped them. Checked every 64th follow, reported once per skeleton.
 	/// </summary>
 	private void ProbeBonesOut(uint entity)
 	{
@@ -335,10 +343,12 @@ public sealed partial class Engine_EntitySkeleton
 
 		var names = new System.Collections.Generic.List<string>();
 		float worst = 0f;
+		float reach = EffectiveRestReach;
+		float limit = BonesOutThreshold(reach);
 		for (int i = 0; i < _skeleton.GetBoneCount(); ++i)
 		{
 			float d = _skeleton.GetBoneGlobalPose(i).Origin.Length();
-			if (d > 4f)
+			if (d > limit)
 			{
 				worst = Mathf.Max(worst, d);
 				if (names.Count < 8)

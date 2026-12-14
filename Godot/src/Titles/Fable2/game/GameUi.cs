@@ -439,8 +439,13 @@ public partial class GameUi : Node, IGameTitleUi
 
 		_presentation.PatternBooksRetired += OnPatternBooksRetired;
 
-		// A changed menu text size waits while an options page is open (see MenuTextDeferred).
-		_presentation.MenuTextDeferred = static () => Engine_UiHostOptionsPage.Open || Engine_UiOptionsPending.Open;
+		// A changed menu text size waits until the menus are closed (see MenuTextDeferred). The check
+		// runs every frame while a change waits (two cheap native calls, from already-held state): no new guest poll.
+		_presentation.MenuTextDeferred = () => Engine_UiPresentationHost.MenuTextWaits(
+			Engine_UiHostOptionsPage.Open || Engine_UiOptionsPending.Open,
+			_screenMenuView is { } list && GodotObject.IsInstanceValid(list) && list.Visible,
+			_pauseView is { } pause && GodotObject.IsInstanceValid(pause) && pause.Visible,
+			_inGameScreen is { } screen && screen != Engine_UiModel.InGameScreen.None);
 
 		_books.Host = _presentation;
 		_books.Registry = () => _hud?.Values;
@@ -5678,6 +5683,7 @@ public partial class GameUi : Node, IGameTitleUi
 			if (_previewObject is not null)
 			{
 				_previewObject.Visible = false;
+				_previewObject.ForgetFinishedLoad();
 			}
 
 			// THE SILENT CASE, said out loud once. The bridge answers nothing both when no
@@ -5760,6 +5766,7 @@ public partial class GameUi : Node, IGameTitleUi
 			if (_previewObject is not null)
 			{
 				_previewObject.Visible = false;
+				_previewObject.ForgetFinishedLoad();
 			}
 
 			// Named once per change: the guest states a model and we have nowhere to hang it,
@@ -5837,6 +5844,8 @@ public partial class GameUi : Node, IGameTitleUi
 				preview.Item != 0u ? Fable2Bridge.GetItemDyeLayers(preview.Item, out _) : null);
 		}
 
+		// A model that was loading when it was first asked for is on the panel now: say so again.
+		changed |= _previewObject.TakeArrived() && shown;
 		if (changed)
 		{
 			GD.Print($"[game-ui] preview object on screen {preview.ScreenId}: " +

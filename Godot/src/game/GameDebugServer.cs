@@ -177,6 +177,15 @@ public partial class GameDebugServer : Node
 
 	private int _flightWritesSinceSizeCheck;
 
+	private readonly FlightBeatGate _flightGate = new();
+
+	private System.Threading.Tasks.Task? _flightTask;
+
+	/// <summary>Set when the server is leaving the tree: a write still to start its bridge read does not.</summary>
+	private volatile bool _flightStopping;
+
+	private long _flightLastWarned;
+
 	/// <summary>Plain Godot lights spawned by `render testLights=` — see its use.</summary>
 	private readonly List<OmniLight3D> _testLights = new();
 
@@ -282,6 +291,7 @@ public partial class GameDebugServer : Node
 		}
 
 		_clients.Clear();
+		FinishFlight();
 		_server?.Stop();
 		_server = null;
 

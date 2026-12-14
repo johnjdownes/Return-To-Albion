@@ -152,6 +152,29 @@ public sealed class TexCompareTests
 		AssertThat(Engine_TexLibrary.ShouldReEnhance(declined)).IsFalse();
 	}
 
+	/// <summary>A tier that cannot enlarge any size queues nothing; one that can enlarge some still does.</summary>
+	[TestCase]
+	public void OnlyATierThatCanEnlargeSomethingQueuesEnhancement()
+	{
+		TexMemoryTier saved = Engine_TexSemantic.WorldTier;
+		try
+		{
+			foreach (TexSemantic semantic in new[] { TexSemantic.Albedo, TexSemantic.Normal, TexSemantic.Orm, TexSemantic.Specular })
+			{
+				Engine_TexSemantic.WorldTier = TexMemoryTier.Full;
+				AssertThat(Engine_TexLibrary.CanEnlargeAny(Engine_TexSemantic.For(semantic))).IsTrue();
+				Engine_TexSemantic.WorldTier = TexMemoryTier.Tight;
+				AssertThat(Engine_TexLibrary.CanEnlargeAny(Engine_TexSemantic.For(semantic))).IsTrue();
+				Engine_TexSemantic.WorldTier = TexMemoryTier.Source;
+				AssertThat(Engine_TexLibrary.CanEnlargeAny(Engine_TexSemantic.For(semantic))).IsFalse();
+			}
+		}
+		finally
+		{
+			Engine_TexSemantic.WorldTier = saved;
+		}
+	}
+
 	/// <summary>The cached-shortcut never marks Enhanced while enhancement is off; a skipped live revert stays Enhanced.</summary>
 	[TestCase]
 	public void TheCacheShortcutAndSkippedRevertsTellTheTruth()

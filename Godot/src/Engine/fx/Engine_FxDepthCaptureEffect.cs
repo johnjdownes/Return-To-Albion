@@ -105,9 +105,12 @@ public partial class Engine_FxDepthCaptureEffect : CompositorEffect
         {
             _sentPrevView[view] = prevView;
             _hasSentPrevView[view] = true;
+            // The Projection's Variant registers a finalizable Disposer; disposed here it dies in gen0.
+            Variant prevViewValue = prevView;
             RenderingServer.GlobalShaderParameterSet(
                 view == 0 ? GlobalPrevViewName : GlobalPrevViewSecondName,
-                prevView);
+                prevViewValue);
+            prevViewValue.Dispose();
         }
 
         if (view == 0)

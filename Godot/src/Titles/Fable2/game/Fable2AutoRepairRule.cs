@@ -30,7 +30,7 @@ public sealed class Fable2AutoRepairRule
 		var worn = new SortedDictionary<ulong, int>();
 		foreach (HostBridge.Property property in properties)
 		{
-			if (property.Condition < 1f && property.RepairCost > 0)
+			if (property.Condition < 1f)
 			{
 				worn[property.Uid] = property.RepairCost;
 			}

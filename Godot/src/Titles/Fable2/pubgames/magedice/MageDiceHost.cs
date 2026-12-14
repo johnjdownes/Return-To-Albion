@@ -69,12 +69,22 @@ public partial class MageDiceHost : Node, IPubGameSession
     private bool _ready;
     private bool _failed;
 
+    /// <summary>The stage loading on a worker; null before it starts and once it is in.</summary>
+    private PubGameSceneLoad? _sceneLoad;
+
+    private PubGamesSet? _set;
+    private PubGameEntry? _entry;
+
     public MageDice Game => _game;
 
     public SwfSceneUi? SceneUi => _sceneUi;
 
     /// <summary>The board's timelines freed with it, when <c>pubgame_release_on_close</c> is on.</summary>
-    public override void _Notification(int what) => _sceneUi?.ReleaseOnPredelete(what);
+    public override void _Notification(int what)
+    {
+        _sceneLoad?.Discard(what);
+        _sceneUi?.ReleaseOnPredelete(what);
+    }
 
     public override void _Ready()
     {
@@ -96,7 +106,7 @@ public partial class MageDiceHost : Node, IPubGameSession
             return;
         }
 
-        _ready = true;
+        // Not ready yet: the stage loads on a worker, and AwaitScene finishes the start.
     }
 
     private bool Load()
@@ -109,10 +119,17 @@ public partial class MageDiceHost : Node, IPubGameSession
             return false;
         }
 
-        if (!LoadSceneUi(root))
-        {
-            return false;
-        }
+        _set = set;
+        _entry = game;
+        _sceneLoad = PubGameSceneLoad.Begin(GameName, root);
+        return true;
+    }
+
+    /// <summary>The rest of the start, once the stage is in (see <see cref="AwaitScene"/>).</summary>
+    private bool FinishLoad()
+    {
+        PubGamesSet set = _set!;
+        PubGameEntry game = _entry!;
 
         _timer = new PubStopwatchTimer();
         var random = new PubRandom(ResolveSeed());
@@ -164,31 +181,59 @@ public partial class MageDiceHost : Node, IPubGameSession
         return true;
     }
 
-    private bool LoadSceneUi(string root)
+    /// <summary>
+    /// Asked every frame while the stage loads on its worker; when it is in, the rest of the start
+    /// (everything that needs the stage) runs here on the main thread. The guest keeps its own
+    /// loading screen up meanwhile (see <see cref="IPubGameSession.Failed"/>).
+    /// </summary>
+    private void AwaitScene()
     {
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        if (Refii.Assets.Engine_GameAssets.Instance is not { IsMounted: true })
+        if (_sceneLoad is not { } load)
         {
-            string pubGames = PubGamesCatalog.ResolveRoot(root);
-            Refii.Bnk.BnkFileSystem.Mount(pubGames.Length != 0 ? pubGames : root);
-            Engine_SwfAssets.EnsureLoaders();
+            return;
         }
 
-        double mounted = clock.Elapsed.TotalMilliseconds;
-        _sceneUi = SwfSceneUi.Load(GameName);
-        if (_sceneUi is null)
+        switch (load.Poll(_view, out SwfSceneUi? ui))
         {
-            return false;
+            case PubGameAsyncLoad<Node2D>.State.Pending:
+                return;
+            case PubGameAsyncLoad<Node2D>.State.Failed:
+                _sceneLoad = null;
+                FailStart(GameName + $": the scene ui did not load ({load.Error}); the board does not open");
+                return;
         }
 
-        double loaded = clock.Elapsed.TotalMilliseconds;
-        _view.AddChild(_sceneUi.Node);
-        _root = _sceneUi.Root;
-        _stageSize = _sceneUi.StageSize;
-        GD.Print(
-            $"[pubgame] scene ui: mount {mounted:0} ms, load+instantiate {loaded - mounted:0} ms, " +
-            $"in tree {clock.Elapsed.TotalMilliseconds - loaded:0} ms");
-        return true;
+        _sceneLoad = null;
+        bool started;
+        try
+        {
+            _sceneUi = ui;
+            _root = ui!.Root;
+            _stageSize = ui.StageSize;
+            started = FinishLoad();
+        }
+        catch (Exception exception)
+        {
+            GD.PrintErr($"[pubgame] {GameName}: finishing the start threw: {exception}");
+            FailStart(GameName + ": the board did not start");
+            return;
+        }
+
+        if (!started)
+        {
+            FailStart(GameName + ": the board did not start");
+            return;
+        }
+
+        _ready = true;
+    }
+
+    private void FailStart(string message)
+    {
+        _status.Text = message;
+        _status.Visible = true;
+        GD.PushWarning($"[pubgame] {message}");
+        _failed = true;
     }
 
     private List<string> ApplySettings(PubGamesSet set, PubGameEntry game)
@@ -303,6 +348,7 @@ public partial class MageDiceHost : Node, IPubGameSession
     {
         if (!_ready)
         {
+            AwaitScene();
             return;
         }
 
@@ -329,6 +375,8 @@ public partial class MageDiceHost : Node, IPubGameSession
     public bool TutorialRequested => _ready && _commands.TutorialRequested;
 
     public bool Failed => _failed;
+
+    public bool IsReady => _ready;
 
     PubGame? IPubGameSession.Game => _game;
 

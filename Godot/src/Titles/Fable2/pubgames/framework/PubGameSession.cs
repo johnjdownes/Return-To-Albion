@@ -25,4 +25,10 @@ public interface IPubGameSession
     /// caller hands it GameOver with the profile untouched, which settles a delta of zero.
     /// </remarks>
     bool Failed { get; }
+
+    /// <summary>
+    /// The board is fully loaded and the game is initialised, so it can be told things (EndGame).
+    /// The <see cref="Game"/> object may exist earlier, while the stage still loads.
+    /// </summary>
+    bool IsReady { get; }
 }

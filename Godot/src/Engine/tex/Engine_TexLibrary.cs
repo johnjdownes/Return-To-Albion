@@ -608,6 +608,10 @@ public static class Engine_TexLibrary
 			prepared.EstimatedBytes, () => prepared.CommitOnMainThread());
 	}
 
+	/// <summary>Whether a policy can make any texture bigger: false when its ceiling is not above its floor (the Source tier).</summary>
+	internal static bool CanEnlargeAny(TexPolicy policy) =>
+		policy.Filter != TexFilterClass.None && policy.MaxEdge > policy.MinEdge;
+
 	/// <summary>
 	/// Asks for an enhanced version of a texture <see cref="Get"/> has already returned.
 	/// </summary>
@@ -629,6 +633,14 @@ public static class Engine_TexLibrary
 
 		if (!Engine_TexEnhance.Enabled || Engine_TexEnhance.Backend is null ||
 			Engine_TexSemantic.For(semantic).Filter == TexFilterClass.None)
+		{
+			return;
+		}
+
+		// A tier that cannot enlarge any size (Source) would only re-read and fully decode the texture
+		// on a worker to decline it. Nothing is queued and the entry stays None, so a later relax to a
+		// roomier tier can still enhance it.
+		if (!CanEnlargeAny(Engine_TexSemantic.For(semantic)))
 		{
 			return;
 		}
@@ -848,6 +860,24 @@ public static class Engine_TexLibrary
 
 		FlagsByPath.Clear();
 		Refii.Core.Engine_TracedMemory.FreeAll(TracedPool);
+	}
+
+	/// <summary>How many cached textures are held only weakly and are still alive (something is drawing with them), for the post-retirement log line.</summary>
+	public static int WeakAliveCount()
+	{
+		int count = 0;
+		lock (Gate)
+		{
+			foreach (Entry entry in Live.Values)
+			{
+				if (entry.Texture is null && entry.WeakTexture is not null && entry.WeakTexture.TryGetTarget(out _))
+				{
+					++count;
+				}
+			}
+		}
+
+		return count;
 	}
 
 	/// <summary>The textures and ORM packs the cache holds strongly, in bytes (their upload sizes), for the VRAM-pressure trim.</summary>
@@ -3292,6 +3322,9 @@ public static class Engine_TexLibrary
 			return null;
 		}
 
+		// Read once: a tier change while this job runs must not give the shortcut a different tier
+		// from the rest of the job, which could mark an un-enhanced texture Enhanced.
+		TexPolicy policy = Engine_TexSemantic.For(entry.Semantic);
 		byte[]? source = entry.Read(entry.Path);
 		if (source is null)
 		{
@@ -3303,8 +3336,8 @@ public static class Engine_TexLibrary
 			string baseKey = Engine_TexCache.BaseKey(source);
 			if (CacheShortcutAllowed(Engine_TexEnhance.Enabled, Engine_TextureUpload.IsD3D12Driver, entry.Semantic) &&
 				Engine_TexCache.TryPeek(baseKey, out int peekW, out int peekH) &&
-				Engine_TexSemantic.TargetScale(peekW, peekH, Engine_TexSemantic.For(entry.Semantic)) > 1 &&
-				EnhancementIsCached(source, peekW, peekH, entry.Semantic))
+				Engine_TexSemantic.TargetScale(peekW, peekH, policy) > 1 &&
+				EnhancementIsCached(source, peekW, peekH, entry.Semantic, policy))
 			{
 				lock (Gate)
 				{
@@ -3324,9 +3357,9 @@ public static class Engine_TexLibrary
 		}
 
 		int scale = Engine_TexSemantic.TargetScale(
-			original.GetWidth(), original.GetHeight(), Engine_TexSemantic.For(entry.Semantic));
+			original.GetWidth(), original.GetHeight(), policy);
 		if (scale > 1 && CacheShortcutAllowed(Engine_TexEnhance.Enabled, Engine_TextureUpload.IsD3D12Driver, entry.Semantic) &&
-			EnhancementIsCached(source, original.GetWidth(), original.GetHeight(), entry.Semantic))
+			EnhancementIsCached(source, original.GetWidth(), original.GetHeight(), entry.Semantic, policy))
 		{
 			// On D3D12 and live UI textures, scaled replacements hit `skipLiveReplace` and drop the
 			// decoded image; when the upscaled entry is already cached on disk for the next load,
@@ -3341,7 +3374,7 @@ public static class Engine_TexLibrary
 			return null;
 		}
 
-		return EnhanceDecoded(source, original, entry.Semantic, hasAlpha, entry.Path);
+		return EnhanceDecoded(source, original, entry.Semantic, hasAlpha, entry.Path, policy: policy);
 	}
 
 	/// <summary>
@@ -3363,7 +3396,8 @@ public static class Engine_TexLibrary
 		(compress && colourBc7 && semantic != TexSemantic.Normal ? "-bc7" : string.Empty);
 
 	/// <summary>Whether <see cref="EnhanceDecoded"/>, with its defaults, would have nothing to make.</summary>
-	private static bool EnhancementIsCached(byte[] source, int width, int height, TexSemantic semantic)
+	private static bool EnhancementIsCached(
+		byte[] source, int width, int height, TexSemantic semantic, TexPolicy? policy = null)
 	{
 		ITexUpscaler? backend = Engine_TexEnhance.Backend;
 		if (!Engine_TexEnhance.Enabled || backend is null)
@@ -3371,7 +3405,7 @@ public static class Engine_TexLibrary
 			return true;
 		}
 
-		int scale = Engine_TexSemantic.TargetScale(width, height, Engine_TexSemantic.For(semantic));
+		int scale = Engine_TexSemantic.TargetScale(width, height, policy ?? Engine_TexSemantic.For(semantic));
 		return scale <= 1 ||
 			Engine_TexCache.TryPeek(
 				Engine_TexCache.Key(
@@ -3400,6 +3434,9 @@ public static class Engine_TexLibrary
 	/// once, at load, and bakes the result into a canvas, so an image that arrived afterwards
 	/// would never be looked at again.
 	/// </remarks>
+	/// <param name="policy">
+	/// The policy the caller already read for this job, or null to read it now.
+	/// </param>
 	/// <param name="compress">
 	/// False when the result is to be sampled on the CPU rather than by the GPU. Block compression
 	/// is a decode cost and a quality loss for a caller that is only going to call
@@ -3413,7 +3450,8 @@ public static class Engine_TexLibrary
 		string label,
 		bool compress = true,
 		bool cacheOnly = false,
-		string? baseKey = null)
+		string? baseKey = null,
+		TexPolicy? policy = null)
 	{
 		ITexUpscaler? backend = Engine_TexEnhance.Backend;
 		if (!Engine_TexEnhance.Enabled || backend is null)
@@ -3421,7 +3459,8 @@ public static class Engine_TexLibrary
 			return null;
 		}
 
-		TexPolicy policy = Engine_TexSemantic.For(semantic);
+		// A caller that already read the policy passes it, so one tier governs the whole job.
+		policy ??= Engine_TexSemantic.For(semantic);
 		int scale = Engine_TexSemantic.TargetScale(
 			original.GetWidth(), original.GetHeight(), policy);
 		if (scale <= 1)

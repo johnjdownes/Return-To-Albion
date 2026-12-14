@@ -73,7 +73,7 @@ REFII_HOST_ABI_EXPORT uint32_t RefiiHostGetProperties(int32_t player, char* out,
         char line[512];
         std::snprintf(line, sizeof(line), "%016llX\t%s\t%u\t%d\t%d\t%.4f\t%d\t%d\n",
                       static_cast<unsigned long long>(property.uid), property.name, flags, property.income,
-                      property.value, condition, refii::property::RepairCost(property.value, condition),
+                      property.value, condition, refii::property::RepairCost(refii::property::RepairValue(property.value, property.bought), condition),
                       property.bought);
         text += line;
     }

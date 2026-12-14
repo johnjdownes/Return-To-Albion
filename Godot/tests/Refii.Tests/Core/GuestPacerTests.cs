@@ -275,4 +275,120 @@ public sealed class GuestPacerTests
 		AssertThat(GameEntities.ResolvePlacementStamp(10u, 10.0, bodyEmpty: false, moved: true)).IsEqual(11.0);
 		AssertThat(GameEntities.ResolvePlacementStamp(10u, 11.0, bodyEmpty: false, moved: true)).IsEqual(11.0);
 	}
+
+	[TestCase]
+	public void BackpressureLossIsTheAccumulatorBeforeTheClampMinusAfter()
+	{
+		var pacer = new Engine_GuestPacer();
+		const double Delta = 0.05;
+
+		// 0.05 s on an empty accumulator, held: clamped to 0.999 of a period.
+		AssertThat(pacer.Advance(Delta, 0.0, withholdGrant: true)).IsEqual(0);
+		PacerLosses losses = pacer.TakeLosses();
+		AssertThat(losses.GuestBehindSeconds).IsEqualApprox(Delta - (Engine_GuestPacer.Period * 0.999), 1e-12);
+		AssertThat(losses.WithheldFrames).IsEqual(1);
+		AssertThat(losses.LongFrameSeconds).IsEqual(0.0);
+		AssertThat(losses.FrameCapSeconds).IsEqual(0.0);
+
+		// Taking zeroes them.
+		PacerLosses again = pacer.TakeLosses();
+		AssertThat(again.GuestBehindSeconds).IsEqual(0.0);
+		AssertThat(again.WithheldFrames).IsEqual(0);
+	}
+
+	[TestCase]
+	public void ALongFrameWhileTheGuestIsBehindCountsItsLongLossToo()
+	{
+		var pacer = new Engine_GuestPacer();
+		AssertThat(pacer.Advance(0.5, 0.0, withholdGrant: true)).IsEqual(0);
+		PacerLosses losses = pacer.TakeLosses();
+		AssertThat(losses.LongFrameSeconds).IsEqualApprox(0.5 - Engine_GuestPacer.Period, 1e-12);
+		AssertThat(losses.GuestBehindSeconds).IsEqualApprox(Engine_GuestPacer.Period * 0.001, 1e-12);
+		AssertThat(losses.WithheldFrames).IsEqual(1);
+		AssertThat(losses.FrameCapSeconds).IsEqual(0.0);
+	}
+
+	[TestCase]
+	public void AHitchLosesItsDeltaLessOnePeriodPlusTheZeroedAccumulator()
+	{
+		var pacer = new Engine_GuestPacer();
+		pacer.Advance(0.01);
+		AssertThat(pacer.Advance(0.5)).IsEqual(1);
+		PacerLosses losses = pacer.TakeLosses();
+		AssertThat(losses.LongFrameSeconds).IsEqualApprox((0.5 - Engine_GuestPacer.Period) + 0.01, 1e-12);
+		AssertThat(losses.GuestBehindSeconds).IsEqual(0.0);
+		AssertThat(losses.FrameCapSeconds).IsEqual(0.0);
+	}
+
+	[TestCase]
+	public void TheFrameCapLosesWhatIsDueBeyondTheCap()
+	{
+		var pacer = new Engine_GuestPacer();
+
+		// 0.18 s is under the hitch threshold and 5.4 periods due: four granted, the rest dropped.
+		AssertThat(pacer.Advance(0.18)).IsEqual(Engine_GuestPacer.MaxStepsPerFrame);
+		PacerLosses losses = pacer.TakeLosses();
+		AssertThat(losses.FrameCapSeconds).IsEqualApprox(0.18 - (Engine_GuestPacer.MaxStepsPerFrame * Engine_GuestPacer.Period), 1e-12);
+		AssertThat(losses.LongFrameSeconds).IsEqual(0.0);
+		AssertThat(losses.GuestBehindSeconds).IsEqual(0.0);
+	}
+
+	private static (int Steps, double Acc) OldAdvance(ref double acc, double delta, bool withhold)
+	{
+		const double Period = Engine_GuestPacer.Period;
+		if (!(delta > 0.0) || !double.IsFinite(delta))
+		{
+			return (0, acc);
+		}
+
+		if (delta >= Engine_GuestPacer.HitchThresholdSeconds)
+		{
+			if (withhold)
+			{
+				acc = Math.Min(acc + Period, Period * 0.999);
+				return (0, acc);
+			}
+
+			acc = 0.0;
+			return (1, acc);
+		}
+
+		acc += delta;
+		if (withhold)
+		{
+			acc = Math.Min(acc, Period * 0.999);
+			return (0, acc);
+		}
+
+		if (acc < Period)
+		{
+			return (0, acc);
+		}
+
+		int steps = (int)(acc / Period);
+		if (steps > Engine_GuestPacer.MaxStepsPerFrame)
+		{
+			acc = 0.0;
+			return (Engine_GuestPacer.MaxStepsPerFrame, acc);
+		}
+
+		acc -= steps * Period;
+		return (steps, acc);
+	}
+
+	[TestCase]
+	public void CountingLossesChangesNoGrantAndNoPhase()
+	{
+		double[] deltas = { 0.016, 0.02, 0.5, 0.01, 0.18, 0.033, 0.25, 0.007, 0.05, 0.0, -1.0, 0.04, 0.2, 0.034 };
+		bool[] holds = { false, false, false, true, false, true, true, false, true, false, false, false, true, false };
+		var pacer = new Engine_GuestPacer();
+		double oldAcc = 0.0;
+		for (int i = 0; i < deltas.Length; ++i)
+		{
+			int steps = pacer.Advance(deltas[i], 0.0, holds[i]);
+			(int oldSteps, double acc) = OldAdvance(ref oldAcc, deltas[i], holds[i]);
+			AssertThat(steps).IsEqual(oldSteps);
+			AssertThat(pacer.AccumulatedSeconds).IsEqual(acc);
+		}
+	}
 }

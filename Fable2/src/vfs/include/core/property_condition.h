@@ -32,6 +32,13 @@ inline float ValueScale(float condition) {
   return kValueAtNoCondition + (1.0f - kValueAtNoCondition) * std::clamp(condition, 0.0f, 1.0f);
 }
 
+/// The value a repair bill is worked from: the record's value (+44) when it is above 0, else what the
+/// building was bought for (+48), else 0. The +44 value can still read 0 for a record the loader
+/// stated before the guest's own Value call filled it in; +48 is set at the purchase and stays.
+inline int32_t RepairValue(int32_t value, int32_t bought) {
+  return value > 0 ? value : (bought > 0 ? bought : 0);
+}
+
 /// A full repair's bill on a building worth `value` at full condition.
 inline int32_t RepairCost(int32_t value, float condition) {
   const float full = static_cast<float>(std::max(value, 0));

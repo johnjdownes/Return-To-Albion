@@ -58,6 +58,7 @@ public partial class GamePubGames : Node
 	private IPubGameSession? _session;
 
 	private readonly GuestLink _link = new();
+	private readonly Refii.Titles.Fable2.PubGames.PubGameEndRequest _endRequest = new();
 
 	/// <summary>What the last poll reported, so a per-frame check does not flood the log.</summary>
 	private string _reported = string.Empty;
@@ -211,7 +212,7 @@ public partial class GamePubGames : Node
 		if ((events & Fable2Bridge.PubGameEvent.EndGame) != 0)
 		{
 			Report($"[pubgame] the guest is ending '{pub.Game}'");
-			game?.EndGame();
+			_endRequest.Remember();
 		}
 
 		if (_session is { Failed: true })
@@ -226,6 +227,13 @@ public partial class GamePubGames : Node
 		if (_session is null)
 		{
 			return;
+		}
+
+		// While the stage loads the game is not ready to be told; the request waits and goes once
+		// the board is fully loaded. A failed start never gets here, so it clears the request.
+		if (_endRequest.TakeFor(_session))
+		{
+			game?.EndGame();
 		}
 
 		if (_session.ReloadRequested || _session.TutorialRequested)
@@ -342,6 +350,7 @@ public partial class GamePubGames : Node
 			return;
 		}
 
+		_endRequest.Clear();
 		_host = host;
 		_session = session;
 		Showing = pub.Game;
@@ -409,8 +418,16 @@ public partial class GamePubGames : Node
 	/// </summary>
 	private void ReleaseLeftBoard()
 	{
+		// A stage still loading on a worker may hold the locks the release takes while it waits for
+		// this thread to pump a texture upload: wait a frame (the flag stays set) rather than block.
 		if (_host is null && _left)
 		{
+			if (Refii.Titles.Fable2.PubGames.PubGameLoadCounter.ShouldDeferRelease(
+				Refii.Titles.Fable2.PubGames.PubGameSceneLoad.InFlight))
+			{
+				return;
+			}
+
 			_left = false;
 			Refii.Titles.Fable2.PubGames.Engine_SwfAssets.ReleaseBoards();
 		}

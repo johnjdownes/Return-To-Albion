@@ -390,6 +390,7 @@ public partial class GameEntities : Node3D
         {
             HeroPosition = null;
             PlayerTwoPosition = null;
+            Refii.Camera.Engine_SeeThrough.Clear();
         }
         GameCurrentOwner.Retire(ref Current, this);
         _retirementWorkers.Retire(() => { while (_completions.TryDequeue(out _)) { } });
@@ -440,6 +441,7 @@ public partial class GameEntities : Node3D
 		{
 			RefreshCollectedKeys(delta);
 			entities_processBody(delta);
+			ApplySeeThrough();
 			if (_corpses.Count > 0)
 			{
 				if (_shuttingDown || (HostBridge.IsInGame && !HostBridge.WorldIsActive()))
@@ -452,6 +454,32 @@ public partial class GameEntities : Node3D
 				}
 			}
 		}
+	}
+
+	/// <summary>
+	/// Hands the tree shaders each view's see-through disc (Engine_SeeThrough): off in first person, in a
+	/// cutscene or in photo mode, with no hero or no view, and under classic rendering (it draws trees with
+	/// its own shaders). The camera positions are the ones the culling oracle holds this frame; player
+	/// two's slot is only used while the oracle has a second view (split-screen).
+	/// </summary>
+	private void ApplySeeThrough()
+	{
+		if (Refii.Models.Engine_ClassicMaterial.Active)
+		{
+			Refii.Camera.Engine_SeeThrough.Clear();
+			return;
+		}
+
+		bool sceneOff = GamePhotoMode.Active
+			|| (HostBridge.IsInGame && Refii.Core.Engine_TitleGame.Active.OneScreen);
+		var host = Refii.Mods.ModGodot.Host;
+		bool has1 = Refii.Core.Engine_VisibilityOracle.TryGetViewEye(0, out Vector3 eye1);
+		bool has2 = Refii.Core.Engine_VisibilityOracle.TryGetViewEye(1, out Vector3 eye2);
+		bool suppressed1 = Refii.Camera.Engine_SeeThrough.SlotSuppressed(
+			sceneOff, has1, host is not null && Refii.Entities.Engine_FirstPersonView.HeadHidden(1, host.camera_mode(1)));
+		bool suppressed2 = Refii.Camera.Engine_SeeThrough.SlotSuppressed(
+			sceneOff, has2, host is not null && Refii.Entities.Engine_FirstPersonView.HeadHidden(2, host.camera_mode(2)));
+		Refii.Camera.Engine_SeeThrough.Apply(HeroPosition, suppressed1, eye1, PlayerTwoPosition, suppressed2, eye2);
 	}
 
 	/// <summary>What the last entity walk's loop cost, in milliseconds.</summary>

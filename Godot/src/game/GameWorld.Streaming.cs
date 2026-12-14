@@ -559,6 +559,8 @@ public partial class GameWorld
 			_activeHoldGuestSteps = 0;
 			_lohWatermarkLogged = false;
 			Refii.Lighting.Engine_GiRefresh.HoldForWorldLoad = true;
+			// A pinned world texture tier holds from the first area, before its textures load.
+			Refii.Core.Engine_VramPressure.ApplyPin();
 			// A compaction still owed by the last release runs under this loading screen, before
 			// the next build's buffers land on top of the old gaps.
 			RunDeferredCompaction("the next load");
