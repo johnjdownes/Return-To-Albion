@@ -369,8 +369,16 @@ public static class Engine_RefiiConfig
     /// <see cref="OnConfigChanged"/> is raised once per saved key, so every listener a live change
     /// reaches (<see cref="TrySetGodotCvar"/>) is reached by a save too. 9B-1a S-2.
     /// </summary>
-    public static void NotifySaved(IReadOnlyDictionary<string, string> saved)
+    public static void NotifySaved(IReadOnlyDictionary<string, string> saved) =>
+        NotifySaved(saved, removed: null);
+
+    /// <summary>
+    /// Same as <see cref="NotifySaved(IReadOnlyDictionary{string, string})"/>, also dropping any
+    /// <paramref name="removed"/> keys from live overrides and notifying listeners with their defaults.
+    /// </summary>
+    public static void NotifySaved(IReadOnlyDictionary<string, string> saved, IEnumerable<string>? removed)
     {
+        List<string>? removedList = null;
         lock (_cacheGate)
         {
             _cached = null;
@@ -380,6 +388,21 @@ public static class Engine_RefiiConfig
             foreach (string key in saved.Keys)
             {
                 dropped |= _overrides.Remove(key);
+            }
+
+            if (removed is not null)
+            {
+                foreach (string key in removed)
+                {
+                    if (saved.ContainsKey(key))
+                    {
+                        continue;
+                    }
+
+                    removedList ??= new List<string>();
+                    removedList.Add(key);
+                    dropped |= _overrides.Remove(key);
+                }
             }
 
             if (dropped)
@@ -392,6 +415,28 @@ public static class Engine_RefiiConfig
         foreach ((string key, string value) in saved)
         {
             OnConfigChanged?.Invoke(key, value.Trim().Trim('"'));
+        }
+
+        if (removedList is not null)
+        {
+            foreach (string key in removedList)
+            {
+                string fallback = string.Empty;
+                foreach (RuntimeCVarDefinition def in RuntimeCVarsGodot.Definitions)
+                {
+                    if (def.AppliesTo(Engine_Title.Active) &&
+                        def.Name.Equals(key, StringComparison.OrdinalIgnoreCase))
+                    {
+                        fallback = def.DefaultValue;
+                        break;
+                    }
+                }
+                if (fallback.Length == 0 && RuntimeCVarSet.TryGet(key, out RuntimeCVarDefinition? anyDef))
+                {
+                    fallback = anyDef.DefaultValue;
+                }
+                OnConfigChanged?.Invoke(key, fallback);
+            }
         }
     }
 

@@ -433,7 +433,10 @@ public static class Engine_TexSettings
 		if (!RuntimeConfig.EditValues(path, set, System.Array.Empty<string>(), out string error))
 		{
 			GD.PushWarning($"[tex] could not save {path}: {error}");
+			return;
 		}
+
+		Engine_RefiiConfig.NotifySaved(set);
 	}
 
 	/// <summary>Forces a re-read.</summary>

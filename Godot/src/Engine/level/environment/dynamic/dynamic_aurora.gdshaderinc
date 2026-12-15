@@ -52,7 +52,7 @@ vec3 aurora_terms(vec3 dir, float day) {
         return vec3(0.0);
     }
     vec2 p = dir.xy / max(-dir.z, 0.05);
-    float time = cloud_time;
+    float time = cloud_time + dynamic_sky_time;
     vec3 light = aurora_curtain(p, time, 3.7, 0.43, 0.31);
     light += aurora_curtain(p * vec2(0.73, 1.0) + vec2(0.8, 0.0),
         time * 0.7, 31.6, 0.17, 0.04);

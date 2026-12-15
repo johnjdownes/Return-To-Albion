@@ -66,16 +66,42 @@ public static class Engine_DynamicSurfaceWeather
     public const string SwitchKey = "dynamic_sky_surface_weather";
     public static bool Enabled => Engine_DynamicSky.Enabled && Refii.Core.Engine_Switches.Flag(SwitchKey, false);
 
+    private static bool _hasPublished;
+    private static Vector4 _lastWeather;
+    private static float _lastTime = float.NaN;
+    private static float _lastRain;
+
     public static void Publish(Engine_DynamicSurfaceState state, float time, bool enabled, float rain = 0f)
     {
-        RenderingServer.GlobalShaderParameterSet(SurfaceWeatherNames.dynamic_surface_weather, enabled
-            ? new Vector4(state.Wetness, state.Snow, state.Puddles, 1f) : Vector4.Zero);
-        RenderingServer.GlobalShaderParameterSet(SurfaceWeatherNames.dynamic_surface_time, time);
-        RenderingServer.GlobalShaderParameterSet(SurfaceWeatherNames.dynamic_surface_rain, enabled ? Engine_DynamicInteractionState.Unit(rain) : 0f);
+        Vector4 weather = enabled ? new Vector4(state.Wetness, state.Snow, state.Puddles, 1f) : Vector4.Zero;
+        if (!_hasPublished || _lastWeather != weather)
+        {
+            _lastWeather = weather;
+            RenderingServer.GlobalShaderParameterSet(SurfaceWeatherNames.dynamic_surface_weather, weather);
+        }
+
+        if (enabled && (!_hasPublished || _lastTime != time))
+        {
+            _lastTime = time;
+            RenderingServer.GlobalShaderParameterSet(SurfaceWeatherNames.dynamic_surface_time, time);
+        }
+
+        float rainUnit = enabled ? Engine_DynamicInteractionState.Unit(rain) : 0f;
+        if (!_hasPublished || _lastRain != rainUnit)
+        {
+            _lastRain = rainUnit;
+            RenderingServer.GlobalShaderParameterSet(SurfaceWeatherNames.dynamic_surface_rain, rainUnit);
+        }
+
+        _hasPublished = true;
     }
 
     public static void Reset()
     {
+        _hasPublished = true;
+        _lastWeather = Vector4.Zero;
+        _lastRain = 0f;
+        _lastTime = float.NaN;
         RenderingServer.GlobalShaderParameterSet(SurfaceWeatherNames.dynamic_surface_weather, Vector4.Zero);
         RenderingServer.GlobalShaderParameterSet(SurfaceWeatherNames.dynamic_surface_rain, 0f);
         RenderingServer.GlobalShaderParameterSet(SurfaceWeatherNames.dynamic_track_projection, Vector4.Zero);

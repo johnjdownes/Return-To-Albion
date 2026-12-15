@@ -28,8 +28,13 @@ namespace Refii.Ui;
 /// </summary>
 public sealed class Engine_UiTextureCache
 {
+	internal const int MaxStrongEntries = 128;
+
 	private readonly Dictionary<string, string> _failures = new(StringComparer.OrdinalIgnoreCase);
-	private readonly Dictionary<string, Texture2D?> _resolved = new(StringComparer.OrdinalIgnoreCase);
+	private readonly Dictionary<string, LinkedListNode<(string Key, Texture2D Texture)>> _strong = new(StringComparer.OrdinalIgnoreCase);
+	private readonly LinkedList<(string Key, Texture2D Texture)> _strongLru = new();
+	private readonly Dictionary<string, WeakReference<Texture2D>> _weak = new(StringComparer.OrdinalIgnoreCase);
+	private readonly HashSet<string> _missing = new(StringComparer.OrdinalIgnoreCase);
 	private int _mountGeneration = -1;
 
 	/// <summary>Paths that could not be loaded, and why.</summary>
@@ -37,6 +42,9 @@ public sealed class Engine_UiTextureCache
 
 	/// <summary>How many distinct textures resolved.</summary>
 	public int Loaded { get; private set; }
+
+	internal int StrongCount => _strong.Count;
+	internal int WeakCount => _weak.Count;
 
 	/// <summary>
 	/// Points the shared loader at these banks.
@@ -64,6 +72,144 @@ public sealed class Engine_UiTextureCache
 	}
 
 	/// <summary>
+	/// Demotes all strongly held textures to weak references so closed UI screens can be reclaimed
+	/// on GC/region changes while preserving O(1) hits for currently displayed textures.
+	/// </summary>
+	public void TrimStrong()
+	{
+		while (_strongLru.Last is { } node)
+		{
+			_strongLru.RemoveLast();
+			_strong.Remove(node.Value.Key);
+			if (GodotObject.IsInstanceValid(node.Value.Texture))
+			{
+				_weak[node.Value.Key] = new WeakReference<Texture2D>(node.Value.Texture);
+			}
+		}
+
+		PruneDeadWeak();
+	}
+
+	private void PruneDeadWeak()
+	{
+		if (_weak.Count == 0)
+		{
+			return;
+		}
+
+		List<string>? dead = null;
+		foreach ((string key, WeakReference<Texture2D> weak) in _weak)
+		{
+			if (!weak.TryGetTarget(out Texture2D? tex) || !GodotObject.IsInstanceValid(tex))
+			{
+				dead ??= new List<string>();
+				dead.Add(key);
+			}
+		}
+
+		if (dead is not null)
+		{
+			for (int i = 0; i < dead.Count; i++)
+			{
+				_weak.Remove(dead[i]);
+			}
+		}
+	}
+
+	private void SyncMountGeneration()
+	{
+		int currentMountGen = Refii.Assets.Engine_GameAssets.Instance is { IsMounted: true } mounted
+			? mounted.MountGeneration
+			: 0;
+		if (currentMountGen != _mountGeneration)
+		{
+			_mountGeneration = currentMountGen;
+			_strong.Clear();
+			_strongLru.Clear();
+			_weak.Clear();
+			_missing.Clear();
+		}
+	}
+
+	private bool TryGetResolved(string virtualPath, bool promote, out Texture2D? resolved, out bool isKnownMissing)
+	{
+		if (_strong.TryGetValue(virtualPath, out LinkedListNode<(string Key, Texture2D Texture)>? node))
+		{
+			if (GodotObject.IsInstanceValid(node.Value.Texture))
+			{
+				if (promote && !ReferenceEquals(node, _strongLru.First))
+				{
+					_strongLru.Remove(node);
+					_strongLru.AddFirst(node);
+				}
+
+				resolved = node.Value.Texture;
+				isKnownMissing = false;
+				return true;
+			}
+
+			_strongLru.Remove(node);
+			_strong.Remove(virtualPath);
+		}
+
+		if (_weak.TryGetValue(virtualPath, out WeakReference<Texture2D>? weak))
+		{
+			if (weak.TryGetTarget(out Texture2D? live) && GodotObject.IsInstanceValid(live))
+			{
+				if (promote)
+				{
+					_weak.Remove(virtualPath);
+					RememberStrong(virtualPath, live);
+				}
+
+				resolved = live;
+				isKnownMissing = false;
+				return true;
+			}
+
+			_weak.Remove(virtualPath);
+		}
+
+		if (_missing.Contains(virtualPath))
+		{
+			resolved = null;
+			isKnownMissing = true;
+			return true;
+		}
+
+		resolved = null;
+		isKnownMissing = false;
+		return false;
+	}
+
+	private void RememberStrong(string virtualPath, Texture2D texture)
+	{
+		_missing.Remove(virtualPath);
+		_weak.Remove(virtualPath);
+		if (_strong.TryGetValue(virtualPath, out LinkedListNode<(string Key, Texture2D Texture)>? existing))
+		{
+			existing.Value = (virtualPath, texture);
+			_strongLru.Remove(existing);
+			_strongLru.AddFirst(existing);
+			return;
+		}
+
+		while (_strong.Count >= MaxStrongEntries && _strongLru.Last is { } evicted)
+		{
+			_strongLru.RemoveLast();
+			_strong.Remove(evicted.Value.Key);
+			if (GodotObject.IsInstanceValid(evicted.Value.Texture))
+			{
+				_weak[evicted.Value.Key] = new WeakReference<Texture2D>(evicted.Value.Texture);
+			}
+		}
+
+		var added = new LinkedListNode<(string Key, Texture2D Texture)>((virtualPath, texture));
+		_strongLru.AddFirst(added);
+		_strong[virtualPath] = added;
+	}
+
+	/// <summary>
 	/// Pre-warms one UI texture when not already resolved, returning true if a decode/GPU upload ran
 	/// or false if it was already cached/empty/unavailable.
 	/// </summary>
@@ -74,17 +220,11 @@ public sealed class Engine_UiTextureCache
 			return false;
 		}
 
-		int currentMountGen = Refii.Assets.Engine_GameAssets.Instance is { IsMounted: true } mounted
-			? mounted.MountGeneration
-			: 0;
-		if (currentMountGen == _mountGeneration)
+		SyncMountGeneration();
+		string virtualPath = relativePath.Replace('\\', '/');
+		if (TryGetResolved(virtualPath, promote: false, out _, out _))
 		{
-			string virtualPath = relativePath.Replace('\\', '/');
-			if (_resolved.TryGetValue(virtualPath, out Texture2D? cached) &&
-				(cached is null || GodotObject.IsInstanceValid(cached)))
-			{
-				return false;
-			}
+			return false;
 		}
 
 		_ = Load(relativePath);
@@ -108,8 +248,7 @@ public sealed class Engine_UiTextureCache
 		}
 
 		string virtualPath = relativePath.Replace('\\', '/');
-		return _resolved.TryGetValue(virtualPath, out Texture2D? cached) &&
-			(cached is null || GodotObject.IsInstanceValid(cached));
+		return TryGetResolved(virtualPath, promote: false, out _, out _);
 	}
 
 	/// <summary>
@@ -124,28 +263,16 @@ public sealed class Engine_UiTextureCache
 			return null;
 		}
 
-		int currentMountGen = Refii.Assets.Engine_GameAssets.Instance is { IsMounted: true } mounted
-			? mounted.MountGeneration
-			: 0;
-		if (currentMountGen != _mountGeneration)
-		{
-			_mountGeneration = currentMountGen;
-			_resolved.Clear();
-		}
+		SyncMountGeneration();
 
 		// Separators are normalised because the same texture is named with backslashes in
 		// the .fac sidecar and forward slashes in the bank index; a cache keyed on the raw
 		// string would hold both and a loader keyed on one would miss the other.
 		string virtualPath = relativePath.Replace('\\', '/');
 
-		if (_resolved.TryGetValue(virtualPath, out Texture2D? cached))
+		if (TryGetResolved(virtualPath, promote: true, out Texture2D? cached, out bool isKnownMissing))
 		{
-			if (cached is null || GodotObject.IsInstanceValid(cached))
-			{
-				return Engine_UiKeyGlyphs.ForSurface(cached);
-			}
-
-			_resolved.Remove(virtualPath);
+			return isKnownMissing ? null : Engine_UiKeyGlyphs.ForSurface(cached);
 		}
 
 		// ASKED OF THE BANK BEFORE ResourceLoader, not after. A path the bank does not hold
@@ -162,7 +289,7 @@ public sealed class Engine_UiTextureCache
 			!_banks.TryGetFile(virtualPath, out probe))
 		{
 			_failures[relativePath] = "not in the bank under this path";
-			_resolved[virtualPath] = null;
+			_missing.Add(virtualPath);
 			return null;
 		}
 
@@ -178,7 +305,7 @@ public sealed class Engine_UiTextureCache
 			// route or the decode — not a missing asset.
 			_failures[relativePath] =
 				$"bank has it ({probe.Size} bytes) but the loader returned null";
-			_resolved[virtualPath] = null;
+			_missing.Add(virtualPath);
 			return null;
 		}
 
@@ -187,7 +314,7 @@ public sealed class Engine_UiTextureCache
 		// A controller button's art becomes the keycap proxy the device switch redraws; the cache keeps
 		// the shared proxy, and a player-two surface is handed player two's twin (Engine_UiKeyGlyphs.ForSurface).
 		Texture2D wrapped = Engine_UiKeyGlyphs.Wrap(virtualPath, texture);
-		_resolved[virtualPath] = wrapped;
+		RememberStrong(virtualPath, wrapped);
 		return Engine_UiKeyGlyphs.ForSurface(wrapped);
 	}
 }

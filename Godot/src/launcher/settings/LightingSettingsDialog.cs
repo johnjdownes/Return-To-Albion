@@ -39,6 +39,8 @@ public partial class LightingSettingsDialog : Control
 
 	private bool _updating;
 
+	internal SettingConflictDialog? ActiveConflictDialog { get; private set; }
+
 	public LightingSettingsDialog(
 		RuntimeSettingsModel model,
 		SmartStyle style,
@@ -193,10 +195,12 @@ public partial class LightingSettingsDialog : Control
 		string defLightRange = GetCVarDefault("placed_light_range", "65.0");
 		double currentLightRange = RuntimeSettingsModel.ParseDouble(_model.GetValueOrDefault("placed_light_range", defLightRange), defLightRange);
 		var lightRangeCtrl = BuildSliderSpinRow(
+			"placed_light_range",
 			"Light Range (metres)",
 			"Maximum distance from the camera in metres beyond which placed fixture lights fade and cull (Performance: 45m, Balanced: 65m, Quality: 85m).",
 			20.0, 150.0, 5.0, currentLightRange,
 			out _lightRangeSlider, out _lightRangeSpin,
+			v => v.ToString("0.0", CultureInfo.InvariantCulture),
 			val =>
 			{
 				_model.Values["placed_light_range"] = val.ToString("0.0", CultureInfo.InvariantCulture);
@@ -208,10 +212,12 @@ public partial class LightingSettingsDialog : Control
 		string defShadowRange = GetCVarDefault("placed_shadow_range", "30.0");
 		double currentShadowRange = RuntimeSettingsModel.ParseDouble(_model.GetValueOrDefault("placed_shadow_range", defShadowRange), defShadowRange);
 		var shadowRangeCtrl = BuildSliderSpinRow(
+			"placed_shadow_range",
 			"Shadow Range (metres)",
 			"Maximum distance from the camera in metres beyond which placed light shadows fade and cull (Performance: 10m, Balanced: 30m, Quality: 70m).",
 			2.0, 100.0, 5.0, currentShadowRange,
 			out _shadowRangeSlider, out _shadowRangeSpin,
+			v => v.ToString("0.0", CultureInfo.InvariantCulture),
 			val =>
 			{
 				_model.Values["placed_shadow_range"] = val.ToString("0.0", CultureInfo.InvariantCulture);
@@ -601,6 +607,7 @@ public partial class LightingSettingsDialog : Control
 		RuntimeCVarSet.TryGet(cvarName, out RuntimeCVarDefinition? def) ? def!.DefaultValue : fallback;
 
 	private Control BuildSliderSpinRow(
+		string cvarName,
 		string title,
 		string description,
 		double min,
@@ -609,15 +616,22 @@ public partial class LightingSettingsDialog : Control
 		double currentValue,
 		out HSlider slider,
 		out SpinBox spin,
+		Func<double, string> formatValue,
 		Action<double> onCommit)
 	{
 		var row = new VBoxContainer();
 		row.AddThemeConstantOverride("separation", 2);
 
+		string helpText = SettingHelpText.ForLightingDialogSetting(cvarName, title, description, _model.Values);
 		var header = new HBoxContainer();
+		header.AddThemeConstantOverride("separation", 6);
 		var titleLabel = MakeLabel(title);
 		titleLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+		titleLabel.VerticalAlignment = VerticalAlignment.Center;
+		titleLabel.TooltipText = helpText;
+		titleLabel.MouseFilter = MouseFilterEnum.Stop;
 		header.AddChild(titleLabel);
+		header.AddChild(MakeInfoIcon(cvarName, title, description));
 
 		spin = new SpinBox
 		{
@@ -650,14 +664,49 @@ public partial class LightingSettingsDialog : Control
 
 		var sRef = slider;
 		var spRef = spin;
+		bool dragging = false;
+		bool pendingConflict = false;
+
+		sRef.DragStarted += () => dragging = true;
+		sRef.DragEnded += changed =>
+		{
+			dragging = false;
+			bool deferred = pendingConflict;
+			pendingConflict = false;
+			if (deferred && changed)
+			{
+				TryCommitSetting(cvarName, formatValue(sRef.Value), () => onCommit(sRef.Value));
+			}
+		};
 
 		sRef.ValueChanged += val =>
 		{
 			if (_updating) return;
 			_updating = true;
 			spRef.Value = val;
-			onCommit(val);
 			_updating = false;
+			string proposed = formatValue(val);
+			if (dragging)
+			{
+				if (SettingConflictRules.DetectConflicts(
+					_model.Values,
+					cvarName,
+					proposed,
+					OperatingSystem.IsWindows(),
+					SettingMetadata.IsMobileRenderer).Count == 0)
+				{
+					pendingConflict = false;
+					onCommit(val);
+				}
+				else
+				{
+					pendingConflict = true;
+				}
+			}
+			else
+			{
+				TryCommitSetting(cvarName, proposed, () => onCommit(val));
+			}
 		};
 
 		spRef.ValueChanged += val =>
@@ -665,8 +714,8 @@ public partial class LightingSettingsDialog : Control
 			if (_updating) return;
 			_updating = true;
 			sRef.Value = Math.Clamp(val, min, max);
-			onCommit(val);
 			_updating = false;
+			TryCommitSetting(cvarName, formatValue(val), () => onCommit(val));
 		};
 
 		return row;
@@ -686,14 +735,17 @@ public partial class LightingSettingsDialog : Control
 			_model.GetValueOrDefault(cvarName, defStr),
 			defStr);
 
+		string FormatStep(double val) => step < 1.0
+			? val.ToString("0.00", CultureInfo.InvariantCulture)
+			: ((int)Math.Round(val)).ToString(CultureInfo.InvariantCulture);
+
 		Control ctrl = BuildSliderSpinRow(
-			title, description, min, max, step, currentValue,
+			cvarName, title, description, min, max, step, currentValue,
 			out HSlider slider, out SpinBox spin,
+			FormatStep,
 			val =>
 			{
-				_model.Values[cvarName] = step < 1.0
-					? val.ToString("0.00", CultureInfo.InvariantCulture)
-					: ((int)Math.Round(val)).ToString(CultureInfo.InvariantCulture);
+				_model.Values[cvarName] = FormatStep(val);
 				_model.RefreshGraphicsPreset(cvarName);
 				_model.Save();
 				_onSave();
@@ -726,20 +778,30 @@ public partial class LightingSettingsDialog : Control
 			_model.GetValueOrDefault(cvarName, defStr),
 			defVal);
 
+		string helpText = SettingHelpText.ForLightingDialogSetting(cvarName, title, description, _model.Values);
+		var header = new HBoxContainer();
+		header.AddThemeConstantOverride("separation", 6);
+
 		var cb = new CheckBox
 		{
 			Text = title,
 			ButtonPressed = current,
+			SizeFlagsHorizontal = SizeFlags.ExpandFill,
+			TooltipText = helpText,
 		};
 		Apply(cb);
 
 		cb.Toggled += state =>
 		{
 			if (_updating) return;
-			_model.Values[cvarName] = state ? "true" : "false";
-			_model.RefreshGraphicsPreset(cvarName);
-			_model.Save();
-			_onSave();
+			string nextVal = state ? "true" : "false";
+			TryCommitSetting(cvarName, nextVal, () =>
+			{
+				_model.Values[cvarName] = nextVal;
+				_model.RefreshGraphicsPreset(cvarName);
+				_model.Save();
+				_onSave();
+			});
 		};
 
 		_rebindControls.Add(() =>
@@ -750,7 +812,9 @@ public partial class LightingSettingsDialog : Control
 				ParseBool(currentDef, false));
 		});
 
-		row.AddChild(cb);
+		header.AddChild(cb);
+		header.AddChild(MakeInfoIcon(cvarName, title, description));
+		row.AddChild(header);
 
 		var descLabel = MakeLabel(description);
 		descLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
@@ -770,10 +834,16 @@ public partial class LightingSettingsDialog : Control
 		var row = new VBoxContainer();
 		row.AddThemeConstantOverride("separation", 2);
 
+		string helpText = SettingHelpText.ForLightingDialogSetting(cvarName, title, description, _model.Values);
 		var header = new HBoxContainer();
+		header.AddThemeConstantOverride("separation", 6);
 		var titleLabel = MakeLabel(title);
 		titleLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+		titleLabel.VerticalAlignment = VerticalAlignment.Center;
+		titleLabel.TooltipText = helpText;
+		titleLabel.MouseFilter = MouseFilterEnum.Stop;
 		header.AddChild(titleLabel);
+		header.AddChild(MakeInfoIcon(cvarName, title, description));
 
 		var opt = new OptionButton
 		{
@@ -797,10 +867,14 @@ public partial class LightingSettingsDialog : Control
 			if (_updating) return;
 			if (idx >= 0 && idx < options.Length)
 			{
-				_model.Values[cvarName] = options[idx];
-				_model.RefreshGraphicsPreset(cvarName);
-				_model.Save();
-				_onSave();
+				string nextVal = options[idx];
+				TryCommitSetting(cvarName, nextVal, () =>
+				{
+					_model.Values[cvarName] = nextVal;
+					_model.RefreshGraphicsPreset(cvarName);
+					_model.Save();
+					_onSave();
+				});
 			}
 		};
 
@@ -837,23 +911,72 @@ public partial class LightingSettingsDialog : Control
 
 	private void ApplyNamedPreset(string presetName)
 	{
-		_model.ApplyLightingPreset(presetName);
+		if (!RuntimeSettingsModel.Presets.TryGetValue(presetName, out RuntimeSettingsModel.LightingPreset? preset))
+		{
+			return;
+		}
 
-		_updating = true;
-		string defLightRange = GetCVarDefault("placed_light_range", "65.0");
-		string defShadowRange = GetCVarDefault("placed_shadow_range", "50.0");
+		string lower = presetName.ToLowerInvariant();
+		var proposed = new Dictionary<string, string>(StringComparer.Ordinal)
+		{
+			["lighting_preset"] = lower,
+			["placed_light_range"] = preset.LightRange.ToString("0.0", CultureInfo.InvariantCulture),
+			["placed_shadow_range"] = preset.ShadowRange.ToString("0.0", CultureInfo.InvariantCulture),
+			["terrain_ao_resolution"] = lower switch
+			{
+				"performance" => "2048",
+				"quality" => "8192",
+				_ => "4096",
+			},
+			["static_shadow_resolution"] = lower == "quality" ? "4096" : "2048",
+		};
 
-		double lr = RuntimeSettingsModel.ParseDouble(_model.GetValueOrDefault("placed_light_range", defLightRange), defLightRange);
-		double sr = RuntimeSettingsModel.ParseDouble(_model.GetValueOrDefault("placed_shadow_range", defShadowRange), defShadowRange);
+		void ApplyDirect()
+		{
+			_model.ApplyLightingPreset(presetName);
+			RebindAllControls();
+			UpdateMetrics();
+			_onSave();
+		}
 
-		_lightRangeSpin.Value = lr;
-		_lightRangeSlider.Value = Math.Clamp(lr, 20.0, 150.0);
-		_shadowRangeSpin.Value = sr;
-		_shadowRangeSlider.Value = Math.Clamp(sr, 10.0, 100.0);
+		IReadOnlyList<SettingConflict> conflicts = SettingConflictRules.DetectBatchConflicts(
+			_model.Values,
+			proposed,
+			OperatingSystem.IsWindows(),
+			SettingMetadata.IsMobileRenderer);
 
-		_updating = false;
-		UpdateMetrics();
-		_onSave();
+		if (conflicts.Count == 0)
+		{
+			ApplyDirect();
+			return;
+		}
+
+		string label = lower switch
+		{
+			"performance" => "Performance Lighting Preset",
+			"quality" => "Quality Lighting Preset",
+			_ => "Balanced Lighting Preset",
+		};
+		OpenConflictDialog(
+			label,
+			conflicts,
+			isBatchChange: true,
+			resolutions =>
+			{
+				foreach ((string key, string val) in resolutions)
+				{
+					_model.Values[key] = val;
+					_model.RefreshGraphicsPreset(key);
+				}
+
+				ApplyDirect();
+			},
+			ApplyDirect,
+			() =>
+			{
+				RebindAllControls();
+				UpdateMetrics();
+			});
 	}
 
 	private void ResetAllDefaults()
@@ -923,24 +1046,7 @@ public partial class LightingSettingsDialog : Control
 		_model.Save();
 
 		// 3. Re-sync all UI widgets
-		_updating = true;
-		string defLightRange = GetCVarDefault("placed_light_range", "65.0");
-		string defShadowRange = GetCVarDefault("placed_shadow_range", "50.0");
-
-		double lr = RuntimeSettingsModel.ParseDouble(_model.GetValueOrDefault("placed_light_range", defLightRange), defLightRange);
-		double sr = RuntimeSettingsModel.ParseDouble(_model.GetValueOrDefault("placed_shadow_range", defShadowRange), defShadowRange);
-
-		_lightRangeSpin.Value = lr;
-		_lightRangeSlider.Value = Math.Clamp(lr, 20.0, 150.0);
-		_shadowRangeSpin.Value = sr;
-		_shadowRangeSlider.Value = Math.Clamp(sr, 10.0, 100.0);
-
-		foreach (Action rebind in _rebindControls)
-		{
-			rebind();
-		}
-
-		_updating = false;
+		RebindAllControls();
 		UpdateMetrics();
 		_onSave();
 	}
@@ -1100,6 +1206,124 @@ public partial class LightingSettingsDialog : Control
 		button.AddThemeColorOverride("font_hover_color", LauncherTokens.Walnut);
 		button.AddThemeColorOverride("font_pressed_color", LauncherTokens.Walnut);
 		button.AddThemeColorOverride("font_focus_color", LauncherTokens.Walnut);
+	}
+
+	private SettingInfoIcon MakeInfoIcon(string cvarName, string title, string description) =>
+		new(
+			cvarName,
+			SettingHelpText.ForLightingDialogSetting(cvarName, title, description, _model.Values),
+			_style,
+			_font,
+			_fontSize);
+
+	private void TryCommitSetting(string cvarName, string proposedValue, Action applyDirect)
+	{
+		IReadOnlyList<SettingConflict> conflicts = SettingConflictRules.DetectConflicts(
+			_model.Values,
+			cvarName,
+			proposedValue,
+			OperatingSystem.IsWindows(),
+			SettingMetadata.IsMobileRenderer);
+
+		if (conflicts.Count == 0)
+		{
+			applyDirect();
+			return;
+		}
+
+		string summary = $"{SettingConflictRules.LabelOf(cvarName)} = {SettingConflictRules.FormatValue(cvarName, proposedValue)}";
+		OpenConflictDialog(
+			summary,
+			conflicts,
+			isBatchChange: false,
+			resolutions =>
+			{
+				foreach ((string key, string val) in resolutions)
+				{
+					_model.Values[key] = val;
+					_model.RefreshGraphicsPreset(key);
+				}
+
+				applyDirect();
+				RebindAllControls();
+				UpdateMetrics();
+			},
+			applyDirect,
+			() =>
+			{
+				RebindAllControls();
+				UpdateMetrics();
+			});
+	}
+
+	private void RebindAllControls()
+	{
+		bool prev = _updating;
+		_updating = true;
+		string defLightRange = GetCVarDefault("placed_light_range", "65.0");
+		string defShadowRange = GetCVarDefault("placed_shadow_range", "50.0");
+
+		double lr = RuntimeSettingsModel.ParseDouble(_model.GetValueOrDefault("placed_light_range", defLightRange), defLightRange);
+		double sr = RuntimeSettingsModel.ParseDouble(_model.GetValueOrDefault("placed_shadow_range", defShadowRange), defShadowRange);
+
+		_lightRangeSpin.Value = lr;
+		_lightRangeSlider.Value = Math.Clamp(lr, 20.0, 150.0);
+		_shadowRangeSpin.Value = sr;
+		_shadowRangeSlider.Value = Math.Clamp(sr, 2.0, 100.0);
+
+		foreach (Action rebind in _rebindControls)
+		{
+			rebind();
+		}
+
+		_updating = prev;
+	}
+
+	private void OpenConflictDialog(
+		string changeSummary,
+		IReadOnlyList<SettingConflict> conflicts,
+		bool isBatchChange,
+		Action<IReadOnlyDictionary<string, string>> onResolve,
+		Action onOverride,
+		Action onCancel)
+	{
+		if (ActiveConflictDialog is { } existing && IsInstanceValid(existing) && !existing.IsQueuedForDeletion())
+		{
+			existing.QueueFree();
+			ActiveConflictDialog = null;
+		}
+
+		SettingConflictDialog? dialog = null;
+		dialog = new SettingConflictDialog(
+			changeSummary,
+			conflicts,
+			_style,
+			_font,
+			_fontSize,
+			resolutions =>
+			{
+				if (ReferenceEquals(ActiveConflictDialog, dialog)) ActiveConflictDialog = null;
+				onResolve(resolutions);
+			},
+			() =>
+			{
+				if (ReferenceEquals(ActiveConflictDialog, dialog)) ActiveConflictDialog = null;
+				onOverride();
+			},
+			() =>
+			{
+				if (ReferenceEquals(ActiveConflictDialog, dialog)) ActiveConflictDialog = null;
+				onCancel();
+			},
+			isBatchChange);
+
+		dialog.TreeExited += () =>
+		{
+			if (ReferenceEquals(ActiveConflictDialog, dialog)) ActiveConflictDialog = null;
+		};
+
+		ActiveConflictDialog = dialog;
+		AddChild(dialog);
 	}
 
 	private void Dismiss() => QueueFree();

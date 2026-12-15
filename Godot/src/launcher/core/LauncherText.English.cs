@@ -259,5 +259,17 @@ public static partial class LauncherText
         ["settings.keys.cleared_secondary"] = "Cleared secondary binding for {0}.",
         ["settings.keys.press_key"] = "Press key...",
         ["settings.keys.listening"] = "Listening for {0} — press any key or mouse button (Esc cancels, Delete clears).",
+        ["settings.conflict.title_one"] = "Setting Conflict Detected",
+        ["settings.conflict.title_many"] = "{0} Setting Conflicts Detected",
+        ["settings.conflict.subtitle_one"] = "Your change to {0} conflicts with another active setting:",
+        ["settings.conflict.subtitle_many"] = "Your change to {0} conflicts with {1} active settings:",
+        ["settings.conflict.subtitle_batch"] = "Applying {0} conflicts with {1} existing setting(s):",
+        ["settings.conflict.resolve_check"] = "Fix automatically: {0}",
+        ["settings.conflict.resolve_button"] = "Resolve & Apply",
+        ["settings.conflict.override_button"] = "Override Anyway",
+        ["settings.conflict.cancel_button"] = "Cancel",
+        ["settings.conflict.status_resolved"] = "Applied {0} and resolved {1} conflicting setting(s).",
+        ["settings.conflict.status_overridden"] = "Applied {0} (conflicting settings overridden).",
+        ["settings.conflict.status_cancelled"] = "Cancelled {0} change to keep existing settings.",
     };
 }

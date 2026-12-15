@@ -371,7 +371,10 @@ varying FABLE_VARY_MP vec4 v_prop_ground_ao;
 #elif defined(FABLE_GROUND_HEIGHT_VARYING)
 varying FABLE_VARY_MP float v_prop_ground_height;
 #endif
-#ifdef FABLE_LITE_FLAT_LEAVES
+#if defined(FABLE_TREE_WIND) && !defined(FABLE_SOLID) && !defined(FABLE_DEBUG_CUTOUTS_OPAQUE)
+varying flat vec4 v_see_focus_view;
+#endif
+#if !defined(FABLE_LITE) || defined(FABLE_LITE_FLAT_LEAVES)
 global uniform vec3 fable_sun_colour;
 #endif
 
@@ -469,6 +472,20 @@ void vertex() {
     }
 #endif
 
+#if !defined(FABLE_SOLID) && !defined(FABLE_DEBUG_CUTOUTS_OPAQUE) && defined(FABLE_TREE_WIND)
+    // See-through: select the active view's focus once per vertex and transform into view space.
+    vec4 see_focus = vec4(0.0);
+    if (fable_see_through_views[0].w > 0.0
+        && distance(CAMERA_POSITION_WORLD, fable_see_through_views[1].xyz) < 1.0) {
+        see_focus = fable_see_through_views[0];
+    } else if (fable_see_through_views[2].w > 0.0
+        && distance(CAMERA_POSITION_WORLD, fable_see_through_views[3].xyz) < 1.0) {
+        see_focus = fable_see_through_views[2];
+    }
+    v_see_focus_view = see_focus.w > 0.0
+        ? vec4((VIEW_MATRIX * vec4(see_focus.xyz, 1.0)).xyz, see_focus.w)
+        : vec4(0.0);
+#endif
     // After the wind: the light table measures to where the vertex is drawn.
 #ifdef FABLE_WORLD_VERTEX
     vec3 world_at = VERTEX;
@@ -562,30 +579,19 @@ void fragment() {
 #ifdef FABLE_TREE_WIND
     // See-through: tree branches and leaves in front of the hero (by over 0.75 m) and inside a screen
     // disc around them dither away, keeping a quarter at the centre. Only in the pass drawn from a
-    // view's camera (the slot whose camera position is within 1 m of CAMERA_POSITION_WORLD): a light's
-    // shadow pass looks from elsewhere, so the tree still casts.
-    if (!should_discard) {
-        vec4 see_focus = vec4(0.0);
-        if (fable_see_through_views[0].w > 0.0
-            && distance(CAMERA_POSITION_WORLD, fable_see_through_views[1].xyz) < 1.0) {
-            see_focus = fable_see_through_views[0];
-        } else if (fable_see_through_views[2].w > 0.0
-            && distance(CAMERA_POSITION_WORLD, fable_see_through_views[3].xyz) < 1.0) {
-            see_focus = fable_see_through_views[2];
-        }
-        if (see_focus.w > 0.0) {
-            vec3 focus_v = (VIEW_MATRIX * vec4(see_focus.xyz, 1.0)).xyz;
-            float frag_depth = -VERTEX.z;
-            float focus_depth = -focus_v.z;
-            if (frag_depth > 0.0 && frag_depth < focus_depth - 0.75) {
-                vec2 frag_dir = VERTEX.xy / frag_depth;
-                vec2 focus_dir = focus_v.xy / max(focus_depth, 0.01);
-                float see_r = see_focus.w / max(focus_depth, 0.01);
-                float see_k = length(frag_dir - focus_dir) / see_r;
-                float see_keep = mix(0.25, 1.0, smoothstep(0.55, 1.0, see_k));
-                if (see_keep <= fable_bayer_threshold(FRAGCOORD.xy)) {
-                    should_discard = true;
-                }
+    // view's camera (projected per vertex into `v_see_focus_view`).
+    if (!should_discard && v_see_focus_view.w > 0.0) {
+        vec3 focus_v = v_see_focus_view.xyz;
+        float frag_depth = -VERTEX.z;
+        float focus_depth = -focus_v.z;
+        if (frag_depth > 0.0 && frag_depth < focus_depth - 0.75) {
+            vec2 frag_dir = VERTEX.xy / frag_depth;
+            vec2 focus_dir = focus_v.xy / max(focus_depth, 0.01);
+            float see_r = v_see_focus_view.w / max(focus_depth, 0.01);
+            float see_k = length(frag_dir - focus_dir) / see_r;
+            float see_keep = mix(0.25, 1.0, smoothstep(0.55, 1.0, see_k));
+            if (see_keep <= fable_bayer_threshold(FRAGCOORD.xy)) {
+                should_discard = true;
             }
         }
     }
@@ -602,7 +608,32 @@ void fragment() {
     // world; the occlusion march is the opt-in step up (High and Ultra) that buys self-occlusion
     // for what is fundamentally a derived, band-limited height. Both share the 18 m range, the
     // fade and parallax_scale, so the relief reads the same depth whichever is chosen.
+    // TWO-SIDED GEOMETRY NEEDS A TWO-SIDED NORMAL, and this shader is `cull_disabled`.
+    //
+    // A back-facing triangle keeps the normal it was authored with, which points away from the
+    // viewer — so the diffuse term collapses to zero and the surface takes no direct light at
+    // all, only ambient. On a closed prop that never shows, because you never see its back
+    // faces. On FOLIAGE it is most of what you see: a grass tuft or a flower is intersecting
+    // single-thickness cards, so about half of every plant was lit and the other half was not,
+    // which reads as flat, patchy and wrongly coloured rather than as a lighting bug.
+    //
+    // Flipped before parallax and the bake below as well, because tangent projection and probe SH
+    // evaluate against the face normal.
+    float side = 1.0;
+    if (!FABLE_FOLIAGE_NORMALS) {
+        side = fable_normal_side_precomputed(NORMAL, geom_cross, VIEW);
+        NORMAL *= side;
+#if !defined(FABLE_SPEC_NO_NORMAL_MAP) && !defined(FABLE_LITE_NM_DERIV)
+        BINORMAL *= side;
+#endif
+    }
+
     vec2 uv = UV;
+#ifndef FABLE_LITE
+    bool pom_can_shadow = false;
+    float pom_hit_level = 1.0;
+    float pom_par_fade = 0.0;
+#endif
 #ifndef FABLE_LITE
     if (fable_parallax_quality > 0 && FABLE_HAS_ORM && has_height && parallax_scale > 0.0) {
         float view_dist_sq = dot(VERTEX, VERTEX);
@@ -653,26 +684,9 @@ void fragment() {
                 uv = mix(pom_prev_p, pom_p, pom_t);
 
                 if (fable_parallax_quality >= 3) {
-                    // THE SUN'S SELF-SHADOW. The sun's direction in the same tangent basis, from world
-                    // space through the view matrix (VIEW_MATRIX is a view-from-world transform).
-                    vec3 sun_view = (VIEW_MATRIX * vec4(fable_sun_toward, 0.0)).xyz;
-                    vec3 sun_tangent = vec3(dot(sun_view, TANGENT), dot(sun_view, BINORMAL), dot(sun_view, NORMAL));
-                    float pom_hit_level = mix(pom_prev_level, pom_level, pom_t);
-                    if (sun_tangent.z > 0.02 && dot(sun_tangent, sun_tangent) > 1e-8) {
-                        sun_tangent = normalize(sun_tangent);
-                        // Per unit of height level, the UV travel toward the sun (offset mapping's scale).
-                        vec2 sun_uv_per_level = sun_tangent.xy * (parallax_scale * par_fade) / max(sun_tangent.z, 0.4);
-                        float pom_lit = 1.0;
-                        for (int pom_k = 1; pom_k <= 8; pom_k++) {
-                            float pom_rise = (1.0 - pom_hit_level) * (float(pom_k) * 0.125);
-                            float pom_blocked = textureGrad(orm_tex, uv + sun_uv_per_level * pom_rise,
-                                base_uv_dx, base_uv_dy).a - (pom_hit_level + pom_rise);
-                            // Soft: a ray grazing the crest dims the light, one deep inside kills it.
-                            pom_lit = min(pom_lit, 1.0 - clamp(pom_blocked * 8.0, 0.0, 1.0));
-                        }
-                        // The fade out to 18 m takes the shadow with it, so it cannot pop at the range.
-                        v_pom_shadow = mix(1.0, pom_lit, par_fade);
-                    }
+                    pom_can_shadow = true;
+                    pom_hit_level = mix(pom_prev_level, pom_level, pom_t);
+                    pom_par_fade = par_fade;
                 }
             } else {
                 // Centred on 0.5, so a texel at the solved mean does not move at all and the relief
@@ -741,25 +755,34 @@ void fragment() {
 
     ALBEDO = alb.rgb;
 
-    // TWO-SIDED GEOMETRY NEEDS A TWO-SIDED NORMAL, and this shader is `cull_disabled`.
-    //
-    // A back-facing triangle keeps the normal it was authored with, which points away from the
-    // viewer — so the diffuse term collapses to zero and the surface takes no direct light at
-    // all, only ambient. On a closed prop that never shows, because you never see its back
-    // faces. On FOLIAGE it is most of what you see: a grass tuft or a flower is intersecting
-    // single-thickness cards, so about half of every plant was lit and the other half was not,
-    // which reads as flat, patchy and wrongly coloured rather than as a lighting bug.
-    //
-    // Flipped before the bake below as well, because the probe SH is evaluated for a direction
-    // too and a back face was sampling the wrong lobe of it.
-    float side = 1.0;
-    if (!FABLE_FOLIAGE_NORMALS) {
-        side = fable_normal_side_precomputed(NORMAL, geom_cross, VIEW);
-        NORMAL *= side;
-#if !defined(FABLE_SPEC_NO_NORMAL_MAP) && !defined(FABLE_LITE_NM_DERIV)
-        BINORMAL *= side;
-#endif
+#ifndef FABLE_LITE
+    if (fable_parallax_quality >= 3) {
+        if (pom_can_shadow && pom_hit_level < 0.99 && dot(fable_sun_colour, vec3(1.0)) > 1e-4) {
+            // THE SUN'S SELF-SHADOW. The sun's direction in the same tangent basis, from world
+            // space through the view matrix (VIEW_MATRIX is a view-from-world transform).
+            vec3 sun_view = (VIEW_MATRIX * vec4(fable_sun_toward, 0.0)).xyz;
+            vec3 sun_tangent = vec3(dot(sun_view, TANGENT), dot(sun_view, BINORMAL), dot(sun_view, NORMAL));
+            if (sun_tangent.z > 0.02 && dot(sun_tangent, sun_tangent) > 1e-8) {
+                sun_tangent = normalize(sun_tangent);
+                // Per unit of height level, the UV travel toward the sun (offset mapping's scale).
+                vec2 sun_uv_per_level = sun_tangent.xy * (parallax_scale * pom_par_fade) / max(sun_tangent.z, 0.4);
+                float pom_lit = 1.0;
+                for (int pom_k = 1; pom_k <= 8; pom_k++) {
+                    float pom_rise = (1.0 - pom_hit_level) * (float(pom_k) * 0.125);
+                    float pom_blocked = textureGrad(orm_tex, uv + sun_uv_per_level * pom_rise,
+                        base_uv_dx, base_uv_dy).a - (pom_hit_level + pom_rise);
+                    // Soft: a ray grazing the crest dims the light, one deep inside kills it.
+                    pom_lit = min(pom_lit, 1.0 - clamp(pom_blocked * 8.0, 0.0, 1.0));
+                    if (pom_lit <= 0.001) {
+                        break;
+                    }
+                }
+                // The fade out to 18 m takes the shadow with it, so it cannot pop at the range.
+                v_pom_shadow = mix(1.0, pom_lit, pom_par_fade);
+            }
+        }
     }
+#endif
 
     float ndotn = 1.0;
     vec3 nm = vec3(0.5, 0.5, 1.0);
@@ -917,35 +940,37 @@ void fragment() {
     }
 
 #ifndef FABLE_LITE
-    vec3 weather_weights = surface_weights(fable_world, world_normal);
-    surface_material(weather_weights, fable_world, alb.rgb, ROUGHNESS, METALLIC);
-    ALBEDO = alb.rgb;
-    float weather_wet = weather_weights.x * (1.0 - weather_weights.y);
-    if (max(weather_wet, weather_weights.y) > 0.001) {
-        SPECULAR = mix(SPECULAR, 0.5, weather_wet);
-        v_specular = mix(v_specular, vec3(0.04), weather_wet);
-        v_specular_power = mix(v_specular_power, mix(70.0, 350.0, weather_weights.z), weather_wet);
-        v_specular *= 1.0 - weather_weights.y;
-        vec2 ripple = surface_ripple(fable_world) * weather_weights.z;
+    if (dynamic_surface_weather.w * surface_weather_response >= 0.001 && max(dynamic_surface_weather.x, dynamic_surface_weather.y) >= 0.001) {
+        vec3 weather_weights = surface_weights(fable_world, world_normal);
+        surface_material(weather_weights, fable_world, alb.rgb, ROUGHNESS, METALLIC);
+        ALBEDO = alb.rgb;
+        float weather_wet = weather_weights.x * (1.0 - weather_weights.y);
+        if (max(weather_wet, weather_weights.y) > 0.001) {
+            SPECULAR = mix(SPECULAR, 0.5, weather_wet);
+            v_specular = mix(v_specular, vec3(0.04), weather_wet);
+            v_specular_power = mix(v_specular_power, mix(70.0, 350.0, weather_weights.z), weather_wet);
+            v_specular *= 1.0 - weather_weights.y;
+            vec2 ripple = surface_ripple(fable_world) * weather_weights.z;
 #if !defined(FABLE_LITE_NM_DIRECT)
-        NORMAL_MAP = mix(nm, vec3(0.5 + ripple.x, 0.5 + ripple.y, 1.0),
-            max(weather_weights.z, weather_weights.y * 0.8));
+            NORMAL_MAP = mix(nm, vec3(0.5 + ripple.x, 0.5 + ripple.y, 1.0),
+                max(weather_weights.z, weather_weights.y * 0.8));
 #elif defined(FABLE_LITE_NM_DERIV)
-        vec3 weather_dp2p = cross(lite_dp2, NORMAL);
-        vec3 weather_dp1p = cross(NORMAL, lite_dp1);
-        vec3 weather_t = (weather_dp2p * dFdx(fable_world.x)) + (weather_dp1p * dFdy(fable_world.x));
-        vec3 weather_b = (weather_dp2p * dFdx(fable_world.z)) + (weather_dp1p * dFdy(fable_world.z));
-        weather_t *= inversesqrt(max(dot(weather_t, weather_t), 1e-30));
-        vec3 weather_bn = cross(NORMAL, weather_t);
-        float weather_hand = dot(weather_bn, weather_b) < 0.0 ? -side : side;
-        vec3 weather_tan = normalize(vec3((ripple.x) * 2.0, (ripple.y) * 2.0, 1.0));
-        vec3 weather_view = normalize(weather_t * weather_tan.x + weather_bn * (weather_tan.y * weather_hand) + NORMAL * weather_tan.z);
-        mapped_view = normalize(mix(mapped_view, weather_view, max(weather_weights.z, weather_weights.y * 0.8)));
+            vec3 weather_dp2p = cross(lite_dp2, NORMAL);
+            vec3 weather_dp1p = cross(NORMAL, lite_dp1);
+            vec3 weather_t = (weather_dp2p * dFdx(fable_world.x)) + (weather_dp1p * dFdy(fable_world.x));
+            vec3 weather_b = (weather_dp2p * dFdx(fable_world.z)) + (weather_dp1p * dFdy(fable_world.z));
+            weather_t *= inversesqrt(max(dot(weather_t, weather_t), 1e-30));
+            vec3 weather_bn = cross(NORMAL, weather_t);
+            float weather_hand = dot(weather_bn, weather_b) < 0.0 ? -side : side;
+            vec3 weather_tan = normalize(vec3((ripple.x) * 2.0, (ripple.y) * 2.0, 1.0));
+            vec3 weather_view = normalize(weather_t * weather_tan.x + weather_bn * (weather_tan.y * weather_hand) + NORMAL * weather_tan.z);
+            mapped_view = normalize(mix(mapped_view, weather_view, max(weather_weights.z, weather_weights.y * 0.8)));
 #else
-        vec3 weather_tan = normalize(vec3((ripple.x) * 2.0, (ripple.y) * 2.0, 1.0));
-        vec3 weather_view = normalize(TANGENT * weather_tan.x + BINORMAL * weather_tan.y + NORMAL * weather_tan.z);
-        mapped_view = normalize(mix(mapped_view, weather_view, max(weather_weights.z, weather_weights.y * 0.8)));
+            vec3 weather_tan = normalize(vec3((ripple.x) * 2.0, (ripple.y) * 2.0, 1.0));
+            vec3 weather_view = normalize(TANGENT * weather_tan.x + BINORMAL * weather_tan.y + NORMAL * weather_tan.z);
+            mapped_view = normalize(mix(mapped_view, weather_view, max(weather_weights.z, weather_weights.y * 0.8)));
 #endif
+        }
     }
 #endif
 #ifndef FABLE_LITE

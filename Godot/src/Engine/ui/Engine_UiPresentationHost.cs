@@ -82,6 +82,9 @@ public partial class Engine_UiPresentationHost : Node3D
 	/// <summary>Non-blocking check for whether <paramref name="relativePath"/> is already in the UI texture cache.</summary>
 	public bool IsTextureCached(string relativePath) => Textures is not null && Textures.IsCached(relativePath);
 
+	/// <summary>Demotes strong UI texture references to weak references so closed screens can be reclaimed.</summary>
+	internal void TrimTextureCache() => Textures?.TrimStrong();
+
 	/// <summary>Where the presentations came from, for diagnostics.</summary>
 	protected string SourceRoot = string.Empty;
 

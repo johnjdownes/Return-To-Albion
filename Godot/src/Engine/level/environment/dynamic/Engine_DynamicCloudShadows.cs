@@ -11,6 +11,7 @@ internal static class CloudShadowNames
     public static readonly StringName shadow_map_center = "shadow_map_center";
     public static readonly StringName shadow_map_extent = "shadow_map_extent";
     public static readonly StringName sun_engine = "sun_engine";
+    public static readonly StringName atmos_sun = "atmos_sun";
 }
 
 [Tool]
@@ -25,6 +26,8 @@ public partial class Engine_DynamicCloudShadows : Node
     private ShaderMaterial? _source;
     private ulong? _lastRefresh;
     private Vector3 _lastSunEngine;
+    private Vector3 _lastSyncedDensitySun;
+    private Vector2 _lastCloudOffset;
     private Vector4 _projection;
     private bool _published;
     private bool _resourcesChanged;
@@ -35,7 +38,7 @@ public partial class Engine_DynamicCloudShadows : Node
     {
         "volumetric_clouds", "cloud_volume_shape", "cloud_volume_detail", "cloud_shape", "cloud_detail",
         "cloud_coverage", "cloud_density", "cloud_softness", "cloud_scale", "cloud_height",
-        "cloud_speed", "cloud_time", "cloud_offset", "cloud_motion_multiplier", "wind_dir", "overcast", "storm", "sun_engine",
+        "cloud_speed", "cloud_motion_multiplier", "wind_dir", "overcast", "storm", "sun_engine",
     };
 
     public static void Sync(Node owner, ref Engine_DynamicCloudShadows? caster, ShaderMaterial? sky,
@@ -46,11 +49,16 @@ public partial class Engine_DynamicCloudShadows : Node
             caster?.Disable();
             return;
         }
+        bool skyDrivenByGlobals = Engine_SkyGlobals.Drives(sky);
         ulong now = Time.GetTicksUsec();
         bool needSunSample = caster is null || !caster._published || caster._source != sky ||
             caster._resourcesChanged || RefreshDue(now, caster._lastRefresh);
         Vector3 sunEngine = needSunSample
-            ? sky.GetShaderParameter(CloudShadowNames.sun_engine).AsVector3()
+            ? (skyDrivenByGlobals
+                ? (Engine_SkyEnvironment.HasPublishedSun
+                    ? Engine_SkyEnvironment.PublishedSun
+                    : RenderingServer.GlobalShaderParameterGet(CloudShadowNames.atmos_sun).AsVector3())
+                : sky.GetShaderParameter(CloudShadowNames.sun_engine).AsVector3())
             : caster!._lastSunEngine;
         if (caster is not null && needSunSample)
         {
@@ -113,6 +121,11 @@ public partial class Engine_DynamicCloudShadows : Node
         bool dirty = first || moved || caster._resourcesChanged;
         for (int i = 0; i < Parameters.Length; i++)
         {
+            if (skyDrivenByGlobals && Parameters[i] == CloudShadowNames.sun_engine)
+            {
+                continue;
+            }
+
             Variant value = sky.GetShaderParameter(Parameters[i]);
             if (!first && SameParameter(value, caster._values[i])) { value.Dispose(); continue; }
             caster._values[i].Dispose();
@@ -125,6 +138,18 @@ public partial class Engine_DynamicCloudShadows : Node
                 if (resource is not null) resource.Changed += caster.InvalidateDensity;
             }
             caster._densityMaterial!.SetShaderParameter(Parameters[i], value);
+            dirty = true;
+        }
+        if (skyDrivenByGlobals && (first || sunEngine != caster._lastSyncedDensitySun))
+        {
+            caster._lastSyncedDensitySun = sunEngine;
+            caster._densityMaterial!.SetShaderParameter(CloudShadowNames.sun_engine, sunEngine);
+            dirty = true;
+        }
+        Vector2 cloudOffset = Engine_DynamicSky.PublishedCloudOffset;
+        if (first || cloudOffset != caster._lastCloudOffset)
+        {
+            caster._lastCloudOffset = cloudOffset;
             dirty = true;
         }
         caster._source = sky;

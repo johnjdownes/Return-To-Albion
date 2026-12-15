@@ -194,5 +194,53 @@ public static class Engine_LevelCaches
 		Refii.Level.Engine_ClassicVistaShadow.ClearRegionCaches();
 		Refii.Level.Engine_ClassicWater.ClearRegionCaches();
 		Refii.Entities.Engine_EntityHighlightLayer.ClearRegionCaches();
+		Refii.Ui.Engine_UiPresentationHost.ActiveInstance?.TrimTextureCache();
+		ReleaseIdleAuxiliaryCaches();
+		Refii.Textures.Engine_TextureUpload.DrainRetiredImages();
+	}
+
+	private static readonly object AuxiliaryHookGate = new();
+	private static readonly System.Collections.Generic.List<System.Action> AuxiliaryReleaseHooks = new();
+
+	/// <summary>Registers a callback invoked on region retirement and VRAM pressure trims to release idle feature caches.</summary>
+	public static void RegisterAuxiliaryReleaseHook(System.Action hook)
+	{
+		if (hook is null)
+		{
+			return;
+		}
+
+		lock (AuxiliaryHookGate)
+		{
+			if (!AuxiliaryReleaseHooks.Contains(hook))
+			{
+				AuxiliaryReleaseHooks.Add(hook);
+			}
+		}
+	}
+
+	/// <summary>Invokes registered auxiliary cache-release hooks when safe.</summary>
+	public static void ReleaseIdleAuxiliaryCaches()
+	{
+		System.Action[] hooks;
+		lock (AuxiliaryHookGate)
+		{
+			if (AuxiliaryReleaseHooks.Count == 0)
+			{
+				return;
+			}
+			hooks = AuxiliaryReleaseHooks.ToArray();
+		}
+
+		for (int i = 0; i < hooks.Length; i++)
+		{
+			try
+			{
+				hooks[i]();
+			}
+			catch (System.Exception)
+			{
+			}
+		}
 	}
 }

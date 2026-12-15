@@ -511,13 +511,74 @@ public class Engine_UiSettingsPage : Engine_UiHostOptionsPage
 			_pending = _rows.Select(r => r.Index).ToArray();
 		}
 
-		_pending[row] = index;
+		string?[] previousValues = new string?[_rows.Count];
+		int[] previousCounts = new int[_rows.Count];
+		for (int i = 0; i < _rows.Count; i++)
+		{
+			previousValues[i] = PendingValue(i);
+			previousCounts[i] = _rows[i].Choices.Count;
+		}
+
+		_pending[row] = _rows[row].Choices.Count > 0 && index >= 0
+			? Math.Clamp(index, 0, _rows[row].Choices.Count - 1)
+			: index;
 		if (_specs.Any(spec => spec.Choices is not null))
 		{
 			Rebuild(PendingValues());
+			if (_pending.Length != _rows.Count)
+			{
+				_pending = _rows.Select(r => r.Index).ToArray();
+			}
+
+			for (int i = 0; i < _rows.Count; i++)
+			{
+				if (i == row || _rows[i].Choices.Count == 0)
+				{
+					continue;
+				}
+
+				int count = _rows[i].Choices.Count;
+				bool changedChoices = i >= previousCounts.Length || count != previousCounts[i] ||
+					_pending[i] < 0 || _pending[i] >= count ||
+					(previousValues[i] is { } prev && !RuntimeConfig.SameValue(_rows[i].Choices[_pending[i]].Value, prev));
+				if (changedChoices)
+				{
+					int match = previousValues[i] is { } target ? FindChoiceIndex(_rows[i].Choices, target) : -1;
+					_pending[i] = match >= 0 ? match : Math.Clamp(_pending[i], 0, count - 1);
+				}
+			}
 		}
 
 		RefreshVram();
+	}
+
+	public override int ReconcileIndex(int row, int current)
+	{
+		EnsureRows();
+		if (current < 0)
+		{
+			return current;
+		}
+
+		if (row >= 0 && row < _pending.Length && row < _rows.Count && _rows[row].Choices.Count > 0)
+		{
+			return Math.Clamp(_pending[row], 0, _rows[row].Choices.Count - 1);
+		}
+
+		return base.ReconcileIndex(row, current);
+	}
+
+	private static int FindChoiceIndex(IReadOnlyList<Choice> choices, string value)
+	{
+		for (int i = 0; i < choices.Count; i++)
+		{
+			if (RuntimeConfig.SameValue(choices[i].Value, value))
+			{
+				return i;
+			}
+		}
+
+		return -1;
 	}
 
 	/// <summary>A: the changed rows into the launcher's model and saved by it, then the running game is told.</summary>

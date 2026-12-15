@@ -108,7 +108,7 @@ public static class Engine_UiScreenActions
 			return false;
 		}
 
-		Refii.Core.Engine_Switches.Invalidate();
+		Refii.Core.Engine_RefiiConfig.NotifySaved(settings, remove);
 		bool restartRequired = Refii.Core.Engine_RendererMode.IsLatched &&
 			settings.ContainsKey("lighting_model");
 		Godot.GD.Print(restartRequired

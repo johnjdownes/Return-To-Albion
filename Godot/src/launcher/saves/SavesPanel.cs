@@ -207,7 +207,8 @@ public partial class SavesPanel : VBoxContainer
 			_outgoing.AddItem(name);
 		}
 
-		_outgoing.Disabled = inSlots.Length < title.SaveSlots || gameRunning;
+		bool locked = gameRunning || _working;
+		_outgoing.Disabled = inSlots.Length < title.SaveSlots || locked;
 
 		foreach (Node child in _rows.GetChildren())
 		{
@@ -233,7 +234,7 @@ public partial class SavesPanel : VBoxContainer
 				SizeFlagsHorizontal = SizeFlags.ExpandFill,
 				ClipText = true,
 			}));
-			var swap = Styled(new Button { Text = "Swap in", Disabled = gameRunning });
+			var swap = Styled(new Button { Text = "Swap in", Disabled = locked });
 			swap.Pressed += () => SwapIn(save);
 			row.AddChild(swap);
 			_rows.AddChild(row);
@@ -244,7 +245,7 @@ public partial class SavesPanel : VBoxContainer
 
 	private void SwapIn(Engine_SaveMigration.OlderSave save)
 	{
-		if (_gameRunning)
+		if (_gameRunning || _working)
 		{
 			return;
 		}

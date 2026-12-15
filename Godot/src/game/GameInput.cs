@@ -21,6 +21,7 @@ public partial class GameInput : Node
 	{
 		SilenceRumble();
 		RetireButtonCapture();
+		RetireMotion();
 	}
 
 	/// <summary>Optional embedded-owner mailbox; when set, the direct native writer is not called.</summary>

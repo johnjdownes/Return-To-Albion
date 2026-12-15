@@ -1343,6 +1343,7 @@ public sealed partial class Engine_WaterReflection : Node
             }
 
             Projection reproj = Engine_WaterQuality.BuildMainScreenReprojection(eye, mirrorFov, aspect, keepWidth);
+            using Variant reprojVar = reproj;
             StringName reprojParam = view == 0 ? ReflectionReprojName : ReflectionReprojSecondName;
             StringName eyeParam = view == 0 ? FirstEyeName : SecondEyeName;
             bool splitNow = Refii.Core.Engine_Views.Split;
@@ -1354,7 +1355,7 @@ public sealed partial class Engine_WaterReflection : Node
                     continue;
                 }
 
-                reader.SetShaderParameter(reprojParam, reproj);
+                reader.SetShaderParameter(reprojParam, reprojVar);
                 reader.SetShaderParameter(eyeParam, eye.Origin);
                 reader.SetShaderParameter(PlanarReflectionName, true);
                 if (splitNow && chosenBody.Mirrors[1] is not null)

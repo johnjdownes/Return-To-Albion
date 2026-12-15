@@ -106,6 +106,8 @@ public static class Engine_TexLibrary
 			}
 		}
 
+		public bool WeakOnly;
+
 		public bool HasAlpha;
 
 		public EnhancementState State;
@@ -124,6 +126,90 @@ public static class Engine_TexLibrary
 		public required TexSemantic Semantic { get; init; }
 
 		public required Func<string, byte[]?> Read { get; init; }
+	}
+
+	private static bool TryResolveLiveLocked(
+		string memKey,
+		bool touchAccess,
+		out Entry? entry,
+		out ImageTexture? texture,
+		out ulong retracedId,
+		out long retracedBytes)
+	{
+		retracedId = 0UL;
+		retracedBytes = 0L;
+		if (!Live.TryGetValue(memKey, out entry))
+		{
+			texture = null;
+			return false;
+		}
+
+		if (entry.Texture is { } strong)
+		{
+			if (GodotObject.IsInstanceValid(strong))
+			{
+				if (touchAccess)
+				{
+					entry.LastAccess = NextAccess();
+				}
+
+				texture = strong;
+				return true;
+			}
+
+			entry.Texture = null;
+			entry.WeakTexture = null;
+		}
+
+		if (entry.WeakTexture is { } weak &&
+			weak.TryGetTarget(out ImageTexture? weakLive) &&
+			GodotObject.IsInstanceValid(weakLive))
+		{
+			if (entry.WeakOnly)
+			{
+				if (touchAccess)
+				{
+					entry.LastAccess = NextAccess();
+				}
+
+				texture = weakLive;
+				return true;
+			}
+
+			entry.Texture = weakLive;
+			entry.WeakTexture = null;
+			if (entry.TracedRidId == 0UL && entry.ApproxBytes > 0L)
+			{
+				ulong id = weakLive.GetRid().Id;
+				entry.TracedRidId = id;
+				retracedId = id;
+				retracedBytes = entry.ApproxBytes;
+			}
+			if (touchAccess)
+			{
+				entry.LastAccess = NextAccess();
+			}
+
+			texture = weakLive;
+			return true;
+		}
+
+		if (!InFlight.ContainsKey(memKey))
+		{
+			Live.Remove(memKey);
+		}
+
+		entry = null;
+		texture = null;
+		return false;
+	}
+
+	private static void TracePromotedIfNeeded(ulong id, long bytes)
+	{
+		if (id != 0UL && bytes > 0L && !Refii.Core.Engine_RdHealth.IsTestHost)
+		{
+			Refii.Core.Engine_TracedMemory.Alloc(TracedPool, id, (ulong)bytes);
+		}
 	}
 
 	internal enum JobKind
@@ -315,16 +401,20 @@ public static class Engine_TexLibrary
 		}
 
 		string memKey = MemKey(Normalise(virtualPath), semantic);
+		ImageTexture? found = null;
+		ulong retracedId = 0UL;
+		long retracedBytes = 0L;
 		lock (Gate)
 		{
-			if (Live.TryGetValue(memKey, out Entry? entry) && entry.Texture is { } tex)
+			if (TryResolveLiveLocked(memKey, touchAccess: true, out Entry? entry, out ImageTexture? tex, out retracedId, out retracedBytes) &&
+				entry is not null && !entry.WeakOnly && tex is not null)
 			{
-				entry.LastAccess = NextAccess();
-				return tex;
+				found = tex;
 			}
 		}
 
-		return null;
+		TracePromotedIfNeeded(retracedId, retracedBytes);
+		return found;
 	}
 
 	private static long _sequence;
@@ -436,52 +526,73 @@ public static class Engine_TexLibrary
 				return Ready;
 			}
 
+			ImageTexture? foundExisting = null;
+			ulong existingRetraceId = 0UL;
+			long existingRetraceBytes = 0L;
 			lock (Gate)
 			{
-				if (Live.TryGetValue(_memKey, out Entry? existing))
+				if (TryResolveLiveLocked(_memKey, touchAccess: true, out Entry? existing, out ImageTexture? resolvedExisting, out existingRetraceId, out existingRetraceBytes) &&
+					existing is not null && !existing.WeakOnly && resolvedExisting is not null)
 				{
-					existing.LastAccess = NextAccess();
-					Ready = existing.Texture;
-					Dispose();
-					return Ready;
+					foundExisting = resolvedExisting;
 				}
+			}
+
+			TracePromotedIfNeeded(existingRetraceId, existingRetraceBytes);
+			if (foundExisting is not null)
+			{
+				Ready = foundExisting;
+				Dispose();
+				return Ready;
 			}
 
 			ImageTexture texture = Engine_TextureUpload.CreateTextureOnMainThread(_cpuImage, world: true);
 			long dataBytes = Math.Max(256L, _cpuImage.GetDataSize());
 			ulong tracedId = texture.GetRid().Id;
 
+			ImageTexture? racedTexture = null;
+			ulong racedRetraceId = 0UL;
+			long racedRetraceBytes = 0L;
 			lock (Gate)
 			{
-				if (Live.TryGetValue(_memKey, out Entry? raced))
+				if (TryResolveLiveLocked(_memKey, touchAccess: true, out Entry? raced, out ImageTexture? resolvedRaced, out racedRetraceId, out racedRetraceBytes) &&
+					raced is not null && !raced.WeakOnly && resolvedRaced is not null)
 				{
-					raced.LastAccess = NextAccess();
-					texture.Dispose();
-					Ready = raced.Texture;
-					if (_temporaries?.TryTransfer(_cpuImage) == true)
-					{
-						Engine_TextureUpload.RetireTransientImage(_cpuImage);
-					}
-					Dispose();
-					return Ready;
+					racedTexture = resolvedRaced;
 				}
-
-				FailedUntil.Remove(_memKey);
-				Held(texture, _cpuImage);
-				var createdEntry = new Entry
+				else
 				{
-					Texture = texture,
-					HasAlpha = HasAlpha,
-					Path = _path!,
-					Semantic = _semantic,
-					Read = _read!,
-					State = _enhanced ? EnhancementState.Enhanced : EnhancementState.None,
-					ApproxBytes = dataBytes,
-					LastAccess = NextAccess(),
-					TracedRidId = tracedId,
-				};
-				Live[_memKey] = createdEntry;
-				LibraryEntries.AddOrUpdate(texture, createdEntry);
+					FailedUntil.Remove(_memKey);
+					Held(texture, _cpuImage);
+					var createdEntry = new Entry
+					{
+						Texture = texture,
+						WeakOnly = false,
+						HasAlpha = HasAlpha,
+						Path = _path!,
+						Semantic = _semantic,
+						Read = _read!,
+						State = _enhanced ? EnhancementState.Enhanced : EnhancementState.None,
+						ApproxBytes = dataBytes,
+						LastAccess = NextAccess(),
+						TracedRidId = tracedId,
+					};
+					Live[_memKey] = createdEntry;
+					LibraryEntries.AddOrUpdate(texture, createdEntry);
+				}
+			}
+
+			if (racedTexture is not null)
+			{
+				TracePromotedIfNeeded(racedRetraceId, racedRetraceBytes);
+				texture.Dispose();
+				Ready = racedTexture;
+				if (_temporaries?.TryTransfer(_cpuImage) == true)
+				{
+					Engine_TextureUpload.RetireTransientImage(_cpuImage);
+				}
+				Dispose();
+				return Ready;
 			}
 
 			Ready = texture;
@@ -518,19 +629,29 @@ public static class Engine_TexLibrary
 		string path = Normalise(virtualPath);
 		string memKey = MemKey(path, semantic);
 
+		ImageTexture? cachedTex = null;
+		bool cachedAlpha = false;
+		ulong cachedRetraceId = 0UL;
+		long cachedRetraceBytes = 0L;
 		lock (Gate)
 		{
-			if (Live.TryGetValue(memKey, out Entry? cached))
+			if (TryResolveLiveLocked(memKey, touchAccess: true, out Entry? cached, out ImageTexture? resolved, out cachedRetraceId, out cachedRetraceBytes) &&
+				cached is not null && !cached.WeakOnly && resolved is not null)
 			{
-				cached.LastAccess = NextAccess();
-				return new PreparedTexture(cached.Texture, cached.HasAlpha);
+				cachedTex = resolved;
+				cachedAlpha = cached.HasAlpha;
 			}
-
-			if (FailedUntil.TryGetValue(memKey, out long retryAt) &&
+			else if (FailedUntil.TryGetValue(memKey, out long retryAt) &&
 				System.Diagnostics.Stopwatch.GetTimestamp() < retryAt)
 			{
 				return new PreparedTexture(null, false);
 			}
+		}
+
+		TracePromotedIfNeeded(cachedRetraceId, cachedRetraceBytes);
+		if (cachedTex is not null)
+		{
+			return new PreparedTexture(cachedTex, cachedAlpha);
 		}
 
 		var temporary = new Engine_TextureTemporaries();
@@ -856,6 +977,8 @@ public static class Engine_TexLibrary
 			FailedUntil.Clear();
 			ComposedOrms.Clear();
 			ComposedOrmsOverLimit.Clear();
+			MissingAuthoredOrms.Clear();
+			_missingAuthoredOrmMountGeneration = -1;
 		}
 
 		FlagsByPath.Clear();
@@ -936,7 +1059,8 @@ public static class Engine_TexLibrary
 					{
 						items.Add(("T:" + memKey, entry.ApproxBytes, entry.LastAccess));
 					}
-					else if (entry.WeakTexture is null || !entry.WeakTexture.TryGetTarget(out _))
+					else if (!InFlight.ContainsKey(memKey) &&
+						(entry.WeakTexture is null || !entry.WeakTexture.TryGetTarget(out _)))
 					{
 						deadWeakKeys.Add(memKey);
 					}
@@ -947,12 +1071,46 @@ public static class Engine_TexLibrary
 					Live.Remove(deadWeakKeys[i]);
 				}
 
+				deadWeakKeys.Clear();
 				foreach ((string ormKey, OrmEntry ormEntry) in LiveOrm)
 				{
 					if (ormEntry.Texture is not null)
 					{
 						items.Add(("O:" + ormKey, ormEntry.ApproxBytes, ormEntry.LastAccess));
 					}
+					else if (!ormEntry.IsNullResult &&
+						(ormEntry.WeakTexture is null || !ormEntry.WeakTexture.TryGetTarget(out _)))
+					{
+						deadWeakKeys.Add(ormKey);
+					}
+				}
+
+				for (int i = 0; i < deadWeakKeys.Count; i++)
+				{
+					LiveOrm.Remove(deadWeakKeys[i]);
+				}
+
+				deadWeakKeys.Clear();
+				foreach ((string cubeKey, CubeEntry cubeEntry) in LiveCubes)
+				{
+					if (cubeEntry.Cube is { } strongCube)
+					{
+						if (GodotObject.IsInstanceValid(strongCube))
+						{
+							cubeEntry.Weak = new WeakReference<Cubemap>(strongCube);
+						}
+						cubeEntry.Cube = null;
+					}
+					else if (!cubeEntry.IsNull &&
+						(cubeEntry.Weak is null || !cubeEntry.Weak.TryGetTarget(out Cubemap? weakCube) || !GodotObject.IsInstanceValid(weakCube)))
+					{
+						deadWeakKeys.Add(cubeKey);
+					}
+				}
+
+				for (int i = 0; i < deadWeakKeys.Count; i++)
+				{
+					LiveCubes.Remove(deadWeakKeys[i]);
 				}
 
 				long totalBefore = 0L;
@@ -968,31 +1126,34 @@ public static class Engine_TexLibrary
 					if (tagged.StartsWith("T:", StringComparison.Ordinal))
 					{
 						string k = tagged[2..];
-						if (Live.Remove(k, out Entry? removed))
+						if (Live.TryGetValue(k, out Entry? demoted) && demoted.Texture is { } tex)
 						{
-							evictedBytes += Math.Max(0L, removed.ApproxBytes);
-							if (removed.TracedRidId != 0)
+							evictedBytes += Math.Max(0L, demoted.ApproxBytes);
+							if (demoted.TracedRidId != 0)
 							{
-								freedIds.Add(removed.TracedRidId);
+								freedIds.Add(demoted.TracedRidId);
+								demoted.TracedRidId = 0;
 							}
 
-							if (removed.Texture is { } tex)
-							{
-								CpuImages.Remove(tex);
-								LibraryEntries.Remove(tex);
-							}
+							CpuImages.Remove(tex);
+							demoted.WeakTexture = new WeakReference<ImageTexture>(tex);
+							demoted.Texture = null;
 						}
 					}
 					else if (tagged.StartsWith("O:", StringComparison.Ordinal))
 					{
 						string k = tagged[2..];
-						if (LiveOrm.Remove(k, out OrmEntry? removedOrm))
+						if (LiveOrm.TryGetValue(k, out OrmEntry? demotedOrm) && demotedOrm.Texture is { } ormTex)
 						{
-							evictedBytes += Math.Max(0L, removedOrm.ApproxBytes);
-							if (removedOrm.TracedRidId != 0)
+							evictedBytes += Math.Max(0L, demotedOrm.ApproxBytes);
+							if (demotedOrm.TracedRidId != 0)
 							{
-								freedIds.Add(removedOrm.TracedRidId);
+								freedIds.Add(demotedOrm.TracedRidId);
+								demotedOrm.TracedRidId = 0;
 							}
+
+							demotedOrm.WeakTexture = new WeakReference<ImageTexture>(ormTex);
+							demotedOrm.Texture = null;
 						}
 					}
 				}
@@ -1103,6 +1264,9 @@ public static class Engine_TexLibrary
 			{
 				LiveCubes.Remove(key);
 			}
+
+			MissingAuthoredOrms.Clear();
+			_missingAuthoredOrmMountGeneration = -1;
 		}
 
 		foreach (Entry entry in targets)
@@ -1382,10 +1546,11 @@ public static class Engine_TexLibrary
 					int scale = Engine_TexSemantic.TargetScale(baseW, baseH, uiPolicy);
 					if (scale > 1)
 					{
-						string enhKey = Engine_TexCache.Key(
-							earlySource, TexSemantic.Ui,
-							EnhancedCacheId(backend.Id, TexSemantic.Ui, compress: true, Engine_TexSettings.ColourBc7), scale);
-						if (Engine_TexCache.TryLoad(enhKey, out _) is { } cachedEnhanced)
+						string cacheId = EnhancedCacheId(backend.Id, TexSemantic.Ui, compress: true, Engine_TexSettings.ColourBc7);
+						string enhKey = Engine_TexCache.KeyFromBaseKey(baseKey, TexSemantic.Ui, cacheId, scale);
+						Image? cachedEnhanced = Engine_TexCache.TryLoad(enhKey, out _)
+							?? Engine_TexCache.TryLoad(Engine_TexCache.Key(earlySource, TexSemantic.Ui, cacheId, scale), out _);
+						if (cachedEnhanced is not null)
 						{
 							Interlocked.Add(ref _syncUiEnhancedBytesThisFrame, cachedEnhanced.GetDataSize());
 							enhanced = true;
@@ -1396,7 +1561,7 @@ public static class Engine_TexLibrary
 			}
 		}
 
-		Image? image = Decode(path, TexSemantic.Ui, read, out bool decodedAlpha, out byte[]? source);
+		Image? image = Decode(path, TexSemantic.Ui, read, out bool decodedAlpha, out byte[]? source, out string? learnedBaseKey, out _);
 		if (image is null)
 		{
 			return null;
@@ -1405,7 +1570,7 @@ public static class Engine_TexLibrary
 		baseSize = new Vector2I(Math.Max(image.GetWidth(), 1), Math.Max(image.GetHeight(), 1));
 		if (source is not null && !Engine.IsEditorHint() && Engine_TexEnhance.Enabled &&
 			uiPolicy.Filter != TexFilterClass.None &&
-			EnhanceDecoded(source, image, TexSemantic.Ui, decodedAlpha, path, compress: true, cacheOnly: true)
+			EnhanceDecoded(source, image, TexSemantic.Ui, decodedAlpha, path, compress: true, cacheOnly: true, baseKey: learnedBaseKey)
 				is { } generated)
 		{
 			Interlocked.Add(ref _syncUiEnhancedBytesThisFrame, generated.GetDataSize());
@@ -1460,6 +1625,7 @@ public static class Engine_TexLibrary
 			}
 
 			// NEVER a strong reference on this path, even if an earlier entry had one.
+			entry.WeakOnly = true;
 			entry.Texture = null;
 			entry.WeakTexture = new WeakReference<ImageTexture>(texture);
 
@@ -1531,7 +1697,7 @@ public static class Engine_TexLibrary
 		string baseKey = Engine_TexCache.BaseKey(source);
 		// Already built, as nearly every texture is on a boot after the first: no need for the pixels.
 		if (Engine_TexCache.TryPeek(baseKey, out int width, out int height) &&
-			EnhancementIsCached(source, width, height, semantic))
+			EnhancementIsCached(source, width, height, semantic, baseKey: baseKey))
 		{
 			return true;
 		}
@@ -1545,7 +1711,7 @@ public static class Engine_TexLibrary
 
 		// EnhanceDecoded is a no-op when the setting is off or the policy declines, and it stores
 		// its own result, so dispose whatever temporary Image it returns immediately.
-		using Image? enhanced = EnhanceDecoded(source, original, semantic, hasAlpha, path);
+		using Image? enhanced = EnhanceDecoded(source, original, semantic, hasAlpha, path, baseKey: baseKey);
 		return true;
 	}
 
@@ -1673,10 +1839,85 @@ public static class Engine_TexLibrary
 	private sealed class OrmEntry
 	{
 		public ImageTexture? Texture;
+		public WeakReference<ImageTexture>? WeakTexture;
+		public bool IsNullResult;
 		public bool HasHeight;
 		public long ApproxBytes;
 		public long LastAccess;
 		public ulong TracedRidId;
+	}
+
+	private sealed class CubeEntry
+	{
+		public Cubemap? Cube;
+		public WeakReference<Cubemap>? Weak;
+		public bool IsNull;
+	}
+
+	private static bool TryResolveOrmLocked(
+		string key,
+		out OrmEntry? entry,
+		out ImageTexture? texture,
+		out bool isNullHit,
+		out ulong retracedId,
+		out long retracedBytes)
+	{
+		retracedId = 0UL;
+		retracedBytes = 0L;
+		if (!LiveOrm.TryGetValue(key, out entry))
+		{
+			texture = null;
+			isNullHit = false;
+			return false;
+		}
+
+		if (entry.IsNullResult)
+		{
+			entry.LastAccess = NextAccess();
+			texture = null;
+			isNullHit = true;
+			return true;
+		}
+
+		if (entry.Texture is { } strong)
+		{
+			if (GodotObject.IsInstanceValid(strong))
+			{
+				entry.LastAccess = NextAccess();
+				texture = strong;
+				isNullHit = false;
+				return true;
+			}
+
+			entry.Texture = null;
+			entry.WeakTexture = null;
+		}
+
+		if (entry.WeakTexture is { } weak &&
+			weak.TryGetTarget(out ImageTexture? live) &&
+			GodotObject.IsInstanceValid(live))
+		{
+			entry.Texture = live;
+			entry.WeakTexture = null;
+			if (entry.TracedRidId == 0UL && entry.ApproxBytes > 0L)
+			{
+				ulong id = live.GetRid().Id;
+				entry.TracedRidId = id;
+				retracedId = id;
+				retracedBytes = entry.ApproxBytes;
+			}
+
+			entry.LastAccess = NextAccess();
+			texture = live;
+			isNullHit = false;
+			return true;
+		}
+
+		LiveOrm.Remove(key);
+		entry = null;
+		texture = null;
+		isNullHit = false;
+		return false;
 	}
 
 	private static readonly Dictionary<string, OrmEntry> LiveOrm =
@@ -1860,16 +2101,30 @@ public static class Engine_TexLibrary
 				return null;
 			}
 
+			ImageTexture? foundExisting = null;
+			ulong existingRetraceId = 0UL;
+			long existingRetraceBytes = 0L;
 			lock (Gate)
 			{
-				if (LiveOrm.TryGetValue(_ormCacheKey, out OrmEntry? existing))
+				if (TryResolveOrmLocked(_ormCacheKey, out OrmEntry? existing, out ImageTexture? resolvedExisting, out bool nullHit, out existingRetraceId, out existingRetraceBytes))
 				{
-					existing.LastAccess = NextAccess();
-					HasHeight = existing.HasHeight;
-					Ready = existing.Texture;
-					Dispose();
-					return Ready;
+					HasHeight = existing!.HasHeight;
+					foundExisting = nullHit ? null : resolvedExisting;
+					if (nullHit)
+					{
+						Ready = null;
+						Dispose();
+						return null;
+					}
 				}
+			}
+
+			TracePromotedIfNeeded(existingRetraceId, existingRetraceBytes);
+			if (foundExisting is not null)
+			{
+				Ready = foundExisting;
+				Dispose();
+				return Ready;
 			}
 
 			ImageTexture? built = _cpuImage is null || _cpuImage.IsEmpty()
@@ -1889,28 +2144,41 @@ public static class Engine_TexLibrary
 				_cpuImage = null;
 			}
 
+			bool hadRacedHit = false;
+			ImageTexture? racedTexture = null;
+			ulong racedRetraceId = 0UL;
+			long racedRetraceBytes = 0L;
 			lock (Gate)
 			{
-				if (LiveOrm.TryGetValue(_ormCacheKey, out OrmEntry? raced))
+				if (TryResolveOrmLocked(_ormCacheKey, out OrmEntry? raced, out ImageTexture? resolvedRaced, out bool nullHit, out racedRetraceId, out racedRetraceBytes))
 				{
-					raced.LastAccess = NextAccess();
-					built?.Dispose();
-					HasHeight = raced.HasHeight;
-					Ready = raced.Texture;
-					Engine_TextureUpload.RetireTransientImage(uploadedCpuImage);
-					Dispose();
-					return Ready;
+					hadRacedHit = true;
+					HasHeight = raced!.HasHeight;
+					racedTexture = nullHit ? null : resolvedRaced;
 				}
-
-				Held(built, uploadedCpuImage);
-				LiveOrm[_ormCacheKey] = new OrmEntry
+				else
 				{
-					Texture = built,
-					HasHeight = HasHeight,
-					ApproxBytes = dataBytes,
-					LastAccess = NextAccess(),
-					TracedRidId = tracedId,
-				};
+					Held(built, uploadedCpuImage);
+					LiveOrm[_ormCacheKey] = new OrmEntry
+					{
+						Texture = built,
+						IsNullResult = built is null,
+						HasHeight = HasHeight,
+						ApproxBytes = dataBytes,
+						LastAccess = NextAccess(),
+						TracedRidId = tracedId,
+					};
+				}
+			}
+
+			if (hadRacedHit)
+			{
+				TracePromotedIfNeeded(racedRetraceId, racedRetraceBytes);
+				built?.Dispose();
+				Ready = racedTexture;
+				Engine_TextureUpload.RetireTransientImage(uploadedCpuImage);
+				Dispose();
+				return Ready;
 			}
 
 			Ready = built;
@@ -1955,6 +2223,9 @@ public static class Engine_TexLibrary
 		"_d", "_diff", "_diffuse", "_basecolor", "_albedo", "_col"
 	};
 
+	private static readonly HashSet<string> MissingAuthoredOrms = new(StringComparer.OrdinalIgnoreCase);
+	private static int _missingAuthoredOrmMountGeneration = -1;
+
 	private static bool TryPrepareAuthoredOrm(
 		string diffusePath,
 		string specularPath,
@@ -1964,6 +2235,7 @@ public static class Engine_TexLibrary
 	{
 		prepared = null;
 
+		int currentMountGen = Refii.Assets.Engine_GameAssets.Instance?.MountGeneration ?? 0;
 		string[] inputPaths = { diffusePath, normalPath, specularPath };
 		foreach (string rawPath in inputPaths)
 		{
@@ -1995,19 +2267,49 @@ public static class Engine_TexLibrary
 				}
 			}
 
-			foreach (string candidate in candidates)
+			ImageTexture? cachedAuthored = null;
+			bool cachedAuthoredHeight = false;
+			ulong authRetraceId = 0UL;
+			long authRetraceBytes = 0L;
+			bool knownMissingStem;
+			lock (Gate)
 			{
-				string cacheKey = "authored:" + candidate;
-				lock (Gate)
+				if (_missingAuthoredOrmMountGeneration != currentMountGen)
 				{
-					if (LiveOrm.TryGetValue(cacheKey, out OrmEntry? cached) && cached.Texture is not null)
+					MissingAuthoredOrms.Clear();
+					_missingAuthoredOrmMountGeneration = currentMountGen;
+				}
+
+				for (int i = 0; i < candidates.Count; i++)
+				{
+					string cacheKey = "authored:" + candidates[i];
+					if (TryResolveOrmLocked(cacheKey, out OrmEntry? cached, out ImageTexture? resolved, out bool nullHit, out authRetraceId, out authRetraceBytes) &&
+						!nullHit && resolved is not null)
 					{
-						cached.LastAccess = NextAccess();
-						prepared = new PreparedOrm(cached.Texture, cached.HasHeight, isAuthored: true);
-						return true;
+						cachedAuthored = resolved;
+						cachedAuthoredHeight = cached!.HasHeight;
+						break;
 					}
 				}
 
+				knownMissingStem = cachedAuthored is null && MissingAuthoredOrms.Contains(stem);
+			}
+
+			if (cachedAuthored is not null)
+			{
+				TracePromotedIfNeeded(authRetraceId, authRetraceBytes);
+				prepared = new PreparedOrm(cachedAuthored, cachedAuthoredHeight, isAuthored: true);
+				return true;
+			}
+
+			if (knownMissingStem)
+			{
+				continue;
+			}
+
+			foreach (string candidate in candidates)
+			{
+				string cacheKey = "authored:" + candidate;
 				byte[]? bytes = null;
 				try
 				{
@@ -2058,6 +2360,14 @@ public static class Engine_TexLibrary
 
 				prepared = new PreparedOrm(img, height, isAuthored: true, cacheKey, cacheNullOrmResult: false);
 				return true;
+			}
+
+			lock (Gate)
+			{
+				if (_missingAuthoredOrmMountGeneration == currentMountGen)
+				{
+					MissingAuthoredOrms.Add(stem);
+				}
 			}
 		}
 
@@ -2138,13 +2448,25 @@ public static class Engine_TexLibrary
 			$"me{metallicStrength:F2}-h{(withHeight ? 1 : 0)}-{normal}";
 		string memKey = $"{path} {id}";
 
+		bool hadLiveOrmHit = false;
+		ImageTexture? liveOrmTex = null;
+		bool liveOrmHeight = false;
+		ulong ormRetraceId = 0UL;
+		long ormRetraceBytes = 0L;
 		lock (Gate)
 		{
-			if (LiveOrm.TryGetValue(memKey, out OrmEntry? cached))
+			if (TryResolveOrmLocked(memKey, out OrmEntry? cached, out ImageTexture? resolved, out bool nullHit, out ormRetraceId, out ormRetraceBytes))
 			{
-				cached.LastAccess = NextAccess();
-				return new PreparedOrm(cached.Texture, cached.HasHeight, isAuthored: false);
+				hadLiveOrmHit = true;
+				liveOrmTex = nullHit ? null : resolved;
+				liveOrmHeight = cached!.HasHeight;
 			}
+		}
+
+		if (hadLiveOrmHit)
+		{
+			TracePromotedIfNeeded(ormRetraceId, ormRetraceBytes);
+			return new PreparedOrm(liveOrmTex, liveOrmHeight, isAuthored: false);
 		}
 
 		Image? packed = BuildOrmImage(
@@ -2160,6 +2482,7 @@ public static class Engine_TexLibrary
 					LiveOrm[memKey] = new OrmEntry
 					{
 						Texture = null,
+						IsNullResult = true,
 						HasHeight = false,
 						LastAccess = NextAccess(),
 					};
@@ -2222,14 +2545,18 @@ public static class Engine_TexLibrary
 
 		string memKey = MemKey(Normalise(virtualPath), semantic);
 		Texture2D? cachedTex = null;
+		ulong ormSrcRetraceId = 0UL;
+		long ormSrcRetraceBytes = 0L;
 		lock (Gate)
 		{
-			if (Live.TryGetValue(memKey, out Entry? entry))
+			if (TryResolveLiveLocked(memKey, touchAccess: true, out Entry? entry, out ImageTexture? resolved, out ormSrcRetraceId, out ormSrcRetraceBytes) &&
+				entry is not null && !entry.WeakOnly && resolved is not null)
 			{
-				entry.LastAccess = NextAccess();
-				cachedTex = entry.Texture;
+				cachedTex = resolved;
 			}
 		}
+
+		TracePromotedIfNeeded(ormSrcRetraceId, ormSrcRetraceBytes);
 
 		if (cachedTex is not null &&
 			CpuImages.TryGetValue(cachedTex, out Image? cpu) &&
@@ -2338,6 +2665,32 @@ public static class Engine_TexLibrary
 					return (racedCached, racedHeight, (SharedOrmPayload?)null);
 				}
 
+				string diskRecipe = Engine_TexOrm.UsesBc7 ? "composed-orm-v1-bc7" : "composed-orm-v1-bc3";
+				string diskKey = Engine_TexCache.DerivedKey(
+					diskRecipe, System.Text.Encoding.UTF8.GetBytes(byContent));
+				if (Engine_TexCache.TryLoad(diskKey, out bool diskHasHeight) is { } diskCached)
+				{
+					try
+					{
+						if (!diskCached.IsEmpty())
+						{
+							byte[] diskBytes;
+							using (var raw = new Engine_ImageBytes(diskCached))
+							{
+								diskBytes = raw.Span.ToArray();
+							}
+
+							return ((ImageTexture?)null, diskHasHeight, new SharedOrmPayload(
+								diskBytes, diskCached.GetWidth(), diskCached.GetHeight(),
+								diskCached.HasMipmaps(), diskCached.GetFormat(), diskHasHeight));
+						}
+					}
+					finally
+					{
+						diskCached.Dispose();
+					}
+				}
+
 				Image? packed = Engine_TexOrm.TryPack(
 					spec, norm, powerMin, powerMax, aoStrength, metallicStrength, withHeight, out bool packedHeight);
 				if (packed is null || packed.IsEmpty())
@@ -2352,6 +2705,7 @@ public static class Engine_TexLibrary
 					packed.GenerateMipmaps();
 					Engine_TexOrm.ApplyToksvig(packed, norm);
 					CompressOrReport(packed, isNormalMap: false, "orm", bc7: Engine_TexOrm.UsesBc7);
+					Engine_TexCache.Store(diskKey, packed, packedHeight, TexCacheCost.Derived);
 					byte[] bytes;
 					using (var raw = new Engine_ImageBytes(packed))
 					{
@@ -2970,7 +3324,40 @@ public static class Engine_TexLibrary
 
 	private static int _compressFailures;
 
-	private static readonly Dictionary<string, Cubemap?> LiveCubes = new(StringComparer.Ordinal);
+	private static readonly Dictionary<string, CubeEntry> LiveCubes = new(StringComparer.Ordinal);
+
+	private static bool TryResolveCubeLocked(string path, out Cubemap? cubemap)
+	{
+		if (!LiveCubes.TryGetValue(path, out CubeEntry? entry))
+		{
+			cubemap = null;
+			return false;
+		}
+
+		if (entry.IsNull)
+		{
+			cubemap = null;
+			return true;
+		}
+
+		if (entry.Cube is { } strong && GodotObject.IsInstanceValid(strong))
+		{
+			cubemap = strong;
+			return true;
+		}
+
+		if (entry.Weak is not null && entry.Weak.TryGetTarget(out Cubemap? weakLive) && GodotObject.IsInstanceValid(weakLive))
+		{
+			entry.Cube = weakLive;
+			entry.Weak = null;
+			cubemap = weakLive;
+			return true;
+		}
+
+		LiveCubes.Remove(path);
+		cubemap = null;
+		return false;
+	}
 
 	/// <summary>
 	/// Resolves a cube map — the environment maps, and nothing else so far.
@@ -2998,7 +3385,7 @@ public static class Engine_TexLibrary
 
 		lock (Gate)
 		{
-			if (LiveCubes.TryGetValue(path, out Cubemap? cached))
+			if (TryResolveCubeLocked(path, out Cubemap? cached))
 			{
 				return cached;
 			}
@@ -3008,12 +3395,14 @@ public static class Engine_TexLibrary
 
 		lock (Gate)
 		{
-			if (LiveCubes.TryGetValue(path, out Cubemap? raced))
+			if (TryResolveCubeLocked(path, out Cubemap? raced))
 			{
 				return raced;
 			}
 
-			LiveCubes[path] = cubemap;
+			LiveCubes[path] = cubemap is null
+				? new CubeEntry { IsNull = true }
+				: new CubeEntry { Cube = cubemap };
 		}
 
 		return cubemap;
@@ -3331,13 +3720,13 @@ public static class Engine_TexLibrary
 			return null;
 		}
 
+		string baseKey = Engine_TexCache.BaseKey(source);
 		if (Engine_TextureUpload.IsD3D12Driver || entry.Semantic == TexSemantic.Ui)
 		{
-			string baseKey = Engine_TexCache.BaseKey(source);
 			if (CacheShortcutAllowed(Engine_TexEnhance.Enabled, Engine_TextureUpload.IsD3D12Driver, entry.Semantic) &&
 				Engine_TexCache.TryPeek(baseKey, out int peekW, out int peekH) &&
 				Engine_TexSemantic.TargetScale(peekW, peekH, policy) > 1 &&
-				EnhancementIsCached(source, peekW, peekH, entry.Semantic, policy))
+				EnhancementIsCached(source, peekW, peekH, entry.Semantic, policy, baseKey))
 			{
 				lock (Gate)
 				{
@@ -3359,7 +3748,7 @@ public static class Engine_TexLibrary
 		int scale = Engine_TexSemantic.TargetScale(
 			original.GetWidth(), original.GetHeight(), policy);
 		if (scale > 1 && CacheShortcutAllowed(Engine_TexEnhance.Enabled, Engine_TextureUpload.IsD3D12Driver, entry.Semantic) &&
-			EnhancementIsCached(source, original.GetWidth(), original.GetHeight(), entry.Semantic, policy))
+			EnhancementIsCached(source, original.GetWidth(), original.GetHeight(), entry.Semantic, policy, baseKey))
 		{
 			// On D3D12 and live UI textures, scaled replacements hit `skipLiveReplace` and drop the
 			// decoded image; when the upscaled entry is already cached on disk for the next load,
@@ -3374,7 +3763,7 @@ public static class Engine_TexLibrary
 			return null;
 		}
 
-		return EnhanceDecoded(source, original, entry.Semantic, hasAlpha, entry.Path, policy: policy);
+		return EnhanceDecoded(source, original, entry.Semantic, hasAlpha, entry.Path, baseKey: baseKey, policy: policy);
 	}
 
 	/// <summary>
@@ -3397,7 +3786,7 @@ public static class Engine_TexLibrary
 
 	/// <summary>Whether <see cref="EnhanceDecoded"/>, with its defaults, would have nothing to make.</summary>
 	private static bool EnhancementIsCached(
-		byte[] source, int width, int height, TexSemantic semantic, TexPolicy? policy = null)
+		byte[] source, int width, int height, TexSemantic semantic, TexPolicy? policy = null, string? baseKey = null)
 	{
 		ITexUpscaler? backend = Engine_TexEnhance.Backend;
 		if (!Engine_TexEnhance.Enabled || backend is null)
@@ -3406,11 +3795,22 @@ public static class Engine_TexLibrary
 		}
 
 		int scale = Engine_TexSemantic.TargetScale(width, height, policy ?? Engine_TexSemantic.For(semantic));
-		return scale <= 1 ||
-			Engine_TexCache.TryPeek(
-				Engine_TexCache.Key(
-					source, semantic, EnhancedCacheId(backend.Id, semantic, compress: true, Engine_TexSettings.ColourBc7), scale),
-				out _, out _);
+		if (scale <= 1)
+		{
+			return true;
+		}
+
+		string cacheId = EnhancedCacheId(backend.Id, semantic, compress: true, Engine_TexSettings.ColourBc7);
+		string canonicalKey = Engine_TexCache.KeyFromBaseKey(
+			baseKey ?? Engine_TexCache.BaseKey(source), semantic, cacheId, scale);
+		if (Engine_TexCache.TryPeek(canonicalKey, out _, out _))
+		{
+			return true;
+		}
+
+		return Engine_TexCache.TryPeek(
+			Engine_TexCache.Key(source, semantic, cacheId, scale),
+			out _, out _);
 	}
 
 	/// <summary>
@@ -3475,22 +3875,24 @@ public static class Engine_TexLibrary
 		bool wrap = WrapsForUpscale(semantic);
 		bool colourBc7 = Engine_TexSettings.ColourBc7;
 		string backendId = EnhancedCacheId(backend.Id, semantic, compress, colourBc7);
-		string key = Engine_TexCache.Key(source, semantic, backendId, scale);
-		string? derivedKey = compress
-			? Engine_TexCache.KeyFromBaseKey(baseKey ?? Engine_TexCache.BaseKey(source), semantic, backendId, scale)
-			: null;
+		string resolvedBaseKey = compress ? (baseKey ?? Engine_TexCache.BaseKey(source)) : string.Empty;
+		string canonicalKey = compress
+			? Engine_TexCache.KeyFromBaseKey(resolvedBaseKey, semantic, backendId, scale)
+			: Engine_TexCache.Key(source, semantic, backendId, scale);
+		string? legacyKey = compress ? Engine_TexCache.Key(source, semantic, backendId, scale) : null;
 
-		Image? result = Engine_TexCache.TryLoad(key, out _);
-		if (result is null && derivedKey is not null)
+		Image? result = Engine_TexCache.TryLoad(canonicalKey, out _);
+		if (result is null && legacyKey is not null)
 		{
-			result = Engine_TexCache.TryLoad(derivedKey, out _);
+			result = Engine_TexCache.TryLoad(legacyKey, out _);
 		}
 		if (result is null && compress && scale == 2)
 		{
 			// If a 4x enhanced entry already exists on disk (e.g. from a 4K prebuild), slice its
 			// mip 1..N chain directly into the 2x key without re-running the upscaler or BC encoder.
-			string key4x = Engine_TexCache.Key(source, semantic, backendId, 4);
-			using Image? cached4x = Engine_TexCache.TryLoad(key4x, out _);
+			string key4x = Engine_TexCache.KeyFromBaseKey(resolvedBaseKey, semantic, backendId, 4);
+			using Image? cached4x = Engine_TexCache.TryLoad(key4x, out _)
+				?? Engine_TexCache.TryLoad(Engine_TexCache.Key(source, semantic, backendId, 4), out _);
 			if (cached4x is not null && cached4x.HasMipmaps() && cached4x.GetMipmapCount() >= 2)
 			{
 				long offset = cached4x.GetMipmapOffset(1);
@@ -3505,7 +3907,7 @@ public static class Engine_TexLibrary
 						fullData.AsSpan((int)offset));
 					if (result is not null && !result.IsEmpty())
 					{
-						Engine_TexCache.Store(key, result, hasAlpha, TexCacheCost.Enhanced);
+						Engine_TexCache.Store(canonicalKey, result, hasAlpha, TexCacheCost.Enhanced);
 					}
 				}
 			}
@@ -3513,11 +3915,6 @@ public static class Engine_TexLibrary
 
 		if (result is not null)
 		{
-			if (derivedKey is not null && !Engine_TexCache.TryPeek(derivedKey, out _, out _))
-			{
-				Engine_TexCache.Store(derivedKey, result, hasAlpha, TexCacheCost.Enhanced);
-			}
-
 			return result;
 		}
 
@@ -3584,11 +3981,7 @@ public static class Engine_TexLibrary
 		}
 
 		// Enhanced: hundreds of milliseconds to rebuild, so the sweep keeps it longest.
-		Engine_TexCache.Store(key, upscaled, hasAlpha, TexCacheCost.Enhanced);
-		if (derivedKey is not null)
-		{
-			Engine_TexCache.Store(derivedKey, upscaled, hasAlpha, TexCacheCost.Enhanced);
-		}
+		Engine_TexCache.Store(canonicalKey, upscaled, hasAlpha, TexCacheCost.Enhanced);
 		return upscaled;
 	}
 

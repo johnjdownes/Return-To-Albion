@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using Godot;
 using Refii.Launcher.Core;
@@ -30,6 +31,12 @@ public partial class HdrSettingsDialog : Control
 	private Label _detectStatusLabel = null!;
 	private int _detectFlashGeneration;
 	private bool _updating;
+	private bool _peakDragging;
+	private bool _whiteDragging;
+	private bool _pendingPeakConflict;
+	private bool _pendingWhiteConflict;
+
+	internal SettingConflictDialog? ActiveConflictDialog { get; private set; }
 
 	public HdrSettingsDialog(
 		RuntimeSettingsModel model,
@@ -127,9 +134,15 @@ public partial class HdrSettingsDialog : Control
 		if (currentPeak <= 0.0) currentPeak = 1000.0;
 
 		var peakHeader = new HBoxContainer();
+		peakHeader.AddThemeConstantOverride("separation", LauncherTokens.Sp1);
+		string peakHelp = SettingHelpText.ForHdrPeakNits();
 		var peakTitle = MakeLabel("Peak Brightness (nits)");
 		peakTitle.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+		peakTitle.VerticalAlignment = VerticalAlignment.Center;
+		peakTitle.TooltipText = peakHelp;
+		peakTitle.MouseFilter = MouseFilterEnum.Stop;
 		peakHeader.AddChild(peakTitle);
+		peakHeader.AddChild(new SettingInfoIcon("hdr_peak_nits", peakHelp, _style, _font, _fontSize));
 
 		_peakSpin = new SpinBox
 		{
@@ -163,9 +176,15 @@ public partial class HdrSettingsDialog : Control
 		if (currentWhite <= 0.0) currentWhite = 200.0;
 
 		var whiteHeader = new HBoxContainer();
+		whiteHeader.AddThemeConstantOverride("separation", LauncherTokens.Sp1);
+		string whiteHelp = SettingHelpText.ForHdrReferenceNits();
 		var whiteTitle = MakeLabel("Paper White (nits)");
 		whiteTitle.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+		whiteTitle.VerticalAlignment = VerticalAlignment.Center;
+		whiteTitle.TooltipText = whiteHelp;
+		whiteTitle.MouseFilter = MouseFilterEnum.Stop;
 		whiteHeader.AddChild(whiteTitle);
+		whiteHeader.AddChild(new SettingInfoIcon("hdr_reference_nits", whiteHelp, _style, _font, _fontSize));
 
 		_whiteSpin = new SpinBox
 		{
@@ -220,13 +239,24 @@ public partial class HdrSettingsDialog : Control
 		rootCol.AddChild(metricsBox);
 
 		// Sync logic
+		_peakSlider.DragStarted += () => _peakDragging = true;
+		_peakSlider.DragEnded += changed =>
+		{
+			_peakDragging = false;
+			bool deferred = _pendingPeakConflict;
+			_pendingPeakConflict = false;
+			if (deferred && changed)
+			{
+				CommitSetting("hdr_peak_nits", deferConflict: false);
+			}
+		};
 		_peakSlider.ValueChanged += val =>
 		{
 			if (_updating) return;
 			_updating = true;
 			_peakSpin.Value = val;
-			CommitValues();
 			_updating = false;
+			CommitSetting("hdr_peak_nits", deferConflict: _peakDragging);
 		};
 
 		_peakSpin.ValueChanged += val =>
@@ -234,17 +264,28 @@ public partial class HdrSettingsDialog : Control
 			if (_updating) return;
 			_updating = true;
 			_peakSlider.Value = Math.Clamp(val, _peakSlider.MinValue, _peakSlider.MaxValue);
-			CommitValues();
 			_updating = false;
+			CommitSetting("hdr_peak_nits", deferConflict: false);
 		};
 
+		_whiteSlider.DragStarted += () => _whiteDragging = true;
+		_whiteSlider.DragEnded += changed =>
+		{
+			_whiteDragging = false;
+			bool deferred = _pendingWhiteConflict;
+			_pendingWhiteConflict = false;
+			if (deferred && changed)
+			{
+				CommitSetting("hdr_reference_nits", deferConflict: false);
+			}
+		};
 		_whiteSlider.ValueChanged += val =>
 		{
 			if (_updating) return;
 			_updating = true;
 			_whiteSpin.Value = val;
-			CommitValues();
 			_updating = false;
+			CommitSetting("hdr_reference_nits", deferConflict: _whiteDragging);
 		};
 
 		_whiteSpin.ValueChanged += val =>
@@ -252,8 +293,8 @@ public partial class HdrSettingsDialog : Control
 			if (_updating) return;
 			_updating = true;
 			_whiteSlider.Value = Math.Clamp(val, _whiteSlider.MinValue, _whiteSlider.MaxValue);
-			CommitValues();
 			_updating = false;
+			CommitSetting("hdr_reference_nits", deferConflict: false);
 		};
 
 		UpdateMetrics();
@@ -285,7 +326,7 @@ public partial class HdrSettingsDialog : Control
 			_peakSlider.Value = 1000;
 			_whiteSpin.Value = 200;
 			_whiteSlider.Value = 200;
-			CommitValues();
+			CommitValuesDirect();
 			_updating = false;
 			_detectStatusLabel.Visible = false;
 		};
@@ -341,8 +382,8 @@ public partial class HdrSettingsDialog : Control
 			_updating = true;
 			_peakSpin.Value = Math.Round(info.PeakNits);
 			_peakSlider.Value = Math.Clamp(info.PeakNits, (float)_peakSlider.MinValue, (float)_peakSlider.MaxValue);
-			CommitValues();
 			_updating = false;
+			CommitSetting("hdr_peak_nits", deferConflict: false);
 
 			_detectStatusLabel.Text = $"✓ {info.StatusMessage}";
 			_detectStatusLabel.AddThemeColorOverride("font_color", LauncherTokens.EmeraldLit);
@@ -403,13 +444,136 @@ public partial class HdrSettingsDialog : Control
 		_detectBtn.RemoveThemeColorOverride("font_hover_color");
 	}
 
-	private void CommitValues()
+	private void CommitSetting(string changedKey, bool deferConflict)
+	{
+		string proposedPeak = ((int)Math.Round(_peakSpin.Value)).ToString(CultureInfo.InvariantCulture);
+		string proposedWhite = ((int)Math.Round(_whiteSpin.Value)).ToString(CultureInfo.InvariantCulture);
+		string proposedValue = changedKey == "hdr_peak_nits" ? proposedPeak : proposedWhite;
+
+		IReadOnlyList<SettingConflict> conflicts = SettingConflictRules.DetectConflicts(
+			_model.Values,
+			changedKey,
+			proposedValue,
+			OperatingSystem.IsWindows(),
+			SettingMetadata.IsMobileRenderer);
+
+		if (conflicts.Count == 0)
+		{
+			if (changedKey == "hdr_peak_nits") _pendingPeakConflict = false;
+			else _pendingWhiteConflict = false;
+			CommitValuesDirect();
+			return;
+		}
+
+		if (deferConflict)
+		{
+			if (changedKey == "hdr_peak_nits") _pendingPeakConflict = true;
+			else _pendingWhiteConflict = true;
+			UpdateMetrics();
+			return;
+		}
+
+		string summary = $"{SettingConflictRules.LabelOf(changedKey)} = {SettingConflictRules.FormatValue(changedKey, proposedValue)}";
+		OpenConflictDialog(
+			summary,
+			conflicts,
+			resolutions =>
+			{
+				foreach ((string key, string val) in resolutions)
+				{
+					_model.Values[key] = val;
+					_model.RefreshGraphicsPreset(key);
+				}
+
+				_model.Values[changedKey] = proposedValue;
+				_model.RefreshGraphicsPreset(changedKey);
+				_model.Save();
+				SyncControlsFromModel();
+				UpdateMetrics();
+				_onSave();
+			},
+			() =>
+			{
+				_model.Values[changedKey] = proposedValue;
+				_model.RefreshGraphicsPreset(changedKey);
+				_model.Save();
+				UpdateMetrics();
+				_onSave();
+			},
+			() =>
+			{
+				SyncControlsFromModel();
+				UpdateMetrics();
+			});
+	}
+
+	private void CommitValuesDirect()
 	{
 		_model.Values["hdr_peak_nits"] = ((int)Math.Round(_peakSpin.Value)).ToString(CultureInfo.InvariantCulture);
 		_model.Values["hdr_reference_nits"] = ((int)Math.Round(_whiteSpin.Value)).ToString(CultureInfo.InvariantCulture);
 		_model.Save();
 		UpdateMetrics();
 		_onSave();
+	}
+
+	private void SyncControlsFromModel()
+	{
+		bool prevUpdating = _updating;
+		_updating = true;
+		double peak = ReadDouble("hdr_peak_nits", 1000.0);
+		if (peak <= 0.0) peak = 1000.0;
+		double white = ReadDouble("hdr_reference_nits", 200.0);
+		if (white <= 0.0) white = 200.0;
+		_peakSpin.Value = peak;
+		_peakSlider.Value = Math.Clamp(peak, _peakSlider.MinValue, _peakSlider.MaxValue);
+		_whiteSpin.Value = white;
+		_whiteSlider.Value = Math.Clamp(white, _whiteSlider.MinValue, _whiteSlider.MaxValue);
+		_updating = prevUpdating;
+	}
+
+	private void OpenConflictDialog(
+		string changeSummary,
+		IReadOnlyList<SettingConflict> conflicts,
+		Action<IReadOnlyDictionary<string, string>> onResolve,
+		Action onOverride,
+		Action onCancel)
+	{
+		if (ActiveConflictDialog is { } existing && IsInstanceValid(existing) && !existing.IsQueuedForDeletion())
+		{
+			existing.QueueFree();
+			ActiveConflictDialog = null;
+		}
+
+		SettingConflictDialog? dialog = null;
+		dialog = new SettingConflictDialog(
+			changeSummary,
+			conflicts,
+			_style,
+			_font,
+			_fontSize,
+			resolutions =>
+			{
+				if (ReferenceEquals(ActiveConflictDialog, dialog)) ActiveConflictDialog = null;
+				onResolve(resolutions);
+			},
+			() =>
+			{
+				if (ReferenceEquals(ActiveConflictDialog, dialog)) ActiveConflictDialog = null;
+				onOverride();
+			},
+			() =>
+			{
+				if (ReferenceEquals(ActiveConflictDialog, dialog)) ActiveConflictDialog = null;
+				onCancel();
+			});
+
+		dialog.TreeExited += () =>
+		{
+			if (ReferenceEquals(ActiveConflictDialog, dialog)) ActiveConflictDialog = null;
+		};
+
+		ActiveConflictDialog = dialog;
+		AddChild(dialog);
 	}
 
 	private void UpdateMetrics()

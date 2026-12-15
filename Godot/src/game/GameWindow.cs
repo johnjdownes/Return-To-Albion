@@ -1218,19 +1218,45 @@ public partial class GameWindow : Node
 
 		scaling3D = GameCanvasResolution.WorldScale(scaling3D, canvasStretch, canvasLayout);
 
-		// Set Scaling3DMode BEFORE Scaling3DScale so Godot's viewport buffer sizing configures
-		// both mode and scale in deterministic order.
-		view.Msaa3D = msaaMode;
-		view.Scaling3DMode = scalingMode;
-		view.Scaling3DScale = scaling3D;
-		view.MeshLodThreshold = lodThreshold;
-		view.ScreenSpaceAA = ssaaMode;
-		view.UseTaa = useTaa;
+		// Lower Msaa3D before changing viewport scaling/AA, and raise it last after scaling/AA stabilize
+		// so transitional property writes never allocate throwaway multi-sampled framebuffers.
+		if (msaaMode < view.Msaa3D)
+		{
+			view.Msaa3D = msaaMode;
+		}
+		if (view.Scaling3DMode != scalingMode)
+		{
+			view.Scaling3DMode = scalingMode;
+		}
+		if (System.MathF.Abs(view.Scaling3DScale - scaling3D) > 1e-4f)
+		{
+			view.Scaling3DScale = scaling3D;
+		}
+		if (System.MathF.Abs(view.MeshLodThreshold - lodThreshold) > 1e-4f)
+		{
+			view.MeshLodThreshold = lodThreshold;
+		}
+		if (view.ScreenSpaceAA != ssaaMode)
+		{
+			view.ScreenSpaceAA = ssaaMode;
+		}
+		if (view.UseTaa != useTaa)
+		{
+			view.UseTaa = useTaa;
+		}
+		if (msaaMode > view.Msaa3D)
+		{
+			view.Msaa3D = msaaMode;
+		}
 		// The world's AA, not the root's of this moment: a load cover turns AA off, and the trees
 		// built under it are the ones the world draws.
 		Refii.Models.Engine_TreeMotion.Temporal = settings.TemporalInWorld(Refii.Core.Engine_Platform.IsMobileRenderer);
-		view.TextureMipmapBias = GameWindowSettings.ResolveTextureMipmapBias(
+		float mipmapBias = GameWindowSettings.ResolveTextureMipmapBias(
 			settings.MipmapBias, scaling3D, scalingMode, useTaa);
+		if (System.MathF.Abs(view.TextureMipmapBias - mipmapBias) > 1e-4f)
+		{
+			view.TextureMipmapBias = mipmapBias;
+		}
 		if (actualWindowSize.X > 0 && actualWindowSize.Y > 0)
 		{
 			Refii.Textures.Engine_TexSemantic.UpdateUiMaxEdgeForResolution(actualWindowSize.X, actualWindowSize.Y);
@@ -1424,6 +1450,7 @@ public partial class GameWindow : Node
 		}
 		_hdrWindow = null;
 		_hdrChangedHandler = null;
+		GameInput.PlayerPadLost -= PauseIfIdleInWorld;
 
 		// The orphan count names what the tree's teardown will NOT free: a node outside the
 		// tree keeps its rendering-server instance, and Godot's own exit then destroys that

@@ -105,32 +105,43 @@ public static class Engine_SkyGlobals
 
     private static readonly object Gate = new();
     private static Shader? _built;
+    private static Shader? _builtDynamic;
+    private static bool _hasPublishedBetas;
+    private static Vector3 _publishedBetaRayleigh;
+    private static Vector3 _publishedBetaMie;
 
     /// <summary>
-    /// The sky shader at <paramref name="path"/>: the file, or with the key on and the plain dome
-    /// (not the dynamic sky), one shared build with <see cref="Define"/>, its globals declared first.
+    /// The sky shader at <paramref name="path"/>: the file, or with the key on for the plain or
+    /// dynamic dome, one shared build per path with <see cref="Define"/>, its globals declared first.
     /// </summary>
     public static Shader? Load(string path)
     {
         Shader? file = GD.Load<Shader>(path);
-        if (file is null || !Chosen.Value || path != Refii.Level.Engine_SkyEnvironment.ShaderPath)
+        bool isPlain = path == Refii.Level.Engine_SkyEnvironment.ShaderPath;
+        bool isDynamic = path == Refii.Level.Engine_DynamicSky.ShaderPath;
+        if (file is null || !Chosen.Value || (!isPlain && !isDynamic))
         {
             return file;
         }
 
         lock (Gate)
         {
-            if (_built is null)
+            if (isPlain)
             {
-                _built = new Shader { Code = Compose(file.Code) };
+                _built ??= new Shader { Code = Compose(file.Code) };
+                return _built;
             }
 
-            return _built;
+            _builtDynamic ??= new Shader { Code = Compose(file.Code) };
+            return _builtDynamic;
         }
     }
 
     /// <summary>Whether <paramref name="material"/> draws this class's build.</summary>
-    public static bool Drives(ShaderMaterial? material) => _built is not null && material is not null && ReferenceEquals(material.Shader, _built);
+    public static bool Drives(ShaderMaterial? material) =>
+        material is not null &&
+        ((_built is not null && ReferenceEquals(material.Shader, _built)) ||
+         (_builtDynamic is not null && ReferenceEquals(material.Shader, _builtDynamic)));
 
     /// <summary>
     /// The dome's hook (Engine_SkyEnvironment.ApplyDomeUniforms): for this class's build, publishes the
@@ -147,8 +158,20 @@ public static class Engine_SkyGlobals
             return false;
         }
 
-        RenderingServer.GlobalShaderParameterSet(BetaRayleighGlobal, new Vector3(betaRayleigh[0], betaRayleigh[1], betaRayleigh[2]));
-        RenderingServer.GlobalShaderParameterSet(BetaMieGlobal, new Vector3(betaMie[0], betaMie[1], betaMie[2]));
+        var betaR = new Vector3(betaRayleigh[0], betaRayleigh[1], betaRayleigh[2]);
+        var betaM = new Vector3(betaMie[0], betaMie[1], betaMie[2]);
+        if (!_hasPublishedBetas || betaR != _publishedBetaRayleigh)
+        {
+            RenderingServer.GlobalShaderParameterSet(BetaRayleighGlobal, betaR);
+            _publishedBetaRayleigh = betaR;
+        }
+        if (!_hasPublishedBetas || betaM != _publishedBetaMie)
+        {
+            RenderingServer.GlobalShaderParameterSet(BetaMieGlobal, betaM);
+            _publishedBetaMie = betaM;
+        }
+        _hasPublishedBetas = true;
+
         float horizon = Refii.Level.Engine_SkyAtmosphere.HorizonDistance;
         Vector3 normSun = sunDirection.LengthSquared() > 1e-6f ? sunDirection.Normalized() : Vector3.Up;
         PublishedSkyState state = PublishedMaterials.GetOrCreateValue(material);

@@ -409,7 +409,8 @@ public static class GameDevSettingsModel
 			return false;
 		}
 
-		Engine_RefiiConfig.PollReload();
+		Engine_RefiiConfig.InvalidateCache();
+		Engine_Switches.Invalidate();
 		return true;
 	}
 

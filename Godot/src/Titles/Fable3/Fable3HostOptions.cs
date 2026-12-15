@@ -278,6 +278,7 @@ public partial class Fable3HostOptions : Fable3ListScreen
 
 		_indices[row] = at;
 		page.Changed(row, at);
+		ReconcileIndices(page);
 	}
 
 	private void Drive(Engine_UiHostOptionsPage page, uint pressed, uint down, double delta)
@@ -338,6 +339,7 @@ public partial class Fable3HostOptions : Fable3ListScreen
 			int choices = System.Math.Max(1, page.Choices(_cursor));
 			_indices[_cursor] = (_indices[_cursor] + horizontal + choices) % choices;
 			page.Changed(_cursor, _indices[_cursor]);
+			ReconcileIndices(page);
 		}
 	}
 
@@ -364,9 +366,18 @@ public partial class Fable3HostOptions : Fable3ListScreen
 			int choices = System.Math.Max(1, page.Choices(row));
 			_indices[row] = (_indices[row] + 1) % choices;
 			page.Changed(row, _indices[row]);
+			ReconcileIndices(page);
 		}
 
 		_cursor = row;
+	}
+
+	private void ReconcileIndices(Engine_UiHostOptionsPage page)
+	{
+		for (int i = 0; i < _indices.Length; i++)
+		{
+			_indices[i] = page.ReconcileIndex(i, _indices[i]);
+		}
 	}
 
 	private static void GD(string line) => Godot.GD.Print($"[fable3-host-options] {line}");

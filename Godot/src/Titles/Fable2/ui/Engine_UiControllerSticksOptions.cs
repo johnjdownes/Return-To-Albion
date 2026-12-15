@@ -163,6 +163,7 @@ public sealed class Engine_UiControllerSticksOptions : Engine_UiHostOptionsPage
 		}
 
 		_model.Save();
+		Refii.Core.Engine_RefiiConfig.NotifySaved(values);
 		Godot.GD.Print($"[controller-sticks] {_model.StatusMessage}: {string.Join(", ", values)}");
 		// Play takes the new sticks at once, not at the next two-second settings read.
 		GameInput.RereadControlSettings();

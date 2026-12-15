@@ -238,17 +238,27 @@ public class ParallaxQualityTests
 		AssertThat(Regex.IsMatch(loop, @"(?<![A-Za-z_])(texture|textureLod|texelFetch)\s*\(")).IsFalse();
 		AssertThat(Regex.IsMatch(loop, @"\b(dFdx|dFdy|fwidth)\b")).IsFalse();
 
-		// Every loop in the parallax block is a for with a literal bound.
+		// Every loop in both the Stage 1 parallax block and the Stage 2 post-scissor POM shadow block
+		// is a for with a literal bound and zero implicit texture/derivative lookups.
 		int start = body.IndexOf("if (fable_parallax_quality > 0", StringComparison.Ordinal);
 		string parallax = Block(body, body.IndexOf('{', start));
 		MatchCollection loops = Regex.Matches(parallax, @"\bfor\s*\(([^)]*)\)");
-		AssertThat(loops.Count).IsEqual(2);
-		foreach (Match loop2 in loops)
+		AssertThat(loops.Count).IsEqual(1);
+
+		int shadowStart = body.IndexOf("if (fable_parallax_quality >= 3)", start + parallax.Length, StringComparison.Ordinal);
+		AssertThat(shadowStart).IsGreater(0);
+		string pomShadow = Block(body, body.IndexOf('{', shadowStart));
+		MatchCollection shadowLoops = Regex.Matches(pomShadow, @"\bfor\s*\(([^)]*)\)");
+		AssertThat(shadowLoops.Count).IsEqual(1);
+
+		foreach (Match loop2 in loops.Cast<Match>().Concat(shadowLoops.Cast<Match>()))
 		{
 			AssertThat(Regex.IsMatch(loop2.Groups[1].Value, @"<=?\s*\d+\s*;")).OverrideFailureMessage(loop2.Value).IsTrue();
 		}
 
 		AssertThat(Regex.IsMatch(parallax, @"(?<![A-Za-z_])(texture|textureLod|texelFetch)\s*\(")).IsFalse();
+		AssertThat(Regex.IsMatch(pomShadow, @"(?<![A-Za-z_])(texture|textureLod|texelFetch)\s*\(")).IsFalse();
+		AssertThat(pomShadow).Contains("break;");
 	}
 
 	/// <summary>Quality 1 still runs today's one-tap offset line, and quality 0 and the lite builds skip the block.</summary>

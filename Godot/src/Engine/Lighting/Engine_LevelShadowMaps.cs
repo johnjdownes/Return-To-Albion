@@ -1020,7 +1020,7 @@ public static partial class Engine_LevelShadowMaps
 				sliceImages.Add(preparedSlices[s]);
 			}
 
-			err = textureArray.CreateFromImages(sliceImages);
+			err = Refii.Textures.Engine_TextureUpload.CreateLayered(textureArray, sliceImages);
 		}
 		finally
 		{
@@ -1029,6 +1029,12 @@ public static partial class Engine_LevelShadowMaps
 
 		if (err == Error.Ok)
 		{
+			for (int s = 0; s < preparedSlices.Length; s++)
+			{
+				Refii.Textures.Engine_TextureUpload.RetireTransientImage(preparedSlices[s]);
+				preparedSlices[s] = null!;
+			}
+
 			container.RuntimeTextureArray = textureArray;
 			RenderingServer.GlobalShaderParameterSet(Engine_LightTable.ShadowAtlasGlobalName, textureArray);
 			ReleasePreviousBoundAtlas(textureArray, textureArray.GetRid(), Math.Max(1, container.AtlasSize));

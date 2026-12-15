@@ -249,21 +249,61 @@ public static class Engine_SkyEnvironment
     /// <param name="state">The atmosphere state whose copied values seed both analytic and precomputed paths.</param>
     /// <param name="lut">The in-scatter texture shared with the dome.</param>
     /// <param name="report">False for the continuous tick, which would print every change.</param>
+    private static bool _hasPublishedAtmosphere;
+    private static bool _hasPublishedSun;
+    private static Vector3 _publishedBeta;
+    private static Vector3 _publishedSun;
+    private static Vector3 _publishedCloseFog;
+    private static Vector4 _publishedRange;
+    private static Vector3 _publishedCurve;
+    private static Vector2 _publishedFactors;
+    private static bool _publishedHasFog;
+    private static bool _publishedNearFogStateInitialized;
+    private static bool _publishedNearFogHasFog;
+    private static Vector3 _publishedNearFogBeta;
+    private static Vector3 _publishedNearFogCurve;
+    private static float _publishedNearFogMaxDist;
+
+    internal static bool HasPublishedSun => _hasPublishedSun;
+    internal static Vector3 PublishedSun => _publishedSun;
+
+    internal static void PublishAtmosSun(Vector3 dome)
+    {
+        if (!_hasPublishedSun || dome != _publishedSun)
+        {
+            RenderingServer.GlobalShaderParameterSet(AtmosSunName, dome);
+            _publishedSun = dome;
+            _hasPublishedSun = true;
+        }
+    }
+
     public static void ApplyAtmosphereGlobals(
         SkyFrame frame, SkyTheme theme, AtmosphereState state, ImageTexture lut, bool report)
     {
         _lastAtmosphereState = state;
 
-        // A render thread seeing any part of this update must fall back until all endpoint
-        // copies are queued. This also leaves fallback selected if later publication fails.
-        RenderingServer.GlobalShaderParameterSet(Engine_NearFogKnots.ReadyGlobal, false);
         var beta = new Vector3(
             state.BetaRayleigh[0] + state.BetaMie[0],
             state.BetaRayleigh[1] + state.BetaMie[1],
             state.BetaRayleigh[2] + state.BetaMie[2]);
         var curve = new Vector3(state.FogOpticalDepthAtFar, state.FogRecipFarRange, state.FogExponent);
         var range = new Vector4(state.ScatteringMisc[0], Engine_SkyAtmosphere.MaxFogDistance, state.ScatteringMisc[2], 0f);
+        var closeFog = new Vector3(state.FogCloseColour[0], state.FogCloseColour[1], state.FogCloseColour[2]);
+        var factors = new Vector2(Engine_SkyAtmosphere.FogBlendFactor, Engine_SkyAtmosphere.FogColourFactor);
+        Vector3 domeSun = Engine_SkyFrame.ToDome(frame.SunDirection);
         bool hasFog = state.HasFog;
+        bool nearFogChanged = !_publishedNearFogStateInitialized ||
+            hasFog != _publishedNearFogHasFog ||
+            beta != _publishedNearFogBeta ||
+            curve != _publishedNearFogCurve ||
+            range.Y != _publishedNearFogMaxDist;
+
+        // A render thread seeing any part of this update must fall back until all endpoint
+        // copies are queued. This also leaves fallback selected if later publication fails.
+        if (nearFogChanged)
+        {
+            RenderingServer.GlobalShaderParameterSet(Engine_NearFogKnots.ReadyGlobal, false);
+        }
         NearFogSnapshot nearFog = Engine_NearFogKnots.Create(hasFog, beta.X, beta.Y, beta.Z,
             curve.X, curve.Y, curve.Z, range.Y);
         // ONLY WHEN IT IS A DIFFERENT TEXTURE. Setting a sampler global queues EVERY material
@@ -278,41 +318,64 @@ public static class Engine_SkyEnvironment
 
         // The sum, because the sum is what the guest's LUT baker exponentiates — it loads both
         // registers of the atmospheric constant block and adds them per channel before the exp.
-        RenderingServer.GlobalShaderParameterSet(AtmosBetaName, new Vector3(
-            state.BetaRayleigh[0] + state.BetaMie[0],
-            state.BetaRayleigh[1] + state.BetaMie[1],
-            state.BetaRayleigh[2] + state.BetaMie[2]));
+        if (!_hasPublishedAtmosphere || beta != _publishedBeta)
+        {
+            RenderingServer.GlobalShaderParameterSet(AtmosBetaName, beta);
+            _publishedBeta = beta;
+        }
 
         // The same axes and the same X flip `ApplyDomeUniforms` sends the dome, because the fog
         // samples the dome's table and has to agree with it about where the sun is.
-        RenderingServer.GlobalShaderParameterSet(AtmosSunName,
-            Engine_SkyFrame.ToDome(frame.SunDirection));
+        PublishAtmosSun(domeSun);
 
         // Off the STATE, which has already resolved it against the guest's default of white —
         // reading `theme.FogColour` here instead would let SkyTheme's own blue-grey stand-in
         // through on a theme that states no colour.
-        RenderingServer.GlobalShaderParameterSet(AtmosCloseFogName, new Vector3(
-            state.FogCloseColour[0], state.FogCloseColour[1], state.FogCloseColour[2]));
+        if (!_hasPublishedAtmosphere || closeFog != _publishedCloseFog)
+        {
+            RenderingServer.GlobalShaderParameterSet(AtmosCloseFogName, closeFog);
+            _publishedCloseFog = closeFog;
+        }
 
-        RenderingServer.GlobalShaderParameterSet(AtmosRangeName, new Vector4(
-            state.ScatteringMisc[0],
-            Engine_SkyAtmosphere.MaxFogDistance,
-            state.ScatteringMisc[2],
-            0f));
+        if (!_hasPublishedAtmosphere || range != _publishedRange)
+        {
+            RenderingServer.GlobalShaderParameterSet(AtmosRangeName, range);
+            _publishedRange = range;
+        }
 
-        RenderingServer.GlobalShaderParameterSet(AtmosCurveName, new Vector3(
-            state.FogOpticalDepthAtFar, state.FogRecipFarRange, state.FogExponent));
+        if (!_hasPublishedAtmosphere || curve != _publishedCurve)
+        {
+            RenderingServer.GlobalShaderParameterSet(AtmosCurveName, curve);
+            _publishedCurve = curve;
+        }
 
-        RenderingServer.GlobalShaderParameterSet(AtmosFactorsName, new Vector2(
-            Engine_SkyAtmosphere.FogBlendFactor, Engine_SkyAtmosphere.FogColourFactor));
+        if (!_hasPublishedAtmosphere || factors != _publishedFactors)
+        {
+            RenderingServer.GlobalShaderParameterSet(AtmosFactorsName, factors);
+            _publishedFactors = factors;
+        }
 
-        RenderingServer.GlobalShaderParameterSet(AtmosFogOnName, state.HasFog);
+        if (!_hasPublishedAtmosphere || hasFog != _publishedHasFog)
+        {
+            RenderingServer.GlobalShaderParameterSet(AtmosFogOnName, hasFog);
+            _publishedHasFog = hasFog;
+        }
+
+        _hasPublishedAtmosphere = true;
 
         // Publish invalidates independently as well, so the same tested publisher is safe
         // for initial loads, theme transitions, fog-free levels and later region reloads.
-        Engine_NearFogKnots.Publish(nearFog,
-            static (name, rgb) => RenderingServer.GlobalShaderParameterSet(name, new Vector3(rgb.Red, rgb.Green, rgb.Blue)),
-            static (name, ready) => RenderingServer.GlobalShaderParameterSet(name, ready));
+        if (nearFogChanged)
+        {
+            Engine_NearFogKnots.Publish(nearFog,
+                static (name, rgb) => RenderingServer.GlobalShaderParameterSet(name, new Vector3(rgb.Red, rgb.Green, rgb.Blue)),
+                static (name, ready) => RenderingServer.GlobalShaderParameterSet(name, ready));
+            _publishedNearFogHasFog = hasFog;
+            _publishedNearFogBeta = beta;
+            _publishedNearFogCurve = curve;
+            _publishedNearFogMaxDist = range.Y;
+            _publishedNearFogStateInitialized = true;
+        }
         Engine_AtmosphereExtinctionLut.EnsureDefaultTexture();
         Engine_AtmosphereExtinctionLut.Atmosphere(hasFog, beta, curve, range, nearFog);
 

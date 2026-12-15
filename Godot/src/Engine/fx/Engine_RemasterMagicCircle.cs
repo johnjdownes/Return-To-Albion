@@ -124,6 +124,25 @@ public static class Engine_RemasterMagicCircle
 		public Color LastLightColor = new(-1f, -1f, -1f, -1f);
 	}
 
+	private static readonly StringName WillCoreRadianceParam = "will_core_radiance";
+	private static readonly StringName WillAccentRadianceParam = "will_accent_radiance";
+	private static readonly StringName MoteRadianceParam = "mote_radiance";
+	private static readonly StringName CircleAlphaParam = "circle_alpha";
+	private static readonly StringName RuneTimeParam = "rune_time";
+	private static readonly StringName CircleRadiusParam = "circle_radius";
+	private static readonly StringName MoteSizeParam = "mote_size";
+	private static readonly StringName ClimbHeightParam = "climb_height";
+	private static readonly StringName SpinRateParam = "spin_rate";
+	private static readonly StringName MoteAlphaParam = "mote_alpha";
+	private static readonly StringName FxTexParam = "fx_tex";
+	private static readonly StringName HasFxTexParam = "has_fx_tex";
+	private static readonly StringName FxFiligreeTexParam = "fx_filigree_tex";
+	private static readonly StringName HasFiligreeTexParam = "has_filigree_tex";
+	private static readonly StringName FxSoftInvParam = "fx_soft_inv";
+	private static readonly StringName PerimeterHeightTexParam = "perimeter_height_tex";
+	private static readonly StringName MoteTexParam = "mote_tex";
+	private static readonly StringName HasMoteTexParam = "has_mote_tex";
+
 	private static readonly Dictionary<uint, CircleRig> _rigs = new();
 	private static readonly List<uint> _deadKeys = new();
 
@@ -1141,25 +1160,25 @@ public static class Engine_RemasterMagicCircle
 
 			if (rig.LastCoreRad.DistanceSquaredTo(coreRad) > 1e-4f || rig.LastAccentRad.DistanceSquaredTo(accentRad) > 1e-4f)
 			{
-				rig.RingMaterial.SetShaderParameter("will_core_radiance", coreRad);
-				rig.RingMaterial.SetShaderParameter("will_accent_radiance", accentRad);
+				rig.RingMaterial.SetShaderParameter(WillCoreRadianceParam, coreRad);
+				rig.RingMaterial.SetShaderParameter(WillAccentRadianceParam, accentRad);
 				rig.LastCoreRad = coreRad;
 				rig.LastAccentRad = accentRad;
 			}
 			if (rig.LastMoteRadiance.DistanceSquaredTo(moteRad) > 1e-4f)
 			{
-				rig.MoteRenderMaterial.SetShaderParameter("mote_radiance", moteRad);
+				rig.MoteRenderMaterial.SetShaderParameter(MoteRadianceParam, moteRad);
 				rig.LastMoteRadiance = moteRad;
 			}
 			float chargeAlpha = alpha * ResolveChargeAlphaScale(rig.SmoothedChargeLevel);
 			if (MathF.Abs(rig.LastShaderAlpha - chargeAlpha) > 1e-3f)
 			{
-				rig.RingMaterial.SetShaderParameter("circle_alpha", chargeAlpha);
+				rig.RingMaterial.SetShaderParameter(CircleAlphaParam, chargeAlpha);
 				rig.LastShaderAlpha = chargeAlpha;
 			}
 			if (MathF.Abs(rig.LastShaderTime - rig.TimeSeconds) > 1e-3f)
 			{
-				rig.RingMaterial.SetShaderParameter("rune_time", rig.TimeSeconds);
+				rig.RingMaterial.SetShaderParameter(RuneTimeParam, rig.TimeSeconds);
 				rig.LastShaderTime = rig.TimeSeconds;
 			}
 
@@ -1167,26 +1186,26 @@ public static class Engine_RemasterMagicCircle
 			float spinRate = 1.05f + (0.25f * (rig.SmoothedChargeLevel - 1f));
 			if (MathF.Abs(rig.LastMoteRadius - rig.SmoothedRadius) > 1e-2f)
 			{
-				rig.MoteProcessMaterial.SetShaderParameter("circle_radius", rig.SmoothedRadius);
-				rig.MoteProcessMaterial.SetShaderParameter("mote_size", Math.Clamp(0.10f + (0.010f * rig.SmoothedRadius), 0.10f, 0.20f));
+				rig.MoteProcessMaterial.SetShaderParameter(CircleRadiusParam, rig.SmoothedRadius);
+				rig.MoteProcessMaterial.SetShaderParameter(MoteSizeParam, Math.Clamp(0.10f + (0.010f * rig.SmoothedRadius), 0.10f, 0.20f));
 				float ext = rig.SmoothedRadius + 4.0f;
 				rig.Motes.VisibilityAabb = new Aabb(new Vector3(-ext, -6.0f, -ext), new Vector3(ext * 2f, climbHeight + 12.0f, ext * 2f));
 				rig.LastMoteRadius = rig.SmoothedRadius;
 			}
 			if (MathF.Abs(rig.LastMoteHeight - climbHeight) > 1e-2f)
 			{
-				rig.MoteProcessMaterial.SetShaderParameter("climb_height", climbHeight);
+				rig.MoteProcessMaterial.SetShaderParameter(ClimbHeightParam, climbHeight);
 				rig.LastMoteHeight = climbHeight;
 			}
 			if (MathF.Abs(rig.LastMoteSpin - spinRate) > 1e-2f)
 			{
-				rig.MoteProcessMaterial.SetShaderParameter("spin_rate", spinRate);
+				rig.MoteProcessMaterial.SetShaderParameter(SpinRateParam, spinRate);
 				rig.LastMoteSpin = spinRate;
 			}
 			float moteAlpha = Math.Clamp(chargeAlpha, 0f, 1f);
 			if (MathF.Abs(rig.LastMoteAlpha - moteAlpha) > 1e-3f)
 			{
-				rig.MoteProcessMaterial.SetShaderParameter("mote_alpha", moteAlpha);
+				rig.MoteProcessMaterial.SetShaderParameter(MoteAlphaParam, moteAlpha);
 				rig.LastMoteAlpha = moteAlpha;
 			}
 
@@ -1276,28 +1295,28 @@ public static class Engine_RemasterMagicCircle
 		var ringMat = new ShaderMaterial { Shader = _ringShader };
 		if (trailTex is not null)
 		{
-			ringMat.SetShaderParameter("fx_tex", trailTex);
-			ringMat.SetShaderParameter("has_fx_tex", true);
+			ringMat.SetShaderParameter(FxTexParam, trailTex);
+			ringMat.SetShaderParameter(HasFxTexParam, true);
 		}
 		if (twistTex is not null)
 		{
-			ringMat.SetShaderParameter("fx_filigree_tex", twistTex);
-			ringMat.SetShaderParameter("has_filigree_tex", true);
+			ringMat.SetShaderParameter(FxFiligreeTexParam, twistTex);
+			ringMat.SetShaderParameter(HasFiligreeTexParam, true);
 		}
-		ringMat.SetShaderParameter("fx_soft_inv", 0.0f);
+		ringMat.SetShaderParameter(FxSoftInvParam, 0.0f);
 
 		Image perimImg = Image.CreateEmpty(AngularBins, 1, false, Image.Format.Rf);
 		ImageTexture perimTex = Refii.Textures.Engine_TextureUpload.CreateFromImageSafe(perimImg);
 		Refii.Textures.Engine_TextureUpload.RetireTransientImage(perimImg);
 
 		var moteProc = new ShaderMaterial { Shader = _moteProcessShader };
-		moteProc.SetShaderParameter("perimeter_height_tex", perimTex);
+		moteProc.SetShaderParameter(PerimeterHeightTexParam, perimTex);
 
 		var moteRender = new ShaderMaterial { Shader = _moteRenderShader };
 		if (moteTex is not null)
 		{
-			moteRender.SetShaderParameter("mote_tex", moteTex);
-			moteRender.SetShaderParameter("has_mote_tex", true);
+			moteRender.SetShaderParameter(MoteTexParam, moteTex);
+			moteRender.SetShaderParameter(HasMoteTexParam, true);
 		}
 
 		var root = new Node3D { Name = $"RemasterMagicCircle_{rootKey:X8}" };

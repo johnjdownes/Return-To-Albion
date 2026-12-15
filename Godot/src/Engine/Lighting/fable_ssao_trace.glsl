@@ -41,15 +41,6 @@ vec3 reconstruct_view_pos(ivec2 depth_px, float raw_depth) {
 	return view.xyz / safe_w;
 }
 
-vec2 project_view_to_uv(vec3 view_pos) {
-	vec4 clip = params.projection * vec4(view_pos, 1.0);
-	float safe_w = abs(clip.w) > 1e-6 ? clip.w : (clip.w >= 0.0 ? 1e-6 : -1e-6);
-	return (clip.xy / safe_w) * 0.5 + 0.5;
-}
-
-// 4x4 Bayer + interleaved gradient hash, so the bilateral filter (5x5 at full resolution, 3x3 when it
-// upsamples a half-resolution trace) resolves it. Still from frame to frame unless temporal AA is on:
-// then params.frame turns the pattern each frame and the resolve averages the turns.
 vec2 spatial_noise(ivec2 px) {
 	int bx = px.x & 3;
 	int by = px.y & 3;
@@ -60,6 +51,9 @@ vec2 spatial_noise(ivec2 px) {
 	float jitter = fract(52.9829189 * fract(0.06711056 * float(px.x) + 0.00583715 * float(px.y)));
 	return vec2(angle, jitter);
 }
+
+// 8x8 workgroup + 2-texel apron for 2nd-order planar normal reconstruction when trace matches depth res.
+shared float s_depth[12][12];
 
 void accumulate_direction_step(
 	vec2 uv_c,
@@ -118,16 +112,31 @@ void accumulate_direction_step(
 void main() {
 	ivec2 tp = ivec2(gl_GlobalInvocationID.xy);
 	ivec2 trace_size = ivec2(params.sizes.xy);
+	ivec2 depth_size = ivec2(params.sizes.zw);
+	ivec2 depth_max = max(depth_size - ivec2(1), ivec2(0));
+	bool same_res = (trace_size.x == depth_size.x && trace_size.y == depth_size.y);
+
+	if (same_res) {
+		ivec2 d_base = ivec2(gl_WorkGroupID.xy) * ivec2(8) - ivec2(2);
+		uint lid = gl_LocalInvocationIndex;
+		for (uint idx = lid; idx < 144u; idx += 64u) {
+			int lx = int(idx % 12u);
+			int ly = int(idx / 12u);
+			ivec2 gp = clamp(d_base + ivec2(lx, ly), ivec2(0), depth_max);
+			s_depth[ly][lx] = texelFetch(depth_tex, gp, 0).r;
+		}
+		barrier();
+	}
+
 	if (tp.x >= trace_size.x || tp.y >= trace_size.y) {
 		return;
 	}
 
-	ivec2 depth_size = ivec2(params.sizes.zw);
-	ivec2 depth_max = depth_size - ivec2(1);
 	vec2 uv_c = (vec2(tp) + 0.5) * params.inv_sizes.xy;
-	ivec2 fp = clamp(ivec2(uv_c * params.sizes.zw), ivec2(0), depth_max);
+	ivec2 fp = same_res ? tp : clamp(ivec2(uv_c * params.sizes.zw), ivec2(0), depth_max);
+	ivec2 lpx = ivec2(gl_LocalInvocationID.xy) + ivec2(2);
 
-	float d_c = texelFetch(depth_tex, fp, 0).r;
+	float d_c = same_res ? s_depth[lpx.y][lpx.x] : texelFetch(depth_tex, fp, 0).r;
 	if (d_c <= 1e-6) {
 		imageStore(raw_ao_image, tp, vec4(1.0, 0.0, 0.0, 0.0));
 		return;
@@ -146,19 +155,38 @@ void main() {
 	ivec2 fp_r = min(fp + ivec2(1, 0), depth_max);
 	ivec2 fp_u = max(fp - ivec2(0, 1), ivec2(0));
 	ivec2 fp_d = min(fp + ivec2(0, 1), depth_max);
-	ivec2 fp_l2 = max(fp - ivec2(2, 0), ivec2(0));
-	ivec2 fp_r2 = min(fp + ivec2(2, 0), depth_max);
-	ivec2 fp_u2 = max(fp - ivec2(0, 2), ivec2(0));
-	ivec2 fp_d2 = min(fp + ivec2(0, 2), depth_max);
 
-	float d_l = texelFetch(depth_tex, fp_l, 0).r;
-	float d_r = texelFetch(depth_tex, fp_r, 0).r;
-	float d_u = texelFetch(depth_tex, fp_u, 0).r;
-	float d_d = texelFetch(depth_tex, fp_d, 0).r;
-	float d_l2 = texelFetch(depth_tex, fp_l2, 0).r;
-	float d_r2 = texelFetch(depth_tex, fp_r2, 0).r;
-	float d_u2 = texelFetch(depth_tex, fp_u2, 0).r;
-	float d_d2 = texelFetch(depth_tex, fp_d2, 0).r;
+	float d_l;
+	float d_r;
+	float d_u;
+	float d_d;
+	float d_l2;
+	float d_r2;
+	float d_u2;
+	float d_d2;
+	if (same_res) {
+		d_l = s_depth[lpx.y][lpx.x - 1];
+		d_r = s_depth[lpx.y][lpx.x + 1];
+		d_u = s_depth[lpx.y - 1][lpx.x];
+		d_d = s_depth[lpx.y + 1][lpx.x];
+		d_l2 = s_depth[lpx.y][lpx.x - 2];
+		d_r2 = s_depth[lpx.y][lpx.x + 2];
+		d_u2 = s_depth[lpx.y - 2][lpx.x];
+		d_d2 = s_depth[lpx.y + 2][lpx.x];
+	} else {
+		ivec2 fp_l2 = max(fp - ivec2(2, 0), ivec2(0));
+		ivec2 fp_r2 = min(fp + ivec2(2, 0), depth_max);
+		ivec2 fp_u2 = max(fp - ivec2(0, 2), ivec2(0));
+		ivec2 fp_d2 = min(fp + ivec2(0, 2), depth_max);
+		d_l = texelFetch(depth_tex, fp_l, 0).r;
+		d_r = texelFetch(depth_tex, fp_r, 0).r;
+		d_u = texelFetch(depth_tex, fp_u, 0).r;
+		d_d = texelFetch(depth_tex, fp_d, 0).r;
+		d_l2 = texelFetch(depth_tex, fp_l2, 0).r;
+		d_r2 = texelFetch(depth_tex, fp_r2, 0).r;
+		d_u2 = texelFetch(depth_tex, fp_u2, 0).r;
+		d_d2 = texelFetch(depth_tex, fp_d2, 0).r;
+	}
 
 	float err_l = d_l > 1e-6 ? min(abs(d_c - d_l), d_l2 > 1e-6 ? abs((2.0 * d_l - d_l2) - d_c) : 1e9) : 1e9;
 	float err_r = d_r > 1e-6 ? min(abs(d_r - d_c), d_r2 > 1e-6 ? abs((2.0 * d_r - d_r2) - d_c) : 1e9) : 1e9;
@@ -206,11 +234,13 @@ void main() {
 	float sum_tight = 0.0;
 	float sum_macro = 0.0;
 	float inv_steps = 1.0 / float(num_steps);
+	float angle_step = PI / float(num_dirs);
+	float phi0 = angle_step * noise.x;
+	vec2 dir = vec2(cos(phi0), sin(phi0));
+	float c_step = cos(angle_step);
+	float s_step = sin(angle_step);
 
 	for (int d = 0; d < num_dirs; ++d) {
-		float phi = (PI / float(num_dirs)) * (float(d) + noise.x);
-		vec2 dir = vec2(cos(phi), sin(phi));
-
 		float pos_tight = 0.0;
 		float pos_macro = 0.0;
 		float neg_tight = 0.0;
@@ -228,6 +258,9 @@ void main() {
 
 		sum_tight += 0.5 * (pos_tight + neg_tight);
 		sum_macro += 0.5 * (pos_macro + neg_macro);
+		if (d + 1 < num_dirs) {
+			dir = vec2(dir.x * c_step - dir.y * s_step, dir.x * s_step + dir.y * c_step);
+		}
 	}
 
 	float inv_dirs = 1.0 / float(num_dirs);

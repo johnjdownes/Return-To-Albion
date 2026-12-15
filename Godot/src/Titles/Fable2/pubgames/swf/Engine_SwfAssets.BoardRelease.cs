@@ -16,9 +16,15 @@ public static partial class Engine_SwfAssets
     /// <see cref="Engine_SwfCache.ReleasesBoards"/>. The next open reads them back
     /// from the cache folder. A board whose triangles are not on disk keeps them.
     /// </summary>
-    public static void ReleaseBoards()
+    public static void ReleaseBoards() => ReleaseBoards(force: false);
+
+    /// <summary>
+    /// Releases built pub-game board assets either when <see cref="Engine_SwfCache.ReleasesBoards"/> asks
+    /// or when <paramref name="force"/> is requested during idle region retirement / VRAM pressure.
+    /// </summary>
+    public static void ReleaseBoards(bool force)
     {
-        if (!Engine_SwfCache.ReleasesBoards)
+        if (!force && !Engine_SwfCache.ReleasesBoards)
         {
             return;
         }

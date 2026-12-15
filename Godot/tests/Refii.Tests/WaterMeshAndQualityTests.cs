@@ -422,7 +422,7 @@ public sealed class WaterMeshAndQualityTests
 		AssertThat(clean.Contains("global uniform sampler2D fable_light_table;", StringComparison.Ordinal)).IsTrue();
 		AssertThat(clean.Contains("global uniform sampler2DArray fable_static_shadow_atlas : filter_linear;", StringComparison.Ordinal)).IsTrue();
 		AssertThat(clean.Contains("water_placed_light_attenuation(", StringComparison.Ordinal)).IsTrue();
-		AssertThat(clean.Contains("texelFetch(fable_static_shadow_atlas,", StringComparison.Ordinal)).IsTrue();
+		AssertThat(clean.Contains("textureGather(fable_static_shadow_atlas,", StringComparison.Ordinal)).IsTrue();
 		AssertThat(clean.Contains("texelFetch(fable_light_table,", StringComparison.Ordinal)).IsTrue();
 		AssertThat(clean.Contains("spec_brdf * ndl_spec * SPECULAR_AMOUNT", StringComparison.Ordinal)).IsFalse();
 		AssertThat(clean.Contains("spec_brdf * ndl_spec * spec_weight", StringComparison.Ordinal)).IsTrue();

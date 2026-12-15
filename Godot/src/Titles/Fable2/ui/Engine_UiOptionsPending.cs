@@ -394,6 +394,7 @@ public static class Engine_UiOptionsPending
 					{
 						_index[_row] = next;
 						host.Changed(_row, next);
+						RefreshHostChoices(host);
 					}
 				}
 				break;
@@ -402,6 +403,15 @@ public static class Engine_UiOptionsPending
 				// 36 commits, 37 discards — either way the page closes.
 				Leave();
 				break;
+		}
+	}
+
+	private static void RefreshHostChoices(Engine_UiHostOptionsPage host)
+	{
+		for (int i = 0; i < _index.Length; i++)
+		{
+			_count[i] = host.Choices(i);
+			_index[i] = host.ReconcileIndex(i, _index[i]);
 		}
 	}
 }

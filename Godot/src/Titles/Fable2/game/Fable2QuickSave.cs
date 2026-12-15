@@ -64,7 +64,7 @@ public sealed partial class Fable2QuickSave : Node, IQuickSaveHost
 		}
 		else if (_host is not null && load && !_loadWas)
 		{
-			_machine.PressLoad();
+			_machine.PressLoad(now);
 		}
 
 		_saveWas = save;

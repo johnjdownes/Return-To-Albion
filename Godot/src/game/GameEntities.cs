@@ -426,6 +426,10 @@ public partial class GameEntities : Node3D
                 FarRigPoseSpread = Refii.Core.Engine_RefiiConfig.Bool(
                     Refii.Core.Engine_RefiiConfig.Read(out _), name, true);
                 break;
+            case StillReconcileScaleKey:
+                StillReconcileScale = ClampStillReconcileScale(Refii.Core.Engine_RefiiConfig.Int(
+                    Refii.Core.Engine_RefiiConfig.Read(out _), name, 4));
+                break;
         }
     }
 
@@ -814,6 +818,7 @@ public partial class GameEntities : Node3D
         _feedTickApplied = feedTick;
 
         _farRigHz = FarRigPoseHz;
+        _stillReconcileScale = ClampStillReconcileScale(StillReconcileScale);
         if (_tickCompletedThisWalk)
         {
             _farRigFromSeconds = _farRigToSeconds;
@@ -1046,11 +1051,17 @@ public partial class GameEntities : Node3D
             MeshInstance3D node = null!;
             bool created = false;
             bool holdingForPendingCrumbleBuild = false;
+            bool isStillScenery = !isPrincipal &&
+                !rec.HasFlag(EntityStateFlags.JustDetached) &&
+                rec.Skeleton is null &&
+                rec.MoverIndex < 0 &&
+                _attachments.ParentOf(entity.Address) == 0u;
+            int entityReconcileTicks = isStillScenery ? StillReconcileTicks : ReconcileTicks;
             if (entity.Address != _morphPreviewHero &&
                 !entity.Changed &&
                 rec.DirtyMask == HostBridge.AppearanceDirtyMask.None &&
                 !rec.HasFlag(EntityStateFlags.AwaitingComposite) &&
-                !Due(entity.Address, ReconcileTicks) &&
+                !Due(entity.Address, entityReconcileTicks) &&
                 entity.Appearance.IsConstructed &&
                 !entity.Highlighted &&
                 rec.Disarticulated is null &&
@@ -1646,7 +1657,7 @@ public partial class GameEntities : Node3D
             if (!rec.HasFlag(EntityStateFlags.JustDetached) &&
                 !entity.Changed && !created && !meshSwapped && !scaleChanged &&
                 rec.DirtyMask == HostBridge.AppearanceDirtyMask.None &&
-                !Due(entity.Address, ReconcileTicks) &&
+                !Due(entity.Address, isPrincipal ? ReconcileTicks : StillReconcileTicks) &&
                 entity.Appearance.IsConstructed &&
                 rec.Skeleton is null &&
                 rec.MoverIndex < 0 &&
@@ -1777,7 +1788,9 @@ public partial class GameEntities : Node3D
                     }
                 }
 
-                bool dueReconcile = Due(entity.Address, ReconcileTicks);
+                bool stillForReconcile = !isPrincipal && !hasSkeleton && !isMover && parentAddress == 0u &&
+                    !rec.HasFlag(EntityStateFlags.JustDetached);
+                bool dueReconcile = Due(entity.Address, stillForReconcile ? StillReconcileTicks : ReconcileTicks);
                 bool zoneChanged = false;
                 if (!Refii.Core.Engine_RendererMode.ClassicActive &&
                     (entity.Changed || created || IsPrincipal(entity.Address) ||
@@ -3537,13 +3550,27 @@ public partial class GameEntities : Node3D
     public static bool FarRigPoseSpread = Refii.Core.Engine_RefiiConfig.Bool(
         Refii.Core.Engine_RefiiConfig.Read(out _), "far_rig_pose_spread", true);
 
+    /// <summary><c>entity_still_reconcile_scale</c>: still scenery reconcile cadence multiplier (1 to 8).</summary>
+    public const string StillReconcileScaleKey = "entity_still_reconcile_scale";
+
+    /// <summary>Clamps <c>entity_still_reconcile_scale</c> into its documented 1..8 range. Pure.</summary>
+    public static int ClampStillReconcileScale(int scale) => System.Math.Clamp(scale, 1, 8);
+
+    /// <summary>Live <c>entity_still_reconcile_scale</c> multiplier (default 4, clamped 1..8).</summary>
+    public static int StillReconcileScale = ClampStillReconcileScale(Refii.Core.Engine_RefiiConfig.Int(
+        Refii.Core.Engine_RefiiConfig.Read(out _), StillReconcileScaleKey, 4));
+
     /// <summary>The last walk's far rigs written, and those in view that held their pose.</summary>
     public static int FarRigsWritten;
 
     public static int FarRigsHeld;
 
-    /// <summary>This walk's far rate, and the seconds at the previous tick step's walk and this one's.</summary>
+    /// <summary>This walk's far rate, still-scenery reconcile scale, and the seconds at the previous tick step's walk and this one's.</summary>
     private float _farRigHz;
+
+    private int _stillReconcileScale = 4;
+
+    private int StillReconcileTicks => ReconcileTicks * _stillReconcileScale;
 
     private double _farRigFromSeconds;
 

@@ -237,6 +237,11 @@ public static class Engine_GpuIndirectFoliage
             return false;
         }
 
+        if (_runtimeSupported == false || (!_runtimeSupported.HasValue && !ProbeIndirectSupport()))
+        {
+            return false;
+        }
+
         int count = localTransforms.Count;
         var indirectMm = new MultiMesh();
         Rid mmRid = indirectMm.GetRid();
@@ -315,32 +320,51 @@ public static class Engine_GpuIndirectFoliage
 
         // Pack directly into the final upload byte buffer (eliminates duplicate LOH float[] + BlockCopy).
         byte[] srcBytes = new byte[count * SourceInstanceBytes];
-        Span<float> srcFloats = MemoryMarshal.Cast<byte, float>(srcBytes.AsSpan());
-        for (int i = 0; i < count; i++)
+        void PackRange(int start, int end)
         {
-            int dstOff = i * SourceInstanceFloats;
-            Transform3D xform = localTransforms[i];
-            if (sourceBuffer16 is not null && sourceBuffer16.Length >= (i + 1) * 16)
+            Span<float> srcFloats = MemoryMarshal.Cast<byte, float>(srcBytes.AsSpan());
+            for (int i = start; i < end; i++)
             {
-                sourceBuffer16.AsSpan(i * 16, 16).CopyTo(srcFloats.Slice(dstOff, 16));
-            }
-            else
-            {
-                Engine_PropShadow.WriteSlot(srcFloats, dstOff, xform);
-                srcFloats[dstOff + 12] = 1f;
-                srcFloats[dstOff + 13] = 1f;
-                srcFloats[dstOff + 14] = 1f;
-                srcFloats[dstOff + 15] = 1f;
-            }
+                int dstOff = i * SourceInstanceFloats;
+                Transform3D xform = localTransforms[i];
+                if (sourceBuffer16 is not null && sourceBuffer16.Length >= (i + 1) * 16)
+                {
+                    sourceBuffer16.AsSpan(i * 16, 16).CopyTo(srcFloats.Slice(dstOff, 16));
+                }
+                else
+                {
+                    Engine_PropShadow.WriteSlot(srcFloats, dstOff, xform);
+                    srcFloats[dstOff + 12] = 1f;
+                    srcFloats[dstOff + 13] = 1f;
+                    srcFloats[dstOff + 14] = 1f;
+                    srcFloats[dstOff + 15] = 1f;
+                }
 
-            Transform3D worldInst = nodeWorld * xform;
-            Vector3 worldCenter = worldInst * localCenter;
-            Vector3 scale = worldInst.Basis.Scale.Abs();
-            float maxScale = MathF.Max(scale.X, MathF.Max(scale.Y, scale.Z));
-            srcFloats[dstOff + 16] = worldCenter.X;
-            srcFloats[dstOff + 17] = worldCenter.Y;
-            srcFloats[dstOff + 18] = worldCenter.Z;
-            srcFloats[dstOff + 19] = localRadius * MathF.Max(0.1f, maxScale);
+                Transform3D worldInst = nodeWorld * xform;
+                Vector3 worldCenter = worldInst * localCenter;
+                Vector3 scale = worldInst.Basis.Scale.Abs();
+                float maxScale = MathF.Max(scale.X, MathF.Max(scale.Y, scale.Z));
+                srcFloats[dstOff + 16] = worldCenter.X;
+                srcFloats[dstOff + 17] = worldCenter.Y;
+                srcFloats[dstOff + 18] = worldCenter.Z;
+                srcFloats[dstOff + 19] = localRadius * MathF.Max(0.1f, maxScale);
+            }
+        }
+
+        if (count >= 2048)
+        {
+            const int chunkSize = 512;
+            int chunkCount = (count + chunkSize - 1) / chunkSize;
+            System.Threading.Tasks.Parallel.For(0, chunkCount, chunk =>
+            {
+                int start = chunk * chunkSize;
+                int end = Math.Min(start + chunkSize, count);
+                PackRange(start, end);
+            });
+        }
+        else
+        {
+            PackRange(0, count);
         }
 
         // Preserve tight batch CustomAabb and disable coarse node-center VisibilityRangeEnd so

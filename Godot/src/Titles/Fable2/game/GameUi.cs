@@ -4423,6 +4423,21 @@ public partial class GameUi : Node, IGameTitleUi
 	private System.Collections.Generic.List<string>? _hudWarmPaths;
 	private int _hudWarmCursor;
 
+	internal static bool ShouldPrewarmHudTexture(string path)
+	{
+		if (string.IsNullOrEmpty(path))
+		{
+			return false;
+		}
+
+		string normalized = path.Replace('\\', '/').TrimStart('/');
+		return normalized.StartsWith("art/gui/gameface/", System.StringComparison.OrdinalIgnoreCase)
+			|| normalized.StartsWith("art/gui/persistant/", System.StringComparison.OrdinalIgnoreCase)
+			|| normalized.StartsWith("art/gui/controller/", System.StringComparison.OrdinalIgnoreCase)
+			|| normalized.StartsWith("art/gui/frames/", System.StringComparison.OrdinalIgnoreCase)
+			|| normalized.StartsWith("art/gui/hud/", System.StringComparison.OrdinalIgnoreCase);
+	}
+
 	private void WarmHudTexturesIncremental()
 	{
 		if (_presentation?.TextureNames is not { } names)
@@ -4435,8 +4450,7 @@ public partial class GameUi : Node, IGameTitleUi
 			_hudWarmPaths = new System.Collections.Generic.List<string>(160);
 			foreach (string path in names.Entries.Values)
 			{
-				if (path.StartsWith("art\\gui\\", System.StringComparison.OrdinalIgnoreCase) &&
-					!path.StartsWith("art\\gui\\frontend", System.StringComparison.OrdinalIgnoreCase))
+				if (ShouldPrewarmHudTexture(path))
 				{
 					_hudWarmPaths.Add(path);
 				}

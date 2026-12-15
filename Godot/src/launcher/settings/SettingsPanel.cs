@@ -49,6 +49,8 @@ public partial class SettingsPanel : VBoxContainer
 	private bool _built;
 	private bool _syncingHero;
 
+	internal SettingConflictDialog? ActiveConflictDialog { get; private set; }
+
 	private const int ActionReload = 1;
 	private const int ActionResetTab = 2;
 	private const int ActionResetAll = 3;
@@ -842,11 +844,14 @@ public partial class SettingsPanel : VBoxContainer
 			lookRow.AddThemeConstantOverride("separation", 8);
 			col.AddChild(lookRow);
 
+			string lookTooltip = SettingHelpText.ForLook();
 			Label lookLabel = MakeLabel(LauncherText.Get("settings.hero.visual_look"));
 			lookLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
 			lookLabel.VerticalAlignment = VerticalAlignment.Center;
-			lookLabel.TooltipText = LauncherText.Get("settings.look.tooltip");
+			lookLabel.TooltipText = lookTooltip;
+			lookLabel.MouseFilter = MouseFilterEnum.Stop;
 			lookRow.AddChild(lookLabel);
+			lookRow.AddChild(MakeInfoIcon("visual_look", lookTooltip));
 
 			_lookExperimentalBadge = MakeExperimentalBadge(LauncherText.Get("settings.look.classic_tip"));
 			lookRow.AddChild(_lookExperimentalBadge);
@@ -882,9 +887,7 @@ public partial class SettingsPanel : VBoxContainer
 					return;
 				}
 
-				_model.ApplyLook(chosen);
-				UpdateStatusText(_model.StatusMessage);
-				Rebuild();
+				ApplyLookChoice(chosen);
 			};
 			lookRow.AddChild(_lookOption);
 			RefreshLook();
@@ -894,11 +897,14 @@ public partial class SettingsPanel : VBoxContainer
 		presetRow.AddThemeConstantOverride("separation", 8);
 		col.AddChild(presetRow);
 
+		string presetTooltip = SettingHelpText.ForGraphicsPreset();
 		Label presetLabel = MakeLabel(LauncherText.Get("settings.hero.graphics_preset"));
 		presetLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
 		presetLabel.VerticalAlignment = VerticalAlignment.Center;
-		presetLabel.TooltipText = LauncherText.Get("settings.preset.tooltip");
+		presetLabel.TooltipText = presetTooltip;
+		presetLabel.MouseFilter = MouseFilterEnum.Stop;
 		presetRow.AddChild(presetLabel);
+		presetRow.AddChild(MakeInfoIcon(GraphicsPresets.Key, presetTooltip));
 
 		_presetOption = new OptionButton
 		{
@@ -1002,11 +1008,113 @@ public partial class SettingsPanel : VBoxContainer
 		UpdateStatusText(RuntimeConfig.LastHardwarePick);
 	}
 
+	private void ApplyLookChoice(string chosen)
+	{
+		string lookLabel = chosen switch
+		{
+			"modern_filmic" => "Modern (Filmic)",
+			"classic" => "Classic (Original)",
+			_ => "Modern (Fable)",
+		};
+
+		var proposed = new Dictionary<string, string>(StringComparer.Ordinal)
+		{
+			["lighting_model"] = chosen == "classic" ? "classic" : "modern",
+		};
+		if (chosen != "classic")
+		{
+			proposed["modern_tone_curve"] = chosen == "modern_filmic" ? "all" : "fable";
+		}
+
+		IReadOnlyList<SettingConflict> conflicts = SettingConflictRules.DetectBatchConflicts(
+			_model.Values,
+			proposed,
+			OperatingSystem.IsWindows(),
+			SettingMetadata.IsMobileRenderer);
+
+		if (conflicts.Count == 0)
+		{
+			_model.ApplyLook(chosen);
+			UpdateStatusText(_model.StatusMessage);
+			Rebuild();
+			return;
+		}
+
+		OpenConflictDialog(
+			lookLabel,
+			conflicts,
+			isBatchChange: true,
+			resolutions =>
+			{
+				foreach ((string key, string val) in resolutions)
+				{
+					_model.Values[key] = val;
+					_model.RefreshGraphicsPreset(key);
+				}
+
+				_model.ApplyLook(chosen);
+				UpdateStatusText(LauncherText.Format("settings.conflict.status_resolved", lookLabel, resolutions.Count));
+				Rebuild();
+			},
+			() =>
+			{
+				_model.ApplyLook(chosen);
+				UpdateStatusText(LauncherText.Format("settings.conflict.status_overridden", lookLabel));
+				Rebuild();
+			},
+			() =>
+			{
+				RefreshLook();
+				UpdateStatusText(LauncherText.Format("settings.conflict.status_cancelled", lookLabel));
+			});
+	}
+
 	private void ApplyGraphicsPresetChoice(string preset)
 	{
-		_model.ApplyGraphicsPreset(preset);
-		UpdateStatusText(LauncherText.Format("settings.status.applied_preset", GraphicsPresets.Label(preset)));
-		Rebuild();
+		string presetLabel = GraphicsPresets.Label(preset);
+		IReadOnlyDictionary<string, string>? presetValues = GraphicsPresets.Values(preset);
+		IReadOnlyList<SettingConflict> conflicts = presetValues is null
+			? Array.Empty<SettingConflict>()
+			: SettingConflictRules.DetectBatchConflicts(
+				_model.Values,
+				presetValues,
+				OperatingSystem.IsWindows(),
+				SettingMetadata.IsMobileRenderer);
+
+		if (conflicts.Count == 0)
+		{
+			_model.ApplyGraphicsPreset(preset);
+			UpdateStatusText(LauncherText.Format("settings.status.applied_preset", presetLabel));
+			Rebuild();
+			return;
+		}
+
+		OpenConflictDialog(
+			presetLabel,
+			conflicts,
+			isBatchChange: true,
+			resolutions =>
+			{
+				foreach ((string key, string val) in resolutions)
+				{
+					_model.Values[key] = val;
+				}
+
+				_model.ApplyGraphicsPreset(preset);
+				UpdateStatusText(LauncherText.Format("settings.conflict.status_resolved", presetLabel, resolutions.Count));
+				Rebuild();
+			},
+			() =>
+			{
+				_model.ApplyGraphicsPreset(preset);
+				UpdateStatusText(LauncherText.Format("settings.conflict.status_overridden", presetLabel));
+				Rebuild();
+			},
+			() =>
+			{
+				RefreshPresetHero();
+				UpdateStatusText(LauncherText.Format("settings.conflict.status_cancelled", presetLabel));
+			});
 	}
 
 	private void ConfirmGraphicsPreset(string preset, string warning)
@@ -1228,14 +1336,17 @@ public partial class SettingsPanel : VBoxContainer
 		row.AddThemeConstantOverride("separation", 6);
 		parent.AddChild(row);
 
+		string windowModeTip = SettingHelpText.ForWindowMode();
 		Label label = MakeLabel(LauncherText.Get("settings.window_mode.label"));
 		label.SizeFlagsHorizontal = SizeFlags.ExpandFill;
 		label.VerticalAlignment = VerticalAlignment.Center;
 		label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
 		label.TextOverrunBehavior = TextServer.OverrunBehavior.NoTrimming;
 		label.CustomMinimumSize = new Vector2(LauncherScale.Px(120), 0);
-		label.TooltipText = LauncherText.Get("settings.window_mode.tooltip");
+		label.TooltipText = windowModeTip;
+		label.MouseFilter = MouseFilterEnum.Stop;
 		row.AddChild(label);
+		row.AddChild(MakeInfoIcon("window_mode", windowModeTip));
 
 		string currentMode = _model.GetWindowMode();
 		var resetBtn = BuildInlineResetButton(currentMode != "windowed", () =>
@@ -1357,12 +1468,14 @@ public partial class SettingsPanel : VBoxContainer
 		parent.AddChild(row);
 
 		string displayLabel = isContextualChild ? "\u21B3 " + meta.Label : meta.Label;
+		string tooltip = BuildTooltip(definition, meta);
 		row.AddChild(BuildSettingLabelColumn(
 			displayLabel,
-			BuildTooltip(definition, meta),
+			tooltip,
 			isContextualChild ? 16 : 0,
 			MakeOwnerTitleBadge(definition.OwnerTitle),
 			MakeCostBadge(definition.Name)));
+		row.AddChild(MakeInfoIcon(definition.Name, tooltip));
 
 		string current = _model.Values.TryGetValue(definition.Name, out string? v) ? v : definition.DefaultValue;
 		string baseline = BaselineFor(definition, _model.BaseGraphicsPreset());
@@ -1383,7 +1496,7 @@ public partial class SettingsPanel : VBoxContainer
 
 		if (definition.Name == "hdr_output")
 		{
-			AddHdrControls(row, definition, current);
+			AddHdrControls(row, definition, current, resetBtn, baseline);
 			return;
 		}
 
@@ -1490,13 +1603,79 @@ public partial class SettingsPanel : VBoxContainer
 		{
 			opt.SetItemDisabled(customIdx, activePreset != "custom");
 		}
+		bool syncingPreset = false;
+		int committedIdx = selected;
 		opt.Selected = selected;
 		opt.ItemSelected += idx =>
 		{
+			if (syncingPreset)
+			{
+				return;
+			}
+
 			string chosen = options[(int)idx].Value;
 			if (chosen == "custom")
 			{
 				return;
+			}
+
+			if (RuntimeSettingsModel.Presets.TryGetValue(chosen, out RuntimeSettingsModel.LightingPreset? preset))
+			{
+				string lower = chosen.ToLowerInvariant();
+				var proposed = new Dictionary<string, string>(StringComparer.Ordinal)
+				{
+					["lighting_preset"] = lower,
+					["placed_light_range"] = preset.LightRange.ToString("0.0", CultureInfo.InvariantCulture),
+					["placed_shadow_range"] = preset.ShadowRange.ToString("0.0", CultureInfo.InvariantCulture),
+					["terrain_ao_resolution"] = lower switch
+					{
+						"performance" => "2048",
+						"quality" => "8192",
+						_ => "4096",
+					},
+					["static_shadow_resolution"] = lower == "quality" ? "4096" : "2048",
+				};
+
+				IReadOnlyList<SettingConflict> conflicts = SettingConflictRules.DetectBatchConflicts(
+					_model.Values,
+					proposed,
+					OperatingSystem.IsWindows(),
+					SettingMetadata.IsMobileRenderer);
+
+				if (conflicts.Count > 0)
+				{
+					string summary = $"{SettingConflictRules.LabelOf("lighting_preset")} = {options[(int)idx].Label}";
+					OpenConflictDialog(
+						summary,
+						conflicts,
+						isBatchChange: true,
+						resolutions =>
+						{
+							foreach ((string key, string val) in resolutions)
+							{
+								_model.Values[key] = val;
+								_model.RefreshGraphicsPreset(key);
+							}
+
+							_model.ApplyLightingPreset(chosen);
+							UpdateStatusText(LauncherText.Format("settings.conflict.status_resolved", summary, resolutions.Count));
+							Rebuild();
+						},
+						() =>
+						{
+							_model.ApplyLightingPreset(chosen);
+							UpdateStatusText(LauncherText.Format("settings.conflict.status_overridden", summary));
+							Rebuild();
+						},
+						() =>
+						{
+							syncingPreset = true;
+							opt.Selected = committedIdx;
+							syncingPreset = false;
+							UpdateStatusText(LauncherText.Format("settings.conflict.status_cancelled", summary));
+						});
+					return;
+				}
 			}
 
 			_model.ApplyLightingPreset(chosen);
@@ -1506,7 +1685,12 @@ public partial class SettingsPanel : VBoxContainer
 		group.AddChild(opt);
 	}
 
-	private void AddHdrControls(HBoxContainer row, RuntimeCVarDefinition definition, string current)
+	private void AddHdrControls(
+		HBoxContainer row,
+		RuntimeCVarDefinition definition,
+		string current,
+		Button resetBtn,
+		string baseline)
 	{
 		bool isEnabled = RuntimeConfig.NormalizeBoolValue(current) == "true";
 
@@ -1532,17 +1716,33 @@ public partial class SettingsPanel : VBoxContainer
 			{
 				UpdateStatusText(_model.StatusMessage);
 			});
-			Node top = (Node?)GetTree()?.Root.GetNodeOrNull("Launcher") ?? (Node?)GetWindow() ?? this;
-			top.AddChild(dialog);
+			ModalHost().AddChild(dialog);
 		};
 		group.AddChild(calibrateBtn);
 
 		var toggle = new CheckButton { ButtonPressed = isEnabled };
 		Apply(toggle);
+		bool reverting = false;
 		toggle.Toggled += pressed =>
 		{
+			if (reverting)
+			{
+				return;
+			}
+
 			calibrateBtn.Disabled = !pressed;
-			Commit(definition, pressed ? "true" : "false");
+			string val = pressed ? "true" : "false";
+			UpdateResetVisibility(resetBtn, val, baseline);
+			Commit(definition, val, onRevert: () =>
+			{
+				reverting = true;
+				string saved = _model.Values.TryGetValue(definition.Name, out string? sv) ? sv : definition.DefaultValue;
+				bool wasEnabled = RuntimeConfig.NormalizeBoolValue(saved) == "true";
+				toggle.ButtonPressed = wasEnabled;
+				calibrateBtn.Disabled = !wasEnabled;
+				UpdateResetVisibility(resetBtn, saved, baseline);
+				reverting = false;
+			});
 		};
 		group.AddChild(toggle);
 	}
@@ -1582,12 +1782,24 @@ public partial class SettingsPanel : VBoxContainer
 				ButtonPressed = RuntimeConfig.NormalizeBoolValue(current) == "true",
 			};
 			Apply(toggle);
+			bool revertingToggle = false;
 			toggle.Toggled += pressed =>
 			{
+				if (revertingToggle)
+				{
+					return;
+				}
+
 				string val = pressed ? "true" : "false";
-				resetBtn.Modulate = GraphicsPresets.SameValue(val, baseline) ? Colors.Transparent : Colors.White;
-				resetBtn.Disabled = GraphicsPresets.SameValue(val, baseline);
-				Commit(definition, val);
+				UpdateResetVisibility(resetBtn, val, baseline);
+				Commit(definition, val, onRevert: () =>
+				{
+					revertingToggle = true;
+					string saved = _model.Values.TryGetValue(definition.Name, out string? sv) ? sv : definition.DefaultValue;
+					toggle.ButtonPressed = RuntimeConfig.NormalizeBoolValue(saved) == "true";
+					UpdateResetVisibility(resetBtn, saved, baseline);
+					revertingToggle = false;
+				});
 			};
 			toggleBox.AddChild(toggle);
 			return toggleBox;
@@ -1610,11 +1822,24 @@ public partial class SettingsPanel : VBoxContainer
 				SizeFlagsVertical = SizeFlags.ShrinkCenter,
 			};
 			Apply(spin);
+			bool revertingSpin = false;
 			spin.ValueChanged += v =>
 			{
+				if (revertingSpin)
+				{
+					return;
+				}
+
 				string val = ((int)Math.Round(v)).ToString(CultureInfo.InvariantCulture);
 				UpdateResetVisibility(resetBtn, val, baseline);
-				Commit(definition, val);
+				Commit(definition, val, onRevert: () =>
+				{
+					revertingSpin = true;
+					string saved = _model.Values.TryGetValue(definition.Name, out string? sv) ? sv : definition.DefaultValue;
+					spin.Value = RuntimeSettingsModel.ParseInt(saved, definition.DefaultValue);
+					UpdateResetVisibility(resetBtn, saved, baseline);
+					revertingSpin = false;
+				});
 			};
 			return spin;
 		}
@@ -1631,11 +1856,24 @@ public partial class SettingsPanel : VBoxContainer
 				SizeFlagsVertical = SizeFlags.ShrinkCenter,
 			};
 			Apply(spin);
+			bool revertingSpin = false;
 			spin.ValueChanged += v =>
 			{
+				if (revertingSpin)
+				{
+					return;
+				}
+
 				string val = v.ToString("0.###", CultureInfo.InvariantCulture);
 				UpdateResetVisibility(resetBtn, val, baseline);
-				Commit(definition, val);
+				Commit(definition, val, onRevert: () =>
+				{
+					revertingSpin = true;
+					string saved = _model.Values.TryGetValue(definition.Name, out string? sv) ? sv : definition.DefaultValue;
+					spin.Value = RuntimeSettingsModel.ParseDouble(saved, definition.DefaultValue);
+					UpdateResetVisibility(resetBtn, saved, baseline);
+					revertingSpin = false;
+				});
 			};
 			return spin;
 		}
@@ -1648,15 +1886,34 @@ public partial class SettingsPanel : VBoxContainer
 		};
 		Apply(edit);
 		StyleSearchBox(edit);
+		bool revertingEdit = false;
+		void RevertEdit()
+		{
+			revertingEdit = true;
+			string saved = _model.Values.TryGetValue(definition.Name, out string? sv) ? sv : definition.DefaultValue;
+			edit.Text = saved;
+			UpdateResetVisibility(resetBtn, saved, baseline);
+			revertingEdit = false;
+		}
 		edit.TextSubmitted += text =>
 		{
+			if (revertingEdit)
+			{
+				return;
+			}
+
 			UpdateResetVisibility(resetBtn, text, baseline);
-			Commit(definition, text);
+			Commit(definition, text, onRevert: RevertEdit);
 		};
 		edit.FocusExited += () =>
 		{
+			if (revertingEdit || (ActiveConflictDialog is { } dlg && IsInstanceValid(dlg) && !dlg.IsQueuedForDeletion()))
+			{
+				return;
+			}
+
 			UpdateResetVisibility(resetBtn, edit.Text, baseline);
-			Commit(definition, edit.Text);
+			Commit(definition, edit.Text, onRevert: RevertEdit);
 		};
 		return edit;
 	}
@@ -1697,11 +1954,74 @@ public partial class SettingsPanel : VBoxContainer
 
 		// A drag commits when it ends; a step by key or pad, which is no drag, commits at once. A setting
 		// that rebuilds the launcher around the panel (the Launcher Size) must not do it under the drag.
+		bool allowNeg = definition.Name == "corpse_max_count";
 		bool dragging = false;
+		bool pendingConflictDrag = false;
+		bool syncing = false;
+		SpinBox? spinRef = null;
+		Label? readoutRef = null;
+
+		void RevertNumeric()
+		{
+			syncing = true;
+			string saved = _model.Values.TryGetValue(definition.Name, out string? sv) ? sv : definition.DefaultValue;
+			double savedVal = RuntimeSettingsModel.ParseDouble(saved, definition.DefaultValue);
+			slider.Value = Math.Clamp(savedVal, range.Min, range.Max);
+			if (spinRef is not null)
+			{
+				spinRef.Value = allowNeg ? Math.Max(savedVal, -1) : Math.Max(savedVal, range.Min);
+			}
+			if (readoutRef is not null)
+			{
+				readoutRef.Text = FormatNumericReadout(savedVal, definition.Type == RuntimeCVarType.Int, range);
+			}
+			UpdateResetVisibility(resetBtn, saved, baseline);
+			syncing = false;
+		}
+
+		void ApplySliderStep(string formatted)
+		{
+			if (dragging)
+			{
+				if (SettingConflictRules.DetectConflicts(
+					_model.Values,
+					definition.Name,
+					formatted,
+					OperatingSystem.IsWindows(),
+					SettingMetadata.IsMobileRenderer).Count == 0)
+				{
+					pendingConflictDrag = false;
+					CommitDirect(definition, formatted, notify: false);
+				}
+				else
+				{
+					pendingConflictDrag = true;
+				}
+				return;
+			}
+
+			Commit(definition, formatted, onRevert: RevertNumeric);
+		}
+
 		slider.DragStarted += () => dragging = true;
 		slider.DragEnded += valueChanged =>
 		{
 			dragging = false;
+			bool deferred = pendingConflictDrag;
+			pendingConflictDrag = false;
+			if (deferred)
+			{
+				if (valueChanged)
+				{
+					Commit(definition, FormatCommitted(definition.Type, slider.Value), onRevert: RevertNumeric);
+				}
+				else
+				{
+					RevertNumeric();
+				}
+				return;
+			}
+
 			if (valueChanged)
 			{
 				NotifyCommitted(definition.Name, FormatCommitted(definition.Type, slider.Value));
@@ -1710,7 +2030,6 @@ public partial class SettingsPanel : VBoxContainer
 
 		if (range.AllowGreater)
 		{
-			bool allowNeg = definition.Name == "corpse_max_count";
 			var spin = new SpinBox
 			{
 				MinValue = allowNeg ? -1 : range.Min,
@@ -1724,6 +2043,7 @@ public partial class SettingsPanel : VBoxContainer
 				Editable = !isFsrFixedScale,
 			};
 			Apply(spin);
+			spinRef = spin;
 			if (range.ZeroLabel is not null)
 			{
 				spin.TooltipText = allowNeg
@@ -1731,11 +2051,8 @@ public partial class SettingsPanel : VBoxContainer
 					: $"0 = {range.ZeroLabel} (no upper limit)";
 			}
 
-			string FormatVal(double v) => definition.Type == RuntimeCVarType.Int
-				? ((int)Math.Round(v)).ToString(CultureInfo.InvariantCulture)
-				: v.ToString("0.###", CultureInfo.InvariantCulture);
+			string FormatVal(double v) => FormatCommitted(definition.Type, v);
 
-			bool syncing = false;
 			slider.ValueChanged += next =>
 			{
 				if (syncing) return;
@@ -1744,7 +2061,7 @@ public partial class SettingsPanel : VBoxContainer
 				syncing = false;
 				string formatted = FormatVal(next);
 				UpdateResetVisibility(resetBtn, formatted, baseline);
-				Commit(definition, formatted, notify: !dragging);
+				ApplySliderStep(formatted);
 			};
 
 			spin.ValueChanged += next =>
@@ -1755,7 +2072,7 @@ public partial class SettingsPanel : VBoxContainer
 				syncing = false;
 				string formatted = FormatVal(next);
 				UpdateResetVisibility(resetBtn, formatted, baseline);
-				Commit(definition, formatted);
+				Commit(definition, formatted, onRevert: RevertNumeric);
 			};
 
 			box.AddChild(slider);
@@ -1769,6 +2086,7 @@ public partial class SettingsPanel : VBoxContainer
 		readout.VerticalAlignment = VerticalAlignment.Center;
 		readout.AddThemeFontSizeOverride("font_size", Math.Max(11, _fontSize - 2));
 		readout.AddThemeColorOverride("font_color", isFsrFixedScale ? _style.TextDisabled : _style.Text);
+		readoutRef = readout;
 
 		if (isFsrFixedScale)
 		{
@@ -1779,12 +2097,11 @@ public partial class SettingsPanel : VBoxContainer
 
 		slider.ValueChanged += next =>
 		{
-			string formatted = definition.Type == RuntimeCVarType.Int
-				? ((int)Math.Round(next)).ToString(CultureInfo.InvariantCulture)
-				: next.ToString("0.###", CultureInfo.InvariantCulture);
+			if (syncing) return;
+			string formatted = FormatCommitted(definition.Type, next);
 			readout.Text = FormatNumericReadout(next, definition.Type == RuntimeCVarType.Int, range);
 			UpdateResetVisibility(resetBtn, formatted, baseline);
-			Commit(definition, formatted, notify: !dragging);
+			ApplySliderStep(formatted);
 		};
 
 		box.AddChild(slider);
@@ -1846,15 +2163,39 @@ public partial class SettingsPanel : VBoxContainer
 		}
 
 		option.Selected = selected;
+		bool reverting = false;
 		option.ItemSelected += index =>
 		{
+			if (reverting)
+			{
+				return;
+			}
+
 			string chosen = options[(int)index].Value;
 			if (resetBtn is not null && baseline is not null)
 			{
 				UpdateResetVisibility(resetBtn, chosen, baseline);
 			}
 
-			Commit(definition, chosen);
+			Commit(definition, chosen, onRevert: () =>
+			{
+				reverting = true;
+				string saved = _model.Values.TryGetValue(definition.Name, out string? sv) && sv.Length > 0
+					? sv
+					: definition.DefaultValue;
+				int restoreIdx = options.FindIndex(o => GraphicsPresets.SameValue(o.Value, saved) || o.Value == saved);
+				if (restoreIdx >= 0)
+				{
+					option.Selected = restoreIdx;
+				}
+
+				if (resetBtn is not null && baseline is not null)
+				{
+					UpdateResetVisibility(resetBtn, saved, baseline);
+				}
+
+				reverting = false;
+			});
 		};
 		return option;
 	}
@@ -1906,25 +2247,120 @@ public partial class SettingsPanel : VBoxContainer
 		return badge;
 	}
 
-	private static string BuildTooltip(RuntimeCVarDefinition definition, SettingPresentation meta)
+	private string BuildTooltip(RuntimeCVarDefinition definition, SettingPresentation meta) =>
+		SettingHelpText.ForSetting(definition, _model.Values);
+
+	private SettingInfoIcon MakeInfoIcon(string key, string tooltip) =>
+		new(key, tooltip, _style, _font, _fontSize);
+
+	private Node ModalHost() =>
+		(Node?)GetTree()?.Root.GetNodeOrNull("Launcher") ?? (Node?)GetWindow() ?? this;
+
+	private void OpenConflictDialog(
+		string changeSummary,
+		IReadOnlyList<SettingConflict> conflicts,
+		bool isBatchChange,
+		Action<IReadOnlyDictionary<string, string>> onResolve,
+		Action onOverride,
+		Action onCancel)
 	{
-		string desc = RuntimeSettingsModel.FormatDescription(definition);
-		if (SettingMetadata.CostOf(definition.Name) is { } cost)
+		if (ActiveConflictDialog is { } existing && IsInstanceValid(existing) && !existing.IsQueuedForDeletion())
 		{
-			desc += "\n\n" + cost.Describe();
+			existing.QueueFree();
+			ActiveConflictDialog = null;
 		}
 
-		string def = definition.DefaultValue.Length == 0 ? "(empty)" : definition.DefaultValue;
-		if (!string.IsNullOrEmpty(meta.Summary) && !desc.StartsWith(meta.Summary, StringComparison.Ordinal))
-		{
-			return $"{meta.Summary}\n\n{desc}\n\nKey: {definition.Name}  |  Default: {def}";
-		}
+		SettingConflictDialog? dialog = null;
+		dialog = new SettingConflictDialog(
+			changeSummary,
+			conflicts,
+			_style,
+			_font,
+			_fontSize,
+			resolutions =>
+			{
+				if (ReferenceEquals(ActiveConflictDialog, dialog)) ActiveConflictDialog = null;
+				onResolve(resolutions);
+			},
+			() =>
+			{
+				if (ReferenceEquals(ActiveConflictDialog, dialog)) ActiveConflictDialog = null;
+				onOverride();
+			},
+			() =>
+			{
+				if (ReferenceEquals(ActiveConflictDialog, dialog)) ActiveConflictDialog = null;
+				onCancel();
+			},
+			isBatchChange);
 
-		return $"{desc}\n\nKey: {definition.Name}  |  Default: {def}";
+		dialog.TreeExited += () =>
+		{
+			if (ReferenceEquals(ActiveConflictDialog, dialog)) ActiveConflictDialog = null;
+		};
+
+		ActiveConflictDialog = dialog;
+		ModalHost().AddChild(dialog);
 	}
 
 	/// <param name="notify">False while a slider is still being dragged: the release commits it (<see cref="LauncherSettingCommitted"/>).</param>
-	private void Commit(RuntimeCVarDefinition definition, string value, bool forceRebuild = false, bool notify = true)
+	private void Commit(
+		RuntimeCVarDefinition definition,
+		string value,
+		bool forceRebuild = false,
+		bool notify = true,
+		Action? onRevert = null)
+	{
+		IReadOnlyList<SettingConflict> conflicts = SettingConflictRules.DetectConflicts(
+			_model.Values,
+			definition.Name,
+			value,
+			OperatingSystem.IsWindows(),
+			SettingMetadata.IsMobileRenderer);
+
+		if (conflicts.Count == 0)
+		{
+			CommitDirect(definition, value, forceRebuild, notify);
+			return;
+		}
+
+		string summary = $"{SettingConflictRules.LabelOf(definition.Name)} = {SettingConflictRules.FormatValue(definition.Name, value)}";
+		OpenConflictDialog(
+			summary,
+			conflicts,
+			isBatchChange: false,
+			resolutions =>
+			{
+				foreach ((string key, string val) in resolutions)
+				{
+					_model.Values[key] = val;
+					_model.RefreshGraphicsPreset(key);
+				}
+
+				CommitDirect(definition, value, forceRebuild: true, notify: true);
+				UpdateStatusText(LauncherText.Format("settings.conflict.status_resolved", summary, resolutions.Count));
+			},
+			() =>
+			{
+				CommitDirect(definition, value, forceRebuild, notify: true);
+				UpdateStatusText(LauncherText.Format("settings.conflict.status_overridden", summary));
+			},
+			() =>
+			{
+				if (onRevert is not null)
+				{
+					onRevert();
+				}
+				else
+				{
+					Rebuild();
+				}
+
+				UpdateStatusText(LauncherText.Format("settings.conflict.status_cancelled", summary));
+			});
+	}
+
+	private void CommitDirect(RuntimeCVarDefinition definition, string value, bool forceRebuild = false, bool notify = true)
 	{
 		_model.Values[definition.Name] = value;
 		_model.Save();
@@ -1946,15 +2382,6 @@ public partial class SettingsPanel : VBoxContainer
 		if (forceRebuild || contextualTrigger)
 		{
 			Rebuild();
-		}
-		else if (definition.Name == "hdr_output" && value == "true" && OperatingSystem.IsWindows())
-		{
-			if (_model.Values.TryGetValue("rendering_driver", out string? currentDriver) && currentDriver != "d3d12")
-			{
-				_model.Values["rendering_driver"] = "d3d12";
-				_model.Save();
-				Rebuild();
-			}
 		}
 
 		if (notify)
