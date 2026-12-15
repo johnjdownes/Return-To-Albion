@@ -1,0 +1,132 @@
+{
+  "size": [
+    1600,
+    1100
+  ],
+  "regions": [
+    {
+      "id": "bowerstone_market",
+      "label": "Bowerstone Market",
+      "x": 837,
+      "y": 409
+    },
+    {
+      "id": "bowerstone_old_town",
+      "label": "Bowerstone Old Town",
+      "x": 721,
+      "y": 389
+    },
+    {
+      "id": "bowerstone_industrial",
+      "label": "Bowerstone Industrial",
+      "x": 730,
+      "y": 455
+    },
+    {
+      "id": "fairfax_castle",
+      "label": "Fairfax Castle",
+      "x": 908,
+      "y": 360
+    },
+    {
+      "id": "gypsy_camp",
+      "label": "Gypsy Camp",
+      "x": 970,
+      "y": 483
+    },
+    {
+      "id": "rookridge",
+      "label": "Rookridge",
+      "x": 783,
+      "y": 306
+    },
+    {
+      "id": "oakfield",
+      "label": "Oakfield",
+      "x": 970,
+      "y": 205
+    },
+    {
+      "id": "westcliff",
+      "label": "Westcliff",
+      "x": 623,
+      "y": 501
+    },
+    {
+      "id": "bower_lake",
+      "label": "Bower Lake",
+      "x": 1157,
+      "y": 440
+    },
+    {
+      "id": "brightwood",
+      "label": "Brightwood",
+      "x": 1157,
+      "y": 584
+    },
+    {
+      "id": "wraithmarsh",
+      "label": "Wraithmarsh",
+      "x": 641,
+      "y": 721
+    },
+    {
+      "id": "bloodstone",
+      "label": "Bloodstone",
+      "x": 490,
+      "y": 831
+    },
+    {
+      "id": "tattered_spire",
+      "label": "The Spire",
+      "x": 312,
+      "y": 367
+    }
+  ],
+  "roads": [
+    [
+      "bowerstone_market",
+      "bowerstone_old_town"
+    ],
+    [
+      "bowerstone_old_town",
+      "bowerstone_industrial"
+    ],
+    [
+      "bowerstone_market",
+      "fairfax_castle"
+    ],
+    [
+      "bowerstone_market",
+      "gypsy_camp"
+    ],
+    [
+      "bowerstone_old_town",
+      "rookridge"
+    ],
+    [
+      "rookridge",
+      "oakfield"
+    ],
+    [
+      "bowerstone_market",
+      "bower_lake"
+    ],
+    [
+      "bower_lake",
+      "brightwood"
+    ],
+    [
+      "bowerstone_industrial",
+      "westcliff"
+    ],
+    [
+      "westcliff",
+      "wraithmarsh"
+    ],
+    [
+      "wraithmarsh",
+      "bloodstone"
+    ]
+  ]
+}
