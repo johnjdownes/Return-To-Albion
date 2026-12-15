@@ -65,7 +65,9 @@ public class HudTopBoxTests
 		AssertThat(Toggle(values, "TopBox")).IsEqual(true);
 		AssertThat(Toggle(values, "RightTopButtonVisible")).IsEqual(true);
 		AssertThat(Toggle(values, "RightTopButtonMeterVisible")).IsEqual(true);
-		AssertThat(Toggle(values, "RightTopButtonHeld")).IsEqual(true);
+		// The hold shows on the meter only; the shaking held toggles stay down.
+		AssertThat(Toggle(values, "RightTopButtonHeld")).IsEqual(false);
+		AssertThat(Toggle(values, "LeftTopButtonHeld")).IsEqual(false);
 		AssertThat(Toggle(values, "LeftTopButtonVisible")).IsEqual(false);
 	}
 

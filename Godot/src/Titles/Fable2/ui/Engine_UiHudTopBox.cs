@@ -13,8 +13,9 @@ using Refii.Ui;
 /// box's visibility: `TopBox`, `ButtonOnly`, `TopTitle`, `TopMain`, the six button toggles and
 /// the fade. This states exactly the toggles that publisher computes, from the same record —
 /// read out of the guest's manager (it also holds records no Lua native made, the quest
-/// objective for one) — and the held flags from the pad,
-/// which the guest's `sub_8230D408` flips on press (phase 13) and release (phase 15).
+/// objective for one). The held flags, which the guest's `sub_8230D408` flips on press (phase 13)
+/// and release (phase 15), are stated down always: their slide is the button's shake while held,
+/// which the user asked to remove (15 Dec 2026); the hold meter alone shows the hold.
 ///
 /// Channels: style 1 → HeroJobBoxes (1), style 2 → QuestAcceptanceBoxes (2), else ScriptInfo
 /// (3); the front record is the LAST of the LOWEST non-empty channel (`sub_8230D4F0`).
@@ -122,6 +123,9 @@ public static class Engine_UiHudTopBox
 	}
 
 	/// <param name="front">The composer's front record, as stated (<see cref="Front"/>).</param>
+	/// <param name="aHeld">Whether A is held. Unused while the held toggles stay down; kept so the
+	/// callers need not change if the held slide comes back as an option.</param>
+	/// <param name="yHeld">Whether Y is held; unused, as <paramref name="aHeld"/>.</param>
 	/// <param name="strings">Babel, for `TextManager_HasKey` on the title tag.</param>
 	/// <param name="hostNotice">
 	/// Refii's own notice (co-op joined/left, a partner waiting at an exit), shown as a body-only
@@ -241,8 +245,12 @@ public static class Engine_UiHudTopBox
 		State(values, "RightTopButtonIsY", !showA && showY);
 		State(values, "RightTopButtonMeterVisible", (showA && holdA) || (!showA && showY && holdY));
 		State(values, "LeftTopButtonMeterVisible", showA && showY && holdY);
-		State(values, "RightTopButtonHeld", showA ? aHeld : showY && yHeld);
-		State(values, "LeftTopButtonHeld", showA && showY && yHeld);
+		// The held toggles are stated false on purpose (user request: the A button shake at the
+		// top of the screen while the button is held is annoying). hud.bgf plays its shaking
+		// held animation on these toggles; the hold meter (RightTopButtonMeterVisible) still
+		// fills and alone shows the hold. The names stay in BoxToggles so Lower clears them.
+		State(values, "RightTopButtonHeld", false);
+		State(values, "LeftTopButtonHeld", false);
 
 		if (_shown != front.NameHash)
 		{
