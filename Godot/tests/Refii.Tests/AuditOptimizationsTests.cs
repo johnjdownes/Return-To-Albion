@@ -257,7 +257,7 @@ public sealed class AuditOptimizationsTests
 		string water = Source("src/Engine/level/water/water.gdshader");
 		AssertThat(water).Contains("textureGather(fable_static_shadow_atlas");
 		AssertThat(water).Contains("linear_depth_raw(");
-		AssertThat(water).Contains("vec3 ro_view = VERTEX;");
+		AssertThat(water).NotContains("vec3 ro_view = VERTEX;");
 
 		string body = Source("src/Engine/material/standard_material_body.gdshaderinc");
 		int sideAt = body.IndexOf("fable_normal_side_precomputed(", StringComparison.Ordinal);
