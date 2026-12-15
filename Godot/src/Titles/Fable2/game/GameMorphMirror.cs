@@ -99,6 +99,11 @@ public partial class GameMorphMirror : Node
             }
         }
         if (_settings is null) return;
+        // The free cursor follows the device (hidden for a controller); a right-drag owns the mode while it lasts.
+        if (!_dragging && !_closing)
+        {
+            GameInput.ApplyFreeMouseMode();
+        }
         bool second = OnSecondView(_player, Engine_Views.Split);
         if (second != _second)
         {
@@ -189,7 +194,7 @@ public partial class GameMorphMirror : Node
             _size = Vector2.Zero;
             Resize();
             GameInput.ReleaseForPhotoMode();
-            Input.MouseMode = Input.MouseModeEnum.Visible;
+            GameInput.ApplyFreeMouseMode();
             if (_camera is not null) ApplyCamera(_camera);
         }
         catch (Exception exception)
@@ -357,7 +362,7 @@ public partial class GameMorphMirror : Node
         _mouseTurn = 0;
         if (!_dragging) return;
         _dragging = false;
-        Input.MouseMode = Input.MouseModeEnum.Visible;
+        GameInput.ApplyFreeMouseMode();
         if (GetWindow().HasFocus()) Input.WarpMouse(_dragOrigin);
     }
 

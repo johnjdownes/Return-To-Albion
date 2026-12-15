@@ -511,7 +511,8 @@ public partial class GameInput
 	/// captured and hidden: holding RT (the spells menu) or the wheel must not put a pointer on
 	/// screen. Moving the mouse makes it the device again (<c>DetectDevice</c>), which frees the
 	/// cursor the same frame (input events are handled before <c>_Process</c>, where
-	/// <see cref="UpdateKeyboardMouse"/> runs).
+	/// <see cref="UpdateKeyboardMouse"/> runs). When not captured, the cursor is free: hidden while the
+	/// controller is the device (<see cref="FreeCursorMode"/>), visible otherwise.
 	/// </summary>
 	/// <param name="mouseInput">The mouse is enabled as an input.</param>
 	/// <param name="mouseLock">The mouse is locked to the window while playing.</param>
@@ -530,9 +531,63 @@ public partial class GameInput
 		!blocksInput && !keyboardCaptured && !touch;
 
 	/// <summary>
+	/// The mouse mode for a free (not captured) cursor. A controller user has no use for the cursor, so while the
+	/// controller is the device the free cursor is hidden. <c>Hidden</c> still delivers mouse motion, so moving the
+	/// mouse makes it the device again (<c>DetectDevice</c>) and the cursor is back the same frame.
+	/// It stays visible when: <paramref name="devices"/> is false (the window is unfocused, and a desktop pointer
+	/// crossing an unfocused window does not switch the device, so a hidden cursor would vanish over the window with
+	/// no way back); <paramref name="blocksInput"/> or <paramref name="keyboardCaptured"/> (the F6 dev menu and the
+	/// freeze free camera are mouse-driven tools); or the keyboard and mouse or a touchscreen are the device; or <paramref name="mouseInput"/> is off (<c>_Input</c> then drops mouse events
+	/// before <c>DetectDevice</c>, so moving the mouse could never bring a hidden cursor back, and the mouse belongs
+	/// to the desktop).
+	/// </summary>
+	/// <param name="mouseInput">The mouse is enabled as an input.</param>
+	/// <param name="keyboardMouse">The keyboard and mouse are the active device.</param>
+	/// <param name="touch">A touchscreen is the device.</param>
+	/// <param name="devices">The window is focused and devices are being read.</param>
+	/// <param name="blocksInput">The dev menu or a freeze camera takes the input.</param>
+	/// <param name="keyboardCaptured">The dev menu has the keyboard.</param>
+	/// <returns>Hidden for a controller user, otherwise Visible.</returns>
+	internal static Godot.Input.MouseModeEnum FreeCursorMode(bool mouseInput, bool keyboardMouse, bool touch, bool devices, bool blocksInput, bool keyboardCaptured) =>
+		mouseInput && !keyboardMouse && !touch && devices && !blocksInput && !keyboardCaptured
+			? Godot.Input.MouseModeEnum.Hidden
+			: Godot.Input.MouseModeEnum.Visible;
+
+	/// <summary>
+	/// The mouse mode a free cursor wants right now (<see cref="FreeCursorMode"/>), for the owners that write the
+	/// mouse mode themselves (Photo Mode, Decorate, Morph Mirror): hidden while the controller is the device.
+	/// </summary>
+	public static Godot.Input.MouseModeEnum FreeMouseMode => FreeCursorMode(MouseInput, Engine_UiInputMode.KeyboardMouse,
+		Engine_UiInputMode.Touch, DevicesLive, GameDevMenu.BlocksInput || Refii.Core.Engine_CullingAudit.FreezeFreeCamActive,
+		GameDevMenu.KeyboardCaptured);
+
+	/// <summary>
+	/// Writes <see cref="FreeMouseMode"/> to <c>Input.MouseMode</c>, only when it differs (the native property is not
+	/// written every frame).
+	/// </summary>
+	public static void ApplyFreeMouseMode()
+	{
+		Godot.Input.MouseModeEnum free = FreeMouseMode;
+		if (Godot.Input.MouseMode != free) Godot.Input.MouseMode = free;
+	}
+
+	/// <summary>
+	/// Whether a mouse button press is swallowed instead of fed to the UI pointer. While the controller is the device
+	/// and the cursor is hidden, the player cannot see where it is; the press that brings the cursor back (by switching
+	/// the device to the keyboard and mouse) must not also activate whatever menu row lies under it.
+	/// </summary>
+	/// <param name="pressed">The event is a button press.</param>
+	/// <param name="keyboardMouse">The keyboard and mouse are the active device, read before the event switches it.</param>
+	/// <param name="mode">The mouse mode, read before the event switches the device.</param>
+	/// <returns>True when the press must not reach the UI pointer.</returns>
+	internal static bool SwallowsRevealClick(bool pressed, bool keyboardMouse, Godot.Input.MouseModeEnum mode) =>
+		pressed && !keyboardMouse && mode == Godot.Input.MouseModeEnum.Hidden;
+
+	/// <summary>
 	/// The play state, the mouse capture and the attack mode, once per frame. The cursor is
 	/// captured for the camera only in play with the window focused; anything that takes the
 	/// input frees it for the menus, and an overlay frees it for the keyboard and mouse only.
+	/// A free cursor is hidden while the controller is the device (<see cref="FreeCursorMode"/>).
 	/// </summary>
 	private void UpdateKeyboardMouse(bool devices)
 	{
@@ -551,7 +606,8 @@ public partial class GameInput
 			Engine_TitleGame.Active.InteractionOwnsDevices))
 		{
 			Godot.Input.MouseModeEnum wanted =
-				capture ? Godot.Input.MouseModeEnum.Captured : Godot.Input.MouseModeEnum.Visible;
+				capture ? Godot.Input.MouseModeEnum.Captured : FreeCursorMode(MouseInput, Engine_UiInputMode.KeyboardMouse,
+						Engine_UiInputMode.Touch, devices, blocksInput, GameDevMenu.KeyboardCaptured);
 			if (Godot.Input.MouseMode != wanted)
 			{
 				Godot.Input.MouseMode = wanted;

@@ -211,7 +211,7 @@ public partial class GameDecorate : Node
             TouchRotationEdit();
             ProcessRotationInput(pressed);
             _mouse = Vector2.Zero; _scroll = 0;
-            Input.MouseMode = Input.MouseModeEnum.Visible;
+            GameInput.ApplyFreeMouseMode();
             return;
         }
         Vector2 left = new(Axis(pad, JoyAxis.LeftX), Axis(pad, JoyAxis.LeftY));
@@ -219,7 +219,7 @@ public partial class GameDecorate : Node
         if ((pressed & 256) != 0) SetUiHidden(!_uiHidden);
         if ((pressed & 8) != 0) ToggleHelp();
         if ((pressed & 2) != 0) { Back(); return; }
-        if (_ui.HelpOpen) { _mouse = Vector2.Zero; _scroll = 0; Input.MouseMode = Input.MouseModeEnum.Visible; return; }
+        if (_ui.HelpOpen) { _mouse = Vector2.Zero; _scroll = 0; GameInput.ApplyFreeMouseMode(); return; }
         if ((pressed & 8192) != 0) { PutAway(); return; }
         if ((pressed & 4) != 0) ToggleInventory();
         if ((pressed & 4096) != 0) ToggleCollision();
@@ -236,7 +236,7 @@ public partial class GameDecorate : Node
         bool keyboard = Engine_UiInputMode.KeyboardMouse;
         bool worldControls = (_room || _uiHidden) && !_waiting;
         bool looking = keyboard && worldControls && GameInput.PointerLive && Input.IsMouseButtonPressed(MouseButton.Right);
-        var mouseMode = looking ? Input.MouseModeEnum.Captured : Input.MouseModeEnum.Visible;
+        var mouseMode = looking ? Input.MouseModeEnum.Captured : GameInput.FreeMouseMode;
         if (Input.MouseMode != mouseMode) Input.MouseMode = mouseMode;
         Vector2 previousCursor = _cursor;
         UpdateCursor(keyboard, looking, keyboard && !looking ? TouchCursor(GetViewport().GetMousePosition()) : _size * 0.5f);
@@ -807,7 +807,7 @@ public partial class GameDecorate : Node
             Hide(GetTree().Root);
             BuildUi();
             RefreshRows();
-            Input.MouseMode = Input.MouseModeEnum.Visible;
+            GameInput.ApplyFreeMouseMode();
         }
         catch (Exception e) { Close(); GD.PushError("[decorate] " + e.Message); }
     }
