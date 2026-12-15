@@ -127,7 +127,8 @@ public static class Engine_VramPressure
 
 	/// <summary>
 	/// Applies a pinned tier without a reading of the card: the setting is read afresh and, when it
-	/// pins a tier, the tier is set; <c>auto</c> changes nothing. Called before the first world build
+	/// pins a tier, the tier is set; <c>auto</c> right after a pin restarts the automatic choice from
+	/// Full, and otherwise changes nothing. Called before the first world build
 	/// and at each region change, so a pin holds from the first area and follows edits.
 	/// </summary>
 	public static void ApplyPin()

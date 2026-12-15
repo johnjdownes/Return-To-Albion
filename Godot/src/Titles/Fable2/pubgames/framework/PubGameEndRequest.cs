@@ -4,7 +4,7 @@ namespace Refii.Titles.Fable2.PubGames;
 
 /// <summary>
 /// An EndGame the guest sent while the board's game did not exist yet (the stage still loads):
-/// remembered, then delivered once when the game is there.
+/// remembered, then delivered once when the board is ready.
 /// </summary>
 public sealed class PubGameEndRequest
 {

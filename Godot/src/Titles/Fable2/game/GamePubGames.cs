@@ -230,7 +230,8 @@ public partial class GamePubGames : Node
 		}
 
 		// While the stage loads the game is not ready to be told; the request waits and goes once
-		// the board is fully loaded. A failed start never gets here, so it clears the request.
+		// the board is fully loaded. A failed start takes the GameOver path above instead, and the
+		// request is dropped at the next Open.
 		if (_endRequest.TakeFor(_session))
 		{
 			game?.EndGame();
