@@ -1565,7 +1565,7 @@ void light() {
 					float dir_vis = refl_open_l;
 #ifndef FABLE_WATER_LOW
 					if ((spec_brdf * light_atten * dir_vis) > 0.004) {
-						vec3 ro_view = VERTEX;
+						vec3 ro_view = (VIEW_MATRIX * vec4(v_world, 1.0)).xyz;
 						dir_vis *= water_directional_ray_vis(
 							ro_view, LIGHT, v_world, FRAGCOORD.xy,
 							PROJECTION_MATRIX, INV_PROJECTION_MATRIX, INV_VIEW_MATRIX);
