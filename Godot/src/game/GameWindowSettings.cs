@@ -408,6 +408,14 @@ public readonly partial struct GameWindowSettings
 		};
 
 		(float scaling3D, float lodThreshold) = ComputeViewport3DParameters(actualWindowSize, isMobileRenderer);
+		if (scaling3D > 1.0f && scalingMode is Viewport.Scaling3DModeEnum.Fsr or Viewport.Scaling3DModeEnum.Fsr2 or Viewport.Scaling3DModeEnum.Nearest)
+		{
+			scalingMode = Viewport.Scaling3DModeEnum.Bilinear;
+		}
+		else if (scalingMode == Viewport.Scaling3DModeEnum.Nearest && scaling3D >= 1.0f)
+		{
+			scalingMode = Viewport.Scaling3DModeEnum.Bilinear;
+		}
 
 		Viewport.ScreenSpaceAAEnum ssaaMode = ScreenSpaceAa switch
 		{

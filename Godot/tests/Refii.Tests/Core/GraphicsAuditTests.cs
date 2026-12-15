@@ -17,30 +17,45 @@ public class GraphicsAuditTests
 	// ---------------------------------------------------------------- tree see-through
 
 	/// <summary>
-	/// The see-through block sits inside the tree-wind build, only marks the fragment for the existing
-	/// discard (it never discards itself), and tests the camera position against the view's eye.
+	/// The see-through block sits inside the tree-wind build, selects and view-transforms the focus
+	/// once per vertex, only marks the fragment for the existing discard (it never discards itself),
+	/// and tests the camera position against the view's eye.
 	/// </summary>
 	[TestCase]
 	public void TheSeeThroughBlockIsTreeOnlyDiscardsThroughTheFlagAndTestsTheEye()
 	{
 		string body = Source("Godot", "src", "Engine", "material", "standard_material_body.gdshaderinc");
-		int start = body.IndexOf("// See-through:", StringComparison.Ordinal);
-		AssertThat(start).IsGreater(0);
-		int open = body.LastIndexOf("#ifdef FABLE_TREE_WIND", start, StringComparison.Ordinal);
-		AssertThat(open).IsGreater(0);
-		int close = body.IndexOf("#endif", start, StringComparison.Ordinal);
-		AssertThat(close).IsGreater(start);
-		// No other preprocessor block opens between the #ifdef and the see-through comment.
-		AssertThat(body.Substring(open + 1, start - open - 1)).NotContains("#endif");
-		string block = body.Substring(start, close - start);
-		AssertThat(block).Contains("should_discard = true;");
-		AssertThat(block).NotContains("discard;");
-		AssertThat(block).Contains("fable_see_through_views[0].w > 0.0");
-		AssertThat(block).Contains("see_focus = fable_see_through_views[0];");
-		AssertThat(block).Contains("fable_see_through_views[2].w > 0.0");
-		AssertThat(block).Contains("see_focus = fable_see_through_views[2];");
-		AssertThat(block).Contains("distance(CAMERA_POSITION_WORLD, fable_see_through_views[1].xyz) < 1.0");
-		AssertThat(block).Contains("distance(CAMERA_POSITION_WORLD, fable_see_through_views[3].xyz) < 1.0");
+
+		// Vertex selection & VIEW_MATRIX transform.
+		int vertStart = body.IndexOf("// See-through: select the active view's focus", StringComparison.Ordinal);
+		AssertThat(vertStart).IsGreater(0);
+		int vertOpen = body.LastIndexOf("#if !defined(FABLE_SOLID) && !defined(FABLE_DEBUG_CUTOUTS_OPAQUE) && defined(FABLE_TREE_WIND)", vertStart, StringComparison.Ordinal);
+		AssertThat(vertOpen).IsGreater(0);
+		int vertClose = body.IndexOf("#endif", vertStart, StringComparison.Ordinal);
+		AssertThat(vertClose).IsGreater(vertStart);
+		AssertThat(body.Substring(vertOpen + 1, vertStart - vertOpen - 1)).NotContains("#endif");
+		string vertBlock = body.Substring(vertStart, vertClose - vertStart);
+		AssertThat(vertBlock).Contains("fable_see_through_views[0].w > 0.0");
+		AssertThat(vertBlock).Contains("see_focus = fable_see_through_views[0];");
+		AssertThat(vertBlock).Contains("fable_see_through_views[2].w > 0.0");
+		AssertThat(vertBlock).Contains("see_focus = fable_see_through_views[2];");
+		AssertThat(vertBlock).Contains("distance(CAMERA_POSITION_WORLD, fable_see_through_views[1].xyz) < 1.0");
+		AssertThat(vertBlock).Contains("distance(CAMERA_POSITION_WORLD, fable_see_through_views[3].xyz) < 1.0");
+		AssertThat(vertBlock).Contains("v_see_focus_view = see_focus.w > 0.0");
+		AssertThat(vertBlock).Contains("VIEW_MATRIX * vec4(see_focus.xyz, 1.0)");
+
+		// Fragment capsule test & soft flag discard.
+		int fragStart = body.IndexOf("// See-through: tree branches and leaves", StringComparison.Ordinal);
+		AssertThat(fragStart).IsGreater(vertClose);
+		int fragOpen = body.LastIndexOf("#ifdef FABLE_TREE_WIND", fragStart, StringComparison.Ordinal);
+		AssertThat(fragOpen).IsGreater(vertClose);
+		int fragClose = body.IndexOf("#endif", fragStart, StringComparison.Ordinal);
+		AssertThat(fragClose).IsGreater(fragStart);
+		AssertThat(body.Substring(fragOpen + 1, fragStart - fragOpen - 1)).NotContains("#endif");
+		string fragBlock = body.Substring(fragStart, fragClose - fragStart);
+		AssertThat(fragBlock).Contains("v_see_focus_view.w > 0.0");
+		AssertThat(fragBlock).Contains("should_discard = true;");
+		AssertThat(fragBlock).NotContains("discard;");
 		AssertThat(Source("Godot", "project.godot")).Contains("fable_see_through_views=");
 	}
 

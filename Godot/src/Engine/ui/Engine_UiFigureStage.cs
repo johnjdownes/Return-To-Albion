@@ -72,11 +72,29 @@ public partial class Engine_UiFigureStage : Node3D
 		public uint Key;
 	}
 
+	private static readonly Vector2I ParkedViewportSize = new(2, 2);
+
+	private Vector2I _desiredSize = ParkedViewportSize;
+
+	internal static Vector2I ResolveViewportSize(bool anyVisible, Vector2I desiredSize) =>
+		anyVisible && desiredSize.X >= 2 && desiredSize.Y >= 2 ? desiredSize : ParkedViewportSize;
+
 	/// <summary>Said once per change of outcome, per slot — what the caller prints.</summary>
 	public string LastReport { get; private set; } = string.Empty;
 
 	public override void _Ready()
 	{
+		_view.PositionalShadowAtlasSize = 0;
+		_view.PositionalShadowAtlas16Bits = false;
+		for (int quadrant = 0; quadrant < 4; ++quadrant)
+		{
+			_view.SetPositionalShadowAtlasQuadrantSubdiv(
+				quadrant, Viewport.PositionalShadowAtlasQuadrantSubdiv.Disabled);
+		}
+		_view.UseOcclusionCulling = false;
+		_view.UseHdr2D = false;
+		_view.Size = ParkedViewportSize;
+
 		AddChild(_view);
 		_view.AddChild(_camera);
 		_view.AddChild(new WorldEnvironment
@@ -126,9 +144,13 @@ public partial class Engine_UiFigureStage : Node3D
 	public void Frame(float halfWidth, float height, Vector2I pixels)
 	{
 		_screen.Scale = new Vector3(2f * halfWidth, height, 1f);
-		if (pixels.X > 0 && pixels.Y > 0 && _view.Size != pixels)
+		if (pixels.X > 0 && pixels.Y > 0)
 		{
-			_view.Size = pixels;
+			_desiredSize = new Vector2I(System.Math.Max(pixels.X, 2), System.Math.Max(pixels.Y, 2));
+			if (Visible && _view.Size != _desiredSize)
+			{
+				_view.Size = _desiredSize;
+			}
 		}
 
 		// The angle that puts `height` canvas units at the canvas plane across the full view.
@@ -243,10 +265,25 @@ public partial class Engine_UiFigureStage : Node3D
 			any |= figure.Body.Visible;
 		}
 
-		Visible = any;
-		_view.RenderTargetUpdateMode = any
-			? SubViewport.UpdateMode.Always
-			: SubViewport.UpdateMode.Disabled;
+		Vector2I targetSize = ResolveViewportSize(any, _desiredSize);
+		if (any)
+		{
+			if (_view.Size != targetSize)
+			{
+				_view.Size = targetSize;
+			}
+			Visible = true;
+			_view.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
+		}
+		else
+		{
+			Visible = false;
+			_view.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
+			if (_view.Size != targetSize)
+			{
+				_view.Size = targetSize;
+			}
+		}
 	}
 
 	/// <summary>Each surface of a figure dressed for the stage (Engine_UiStageMaterial).</summary>

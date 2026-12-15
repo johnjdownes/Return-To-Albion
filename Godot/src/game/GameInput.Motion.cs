@@ -167,4 +167,23 @@ public partial class GameInput
 		_lightJoypad = joypad;
 		_lightShown = wanted;
 	}
+
+	/// <summary>Disables active gyro motion sensors and restores the default controller lightbar on exit.</summary>
+	private static void RetireMotion()
+	{
+		if (_gyroJoypad >= 0)
+		{
+			Input.SetJoyMotionSensorsEnabled(_gyroJoypad, false);
+			_gyroJoypad = -1;
+		}
+
+		if (_lightJoypad >= 0 && _lightShown is not null && Input.HasJoyLight(_lightJoypad))
+		{
+			Input.SetJoyLight(_lightJoypad, Engine_ControllerOptions.SystemLight);
+		}
+
+		_lightJoypad = -1;
+		_lightShown = null;
+		_playerOneLost = false;
+	}
 }

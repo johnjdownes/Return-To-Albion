@@ -95,6 +95,17 @@ public partial class GamePubGames : Node
 		// Letterbox for screens wider than the board's 16:9 stage (ultrawides and phones).
 		// Touch controls reach the board as one more device on the core's pad 0 (PubGameInput).
 		_layer.AddChild(new Letterbox { Name = "Letterbox" });
+		Refii.Core.Engine_LevelCaches.RegisterAuxiliaryReleaseHook(ReleaseIdleBoardsForPressure);
+	}
+
+	private static void ReleaseIdleBoardsForPressure()
+	{
+		if (Showing.Length == 0 &&
+			!Refii.Titles.Fable2.PubGames.PubGameLoadCounter.ShouldDeferRelease(
+				Refii.Titles.Fable2.PubGames.PubGameSceneLoad.InFlight))
+		{
+			Refii.Titles.Fable2.PubGames.Engine_SwfAssets.ReleaseBoards(force: true);
+		}
 	}
 
 	public override void _ExitTree()

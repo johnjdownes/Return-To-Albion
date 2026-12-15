@@ -495,6 +495,11 @@ float linear_depth_from_raw(float d, mat4 inv_proj) {
 	return -((inv_proj[2].z * d) + inv_proj[3].z) / safe_w;
 }
 
+float linear_depth_raw(vec2 uv, mat4 inv_proj, out float raw_d) {
+	raw_d = textureLod(depth_tex, uv, 0.0).r;
+	return linear_depth_from_raw(raw_d, inv_proj);
+}
+
 float linear_depth(vec2 uv, mat4 inv_proj) {
 	return linear_depth_from_raw(textureLod(depth_tex, uv, 0.0).r, inv_proj);
 }
@@ -513,35 +518,29 @@ float water_sample_static_shadow_bilinear_pcf(
 	vec3 sample_dir,
 	vec3 atlas_rect,
 	vec2 atlas_size,
-	ivec2 tile_min,
-	ivec2 tile_max,
+	vec2 uv_min,
+	vec2 uv_max,
 	int layer_i,
 	float receiver,
 	float tap_softness
 ) {
 	vec2 tile_uv = water_octahedral_uv(sample_dir);
 	vec2 uv = atlas_rect.xy + (tile_uv * atlas_rect.z);
-	vec2 texel_pos = (uv * atlas_size) - vec2(0.5);
+	vec2 gather_uv = clamp(uv, uv_min, uv_max);
+	vec2 texel_pos = (gather_uv * atlas_size) - vec2(0.5);
 	vec2 base_f = floor(texel_pos);
-	vec2 frac_uv = texel_pos - base_f;
+	vec2 frac_uv = clamp(texel_pos - base_f, vec2(0.0), vec2(1.0));
+	vec2 center_uv = (base_f + vec2(1.0)) / atlas_size;
 
-	ivec2 p00 = clamp(ivec2(base_f), tile_min, tile_max);
-	ivec2 p10 = clamp(p00 + ivec2(1, 0), tile_min, tile_max);
-	ivec2 p01 = clamp(p00 + ivec2(0, 1), tile_min, tile_max);
-	ivec2 p11 = clamp(p00 + ivec2(1, 1), tile_min, tile_max);
-
-	float d00 = texelFetch(fable_static_shadow_atlas, ivec3(p00, layer_i), 0).r;
-	float d10 = texelFetch(fable_static_shadow_atlas, ivec3(p10, layer_i), 0).r;
-	float d01 = texelFetch(fable_static_shadow_atlas, ivec3(p01, layer_i), 0).r;
-	float d11 = texelFetch(fable_static_shadow_atlas, ivec3(p11, layer_i), 0).r;
-
+	vec4 d4 = textureGather(fable_static_shadow_atlas, vec3(center_uv, float(layer_i)), 0);
 	float edge0 = receiver - tap_softness;
-	float s00 = smoothstep(edge0, receiver, d00);
-	float s10 = smoothstep(edge0, receiver, d10);
-	float s01 = smoothstep(edge0, receiver, d01);
-	float s11 = smoothstep(edge0, receiver, d11);
-
-	return mix(mix(s00, s10, frac_uv.x), mix(s01, s11, frac_uv.x), frac_uv.y);
+	vec4 s4 = smoothstep(vec4(edge0), vec4(receiver), d4);
+	vec4 w4 = vec4(
+		(1.0 - frac_uv.x) * frac_uv.y,
+		frac_uv.x * frac_uv.y,
+		frac_uv.x * (1.0 - frac_uv.y),
+		(1.0 - frac_uv.x) * (1.0 - frac_uv.y));
+	return dot(s4, w4);
 }
 
 float water_sample_static_shadow(vec3 light_to_world, float d, float atten, vec3 atlas_rect, float layer) {
@@ -557,6 +556,8 @@ float water_sample_static_shadow(vec3 light_to_world, float d, float atten, vec3
 	ivec2 inner_max = ivec2(round((atlas_rect.xy + vec2(atlas_rect.z)) * atlas_size));
 	ivec2 tile_min = max(ivec2(0), inner_min - ivec2(1));
 	ivec2 tile_max = min(max(atlas_dims.xy - ivec2(1), ivec2(0)), inner_max);
+	vec2 uv_min = (vec2(tile_min) + vec2(0.501)) / atlas_size;
+	vec2 uv_max = (vec2(tile_max) - vec2(0.499)) / atlas_size;
 
 	float tile_texels = max(atlas_rect.z * atlas_size.x, 16.0);
 	float texel_angle = 3.6 / tile_texels;
@@ -567,7 +568,7 @@ float water_sample_static_shadow(vec3 light_to_world, float d, float atten, vec3
 	vec3 dir = light_to_world / max(d, 1e-4);
 	if (water_quality_tier <= 1 || atten <= 0.06) {
 		return water_sample_static_shadow_bilinear_pcf(
-			dir, atlas_rect, atlas_size, tile_min, tile_max, layer_i, receiver, tap_softness);
+			dir, atlas_rect, atlas_size, uv_min, uv_max, layer_i, receiver, tap_softness);
 	}
 
 	vec3 up_ref = abs(dir.y) < 0.92 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
@@ -579,13 +580,13 @@ float water_sample_static_shadow(vec3 light_to_world, float d, float atten, vec3
 	vec3 o1 = (-t1 * (filter_angle * 0.28)) + (t2 * (filter_angle * 0.62));
 
 	float k0 = water_sample_static_shadow_bilinear_pcf(
-		dir + o0, atlas_rect, atlas_size, tile_min, tile_max, layer_i, receiver, tap_softness);
+		dir + o0, atlas_rect, atlas_size, uv_min, uv_max, layer_i, receiver, tap_softness);
 	float k1 = water_sample_static_shadow_bilinear_pcf(
-		dir - o0, atlas_rect, atlas_size, tile_min, tile_max, layer_i, receiver, tap_softness);
+		dir - o0, atlas_rect, atlas_size, uv_min, uv_max, layer_i, receiver, tap_softness);
 	float k2 = water_sample_static_shadow_bilinear_pcf(
-		dir + o1, atlas_rect, atlas_size, tile_min, tile_max, layer_i, receiver, tap_softness);
+		dir + o1, atlas_rect, atlas_size, uv_min, uv_max, layer_i, receiver, tap_softness);
 	float k3 = water_sample_static_shadow_bilinear_pcf(
-		dir - o1, atlas_rect, atlas_size, tile_min, tile_max, layer_i, receiver, tap_softness);
+		dir - o1, atlas_rect, atlas_size, uv_min, uv_max, layer_i, receiver, tap_softness);
 
 	return (k0 + k1 + k2 + k3) * 0.25;
 }
@@ -1198,6 +1199,8 @@ void fragment() {
 					float hit_lo = 0.0;
 					float hit_hi = 0.0;
 					vec2 hit_uv = vec2(0.0);
+					float hit_raw_d = 0.0;
+					float scene_best = 0.0;
 
 					const int MAX_SSR = 24;
 					for (int i = 0; i < MAX_SSR; i++) {
@@ -1214,7 +1217,8 @@ void fragment() {
 							break;
 						}
 
-						float scene = linear_depth(uv, INV_PROJECTION_MATRIX);
+						float raw_d;
+						float scene = linear_depth_raw(uv, INV_PROJECTION_MATRIX, raw_d);
 						float ray = -(ro.z + (rd.z * t_ray));
 						float diff = scene - ray;
 						float step_span = t_ray - t_prev;
@@ -1228,6 +1232,8 @@ void fragment() {
 							hit_lo = t_prev;
 							hit_hi = t_ray;
 							hit_uv = uv;
+							hit_raw_d = raw_d;
+							scene_best = scene;
 							break;
 						} else {
 							prev_in_front = (diff > -0.02);
@@ -1239,25 +1245,25 @@ void fragment() {
 
 					if (found) {
 						float ray_best = -(ro.z + (rd.z * hit_hi));
-						float scene_best = linear_depth(hit_uv, INV_PROJECTION_MATRIX);
 						for (int b = 0; b < 4; b++) {
 							float mid = 0.5 * (hit_lo + hit_hi);
 							vec4 clip_m = clip_ro + (clip_rd * mid);
 							float safe_wm = max(clip_m.w, 1e-4);
 							vec2 uv_m = clamp(((clip_m.xy / safe_wm) * 0.5) + 0.5, vec2(0.001), vec2(0.999));
-							float scene_m = linear_depth(uv_m, INV_PROJECTION_MATRIX);
+							float raw_m;
+							float scene_m = linear_depth_raw(uv_m, INV_PROJECTION_MATRIX, raw_m);
 							float ray_m = -(ro.z + (rd.z * mid));
 							if (scene_m < 9e5 && scene_m > 0.20 && scene_m < ray_m && !(rd.z <= 0.0 && scene_m < (water_lin - 0.15))) {
 								hit_hi = mid;
 								hit_uv = uv_m;
 								ray_best = ray_m;
 								scene_best = scene_m;
+								hit_raw_d = raw_m;
 							} else {
 								hit_lo = mid;
 							}
 						}
 
-						float hit_raw_d = textureLod(depth_tex, hit_uv, 0.0).r;
 						float above_water_gate = 0.0;
 						if (hit_raw_d > 1e-5) {
 							vec4 hit_h = INV_PROJECTION_MATRIX * vec4((hit_uv * 2.0) - 1.0, hit_raw_d, 1.0);
@@ -1559,7 +1565,7 @@ void light() {
 					float dir_vis = refl_open_l;
 #ifndef FABLE_WATER_LOW
 					if ((spec_brdf * light_atten * dir_vis) > 0.004) {
-						vec3 ro_view = (VIEW_MATRIX * vec4(v_world, 1.0)).xyz;
+						vec3 ro_view = VERTEX;
 						dir_vis *= water_directional_ray_vis(
 							ro_view, LIGHT, v_world, FRAGCOORD.xy,
 							PROJECTION_MATRIX, INV_PROJECTION_MATRIX, INV_VIEW_MATRIX);

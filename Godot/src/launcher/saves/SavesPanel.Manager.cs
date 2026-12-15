@@ -121,7 +121,7 @@ public partial class SavesPanel
 	private void SwitchProfile()
 	{
 		int index = _profiles.Selected;
-		if (_gameRunning || index < 0 || index >= _profileIds.Count)
+		if (_gameRunning || _working || index < 0 || index >= _profileIds.Count)
 		{
 			return;
 		}
@@ -136,8 +136,13 @@ public partial class SavesPanel
 
 	private void CreateProfile()
 	{
+		if (_gameRunning || _working)
+		{
+			return;
+		}
+
 		string name = _newProfile.Text.Trim();
-		if (_gameRunning || name.Length == 0)
+		if (name.Length == 0)
 		{
 			Say("Type a name for the new profile first.");
 			return;
@@ -176,19 +181,26 @@ public partial class SavesPanel
 
 	private void ImportSaves()
 	{
-		if (_gameRunning)
+		if (_gameRunning || _working)
 		{
 			return;
 		}
 
 		NativeFilePicker.OpenFile("Import saves from...", new[] { "*.zip ; Save export" }, null, "saves_import", zip =>
-			RunWork($"Importing {Path.GetFileName(zip)}...", () => ImportInto(zip)));
+		{
+			if (_gameRunning || _working)
+			{
+				return;
+			}
+
+			RunWork($"Importing {Path.GetFileName(zip)}...", () => ImportInto(zip));
+		});
 	}
 
 	private void RestorePrePatch()
 	{
 		int index = _prePatch.Selected;
-		if (_gameRunning || index < 0 || index >= _prePatchFiles.Count)
+		if (_gameRunning || _working || index < 0 || index >= _prePatchFiles.Count)
 		{
 			return;
 		}
@@ -223,10 +235,10 @@ public partial class SavesPanel
 
 		_working = true;
 		Say(starting);
-		RefreshManager(_gameRunning);
+		Refresh(_gameRunning);
 		Task.Run(() =>
 		{
-			string said;
+			string said = string.Empty;
 			try
 			{
 				said = work();
@@ -235,18 +247,25 @@ public partial class SavesPanel
 			{
 				said = "Not done: " + exception.Message;
 			}
-
-			Callable.From(() =>
+			catch (Exception exception)
 			{
-				if (!IsInstanceValid(this))
+				GD.PushWarning($"[saves] background work failed: {exception}");
+				said = "Not done: " + exception.Message;
+			}
+			finally
+			{
+				Callable.From(() =>
 				{
-					return;
-				}
+					if (!IsInstanceValid(this))
+					{
+						return;
+					}
 
-				_working = false;
-				Say(said);
-				Refresh(_gameRunning);
-			}).CallDeferred();
+					_working = false;
+					Say(said);
+					Refresh(_gameRunning);
+				}).CallDeferred();
+			}
 		});
 	}
 
@@ -269,6 +288,7 @@ public partial class SavesPanel
 
 	private Control HeroCard(string profile, Engine_Title title, Engine_SaveSlots.Slot slot, int used, bool gameRunning)
 	{
+		bool locked = gameRunning || _working;
 		var card = new VBoxContainer();
 		var top = new HBoxContainer();
 		top.AddThemeConstantOverride("separation", 8);
@@ -278,26 +298,41 @@ public partial class SavesPanel
 			SizeFlagsHorizontal = SizeFlags.ExpandFill,
 			ClipText = true,
 		}));
-		var name = Styled(new LineEdit { Text = slot.DisplayName, CustomMinimumSize = new Vector2(LauncherScale.Px(160), 0), Editable = !gameRunning });
+		var name = Styled(new LineEdit { Text = slot.DisplayName, CustomMinimumSize = new Vector2(LauncherScale.Px(160), 0), Editable = !locked });
 		top.AddChild(name);
-		var rename = Styled(new Button { Text = "Rename", Disabled = gameRunning || slot.Header is null });
+		var rename = Styled(new Button { Text = "Rename", Disabled = locked || slot.Header is null });
 		rename.Pressed += () =>
 		{
+			if (_gameRunning || _working)
+			{
+				return;
+			}
+
 			Say(Engine_SaveSlots.Rename(slot, name.Text, out string error) ? $"{slot.Name} is now named \"{name.Text.Trim()}\"." : "Not renamed: " + error);
 			Refresh(_gameRunning);
 		};
 		top.AddChild(rename);
-		var clone = Styled(new Button { Text = "Clone", Disabled = gameRunning || used >= title.SaveSlots });
+		var clone = Styled(new Button { Text = "Clone", Disabled = locked || used >= title.SaveSlots });
 		clone.Pressed += () =>
 		{
+			if (_gameRunning || _working)
+			{
+				return;
+			}
+
 			Engine_SaveSlots.Slot? copy = Engine_SaveSlots.Clone(profile, title.TitleId, slot, slot.DisplayName + " (copy)", title.SaveSlots, out string error);
 			Say(copy is null ? "Not cloned: " + error : $"{slot.Name} cloned as {copy.Name}.");
 			Refresh(_gameRunning);
 		};
 		top.AddChild(clone);
-		var delete = Styled(new Button { Text = "Delete", Disabled = gameRunning });
+		var delete = Styled(new Button { Text = "Delete", Disabled = locked });
 		delete.Pressed += () =>
 		{
+			if (_gameRunning || _working)
+			{
+				return;
+			}
+
 			string? moved = Engine_SaveSlots.Delete(profile, title.TitleId, slot, DateTime.Now, out string error);
 			Say(moved is null ? "Not deleted: " + error : $"{slot.Name} is out of the game's list; it is kept in {moved} if you want it back.");
 			Refresh(_gameRunning);
@@ -311,16 +346,21 @@ public partial class SavesPanel
 			var row = new HBoxContainer();
 			row.AddThemeConstantOverride("separation", 8);
 			row.AddChild(Styled(new Label { Text = "    Backups:" }));
-			var choice = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+			var choice = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill, Disabled = locked };
 			foreach (Engine_SaveBackups.Backup backup in backups)
 			{
 				choice.AddItem(Path.GetFileName(backup.Directory));
 			}
 
 			row.AddChild(Styled(choice));
-			var restore = Styled(new Button { Text = "Restore", Disabled = gameRunning });
+			var restore = Styled(new Button { Text = "Restore", Disabled = locked });
 			restore.Pressed += () =>
 			{
+				if (_gameRunning || _working)
+				{
+					return;
+				}
+
 				int index = Math.Clamp(choice.Selected, 0, backups.Count - 1);
 				bool done = Engine_SaveBackups.Restore(profile, title.TitleId, backups[index], DateTime.Now, out string error);
 				Say(done ? $"{slot.Name} is back as it was at {choice.GetItemText(index)}; the save it replaced is in Backups/Deleted."

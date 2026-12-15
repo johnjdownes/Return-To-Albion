@@ -4,14 +4,26 @@ render_mode use_quarter_res_pass, use_half_res_pass, disable_fog;
 #include "res://src/Engine/level/environment/sky_dome.gdshaderinc"
 
 uniform sampler2D in_scatter_lut : hint_default_black, filter_linear, repeat_disable;
+#ifdef FABLE_SKY_GLOBALS
+// `sky_dome_globals` (Engine_SkyGlobals): read from globals, so no material write
+// marks the sky dirty and its radiance map is not re-filtered.
+global uniform vec3 atmos_sun;
+global uniform vec3 fable_sky_beta_rayleigh;
+global uniform vec3 fable_sky_beta_mie;
+#define beta_rayleigh fable_sky_beta_rayleigh
+#define beta_mie fable_sky_beta_mie
+#define sun_engine atmos_sun
+#else
 uniform vec3 beta_rayleigh = vec3(0.001, 0.0015, 0.004);
 uniform vec3 beta_mie = vec3(0.0056, 0.0064, 0.0105);
 uniform vec3 sun_engine = vec3(1.0, 0.0, 0.0);
+#endif
 uniform float horizon_distance = 1900.0;
 uniform bool cubemap_fable_dome = true;
 
 global uniform float dynamic_sky_time;
 global uniform vec4 dynamic_sky_lightning;
+global uniform vec2 dynamic_sky_cloud_offset;
 uniform vec3 moon_dir_world = vec3(-0.6, 0.3, -0.5);
 uniform float moon_phase_offset = 0.0;
 uniform float moon_phase = -1.0;
@@ -274,7 +286,7 @@ vec3 star_terms(vec3 dir, float day, float cloud_cover) {
 			float bright = max(max(sample_star.r, sample_star.g), sample_star.b);
 			halo += sample_star * smoothstep(0.65, 1.5, bright) * exp(-radius * 0.5) / 12.0;
 		}
-		float twinkle = 0.94 + 0.06 * sin(cloud_time * 1.2 + d.x * 283.0 + d.z * 417.0);
+		float twinkle = 0.94 + 0.06 * sin((cloud_time + dynamic_sky_time) * 1.2 + d.x * 283.0 + d.z * 417.0);
 		return (stars * 0.55 * twinkle + halo * star_glow * 5.0) * fade;
 	}
 
@@ -308,7 +320,7 @@ vec4 cloud_layers(vec3 origin, vec3 dir, vec3 sun, vec3 moon, float day) {
     float layer_distance = (CLOUD_LAYER_ALTITUDE - origin.y) / dir.y;
     if (layer_distance <= 0.0) { return vec4(0.0); }
     float horizon_fade = smoothstep(0.0, 0.16, dir.y);
-    vec2 drift = cloud_offset * 0.004;
+    vec2 drift = (cloud_offset + dynamic_sky_cloud_offset) * 0.004;
     vec2 uv = cloud_layer_uv(origin + dir * layer_distance);
     float n = cloud_layer_noise(uv);
     float a = cloud_layer_opacity(n);
@@ -401,6 +413,14 @@ vec4 cloud_volume(vec3 origin, vec3 dir, vec3 sun, vec3 moon, float day) {
 	vec3 distant_sky = sky_gradient(dir, sun, day);
 	float cosine = dot(dir, light_dir);
 	float phase = mix(cloud_phase(cosine, -0.2), cloud_phase(cosine, 0.65), 0.8) * 4.0 * PI;
+	float weather_dim = mix(1.0, 0.8, overcast) * mix(1.0, 0.7, storm);
+	float snow_mix = snow * 0.6;
+	vec3 flash_glow = vec3(0.0);
+	if (dynamic_sky_lightning.w > 0.001) {
+		vec2 flash_dir = normalize(dynamic_sky_lightning.xz + vec2(0.0001));
+		float toward_flash = dot(normalize(dir.xz + vec2(0.0001)), flash_dir) * 0.5 + 0.5;
+		flash_glow = vec3(0.85, 0.88, 1.0) * dynamic_sky_lightning.w * pow(toward_flash, 3.0) * energy;
+	}
 	vec3 radiance = vec3(0.0);
 	float transmission = 1.0;
 	for (int i = 0; i < CLOUD_STEPS; i++) {
@@ -416,11 +436,11 @@ vec4 cloud_volume(vec3 origin, vec3 dir, vec3 sun, vec3 moon, float day) {
 			vec3 light = ambient * mix(0.45, 1.3, height) +
 				direct * cloud_colour * (shadow * (0.55 + phase * 0.18) + multiple_scatter) *
 				mix(0.85, 1.15, powder);
-			light *= mix(1.0, 0.8, overcast) * mix(1.0, 0.7, storm);
-			light = mix(light, vec3(dot(light, LUMA)) * vec3(0.96, 0.98, 1.02), snow * 0.6);
-			vec2 flash_dir = normalize(dynamic_sky_lightning.xz + vec2(0.0001));
-			float toward_flash = dot(normalize(dir.xz + vec2(0.0001)), flash_dir) * 0.5 + 0.5;
-			light += vec3(0.85, 0.88, 1.0) * dynamic_sky_lightning.w * pow(toward_flash, 3.0) * energy;
+			light *= weather_dim;
+			light = mix(light, vec3(dot(light, LUMA)) * vec3(0.96, 0.98, 1.02), snow_mix);
+			if (dynamic_sky_lightning.w > 0.001) {
+				light += flash_glow;
+			}
 			float aerial = 1.0 - exp(-distance_to_sample * 0.000055);
 			light = mix(light, distant_sky, aerial);
 			radiance += transmission * absorbed * light;

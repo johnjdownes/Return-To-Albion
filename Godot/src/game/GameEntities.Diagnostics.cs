@@ -35,7 +35,7 @@ public partial class GameEntities
 			kind = entity.Changed ? RowChanged : RowStill;
 			if (kind == RowStill)
 			{
-				int still = Due(entity.Address, ReconcileTicks) ? 0
+				int still = Due(entity.Address, StillReconcileTicks) ? 0
 					: rec.Node is null ? 1
 					: entity.ModelHash == 0u && _reports < 10 ? 2
 					: 3;

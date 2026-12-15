@@ -770,7 +770,7 @@ public static class RuntimeConfig
     /// </summary>
     public static bool ShouldWriteCVar(RuntimeCVarDefinition definition) =>
         definition.IsSupportedBy(SettingMetadata.ActiveCapabilities) &&
-        (!IsRetiredNativeCategory(definition.Category) || IsDisplayCVar(definition.Name));
+        (!IsRetiredNativeCategory(definition.Category) || IsDisplayCVar(definition.Name) || IsAudioCVar(definition.Name));
 
     /// <summary>The settings panel's name for everything the player tunes about the picture.</summary>
     public const string DisplayCategory = "Display";
@@ -802,6 +802,10 @@ public static class RuntimeConfig
     /// has an "off" value; <c>GameWindowSettings.Load</c> still reads a false left in a file.</para>
     public static bool IsDisplayCVar(string name) =>
         name is "fullscreen" or "monitor";
+
+    /// <summary>The Godot audio settings on the Audio tab (keeping retired native <c>ffmpeg_verbose</c> hidden).</summary>
+    public static bool IsAudioCVar(string name) =>
+        Array.IndexOf(Refii.Audio.Engine_AudioSettings.Keys, name) >= 0;
 
     internal static string StripTomlComment(string line)
     {

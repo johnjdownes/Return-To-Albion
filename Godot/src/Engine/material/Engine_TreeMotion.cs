@@ -34,8 +34,10 @@ public static class Engine_TreeMotion
 	private static double _step;
 	private static float _rollover = 3600f;
 	private static Vector2 _lastClock;
+	private static Vector2 _pendingRate;
 	private static ulong _lastClockFrame;
 	private static bool _haveClock;
+	private static bool _publishedActive;
 
 	/// <summary>Whether the root view resolves with TAA or FSR 2. Set where the root's 3D quality is applied. Main thread.</summary>
 	public static bool Temporal { get; set; }
@@ -81,18 +83,32 @@ public static class Engine_TreeMotion
 	}
 
 	/// <summary>
-	/// Start of a frame: the TIME this frame will draw with, published with a still clock, so a
-	/// frame in which <see cref="Engine_SceneWind"/> does not run (a pause, a load) shows no motion.
+	/// Start of a frame: the TIME this frame will draw with, reset to a still rate so a frame in which
+	/// <see cref="Engine_SceneWind"/> does not run (a pause, a load) shows no motion.
 	/// </summary>
 	private static void BeginFrame(double step)
 	{
 		_step = step;
 		_pending = Advance(_mirror, step, _rollover);
-		Publish(Vector2.Zero);
+		_pendingRate = Vector2.Zero;
 	}
 
-	/// <summary>A frame is being drawn: the mirror takes the step Godot's TIME took.</summary>
-	private static void Commit() => _mirror = _pending;
+	/// <summary>A frame is being drawn: publish the resolved clock rate once if temporal tree motion is active, then advance the TIME mirror.</summary>
+	private static void Commit()
+	{
+		if (Enabled)
+		{
+			Publish(_pendingRate);
+			_publishedActive = true;
+		}
+		else if (_publishedActive)
+		{
+			RenderingServer.GlobalShaderParameterSet(RateName, Vector4.Zero);
+			_publishedActive = false;
+		}
+
+		_mirror = _pending;
+	}
 
 	/// <summary>The frame's tree clock (Engine_SceneWind.Pump). Main thread, once a frame.</summary>
 	internal static void NoteClock(float clock, float phase)
@@ -106,10 +122,7 @@ public static class Engine_TreeMotion
 		_lastClock = current;
 		_lastClockFrame = frame;
 		_haveClock = true;
-		if (_hooked)
-		{
-			Publish(rate);
-		}
+		_pendingRate = rate;
 	}
 
 	private static void Publish(Vector2 rate) =>

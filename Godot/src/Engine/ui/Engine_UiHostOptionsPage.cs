@@ -61,6 +61,14 @@ public abstract class Engine_UiHostOptionsPage
 	{
 	}
 
+	/// <summary>
+	/// The page's reconciled index for <paramref name="row"/> after a sibling row's <see cref="Changed"/>
+	/// rebuilt its choices; by default clamps <paramref name="current"/> into <c>0..Choices(row)-1</c>
+	/// (preserving an unstated <c>-1</c>).
+	/// </summary>
+	public virtual int ReconcileIndex(int row, int current) =>
+		current < 0 ? current : Math.Clamp(current, 0, Math.Max(0, Choices(row) - 1));
+
 	/// <summary>A on the page; false keeps the page open. <paramref name="index"/> is each row's pending index.</summary>
 	public virtual bool Commit(Func<int, int> index) => true;
 

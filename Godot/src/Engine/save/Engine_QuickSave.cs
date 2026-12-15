@@ -61,6 +61,9 @@ public sealed class Engine_QuickSave
 	/// <summary>How long a save may go unwritten before the keys work again.</summary>
 	public const double SaveTimeoutSeconds = 60;
 
+	/// <summary>How long a quickload may wait for a level before the keys work again.</summary>
+	public const double LoadTimeoutSeconds = 60;
+
 	public enum Phase
 	{
 		Idle,
@@ -147,7 +150,10 @@ public sealed class Engine_QuickSave
 	}
 
 	/// <summary>The quickload key went down.</summary>
-	public void PressLoad()
+	public void PressLoad() => PressLoad(double.NaN);
+
+	/// <summary>The quickload key went down at <paramref name="now"/> seconds.</summary>
+	public void PressLoad(double now)
 	{
 		if (State != Phase.Idle || !_host.InPlay)
 		{
@@ -175,6 +181,7 @@ public sealed class Engine_QuickSave
 		if (_host.LoadSnapshot(SnapshotKey))
 		{
 			State = Phase.Loading;
+			_since = now;
 		}
 		else
 		{
@@ -196,11 +203,18 @@ public sealed class Engine_QuickSave
 		}
 	}
 
-	/// <summary>Once a frame: a question or a save that never finished lets the keys go.</summary>
+	/// <summary>Once a frame: a question, save, or load that never finished lets the keys go.</summary>
 	public void Tick(double now)
 	{
+		if (State == Phase.Loading && double.IsNaN(_since))
+		{
+			_since = now;
+			return;
+		}
+
 		if ((State == Phase.Asking && now - _since > AnswerTimeoutSeconds) ||
-			(State == Phase.Saving && now - _since > SaveTimeoutSeconds))
+			(State == Phase.Saving && now - _since > SaveTimeoutSeconds) ||
+			(State == Phase.Loading && now - _since > LoadTimeoutSeconds))
 		{
 			State = Phase.Idle;
 		}

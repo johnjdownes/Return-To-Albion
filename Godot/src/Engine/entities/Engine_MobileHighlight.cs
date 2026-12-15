@@ -131,6 +131,19 @@ public sealed partial class Engine_MobileHighlight : Node
         HighlightEnabled,
         Refii.Lighting.Engine_PostFxParams.Enabled && Refii.Lighting.Engine_PostFxRoute.LayersReachScreen);
 
+    private static readonly StringName SrcTexParam = "src_tex";
+    private static readonly StringName DirParam = "dir";
+    private static readonly StringName PrepParam = "prep";
+    private static readonly StringName LayerTexParam = "layer_tex";
+    private static readonly StringName GlowTexParam = "glow_tex";
+    private static readonly StringName ColoursParam = "colours";
+    private static readonly StringName ScaleParam = "scale";
+    private static readonly StringName RectParam = "rect";
+    private static readonly StringName TestParam = "test";
+    private static readonly StringName CountParam = "count";
+    private static readonly StringName RectsParam = "rects";
+    private static readonly StringName TestsParam = "tests";
+
     private SubViewport _bleedH = null!;
     private SubViewport _bleedV = null!;
     private ShaderMaterial _prep = null!;
@@ -145,6 +158,29 @@ public sealed partial class Engine_MobileHighlight : Node
     private readonly Vector4[] _colours = new Vector4[Engine_EntityHighlightLayer.Slots];
     private readonly Vector4[] _rects = new Vector4[Engine_EntityHighlightLayer.Slots];
     private readonly float[] _tests = new float[Engine_EntityHighlightLayer.Slots];
+
+    private readonly Refii.Core.Engine_ArrayParam _coloursParam = new();
+    private readonly Refii.Core.Engine_ArrayParam _rectsParam = new();
+    private float[] _heldTests = Array.Empty<float>();
+    private Variant _testsVar;
+    private bool _testsLive;
+    private int _testsVersion;
+    private int _lastPrepColoursVersion = -1;
+    private int _lastCompositeRectsVersion = -1;
+    private int _lastCompositeTestsVersion = -1;
+    private int _lastCompositeCount = -1;
+    private float _lastScale = float.NaN;
+
+    public override void _ExitTree()
+    {
+        _coloursParam.Dispose();
+        _rectsParam.Dispose();
+        if (_testsLive)
+        {
+            _testsVar.Dispose();
+            _testsLive = false;
+        }
+    }
 
     /// <summary>
     /// Main thread, after <paramref name="layer"/> has gathered its targets. Draws this frame's
@@ -184,14 +220,14 @@ public sealed partial class Engine_MobileHighlight : Node
     {
         var bleed = GD.Load<Shader>(BleedShaderPath);
         _prep = new ShaderMaterial { Shader = bleed };
-        _prep.SetShaderParameter("src_tex", silhouettes.GetTexture());
-        _prep.SetShaderParameter("dir", new Vector2(1f, 0f));
-        _prep.SetShaderParameter("prep", true);
+        _prep.SetShaderParameter(SrcTexParam, silhouettes.GetTexture());
+        _prep.SetShaderParameter(DirParam, new Vector2(1f, 0f));
+        _prep.SetShaderParameter(PrepParam, true);
         _bleedH = Pass("HighlightBleedH", _prep);
 
         _vertical = new ShaderMaterial { Shader = bleed };
-        _vertical.SetShaderParameter("src_tex", _bleedH.GetTexture());
-        _vertical.SetShaderParameter("dir", new Vector2(0f, 1f));
+        _vertical.SetShaderParameter(SrcTexParam, _bleedH.GetTexture());
+        _vertical.SetShaderParameter(DirParam, new Vector2(0f, 1f));
         _bleedV = Pass("HighlightBleedV", _vertical);
 
         // Last of the transparent list: the guest's composite runs once the scene is drawn.
@@ -200,8 +236,8 @@ public sealed partial class Engine_MobileHighlight : Node
             Shader = GD.Load<Shader>(CompositeShaderPath),
             RenderPriority = (int)Material.RenderPriorityMax,
         };
-        _composite.SetShaderParameter("layer_tex", silhouettes.GetTexture());
-        _composite.SetShaderParameter("glow_tex", _bleedV.GetTexture());
+        _composite.SetShaderParameter(LayerTexParam, silhouettes.GetTexture());
+        _composite.SetShaderParameter(GlowTexParam, _bleedV.GetTexture());
         _quad = new MeshInstance3D
         {
             Name = "HighlightComposite",
@@ -299,9 +335,20 @@ public sealed partial class Engine_MobileHighlight : Node
             camera.CullMask |= layer;
         }
 
-        _prep.SetShaderParameter("colours", _colours);
-        _prep.SetShaderParameter("scale", scale);
-        _vertical.SetShaderParameter("scale", scale);
+        _coloursParam.Take(_colours);
+        if (_lastPrepColoursVersion != _coloursParam.Version)
+        {
+            _lastPrepColoursVersion = _coloursParam.Version;
+            _prep.SetShaderParameter(ColoursParam, _coloursParam.Value);
+        }
+
+        if (_lastScale != scale)
+        {
+            _lastScale = scale;
+            _prep.SetShaderParameter(ScaleParam, scale);
+            _vertical.SetShaderParameter(ScaleParam, scale);
+        }
+
         if (tested && _tested is not null && _testedMaterials is not null)
         {
             for (int k = 0; k < count; ++k)
@@ -311,17 +358,56 @@ public sealed partial class Engine_MobileHighlight : Node
                     _tested[k].Layers = layer;
                 }
 
-                _testedMaterials[k].SetShaderParameter("rect", _rects[k]);
-                _testedMaterials[k].SetShaderParameter("test",
+                _testedMaterials[k].SetShaderParameter(RectParam, _rects[k]);
+                _testedMaterials[k].SetShaderParameter(TestParam,
                     QuadDistance(_tests[k], camera.Near, camera.Far));
             }
 
             return;
         }
 
-        _composite.SetShaderParameter("count", count);
-        _composite.SetShaderParameter("rects", _rects);
-        _composite.SetShaderParameter("tests", _tests);
+        if (_lastCompositeCount != count)
+        {
+            _lastCompositeCount = count;
+            _composite.SetShaderParameter(CountParam, count);
+        }
+
+        _rectsParam.Take(_rects);
+        if (_lastCompositeRectsVersion != _rectsParam.Version)
+        {
+            _lastCompositeRectsVersion = _rectsParam.Version;
+            _composite.SetShaderParameter(RectsParam, _rectsParam.Value);
+        }
+
+        UpdateTestsVariant();
+        if (_lastCompositeTestsVersion != _testsVersion)
+        {
+            _lastCompositeTestsVersion = _testsVersion;
+            _composite.SetShaderParameter(TestsParam, _testsVar);
+        }
+    }
+
+    private void UpdateTestsVariant()
+    {
+        if (_testsLive && _tests.AsSpan().SequenceEqual(_heldTests))
+        {
+            return;
+        }
+
+        if (_heldTests.Length != _tests.Length)
+        {
+            _heldTests = new float[_tests.Length];
+        }
+
+        _tests.AsSpan().CopyTo(_heldTests);
+        if (_testsLive)
+        {
+            _testsVar.Dispose();
+        }
+
+        _testsVar = Variant.CreateFrom(_heldTests);
+        _testsLive = true;
+        ++_testsVersion;
     }
 
     /// <summary>
@@ -336,24 +422,34 @@ public sealed partial class Engine_MobileHighlight : Node
             var mesh = new QuadMesh { Size = new Vector2(2f, 2f) };
             _tested = new MeshInstance3D[Engine_EntityHighlightLayer.Slots];
             _testedMaterials = new ShaderMaterial[Engine_EntityHighlightLayer.Slots];
-            for (int k = 0; k < _tested.Length; ++k)
+            Variant layerTex = _composite.GetShaderParameter(LayerTexParam);
+            Variant glowTex = _composite.GetShaderParameter(GlowTexParam);
+            try
             {
-                var material = new ShaderMaterial { Shader = shader, RenderPriority = (int)Material.RenderPriorityMax };
-                material.SetShaderParameter("layer_tex", _composite.GetShaderParameter("layer_tex"));
-                material.SetShaderParameter("glow_tex", _composite.GetShaderParameter("glow_tex"));
-                _testedMaterials[k] = material;
-                _tested[k] = new MeshInstance3D
+                for (int k = 0; k < _tested.Length; ++k)
                 {
-                    Name = "HighlightTested" + k,
-                    Mesh = mesh,
-                    MaterialOverride = material,
-                    CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-                    GIMode = GeometryInstance3D.GIModeEnum.Disabled,
-                    ExtraCullMargin = 16384f,
-                    Layers = _quad.Layers,
-                    Visible = false,
-                };
-                AddChild(_tested[k]);
+                    var material = new ShaderMaterial { Shader = shader, RenderPriority = (int)Material.RenderPriorityMax };
+                    material.SetShaderParameter(LayerTexParam, layerTex);
+                    material.SetShaderParameter(GlowTexParam, glowTex);
+                    _testedMaterials[k] = material;
+                    _tested[k] = new MeshInstance3D
+                    {
+                        Name = "HighlightTested" + k,
+                        Mesh = mesh,
+                        MaterialOverride = material,
+                        CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                        GIMode = GeometryInstance3D.GIModeEnum.Disabled,
+                        ExtraCullMargin = 16384f,
+                        Layers = _quad.Layers,
+                        Visible = false,
+                    };
+                    AddChild(_tested[k]);
+                }
+            }
+            finally
+            {
+                layerTex.Dispose();
+                glowTex.Dispose();
             }
         }
 

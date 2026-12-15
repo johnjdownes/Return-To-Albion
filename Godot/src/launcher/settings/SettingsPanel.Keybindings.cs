@@ -414,11 +414,13 @@ namespace Refii.Launcher
 			row.AddThemeConstantOverride("separation", 5);
 			parent.AddChild(row);
 
+			string tooltip = SettingHelpText.ForKeybinding(definition, meta);
 			row.AddChild(BuildSettingLabelColumn(
 				meta.Label,
-				BuildTooltip(definition, meta),
+				tooltip,
 				0,
 				MakeOwnerTitleBadge(definition.OwnerTitle)));
+			row.AddChild(MakeInfoIcon(definition.Name, tooltip));
 
 			string defaultHint = isModBinding
 				? (KeybindingSlotHelper.ExtractModDefaultHint(definition.Description) ?? LauncherText.Get("settings.keys.mod_default"))

@@ -143,6 +143,7 @@ internal static class DynamicSkyNames
     public static readonly StringName moon_dir_world = "moon_dir_world";
     public static readonly StringName dynamic_sky_time = "dynamic_sky_time";
     public static readonly StringName dynamic_sky_lightning = "dynamic_sky_lightning";
+    public static readonly StringName dynamic_sky_cloud_offset = "dynamic_sky_cloud_offset";
 }
 
 public static class Engine_DynamicSky
@@ -180,13 +181,22 @@ public static class Engine_DynamicSky
     public static void ApplyCloudChoice(ShaderMaterial material, bool? volumetricClouds = null)
     {
         bool wanted = volumetricClouds ?? VolumetricClouds;
-        if (wanted)
+        DynamicSkyUniformCache cache = UniformCacheFor(material);
+        if (cache.HasCloudChoice && cache.VolumetricClouds == wanted)
+        {
+            return;
+        }
+
+        if (wanted && !cache.VolumeTexturesBound)
         {
             material.SetShaderParameter(DynamicSkyNames.cloud_volume_shape, GD.Load<Texture3D>(CloudVolumeShapePath));
             material.SetShaderParameter(DynamicSkyNames.cloud_volume_detail, GD.Load<Texture3D>(CloudVolumeDetailPath));
+            cache.VolumeTexturesBound = true;
         }
 
         material.SetShaderParameter(DynamicSkyNames.volumetric_clouds, wanted);
+        cache.VolumetricClouds = wanted;
+        cache.HasCloudChoice = true;
     }
 
     private static bool _enabled;
@@ -275,10 +285,12 @@ public static class Engine_DynamicSky
 
         bool hasTime = false;
         bool hasLightning = false;
+        bool hasCloudOffset = false;
         foreach (StringName name in Refii.Core.Engine_ServerSyncs.GlobalParameters())
         {
             hasTime |= name == DynamicSkyNames.dynamic_sky_time;
             hasLightning |= name == DynamicSkyNames.dynamic_sky_lightning;
+            hasCloudOffset |= name == DynamicSkyNames.dynamic_sky_cloud_offset;
         }
 
         if (!hasTime)
@@ -296,6 +308,14 @@ public static class Engine_DynamicSky
             _globalsAdded = true;
         }
 
+        if (!hasCloudOffset)
+        {
+            RenderingServer.GlobalShaderParameterAdd(
+                DynamicSkyNames.dynamic_sky_cloud_offset, RenderingServer.GlobalShaderParameterType.Vec2,
+                Vector2.Zero);
+            _globalsAdded = true;
+        }
+
         if (_globalsAdded)
         {
             GD.Print("[dynamic-sky] registered shader globals the running editor had not loaded");
@@ -306,7 +326,7 @@ public static class Engine_DynamicSky
     {
         Engine_DynamicSurfaceWeather.EnsureGlobals();
         EnsureGlobals();
-        var shader = GD.Load<Shader>(ShaderPath);
+        Shader? shader = Engine_SkyGlobals.Load(ShaderPath);
         if (shader is null)
         {
             GD.Print($"[dynamic-sky] shader missing at {ShaderPath}");
@@ -370,52 +390,162 @@ public static class Engine_DynamicSky
         material.SetShaderParameter(DynamicSkyNames.star_use_texture, false);
     }
 
+    private sealed class DynamicSkyUniformCache
+    {
+        public bool HasCloudChoice;
+        public bool VolumetricClouds;
+        public bool VolumeTexturesBound;
+        public Vector3? SunEngine;
+        public Vector3? MoonDir;
+        public float? SunIntensity;
+        public Vector3? Zenith;
+        public Vector3? Horizon;
+        public Vector3? Sunset;
+        public Vector3? SunColour;
+        public float? StarBrightness;
+        public bool HasWeather;
+        public DynamicWeatherState Weather;
+        public Vector2? WindDir;
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ShaderMaterial, DynamicSkyUniformCache> UniformCaches = new();
+
+    private static DynamicSkyUniformCache UniformCacheFor(ShaderMaterial material) =>
+        UniformCaches.GetOrCreateValue(material);
+
+    private static bool _hasLightningGlobal;
+    private static Vector4 _lastLightningGlobal;
+    private static bool _hasCloudOffsetGlobal;
+    private static Vector2 _publishedCloudOffset;
+
+    internal static Vector2 PublishedCloudOffset => _publishedCloudOffset;
+
+    internal static void PublishCloudOffset(Vector2 offset)
+    {
+        if (_hasCloudOffsetGlobal && offset == _publishedCloudOffset)
+        {
+            return;
+        }
+
+        _hasCloudOffsetGlobal = true;
+        _publishedCloudOffset = offset;
+        RenderingServer.GlobalShaderParameterSet(DynamicSkyNames.dynamic_sky_cloud_offset, offset);
+    }
+
     public static void ApplyFrame(ShaderMaterial material, SkyFrame frame, SkyTheme? theme)
     {
-        material.SetShaderParameter(DynamicSkyNames.sun_engine, Engine_SkyFrame.ToDome(frame.SunDirection));
-        material.SetShaderParameter(DynamicSkyNames.moon_dir_world, Engine_SkyFrame.ToGodot(frame.MoonDirection));
-        material.SetShaderParameter(DynamicSkyNames.sun_intensity, MathF.Max(frame.SkyParams[0], 0.05f));
+        DynamicSkyUniformCache cache = UniformCacheFor(material);
+        if (Engine_SkyGlobals.Drives(material))
+        {
+            cache.SunEngine = null;
+        }
+        else
+        {
+            Vector3 sunEngine = Engine_SkyFrame.ToDome(frame.SunDirection);
+            if (cache.SunEngine != sunEngine)
+            {
+                cache.SunEngine = sunEngine;
+                material.SetShaderParameter(DynamicSkyNames.sun_engine, sunEngine);
+            }
+        }
+
+        Vector3 moonDir = Engine_SkyFrame.ToGodot(frame.MoonDirection);
+        if (cache.MoonDir != moonDir)
+        {
+            cache.MoonDir = moonDir;
+            material.SetShaderParameter(DynamicSkyNames.moon_dir_world, moonDir);
+        }
+
+        float intensity = MathF.Max(frame.SkyParams[0], 0.05f);
+        if (cache.SunIntensity != intensity)
+        {
+            cache.SunIntensity = intensity;
+            material.SetShaderParameter(DynamicSkyNames.sun_intensity, intensity);
+        }
 
         if (!ThemeColours)
         {
             return;
         }
 
-        material.SetShaderParameter(DynamicSkyNames.colour_zenith, Soft(frame.SkyTop, 0.42f, 0.56f, 0.76f));
-        material.SetShaderParameter(DynamicSkyNames.colour_horizon, Soft(frame.SkyBottom, 0.78f, 0.72f, 0.64f));
-        material.SetShaderParameter(DynamicSkyNames.colour_sunset, Soft(frame.SkySunset, 1.0f, 0.52f, 0.30f));
+        Vector3 zenith = Soft(frame.SkyTop, 0.42f, 0.56f, 0.76f);
+        if (cache.Zenith != zenith)
+        {
+            cache.Zenith = zenith;
+            material.SetShaderParameter(DynamicSkyNames.colour_zenith, zenith);
+        }
+
+        Vector3 horizon = Soft(frame.SkyBottom, 0.78f, 0.72f, 0.64f);
+        if (cache.Horizon != horizon)
+        {
+            cache.Horizon = horizon;
+            material.SetShaderParameter(DynamicSkyNames.colour_horizon, horizon);
+        }
+
+        Vector3 sunset = Soft(frame.SkySunset, 1.0f, 0.52f, 0.30f);
+        if (cache.Sunset != sunset)
+        {
+            cache.Sunset = sunset;
+            material.SetShaderParameter(DynamicSkyNames.colour_sunset, sunset);
+        }
 
         if (theme is not null && theme.HasSunDiscColour)
         {
-            material.SetShaderParameter(DynamicSkyNames.sun_colour, Soft(theme.SunDiscColour, 1f, 0.94f, 0.82f));
+            Vector3 sunCol = Soft(theme.SunDiscColour, 1f, 0.94f, 0.82f);
+            if (cache.SunColour != sunCol)
+            {
+                cache.SunColour = sunCol;
+                material.SetShaderParameter(DynamicSkyNames.sun_colour, sunCol);
+            }
         }
 
         if (theme is not null && theme.HasStarBrightness)
         {
-            material.SetShaderParameter(DynamicSkyNames.star_brightness,
-                Math.Clamp(theme.StarBrightness, 0f, 4f));
+            float stars = Math.Clamp(theme.StarBrightness, 0f, 4f);
+            if (cache.StarBrightness != stars)
+            {
+                cache.StarBrightness = stars;
+                material.SetShaderParameter(DynamicSkyNames.star_brightness, stars);
+            }
         }
     }
 
     public static void ApplyWeather(ShaderMaterial material, in DynamicWeatherState w)
     {
-        material.SetShaderParameter(DynamicSkyNames.cloud_coverage, w.Coverage);
-        material.SetShaderParameter(DynamicSkyNames.cloud_density, w.Density);
-        material.SetShaderParameter(DynamicSkyNames.overcast, w.Overcast);
-        material.SetShaderParameter(DynamicSkyNames.storm, w.Storm);
-        material.SetShaderParameter(DynamicSkyNames.snow, w.Snow);
-        material.SetShaderParameter(DynamicSkyNames.fog_haze, w.FogHaze);
-        material.SetShaderParameter(DynamicSkyNames.cloud_speed, w.WindSpeed);
-        material.SetShaderParameter(DynamicSkyNames.cirrus_amount, w.Cirrus);
+        DynamicSkyUniformCache cache = UniformCacheFor(material);
+        bool first = !cache.HasWeather;
+        if (first || cache.Weather.Coverage != w.Coverage)
+            material.SetShaderParameter(DynamicSkyNames.cloud_coverage, w.Coverage);
+        if (first || cache.Weather.Density != w.Density)
+            material.SetShaderParameter(DynamicSkyNames.cloud_density, w.Density);
+        if (first || cache.Weather.Overcast != w.Overcast)
+            material.SetShaderParameter(DynamicSkyNames.overcast, w.Overcast);
+        if (first || cache.Weather.Storm != w.Storm)
+            material.SetShaderParameter(DynamicSkyNames.storm, w.Storm);
+        if (first || cache.Weather.Snow != w.Snow)
+            material.SetShaderParameter(DynamicSkyNames.snow, w.Snow);
+        if (first || cache.Weather.FogHaze != w.FogHaze)
+            material.SetShaderParameter(DynamicSkyNames.fog_haze, w.FogHaze);
+        if (first || cache.Weather.WindSpeed != w.WindSpeed)
+            material.SetShaderParameter(DynamicSkyNames.cloud_speed, w.WindSpeed);
+        if (first || cache.Weather.Cirrus != w.Cirrus)
+            material.SetShaderParameter(DynamicSkyNames.cirrus_amount, w.Cirrus);
+        cache.Weather = w;
+        cache.HasWeather = true;
     }
 
     public static void ApplyClock(float skyTime, float lightning, Vector3 lightningDir,
         ShaderMaterial? material = null)
     {
-        material?.SetShaderParameter(DynamicSkyNames.cloud_time, skyTime);
+        _ = material;
         RenderingServer.GlobalShaderParameterSet(DynamicSkyNames.dynamic_sky_time, skyTime);
-        RenderingServer.GlobalShaderParameterSet(DynamicSkyNames.dynamic_sky_lightning,
-            new Vector4(lightningDir.X, lightningDir.Y, lightningDir.Z, lightning));
+        var flash = new Vector4(lightningDir.X, lightningDir.Y, lightningDir.Z, lightning);
+        if (!_hasLightningGlobal || flash != _lastLightningGlobal)
+        {
+            _hasLightningGlobal = true;
+            _lastLightningGlobal = flash;
+            RenderingServer.GlobalShaderParameterSet(DynamicSkyNames.dynamic_sky_lightning, flash);
+        }
     }
 
     public static float Daylight(SkyFrame frame)
@@ -516,7 +646,15 @@ public static class Engine_DynamicSky
             direction = new Vector2(1f, 0.25f);
         }
 
-        material.SetShaderParameter(DynamicSkyNames.wind_dir, direction.Normalized());
+        Vector2 normalized = direction.Normalized();
+        DynamicSkyUniformCache cache = UniformCacheFor(material);
+        if (cache.WindDir == normalized)
+        {
+            return;
+        }
+
+        cache.WindDir = normalized;
+        material.SetShaderParameter(DynamicSkyNames.wind_dir, normalized);
     }
 
     private static Vector3 Soft(float[] c, float r, float g, float b) =>
@@ -690,7 +828,7 @@ public sealed class Engine_DynamicSkyDriver
         double travel = delta * (previous.WindSpeed + _now.WindSpeed) * 0.5 * motion;
         _cloudX += _windDir.X * travel;
         _cloudY += _windDir.Y * travel;
-        material.SetShaderParameter(DynamicSkyNames.cloud_offset, new Vector2((float)_cloudX, (float)_cloudY));
+        Engine_DynamicSky.PublishCloudOffset(new Vector2((float)_cloudX, (float)_cloudY));
 
         DynamicWeatherState ground = _now with { FogHaze = _now.FogHaze * _haze };
         bool usesFableAtmosphere = _cachedUsesFableAtmosphere;
@@ -722,7 +860,7 @@ public sealed class Engine_DynamicSkyDriver
         // Fewer screen flashes (reduce_screen_flashes) dims what is shown, not the storm's own clock.
         float shownLightning = _lightning * Refii.Core.Engine_Accessibility.FlashScale;
         precipitation?.AdvanceMotion(delta, shownLightning);
-        Engine_DynamicSky.ApplyClock(_time, shownLightning, _strikeDir, material);
+        Engine_DynamicSky.ApplyClock(_time, shownLightning, _strikeDir);
     }
 
     private void TickLightning(float delta)

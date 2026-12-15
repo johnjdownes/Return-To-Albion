@@ -271,5 +271,7 @@ public static class Engine_VramPressure
 				$"texture cache {cache >> 20} MB trimmed to {target >> 20} MB; world texture tier {Engine_TexSemantic.WorldTier}");
 		}
 		Refii.Textures.Engine_TexLibrary.TrimToBudget(Math.Max(1L, target));
+		Refii.Ui.Engine_UiPresentationHost.ActiveInstance?.TrimTextureCache();
+		Engine_LevelCaches.ReleaseIdleAuxiliaryCaches();
 	}
 }

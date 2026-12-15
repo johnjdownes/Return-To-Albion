@@ -1031,11 +1031,46 @@ public static partial class Engine_SwfAssets
                 bool hasAlpha = image.IsCompressed() || image.DetectAlpha() != Image.AlphaMode.None;
                 string name = Path.GetFileName(bitmap.Substitute.Length != 0 ? bitmap.Substitute : virtualPath);
                 bitmap.Enhanced = Refii.Textures.Engine_TexLibrary.EnhanceDecoded(
-                    source, image, Refii.Textures.TexSemantic.Ui, hasAlpha, name, compress: false) ?? image;
+                    source, image, Refii.Textures.TexSemantic.Ui, hasAlpha, name,
+                    compress: !Refii.Core.Engine_Platform.IsMobileRenderer) ?? image;
             }
 
             return bitmap.Enhanced;
         }
+    }
+
+    internal static bool IsUnsupportedNonMultipleOf4BlockDds(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.Length < 128 ||
+            bytes[0] != (byte)'D' || bytes[1] != (byte)'D' || bytes[2] != (byte)'S' || bytes[3] != (byte)' ')
+        {
+            return false;
+        }
+
+        uint height = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(bytes.Slice(12, 4));
+        uint width = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(bytes.Slice(16, 4));
+        if ((width & 3u) == 0u && (height & 3u) == 0u)
+        {
+            return false;
+        }
+
+        uint pfFlags = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(bytes.Slice(80, 4));
+        if ((pfFlags & 0x4u) == 0u)
+        {
+            return false;
+        }
+
+        ReadOnlySpan<byte> fourCc = bytes.Slice(84, 4);
+        return fourCc.SequenceEqual("DXT1"u8)
+            || fourCc.SequenceEqual("DXT3"u8)
+            || fourCc.SequenceEqual("DXT5"u8)
+            || fourCc.SequenceEqual("ATI1"u8)
+            || fourCc.SequenceEqual("ATI2"u8)
+            || fourCc.SequenceEqual("BC4U"u8)
+            || fourCc.SequenceEqual("BC4S"u8)
+            || fourCc.SequenceEqual("BC5U"u8)
+            || fourCc.SequenceEqual("BC5S"u8)
+            || fourCc.SequenceEqual("DX10"u8);
     }
 
     private static Image? LoadSubstitute(string path)
@@ -1047,8 +1082,14 @@ public static partial class Engine_SwfAssets
 
         try
         {
+            byte[] bytes = File.ReadAllBytes(path);
+            if (IsUnsupportedNonMultipleOf4BlockDds(bytes))
+            {
+                return null;
+            }
+
             var image = new Image();
-            return image.LoadDdsFromBuffer(File.ReadAllBytes(path)) == Error.Ok ? image : null;
+            return image.LoadDdsFromBuffer(bytes) == Error.Ok ? image : null;
         }
         catch (Exception exception)
         {

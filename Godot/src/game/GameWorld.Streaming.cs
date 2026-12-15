@@ -70,6 +70,10 @@ public partial class GameWorld
 		PumpDeferredCompaction();
 		PumpLohHighWatermark();
 		Refii.Core.Engine_VramPressure.Pump(WorldBuildHeld, Refii.Core.Engine_RdHealth.IsDeviceLost);
+		if (Refii.Textures.Engine_TextureUpload.HasPendingRetiredImages)
+		{
+			Refii.Textures.Engine_TextureUpload.DrainRetiredImages();
+		}
 		TraceEntities();
 		UpdateWorldCamera(delta);
 		Refii.Core.Engine_VisibilityOracle.BeginFrame(delta, _camera);

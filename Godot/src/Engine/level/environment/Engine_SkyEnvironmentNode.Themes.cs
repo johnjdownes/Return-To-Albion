@@ -245,7 +245,7 @@ public partial class Engine_SkyEnvironmentNode
             }
         }
 
-        RenderingServer.GlobalShaderParameterSet(Global_atmos_sun, dome);
+        Engine_SkyEnvironment.PublishAtmosSun(dome);
 
         if (Engine_DynamicSky.Enabled &&
             Environment?.Sky?.SkyMaterial is ShaderMaterial dynamicMaterial)
@@ -544,9 +544,14 @@ public partial class Engine_SkyEnvironmentNode
             Environment?.Sky?.SkyMaterial is ShaderMaterial dynamicMaterial)
         {
             Engine_DynamicSky.ApplyFrame(dynamicMaterial, frame, Theme);
-            dynamicMaterial.SetShaderParameter(Param_moon_phase, MoonPhaseNow / 8f);
+            float moonPhase = MoonPhaseNow / 8f;
+            if (!ReferenceEquals(dynamicMaterial, _moonPhaseMaterial) || moonPhase != _moonPhase)
+            {
+                dynamicMaterial.SetShaderParameter(Param_moon_phase, moonPhase);
+                _moonPhaseMaterial = dynamicMaterial;
+                _moonPhase = moonPhase;
+            }
             _sunEngineMaterial = null;
-            _moonPhaseMaterial = null;
             _dynamicSky ??= new Engine_DynamicSkyDriver();
             if (LightingGdbs.Count != 0 &&
                 Engine_EnvironmentTheme.TryExtractWeather(LightingGdbs, out WeatherTheme dynamicWeather))
@@ -660,21 +665,18 @@ public partial class Engine_SkyEnvironmentNode
                     // case 156.5 degrees — so a scene lit from almost opposite the visible sun can
                     // be entirely faithful. Comparing against the disc would mean "fixing" the rig
                     // until it matched, destroying a separation the game has on purpose.
-                    Vector3 rig = new(
-                        lighting.SunDirection[0],
-                        lighting.SunDirection[1],
-                        lighting.SunDirection[2]);
-
-                    Vector3 discDir = new(
-                        frame.SunDirection[0], frame.SunDirection[1], frame.SunDirection[2]);
-
-                    rig = rig.LengthSquared() > 1e-8f ? rig.Normalized() : Vector3.Up;
-                    discDir = discDir.LengthSquared() > 1e-8f ? discDir.Normalized() : Vector3.Up;
+                    (Vector3 rig, Vector3 discDir, float rigDot, float rigVsDiscDeg) = ComputeSunAgreement(
+                        lighting.LightDirection,
+                        frame.SunDirection,
+                        travel,
+                        Refii.Lighting.Engine_LightingFrame.ModernModel,
+                        Engine_DynamicSkyLighting.OverridesSun,
+                        Engine_DynamicSkyLighting.SunToward);
 
                     GD.Print(
                         $"[lighting] sun agreement: rig={rig} travel={travel} " +
-                        $"rigDot={travel.Dot(rig):0.000} (expect -1.0; anything else is OUR bug) " +
-                        $"| disc={discDir} rigVsDisc={Mathf.RadToDeg(rig.AngleTo(discDir)):0.0}deg " +
+                        $"rigDot={rigDot:0.000} (expect -1.0; anything else is OUR bug) " +
+                        $"| disc={discDir} rigVsDisc={rigVsDiscDeg:0.0}deg " +
                         "(expected to differ; the game lights from the rig, not the disc)");
                 }
             }
@@ -683,6 +685,32 @@ public partial class Engine_SkyEnvironmentNode
         ulong instanceMark = Time.GetTicksUsec();
         RelightIfDialMoved(lighting);
         _msInstances = SinceMs(ref instanceMark);
+    }
+
+    internal static (Vector3 Rig, Vector3 Disc, float RigDot, float RigVsDiscDeg) ComputeSunAgreement(
+        float[] activeLightDirection,
+        float[] discDirectionEngine,
+        Vector3 travel,
+        bool modernModel,
+        bool overridesSun,
+        Vector3 sunTowardOverride)
+    {
+        Vector3 rig = overridesSun
+            ? sunTowardOverride
+            : new Vector3(
+                activeLightDirection[0],
+                activeLightDirection[1],
+                activeLightDirection[2]);
+        Vector3 disc = (modernModel || overridesSun)
+            ? Engine_SkyFrame.ToGodot(discDirectionEngine)
+            : new Vector3(discDirectionEngine[0], discDirectionEngine[1], discDirectionEngine[2]);
+
+        rig = rig.LengthSquared() > 1e-8f ? rig.Normalized() : Vector3.Up;
+        disc = disc.LengthSquared() > 1e-8f ? disc.Normalized() : Vector3.Up;
+        Vector3 travelNorm = travel.LengthSquared() > 1e-8f ? travel.Normalized() : Vector3.Down;
+        float rigDot = travelNorm.Dot(rig);
+        float rigVsDiscDeg = Mathf.RadToDeg(rig.AngleTo(disc));
+        return (rig, disc, rigDot, rigVsDiscDeg);
     }
 
     private void FollowSkyChoice()

@@ -415,24 +415,32 @@ public static class Engine_TextureUpload
         }));
     }
 
-    /// <summary>
-    /// Keeps a strong managed reference to an uploaded <see cref="Image"/> alive for
-    /// <see cref="TransientImageHoldFrames"/> drawn frames without disposing it, preventing the
-    /// .NET finalizer from freeing fire-and-forget wrappers before Godot's separate render thread
-    /// executes <c>_texture_2d_update</c>.
-    /// </summary>
-    internal static void PinUploadedImage(Image? image)
+    private static int _pendingRetiredCount;
+
+    /// <summary>True when transient images or pinned uploads are queued waiting for render-thread retirement.</summary>
+    public static bool HasPendingRetiredImages => System.Threading.Volatile.Read(ref _pendingRetiredCount) > 0;
+
+    /// <summary>Drains matured pinned/retired transient images queued during synchronous or streaming uploads.</summary>
+    public static int DrainRetiredImages()
     {
-        if (image is null || Refii.Core.Engine_RdHealth.IsTestHost)
+        if (Refii.Core.Engine_RdHealth.IsTestHost || !HasPendingRetiredImages)
         {
-            return;
+            return 0;
         }
 
         ulong now = (ulong)System.Math.Max(0, Engine.GetFramesDrawn());
         bool separate = IsSeparateRenderThread;
         long ack = separate ? System.Threading.Interlocked.Read(ref _renderAckEpoch) : long.MaxValue;
+        System.Collections.Generic.List<Image>? matured = null;
+        int released = 0;
+
         lock (RetiredTransientImagesLock)
         {
+            if (separate && (PinnedUploadedImages.Count > 0 || RetiredTransientImages.Count > 0))
+            {
+                AdvanceRenderBarrierLocked(now);
+            }
+
             while (PinnedUploadedImages.Count > 0)
             {
                 (_, ulong after, ulong epoch) = PinnedUploadedImages.Peek();
@@ -441,14 +449,70 @@ public static class Engine_TextureUpload
                     break;
                 }
                 PinnedUploadedImages.Dequeue();
+                released++;
             }
 
-            if (separate)
+            while (RetiredTransientImages.Count > 0)
             {
-                AdvanceRenderBarrierLocked(now);
+                (_, ulong after, ulong epoch) = RetiredTransientImages.Peek();
+                if (after > now || (separate && (long)epoch > ack))
+                {
+                    break;
+                }
+                matured ??= new System.Collections.Generic.List<Image>();
+                matured.Add(RetiredTransientImages.Dequeue().Image);
+                released++;
             }
+
+            System.Threading.Volatile.Write(
+                ref _pendingRetiredCount,
+                PinnedUploadedImages.Count + RetiredTransientImages.Count);
+        }
+
+        if (matured is not null)
+        {
+            foreach (Image old in matured)
+            {
+                old.Dispose();
+            }
+        }
+
+        return released;
+    }
+
+    /// <summary>
+    /// Keeps a strong managed reference to an uploaded <see cref="Image"/> alive for
+    /// <see cref="TransientImageHoldFrames"/> drawn frames without disposing it, preventing the
+    /// .NET finalizer from freeing fire-and-forget wrappers before Godot's separate render thread
+    /// executes <c>_texture_2d_update</c>.
+    /// </summary>
+    internal static void PinUploadedImage(Image? image)
+    {
+        if (image is null || Refii.Core.Engine_RdHealth.IsTestHost || !IsSeparateRenderThread)
+        {
+            return;
+        }
+
+        ulong now = (ulong)System.Math.Max(0, Engine.GetFramesDrawn());
+        long ack = System.Threading.Interlocked.Read(ref _renderAckEpoch);
+        lock (RetiredTransientImagesLock)
+        {
+            while (PinnedUploadedImages.Count > 0)
+            {
+                (_, ulong after, ulong epoch) = PinnedUploadedImages.Peek();
+                if (after > now || (long)epoch > ack)
+                {
+                    break;
+                }
+                PinnedUploadedImages.Dequeue();
+            }
+
+            AdvanceRenderBarrierLocked(now);
             ulong submitEpoch = _retireSubmitEpoch;
             PinnedUploadedImages.Enqueue((image, now + TransientImageHoldFrames, submitEpoch));
+            System.Threading.Volatile.Write(
+                ref _pendingRetiredCount,
+                PinnedUploadedImages.Count + RetiredTransientImages.Count);
         }
     }
 
@@ -465,16 +529,21 @@ public static class Engine_TextureUpload
             return;
         }
 
+        if (!IsSeparateRenderThread)
+        {
+            image.Dispose();
+            return;
+        }
+
         ulong now = (ulong)System.Math.Max(0, Engine.GetFramesDrawn());
-        bool separate = IsSeparateRenderThread;
-        long ack = separate ? System.Threading.Interlocked.Read(ref _renderAckEpoch) : long.MaxValue;
+        long ack = System.Threading.Interlocked.Read(ref _renderAckEpoch);
         System.Collections.Generic.List<Image>? matured = null;
         lock (RetiredTransientImagesLock)
         {
             while (RetiredTransientImages.Count > 0)
             {
                 (_, ulong after, ulong epoch) = RetiredTransientImages.Peek();
-                if (after > now || (separate && (long)epoch > ack))
+                if (after > now || (long)epoch > ack)
                 {
                     break;
                 }
@@ -482,12 +551,12 @@ public static class Engine_TextureUpload
                 matured.Add(RetiredTransientImages.Dequeue().Image);
             }
 
-            if (separate)
-            {
-                AdvanceRenderBarrierLocked(now);
-            }
+            AdvanceRenderBarrierLocked(now);
             ulong submitEpoch = _retireSubmitEpoch;
             RetiredTransientImages.Enqueue((image, now + TransientImageHoldFrames, submitEpoch));
+            System.Threading.Volatile.Write(
+                ref _pendingRetiredCount,
+                PinnedUploadedImages.Count + RetiredTransientImages.Count);
         }
 
         if (matured is not null)

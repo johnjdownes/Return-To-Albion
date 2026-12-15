@@ -966,6 +966,10 @@ public partial class Fable3Options : Fable3ListScreen
 		int choices = System.Math.Max(1, Engine_UiDisplayOptions.Page.Choices(row));
 		_display[row] = wrap ? (_display[row] + 1) % choices : System.Math.Clamp(_display[row] + steps, 0, choices - 1);
 		Engine_UiDisplayOptions.Page.Changed(row, _display[row]);
+		for (int i = 0; i < _display.Length; i++)
+		{
+			_display[i] = Engine_UiDisplayOptions.Page.ReconcileIndex(i, _display[i]);
+		}
 	}
 
 	private bool CursorOnBar() =>

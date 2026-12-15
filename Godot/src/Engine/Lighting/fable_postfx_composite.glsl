@@ -85,6 +85,10 @@ float fable_filmic(float x) {
 
 const float FILMIC_KNEE = 0.5;
 
+const float FILMIC_KNEE_AT = (0.5 * (2.51 * 0.5 + 0.03)) / (0.5 * (2.43 * 0.5 + 0.59) + 0.14);
+const float FILMIC_KNEE_AT_EPS = (0.501 * (2.51 * 0.501 + 0.03)) / (0.501 * (2.43 * 0.501 + 0.59) + 0.14);
+const float FILMIC_KNEE_SLOPE = (FILMIC_KNEE_AT_EPS - FILMIC_KNEE_AT) / 1e-3;
+
 /// The filmic curve for HDR output. Its own shoulder stops at white, leaving nothing to show
 /// above it, so past the knee it becomes an exponential approach to the display's headroom
 /// that meets the curve's value and slope at the knee. Below the knee it is the curve itself.
@@ -92,10 +96,8 @@ float fable_filmic_hdr(float x, float headroom) {
 	if (x <= FILMIC_KNEE) {
 		return fable_filmic(x);
 	}
-	float at = fable_filmic(FILMIC_KNEE);
-	float slope = (fable_filmic(FILMIC_KNEE + 1e-3) - at) / 1e-3;
-	float room = headroom - at;
-	return at + room * (1.0 - exp(-(x - FILMIC_KNEE) * slope / room));
+	float room = headroom - FILMIC_KNEE_AT;
+	return FILMIC_KNEE_AT + room * (1.0 - exp(-(x - FILMIC_KNEE) * FILMIC_KNEE_SLOPE / room));
 }
 
 /// The legacy 2008 extended Reinhard curve with white point.
@@ -165,6 +167,7 @@ vec3 fable_gamma_toe_hdr(vec3 col, float gamma_ratio, float headroom) {
 const float GRADE_PIVOT = 0.18;
 const float GRADE_KNEE = 0.7;
 const float GRADE_SHARPNESS = 1.5;
+const float GRADE_INV_TANH_SHARPNESS = 1.10479139;
 const float GRADE_BLEND = 0.75;
 const float GRADE_SHADOW_END = 0.3;
 
@@ -178,13 +181,16 @@ vec3 colour_grade(vec3 col) {
 	float shadow = 1.0 - params.grade0.w * (1.0 - smoothstep(0.0, GRADE_SHADOW_END, lum));
 	vec3 low = min(c, vec3(1.0));
 	vec3 excess = c - low;
-	vec3 lo = GRADE_PIVOT * pow(min(low, vec3(GRADE_PIVOT)) / GRADE_PIVOT, vec3(params.grade0.z));
-	vec3 hi = 1.0 - (1.0 - GRADE_PIVOT) * pow((1.0 - max(low, vec3(GRADE_PIVOT))) / (1.0 - GRADE_PIVOT), vec3(params.grade0.z));
-	vec3 h = mix(lo, hi, step(vec3(GRADE_PIVOT), low));
-	float room = 1.0 - GRADE_KNEE;
-	vec3 rolled = GRADE_KNEE + room * tanh(GRADE_SHARPNESS * (h - GRADE_KNEE) / room) / tanh(GRADE_SHARPNESS);
-	rolled = mix(h, rolled, step(vec3(GRADE_KNEE), h));
-	h = mix(h, rolled, params.grade1.w);
+	vec3 is_hi = step(vec3(GRADE_PIVOT), low);
+	vec3 norm_c = mix(low / GRADE_PIVOT, (1.0 - low) / (1.0 - GRADE_PIVOT), is_hi);
+	vec3 curved = pow(max(norm_c, vec3(0.0)), vec3(params.grade0.z));
+	vec3 h = mix(GRADE_PIVOT * curved, 1.0 - (1.0 - GRADE_PIVOT) * curved, is_hi);
+	if (params.grade1.w > 0.001) {
+		float room = 1.0 - GRADE_KNEE;
+		vec3 rolled = GRADE_KNEE + room * tanh(GRADE_SHARPNESS * (h - GRADE_KNEE) / room) * GRADE_INV_TANH_SHARPNESS;
+		rolled = mix(h, rolled, step(vec3(GRADE_KNEE), h));
+		h = mix(h, rolled, params.grade1.w);
+	}
 	// Blend back to the identity by 1, with slope 1 there, so the pass-through above 1 has no kink.
 	low = mix(h, low, smoothstep(GRADE_BLEND, 1.0, low));
 	return low * shadow + excess;
@@ -219,9 +225,11 @@ void main() {
 		float far_w = min(max((d - params.dof.z) * params.dof.w, 0.0), params.dof2.x);
 		float w = (d < params.dof.y) ? near_w : ((d > params.dof.z) ? far_w : 0.0);
 		w *= 1.0 - clamp(d - 2550.0, 0.0, 1.0);
-		vec4 dof = texture(dof_tex, uv);
-		vec3 blurred = dof.a > 1e-5 ? dof.rgb / (dof.a * applied) : c;
-		c = mix(c, blurred, w);
+		if (w > 1e-4) {
+			vec4 dof = texture(dof_tex, uv);
+			vec3 blurred = dof.a > 1e-5 ? dof.rgb / (dof.a * applied) : c;
+			c = mix(c, blurred, w);
+		}
 	}
 
 	// THE MASKED PAIR IS A DELTA (shader 0505): m = mask >= 0.5, then Brightness + 1 + m x

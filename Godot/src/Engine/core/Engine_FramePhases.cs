@@ -171,19 +171,8 @@ public static class Engine_FramePhases
 
 	private const int MaxHitches = 12;
 
-	private static void CatchHitch(double totalMs)
+	private static (string Phases, string Gap) FormatCurrentFrameHitch()
 	{
-		if (totalMs < HitchThresholdMs)
-		{
-			return;
-		}
-
-		// Cheapest first: if it cannot displace the weakest entry there is nothing to build.
-		if (Hitches.Count >= MaxHitches && totalMs <= Hitches[Hitches.Count - 1].TotalMs)
-		{
-			return;
-		}
-
 		var parts = new List<(string Name, double Ms)>();
 		foreach ((string name, Phase phase) in Phases)
 		{
@@ -219,7 +208,37 @@ public static class Engine_FramePhases
 			previousName = _marks[i].Name;
 		}
 
-		Hitches.Add(new Hitch { TotalMs = totalMs, Phases = text.ToString(), Gap = gap });
+		return (text.ToString(), gap);
+	}
+
+	internal static (string Phases, string Gap) ResolveHitchSummaryForLog(double totalMs)
+	{
+		foreach (Hitch h in Hitches)
+		{
+			if (System.Math.Abs(h.TotalMs - totalMs) < 0.001)
+			{
+				return (h.Phases, h.Gap);
+			}
+		}
+
+		return FormatCurrentFrameHitch();
+	}
+
+	private static void CatchHitch(double totalMs)
+	{
+		if (totalMs < HitchThresholdMs)
+		{
+			return;
+		}
+
+		// Cheapest first: if it cannot displace the weakest entry there is nothing to build.
+		if (Hitches.Count >= MaxHitches && totalMs <= Hitches[Hitches.Count - 1].TotalMs)
+		{
+			return;
+		}
+
+		(string phases, string gap) = FormatCurrentFrameHitch();
+		Hitches.Add(new Hitch { TotalMs = totalMs, Phases = phases, Gap = gap });
 		Hitches.Sort((a, b) => b.TotalMs.CompareTo(a.TotalMs));
 		if (Hitches.Count > MaxHitches)
 		{
@@ -281,6 +300,9 @@ public static class Engine_FramePhases
 	/// walk through town has, each with what it did for the first time (Engine_SpikeNotes).</remarks>
 	public static double HitchLogThresholdMs = ReadHitchLogThreshold();
 
+	internal static bool ShouldSampleFrameCounters(bool tracyLive, double hitchLogThresholdMs) =>
+		tracyLive || (hitchLogThresholdMs > 0.0 && !double.IsPositiveInfinity(hitchLogThresholdMs));
+
 	private static double ReadHitchLogThreshold()
 	{
 		try
@@ -308,21 +330,17 @@ public static class Engine_FramePhases
 	/// </summary>
 	private static void LogHitch(double totalMs, bool intentionalCap = false)
 	{
+		if (!ShouldSampleFrameCounters(Refii.Host.HostTracy.Live, HitchLogThresholdMs))
+		{
+			_haveCounters = false;
+			return;
+		}
+
 		FrameCounters now = FrameCounters.Sample();
 		if (_haveCounters && !intentionalCap && totalMs >= HitchLogThresholdMs)
 		{
 			FrameCounters was = _previousCounters;
-			string phases = string.Empty;
-			string gap = string.Empty;
-			foreach (Hitch h in Hitches)
-			{
-				if (System.Math.Abs(h.TotalMs - totalMs) < 0.001)
-				{
-					phases = h.Phases;
-					gap = h.Gap;
-					break;
-				}
-			}
+			(string phases, string gap) = ResolveHitchSummaryForLog(totalMs);
 
 			GD.Print($"[hitch] {System.DateTime.Now:HH:mm:ss.fff} frame {totalMs:0} ms" +
 				$" | {phases}" +

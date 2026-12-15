@@ -826,16 +826,14 @@ float fable_sample_static_shadow_bilinear_pcf(
 	vec3 sample_dir,
 	vec3 atlas_rect,
 	vec2 atlas_size,
-	ivec2 tile_min,
-	ivec2 tile_max,
+	vec2 uv_min,
+	vec2 uv_max,
 	int layer_i,
 	float receiver,
 	float tap_softness
 ) {
 	vec2 tile_uv = fable_octahedral_uv(sample_dir);
 	vec2 uv = atlas_rect.xy + tile_uv * atlas_rect.z;
-	vec2 uv_min = (vec2(tile_min) + vec2(0.501)) / atlas_size;
-	vec2 uv_max = (vec2(tile_max) - vec2(0.499)) / atlas_size;
 	vec2 gather_uv = clamp(uv, uv_min, uv_max);
 	vec2 texel_pos = gather_uv * atlas_size - vec2(0.5);
 	vec2 base_f = floor(texel_pos);
@@ -867,6 +865,8 @@ float fable_sample_static_shadow_tiered(vec3 light_to_world, float d, float atte
 	ivec2 inner_max = ivec2(round((atlas_rect.xy + vec2(atlas_rect.z)) * atlas_size));
 	ivec2 tile_min = max(ivec2(0), inner_min - ivec2(1));
 	ivec2 tile_max = min(max(atlas_dims.xy - ivec2(1), ivec2(0)), inner_max);
+	vec2 uv_min = (vec2(tile_min) + vec2(0.501)) / atlas_size;
+	vec2 uv_max = (vec2(tile_max) - vec2(0.499)) / atlas_size;
 
 	float tile_texels = max(atlas_rect.z * atlas_size.x, 16.0);
 	float texel_angle = 3.6 / tile_texels;
@@ -881,11 +881,11 @@ float fable_sample_static_shadow_tiered(vec3 light_to_world, float d, float atte
 	vec3 dir = light_to_world / max(d, 1e-4);
 #ifdef FABLE_LITE
 	return fable_sample_static_shadow_bilinear_pcf(
-		dir, atlas_rect, atlas_size, tile_min, tile_max, layer_i, receiver, tap_softness);
+		dir, atlas_rect, atlas_size, uv_min, uv_max, layer_i, receiver, tap_softness);
 #else
 	if (atten <= 0.04) {
 		return fable_sample_static_shadow_bilinear_pcf(
-			dir, atlas_rect, atlas_size, tile_min, tile_max, layer_i, receiver, tap_softness);
+			dir, atlas_rect, atlas_size, uv_min, uv_max, layer_i, receiver, tap_softness);
 	}
 
 	// Orthonormal ray-tangent basis so 4-tap rotated-grid sub-texel PCF wraps seamlessly across octahedral folds.
@@ -898,13 +898,13 @@ float fable_sample_static_shadow_tiered(vec3 light_to_world, float d, float atte
 	vec3 o1 = -t1 * (filter_angle * 0.28) + t2 * (filter_angle * 0.62);
 
 	float k0 = fable_sample_static_shadow_bilinear_pcf(
-		dir + o0, atlas_rect, atlas_size, tile_min, tile_max, layer_i, receiver, tap_softness);
+		dir + o0, atlas_rect, atlas_size, uv_min, uv_max, layer_i, receiver, tap_softness);
 	float k1 = fable_sample_static_shadow_bilinear_pcf(
-		dir - o0, atlas_rect, atlas_size, tile_min, tile_max, layer_i, receiver, tap_softness);
+		dir - o0, atlas_rect, atlas_size, uv_min, uv_max, layer_i, receiver, tap_softness);
 	float k2 = fable_sample_static_shadow_bilinear_pcf(
-		dir + o1, atlas_rect, atlas_size, tile_min, tile_max, layer_i, receiver, tap_softness);
+		dir + o1, atlas_rect, atlas_size, uv_min, uv_max, layer_i, receiver, tap_softness);
 	float k3 = fable_sample_static_shadow_bilinear_pcf(
-		dir - o1, atlas_rect, atlas_size, tile_min, tile_max, layer_i, receiver, tap_softness);
+		dir - o1, atlas_rect, atlas_size, uv_min, uv_max, layer_i, receiver, tap_softness);
 
 	return (k0 + k1 + k2 + k3) * 0.25;
 #endif

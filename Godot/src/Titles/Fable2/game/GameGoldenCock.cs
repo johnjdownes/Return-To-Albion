@@ -166,6 +166,7 @@ public partial class GameGoldenCock : Node
 
     private void TransitionFailed(string message)
     {
+        _attempted = false;
         _hold?.Set(true);
         _dialog!.ShowTransitionFailure(message);
     }

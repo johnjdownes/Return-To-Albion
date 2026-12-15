@@ -22,6 +22,8 @@ public static class Engine_SceneWind
     private static float? _scale;
     private static Vector3 _direction = new(float.NaN, 0f, 0f);
     private static Vector2 _factors;
+    private static Vector4 _treeWind = new(float.NaN, 0f, 0f, 0f);
+    private static Vector2 _treeClock = new(float.NaN, 0f);
 
     /// <summary>Clears cached wind scale and shader parameters on region transition.</summary>
     public static void Reset()
@@ -30,6 +32,8 @@ public static class Engine_SceneWind
         _scale = null;
         _direction = new(float.NaN, 0f, 0f);
         _factors = Vector2.Zero;
+        _treeWind = new(float.NaN, 0f, 0f, 0f);
+        _treeClock = new(float.NaN, 0f);
     }
 
     /// <summary>A swaying mesh's amplitude (.mdl +80); the first one fixes the scene's scale.</summary>
@@ -76,10 +80,19 @@ public static class Engine_SceneWind
                 100f * s / (Row1 + 1e-10f));
         }
 
-        RenderingServer.GlobalShaderParameterSet(TreeWindName,
-            new Vector4(direction.X, direction.Y, direction.Z, treeSpeed));
-        RenderingServer.GlobalShaderParameterSet(TreeClockName,
-            new Vector2(treeClock, treePhase));
+        var treeWind = new Vector4(direction.X, direction.Y, direction.Z, treeSpeed);
+        if (treeWind != _treeWind)
+        {
+            _treeWind = treeWind;
+            RenderingServer.GlobalShaderParameterSet(TreeWindName, treeWind);
+        }
+
+        var treeClockVec = new Vector2(treeClock, treePhase);
+        if (treeClockVec != _treeClock)
+        {
+            _treeClock = treeClockVec;
+            RenderingServer.GlobalShaderParameterSet(TreeClockName, treeClockVec);
+        }
         Engine_TreeMotion.NoteClock(treeClock, treePhase);
 
         if (direction == _direction && factors == _factors)
