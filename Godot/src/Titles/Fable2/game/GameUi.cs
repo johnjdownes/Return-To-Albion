@@ -1526,19 +1526,48 @@ public partial class GameUi : Node, IGameTitleUi
 		if (screenId != WorldMapScreenId)
 		{
 			Engine_UiMinimapPage.Reset();
+			Engine_UiWorldMapPicture.Reset();
+			if (_worldMapView is not null && GodotObject.IsInstanceValid(_worldMapView))
+			{
+				_worldMapView.TakeDown();
+			}
+
 			_minimapMarkers?.Feed(System.Array.Empty<Engine_UiMinimapPage.Marker>());
 			return;
 		}
 
+		// THE PICTURE IS THE REGION ROW'S FIRST PAGE: the readout and the minimap follow it, a turn to the
+		// right moving on and a turn to the left moving back (Engine_UiWorldMapPicture).
+		Engine_UiWorldMapPicture.Tick((float)delta);
+		bool regionRow = Engine_UiWorldMapPage.RegionOf(row) >= 0;
+		if (row is not null && Engine_UiWorldMapPicture.Standing(row) && DriveWorldMapPicture(book, row, delta))
+		{
+			_minimapMarkers?.Feed(System.Array.Empty<Engine_UiMinimapPage.Marker>());
+			return;
+		}
+
+		if (_worldMapView is not null && GodotObject.IsInstanceValid(_worldMapView))
+		{
+			_worldMapView.TakeDown();
+		}
+
 		// A click on the right-hand page turns between the region and its map.
-		int flip = Fable2Input.MenuHorizontal;
-		if (flip == 0 && Engine_UiWorldMapPage.RegionOf(row) >= 0 && PageClicked(book))
+		int flip = Engine_UiWorldMapPicture.CanTurn ? Fable2Input.MenuHorizontal : 0;
+		if (flip == 0 && regionRow && Engine_UiWorldMapPicture.CanTurn && PageClicked(book))
 		{
 			flip = Engine_UiMinimapPage.Shown ? -1 : 1;
 		}
 
-		Engine_UiMinimapPage.DriveFlip(
-			Engine_UiWorldMapPage.RegionOf(row) >= 0, flip, (float)delta);
+		bool wasMap = Engine_UiMinimapPage.Shown;
+		Engine_UiMinimapPage.DriveFlip(regionRow, flip, (float)delta);
+		if (regionRow && wasMap != Engine_UiMinimapPage.Shown)
+		{
+			Engine_UiWorldMapPicture.NoteOtherTurn();
+		}
+		else if (regionRow && !wasMap && flip < 0 && Engine_UiWorldMapPicture.Data is not null)
+		{
+			Engine_UiWorldMapPicture.ReturnToPicture();
+		}
 
 		Node3D? contents = Engine_UiMinimapPage.Standing(row)
 			? book.NodeFor(Engine_UiMinimapPage.Contents)
@@ -2015,7 +2044,7 @@ public partial class GameUi : Node, IGameTitleUi
 			return true;
 		}
 
-		_screenMenuView.Navigate(Fable2Input.MenuDirection, delta);
+		_screenMenuView.Navigate(WorldMapPictureOwnsDirection(state.ScreenId) ? 0 : Fable2Input.MenuDirection, delta);
 		StateHighlightedRow();
 
 		// Change-keyed row report: one line when the list settles, one more per press.

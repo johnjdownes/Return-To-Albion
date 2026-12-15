@@ -729,8 +729,10 @@ public static class Fable2PageProviders
 
 		public IReadOnlyDictionary<string, bool> Active(in Engine_UiPageContext page) =>
 			Engine_UiMinimapPage.Merge(
-				Engine_UiWorldMapPage.Active(page.Row),
-				Engine_UiMinimapPage.Active(page.Row));
+				Engine_UiMinimapPage.Merge(
+					Engine_UiWorldMapPage.Active(page.Row),
+					Engine_UiMinimapPage.Active(page.Row)),
+				Engine_UiWorldMapPicture.Active(page.Row));
 
 		public IReadOnlyDictionary<string, float> Rotations(in Engine_UiPageContext page) =>
 			Engine_UiMinimapPage.Rotations(page.Row);
