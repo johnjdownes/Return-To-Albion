@@ -26,8 +26,28 @@ using Refii.Ui;
 /// </summary>
 public static class Engine_UiItemStats
 {
-	/// <summary>One `label value` line, already localised.</summary>
-	public readonly record struct Line(string Label, string Value);
+	/// <summary>
+	/// One `label value` line, already localised. <paramref name="Number"/> is the number behind
+	/// <paramref name="Value"/> (null for a line that is words, such as the attack-speed band),
+	/// <paramref name="Percent"/> whether that number prints as a percentage (the guest's rule: a
+	/// float under 1 in magnitude prints as `v * 100` plus `%`), and <paramref name="LowerIsBetter"/>
+	/// whether a smaller number is the better one (see <see cref="LowerIsBetterProperties"/>). They
+	/// let a comparison work out differences without parsing the text; the text itself is unchanged.
+	/// </summary>
+	public readonly record struct Line(
+		string Label, string Value, float? Number = null, bool Percent = false,
+		bool LowerIsBetter = false);
+
+	/// <summary>
+	/// The properties where a smaller number is the better one: a firearm's reload time, and the
+	/// bonus rows that are drawbacks when they rise (fat, age, alcohol) or appearance traits that
+	/// are unflattering (ugliness, rudeness). Everything else — damage, range, ammunition, health,
+	/// the other appearance traits — is better higher.
+	/// </summary>
+	public static readonly IReadOnlySet<string> LowerIsBetterProperties = new HashSet<string>
+	{
+		"ReloadTime", "FatModifier", "AgeModifier", "AlcoholLevel", "Ugliness", "Rudeness",
+	};
 
 	/// <summary>What an item's page has to say beyond its name and description.</summary>
 	public readonly record struct Stats(
@@ -45,6 +65,10 @@ public static class Engine_UiItemStats
 
 	public static readonly Stats None =
 		new(System.Array.Empty<Line>(), System.Array.Empty<string>(), NoLine, 0, false, false);
+
+	/// <summary>Whether an inventory category is one of the clothing families (9..13, 17..23).</summary>
+	public static bool IsClothingCategory(int category) =>
+		category is (>= 9 and <= 13) or (>= 17 and <= 23);
 
 	private const string InventoryItemComponent = "InventoryItemComponent";
 	private const string ShopItemComponent = "ShopItemComponent";
@@ -176,7 +200,7 @@ public static class Engine_UiItemStats
 
 			default:
 				// 9..13 and 17..23 are the clothing families.
-				if (category is (>= 9 and <= 13) or (>= 17 and <= 23))
+				if (IsClothingCategory(category))
 				{
 					Effect(multi, at, AppearanceModifier, DefaultMaleEffects, lines, ref primary,
 						strings, percent: true);
@@ -354,7 +378,8 @@ public static class Engine_UiItemStats
 
 			var line = new Line(
 				Babel(strings, "GUI_SCREEN_APPEARANCE_" + property.ToUpperInvariant()),
-				Format(value, percent));
+				Format(value, percent), value, percent && System.Math.Abs(value) < 1f,
+				LowerIsBetterProperties.Contains(property));
 			lines.Add(line);
 
 			// The guest's primary is the row with the LARGEST magnitude, not the first.
@@ -442,7 +467,8 @@ public static class Engine_UiItemStats
 
 			var line = new Line(
 				Babel(strings, "GUI_SCREEN_APPEARANCE_" + property.ToUpperInvariant()),
-				Format(value, true));
+				Format(value, true), value, System.Math.Abs(value) < 1f,
+				LowerIsBetterProperties.Contains(property));
 			lines.Add(line);
 			if (System.Math.Abs(value) > best)
 			{
@@ -469,23 +495,26 @@ public static class Engine_UiItemStats
 				return;
 			}
 
-			Add(lines, ref primary, label, Format(value, true));
+			Add(lines, ref primary, new Line(
+				label, Format(value, true), value, System.Math.Abs(value) < 1f,
+				LowerIsBetterProperties.Contains(property)));
 			return;
 		}
 
 		int whole = Engine_AbilityRecords.IntOn(at, property);
 		if (whole != 0)
 		{
-			Add(lines, ref primary, label, whole);
+			Add(lines, ref primary, label, whole, LowerIsBetterProperties.Contains(property));
 		}
 	}
 
-	private static void Add(List<Line> lines, ref Line primary, string label, int value) =>
-		Add(lines, ref primary, label, value.ToString(CultureInfo.InvariantCulture));
+	private static void Add(
+		List<Line> lines, ref Line primary, string label, int value, bool lowerIsBetter = false) =>
+		Add(lines, ref primary, new Line(
+			label, value.ToString(CultureInfo.InvariantCulture), value, false, lowerIsBetter));
 
-	private static void Add(List<Line> lines, ref Line primary, string label, string value)
+	private static void Add(List<Line> lines, ref Line primary, Line line)
 	{
-		var line = new Line(label, value);
 		lines.Add(line);
 		if (primary.Label.Length == 0)
 		{
