@@ -39,6 +39,9 @@ public sealed class Engine_UiHostScreen
 	/// <summary>Draws locked rows on slate (the achievements list's look).</summary>
 	public bool LockedRowsSlate { get; init; }
 
+	/// <summary>Stands the list's rows still, all full size, while the keyboard and mouse are the device (<see cref="Engine_FrontEndMenuView.StillRowsOnKeyboardMouse"/>).</summary>
+	public bool StillRowsOnKeyboardMouse { get; init; }
+
 	/// <summary>Hides the row rating strip (a list with no ratings).</summary>
 	public bool HideRatingStrip { get; init; }
 
@@ -315,6 +318,7 @@ public sealed class Engine_UiHostScreen
 			CursorPose = cursorPose,
 			Anchor = _anchor,
 			LockedRowsSlate = LockedRowsSlate,
+			StillRowsOnKeyboardMouse = StillRowsOnKeyboardMouse,
 			HideRatingStrip = HideRatingStrip,
 			Visible = false,
 		};

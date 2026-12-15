@@ -346,6 +346,7 @@ public partial class GameUi
 		Engine_FrontEndMenuView view = Engine_FrontEndMenuView.Dressed(
 			"HostModMenu", _presentation.PatternBookFor(presentation), bookLook: inGame,
 			_presentation.DocumentFor(presentation), _presentation.Theme);
+		view.StillRowsOnKeyboardMouse = true;
 
 		// Over the HUD and every mirrored slab, under the boxes a row may raise.
 		view.Anchor = new Vector3(view.Anchor.X, view.Anchor.Y, Engine_UiSurface<Engine_UiMenuBox>.PanelDepth);

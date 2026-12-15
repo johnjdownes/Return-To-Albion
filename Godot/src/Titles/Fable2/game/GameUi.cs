@@ -834,6 +834,8 @@ public partial class GameUi : Node, IGameTitleUi
 			ApplySubtitlesEmphasis();
 			_menuView = new Engine_FrontEndMenuView
 			{
+				// Every row full size on the keyboard and mouse; the pad keeps the console carousel.
+				StillRowsOnKeyboardMouse = true,
 				Name = "FrontEndMenu",
 				Theme = theme,
 				RowTemplate = template,
@@ -1361,6 +1363,8 @@ public partial class GameUi : Node, IGameTitleUi
 
 			_pauseView = new Engine_FrontEndMenuView
 			{
+				// Every row full size on the keyboard and mouse; the pad keeps the console carousel.
+				StillRowsOnKeyboardMouse = true,
 				Name = "PauseMenu",
 				// The end fades as the pause populate states them: `sub_826A19E0` (disc
 				// `sub_8240DD98`) runs FadeOutBottomItemEarly and FadeOutTopItemEarly.
@@ -2370,6 +2374,8 @@ public partial class GameUi : Node, IGameTitleUi
 		_screenMenuView?.QueueFree();
 		_screenMenuView = new Engine_FrontEndMenuView
 		{
+			// Every row full size on the keyboard and mouse; the pad keeps the console carousel.
+			StillRowsOnKeyboardMouse = true,
 			Name = "ScreenMenu",
 			Theme = book,
 			RowTemplate = pattern is null
@@ -2420,11 +2426,11 @@ public partial class GameUi : Node, IGameTitleUi
 
 	/// <summary>The multiplayer book — friends, requests, invitations and games.</summary>
 	private readonly Engine_UiListBookScreen _multiplayer =
-		new(Engine_UiMultiplayerPage.ScreenId, Engine_UiMultiplayerPage.MenuName, "MultiplayerMenu");
+		new(Engine_UiMultiplayerPage.ScreenId, Engine_UiMultiplayerPage.MenuName, "MultiplayerMenu") { StillRowsOnKeyboardMouse = true };
 
 	/// <summary>The Active Mods book — the enabled mods, each one's page its description.</summary>
 	private readonly Engine_UiListBookScreen _modsBook =
-		new(Engine_UiMultiplayerPage.ModsScreenId, Engine_UiMultiplayerPage.ModsMenuName, "ModsMenu");
+		new(Engine_UiMultiplayerPage.ModsScreenId, Engine_UiMultiplayerPage.ModsMenuName, "ModsMenu") { StillRowsOnKeyboardMouse = true };
 
 	/// <summary>The list book standing, if any; at most one is open at a time.</summary>
 	private Engine_UiListBookScreen? OpenListBook =>
@@ -2436,7 +2442,7 @@ public partial class GameUi : Node, IGameTitleUi
 	/// with the front end's host box (GameUiHostSurfaces), never through <see cref="OpenListBook"/>.
 	/// </summary>
 	private readonly Engine_UiListBookScreen _hostPageBook =
-		new(Engine_UiHostBoxPage.ScreenId, Engine_UiHostBoxPage.MenuName, "HostBoxMenu");
+		new(Engine_UiHostBoxPage.ScreenId, Engine_UiHostBoxPage.MenuName, "HostBoxMenu") { StillRowsOnKeyboardMouse = true };
 
 	/// <summary>The rebuilt, Godot-authored HUD. There is no mirrored one.</summary>
 	private Engine_HudView? _hud;
@@ -6985,8 +6991,8 @@ public partial class GameUi : Node, IGameTitleUi
 	private double _heroSuffixClock;
 
 	/// <summary>
-	/// The mouse on a list — the controller's carousel, driven by the mouse. Pointer MOVEMENT does
-	/// nothing to it. A wheel notch over the list's column is a D-pad step. The scroll bar walks
+	/// The mouse on a list — the controller's carousel (or, for a list that stands still on the keyboard
+	/// and mouse, its full-size rows), driven by the mouse. Pointer MOVEMENT does nothing to it. A wheel notch over the list's column is a D-pad step. The scroll bar walks
 	/// the highlight to the row it names. A click on a drawn row moves the highlight there and is
 	/// the A press, once the carousel has let A through (`WaitForInput`). True on the frame that
 	/// press is due — the caller treats it as accept.
