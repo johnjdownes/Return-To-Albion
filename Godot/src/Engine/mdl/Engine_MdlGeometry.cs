@@ -105,7 +105,16 @@ public sealed class MdlGeometry
 public static class Engine_MdlGeometry
 {
     /// <summary>
-    /// Returns <see langword="true"/> when at least half of the non-degenerate triangles in
+    /// The percentage of non-degenerate triangles that must pair up for a mesh to count as modelled both
+    /// sides. It was half, which let a mesh of a few two-sided poster cards plus many genuinely
+    /// single-sided fur or feather cards pass; the caller then culls back faces for the whole surface and
+    /// the single-sided cards vanish from behind. A mesh that really is modelled both sides pairs
+    /// (nearly) every triangle, so the bar is 98%.
+    /// </summary>
+    internal const int PairedShareForBothSides = 98;
+
+    /// <summary>
+    /// Returns <see langword="true"/> when at least <see cref="PairedShareForBothSides"/> percent of the non-degenerate triangles in
     /// <paramref name="indices"/> pair up with an opposite-wound coplanar twin sharing the same
     /// quantized 3D vertex coordinates in <paramref name="positions"/>.
     /// </summary>
@@ -208,7 +217,7 @@ public static class Engine_MdlGeometry
                 }
             }
 
-            return validTriangles >= 2 && pairedTriangles * 2 >= validTriangles;
+            return validTriangles >= 2 && pairedTriangles * 100 >= validTriangles * PairedShareForBothSides;
         }
         finally
         {

@@ -253,5 +253,5 @@ public partial class TexMipProbe : Node
 
 	private static int BlockBytes(int width, int height, TexSurfaceFormat format) =>
 		Math.Max(1, (width + 3) / 4) * Math.Max(1, (height + 3) / 4) *
-		(format is TexSurfaceFormat.Bc3 or TexSurfaceFormat.Bc5 ? 16 : 8);
+		(format is TexSurfaceFormat.Bc2 or TexSurfaceFormat.Bc3 or TexSurfaceFormat.Bc5 ? 16 : 8);
 }

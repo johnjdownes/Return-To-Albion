@@ -18,6 +18,13 @@ public enum TexSurfaceFormat
 	Bc5,
 
 	Rgba8,
+
+	/// <summary>
+	/// BC2 (DXT3): eight bytes of explicit 4-bit alpha, then a BC1 colour block. Codec 1's alpha plane is
+	/// explicit alpha, so it was wrongly read as BC3's interpolated alpha. Last in the list so the numbers of
+	/// the other formats do not move.
+	/// </summary>
+	Bc2,
 }
 
 public sealed class TexSurface
@@ -318,9 +325,7 @@ public static class Engine_TexData
 			return false;
 		}
 
-		TexSurfaceFormat format = header.BlockStride == 16
-			? (header.CodecId == 3 ? TexSurfaceFormat.Bc5 : TexSurfaceFormat.Bc3)
-			: header.SurfaceFormat;
+		TexSurfaceFormat format = PlaneSurfaceFormat(header);
 
 		// EVERY LEVEL IN ONE BUFFER, sized from the header before the first is decoded.
 		int stride = header.BlockStride;
@@ -398,9 +403,29 @@ public static class Engine_TexData
 		return true;
 	}
 
+	/// <summary>
+	/// The block format a header's plane decode produces. The three 16-byte codecs differ in their second
+	/// plane: codec 1 stores explicit 4-bit alpha (BC2 / DXT3), codec 2 a BC4-style interpolated alpha (BC3),
+	/// codec 3 a second BC4 channel (BC5). Reading codec 1 as BC3 gave wrong alpha on every mixed block.
+	/// </summary>
+	internal static TexSurfaceFormat PlaneSurfaceFormat(TexHeader header)
+	{
+		if (header.BlockStride != 16)
+		{
+			return header.SurfaceFormat;
+		}
+
+		return header.CodecId switch
+		{
+			3 => TexSurfaceFormat.Bc5,
+			1 => TexSurfaceFormat.Bc2,
+			_ => TexSurfaceFormat.Bc3,
+		};
+	}
+
 	private static bool Fits(TexSurface surface, TexSurfaceFormat format)
 	{
-		int stride = format is TexSurfaceFormat.Bc3 or TexSurfaceFormat.Bc5 ? 16 : 8;
+		int stride = format is TexSurfaceFormat.Bc2 or TexSurfaceFormat.Bc3 or TexSurfaceFormat.Bc5 ? 16 : 8;
 		int blocksW = Math.Max(1, (surface.Width + 3) / 4);
 		int blocksH = Math.Max(1, (surface.Height + 3) / 4);
 		return surface.Data.Length >= blocksW * blocksH * stride;
@@ -532,8 +557,8 @@ public static class Engine_TexData
 
 	/// <summary>
 	/// Whether a short chain is extended here by decode, downscale and re-encode. A BC3 chain keeps the levels it
-	/// has; the image builder extends a short chain itself. So does a BC1 chain with punch-through (cut-out)
-	/// blocks: the re-encode reads index 3 of a three-colour block as opaque black and writes opaque blocks only,
+	/// has (so does BC2, whose explicit alpha the re-encode would turn opaque); the image builder extends a
+	/// short chain itself. So does a BC1 chain with punch-through (cut-out) blocks: the re-encode reads index 3 of a three-colour block as opaque black and writes opaque blocks only,
 	/// so the synthesized levels would lose the transparency, and a chain that then looks complete skips the
 	/// alpha-correct path in <c>Engine_TexImage</c> (<c>TryCreateBc1PunchThroughImage</c>), which builds a short
 	/// chain from the top level.
@@ -544,7 +569,7 @@ public static class Engine_TexData
 	/// <param name="levelCount">Levels the file ships.</param>
 	/// <param name="expectedLevels">Levels a full chain has.</param>
 	internal static bool ShouldSynthesizeMips(TexSurfaceFormat format, IReadOnlyList<byte[]> levels, int levelCount, int expectedLevels) =>
-		levelCount < expectedLevels && format != TexSurfaceFormat.Bc3 &&
+		levelCount < expectedLevels && format != TexSurfaceFormat.Bc3 && format != TexSurfaceFormat.Bc2 &&
 		!(format == TexSurfaceFormat.Bc1 && AnyHasPunchThrough(levels));
 
 	private static bool AnyHasPunchThrough(IReadOnlyList<byte[]> levels)

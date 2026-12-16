@@ -219,9 +219,7 @@ public partial class MipCost : Node
 				continue;
 			}
 
-			TexSurfaceFormat surfaceFormat = header.BlockStride == 16
-				? (header.CodecId == 3 ? TexSurfaceFormat.Bc5 : TexSurfaceFormat.Bc3)
-				: header.SurfaceFormat;
+			TexSurfaceFormat surfaceFormat = Engine_TexData.PlaneSurfaceFormat(header);
 			if (surfaceFormat == TexSurfaceFormat.Unsupported)
 			{
 				++failed;
@@ -286,7 +284,7 @@ public partial class MipCost : Node
 				// An encoder that returns something of the wrong length would make this whole
 				// measurement a timing of no-ops. Check the block maths agrees.
 				int expected = Math.Max(1, (w + 3) / 4) * Math.Max(1, (h + 3) / 4) *
-					(surfaceFormat is TexSurfaceFormat.Bc3 or TexSurfaceFormat.Bc5 ? 16 : 8);
+					(surfaceFormat is TexSurfaceFormat.Bc2 or TexSurfaceFormat.Bc3 or TexSurfaceFormat.Bc5 ? 16 : 8);
 				int actual = encoded.Length;
 				if (actual != expected)
 				{

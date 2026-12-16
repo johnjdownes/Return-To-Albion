@@ -201,6 +201,76 @@ public static class Engine_TexMipGen
         }
     }
 
+    /// <summary>
+    /// One channel from explicit 4-bit alpha blocks (BC2 / DXT3: sixteen nibbles, texel 0 in the low nibble of
+    /// byte 0) <paramref name="stride"/> bytes apart, the first at <paramref name="at"/>, each nibble widened
+    /// to a byte as <c>n * 17</c>. A block past the end of <paramref name="blocks"/> leaves its texels as they were.
+    /// </summary>
+    internal static void DecodeExplicitAlphaInto(
+        ReadOnlySpan<byte> blocks, int stride, int at, int width, int height, Span<byte> gray)
+    {
+        int bw = Math.Max(1, (width + 3) / 4);
+        int bh = Math.Max(1, (height + 3) / 4);
+
+        for (int by = 0; by < bh; ++by)
+        for (int bx = 0; bx < bw; ++bx)
+        {
+            int o = ((by * bw + bx) * stride) + at;
+            if (o + 8 > blocks.Length)
+            {
+                continue;
+            }
+
+            for (int py = 0; py < 4; ++py)
+            {
+                int y = (by * 4) + py;
+                if (y >= height)
+                {
+                    break;
+                }
+
+                for (int px = 0; px < 4; ++px)
+                {
+                    int x = (bx * 4) + px;
+                    if (x < width)
+                    {
+                        int texel = (py * 4) + px;
+                        int nibble = (blocks[o + (texel >> 1)] >> ((texel & 1) * 4)) & 0xF;
+                        gray[(y * width) + x] = (byte)(nibble * 17);
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Writes explicit 4-bit alpha blocks (BC2 / DXT3) <paramref name="stride"/> bytes apart, the first at
+    /// <paramref name="at"/>, each texel quantised as <c>round(a / 17)</c>; the image's edge repeats past its end.
+    /// </summary>
+    internal static void EncodeExplicitAlphaInto(
+        ReadOnlySpan<byte> gray, int width, int height, Span<byte> output, int stride, int at)
+    {
+        int bw = Math.Max(1, (width + 3) / 4);
+        int bh = Math.Max(1, (height + 3) / 4);
+
+        for (int by = 0; by < bh; ++by)
+        for (int bx = 0; bx < bw; ++bx)
+        {
+            ulong block = 0;
+            for (int py = 0; py < 4; ++py)
+            {
+                int row = Math.Min(height - 1, (by * 4) + py) * width;
+                for (int px = 0; px < 4; ++px)
+                {
+                    int a = gray[row + Math.Min(width - 1, (bx * 4) + px)];
+                    block |= (ulong)((a + 8) / 17) << (((py * 4) + px) * 4);
+                }
+            }
+
+            MemoryMarshal.Write(output.Slice(((by * bw + bx) * stride) + at, 8), in block);
+        }
+    }
+
     public static byte[] EncodeBc4(byte[] gray, int width, int height)
     {
         var blocks = new byte[Math.Max(1, (width + 3) / 4) * Math.Max(1, (height + 3) / 4) * 8];

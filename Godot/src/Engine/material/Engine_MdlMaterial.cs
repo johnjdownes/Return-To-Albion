@@ -899,7 +899,11 @@ public static partial class Engine_MdlMaterial
                     // Whether a height was actually SOLVED into the alpha. The heightless sentinel
                     // is opaque white — half a texel of permanent positive relief if the shader ever
                     // read it — so parallax stays off unless this says the channel is real.
-                    mat.SetShaderParameter("has_height", ormHeight);
+                    //
+                    // NOT ON ALPHA-TESTED OR BLENDED SURFACES: the parallax offsets the UV before the
+                    // scissor reads albedo_tex, so at a grazing angle it drags a card's transparent
+                    // padding across its edge and the cut-out shows holes or ghost fringes.
+                    mat.SetShaderParameter("has_height", ParallaxHeightOn(ormHeight, cutout, translucent));
                     Interlocked.Increment(ref _withOrm);
                 }
                 else
@@ -968,11 +972,19 @@ public static partial class Engine_MdlMaterial
     /// </summary>
     public const int CutoutRenderPriority = -16;
 
+    /// <summary>
+    /// Whether the shader may offset UVs by the solved height. Never on an alpha-tested or blended surface: the
+    /// offset moves the UV before the scissor reads the albedo, dragging a card's transparent padding across
+    /// its edge at grazing angles.
+    /// </summary>
+    internal static bool ParallaxHeightOn(bool heightSolved, bool cutout, bool translucent) =>
+        heightSolved && !cutout && !translucent;
+
     /// <summary>The translucent surface's opaque pass keeps alpha GREATER 254 (ref 254 of 255).</summary>
-    private const float OpaquePassAlpha = 254.5f / 255.0f;
+    internal const float OpaquePassAlpha = 254.5f / 255.0f;
 
     /// <summary>A cutout-only texture's ALPHAREF 128, GREATER.</summary>
-    private const float CutoutAlpha = 128.5f / 255.0f;
+    internal const float CutoutAlpha = 128.5f / 255.0f;
 
     /// <summary>Default vegetation alpha scissor threshold (matches the shader uniform default).</summary>
     private const float VegetationCutoutAlpha = 0.25f;

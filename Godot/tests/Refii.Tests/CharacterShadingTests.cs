@@ -212,6 +212,6 @@ public sealed class CharacterShadingTests
         AssertThat(Engine_CharacterLevers.IsTranslucentPair(Engine_ShaderFamily.StandardCulledPath, Engine_ShaderFamily.StandardTranslucentPath)).IsFalse();
         AssertThat(Engine_CharacterLevers.IsTranslucentPair(Engine_ShaderFamily.StandardPath, Engine_ShaderFamily.StandardPath)).IsFalse();
         // Engine_MdlMaterial's own constant, which the single-pass copy repeats.
-        AssertThat(Source("res://src/Engine/material/Engine_MdlMaterial.cs")).Contains("private const float CutoutAlpha = 128.5f / 255.0f;");
+        AssertThat(Engine_MdlMaterial.CutoutAlpha).IsEqual(128.5f / 255.0f);
     }
 }
