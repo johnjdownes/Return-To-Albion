@@ -1,251 +1,152 @@
-# Handover: Fable 2 UI work on `claude/modest-cray-arrjhj`
+# Handover: Fable 2 UI, world map and graphics work on `claude/modest-cray-arrjhj`
 
-Written 15 Dec 2026 for the next agent (Antigravity) to continue. Read this first, then the
-project rules in `.AGENTS` at the repository root, then `docs/fable2-world-map.md` (the approved
-world map plan).
+Updated 16 Dec 2026. Read this first, then `.AGENTS` at the repository root, then
+`docs/fable2-world-map.md` (the world map plan, with a "built so far / still open" section).
 
 ## 1. Where things stand
 
 - **Repository:** `johnjdownes/Return-To-Albion` (Refii, a native PC remake of Fable 2 and 3).
-  The C# host is in `Godot/` (Godot 4.7.1 .NET, C# .NET 8). The recompiled guest is under
-  `Fable2/src`.
-- **Branch:** `claude/modest-cray-arrjhj`. Every commit below is pushed there. No pull request
-  has been opened; don't open one unless the user asks.
-- **Scope:** Fable 2 on PC only (`.AGENTS` section 9.1). Shared code has no title switch.
-- **Nothing on this branch has been run in the game.** The work was done in a cloud container
-  with no Godot binary and no game. Everything compiles with 0 warnings and its unit tests pass,
-  but every change still needs checking on screen (section 4).
+  - C# host in `Godot/` (Godot 4.7.1 .NET, .NET 8).
+  - Recompiled guest under `Fable2/src`.
+- **Branch:** `claude/modest-cray-arrjhj`, all work pushed. No pull request is open.
+- **Scope:** Fable 2 on PC only (`.AGENTS` 9.1).
+- **Not seen in the game:** nothing on this branch has been run in the game. Every batch was planned, built and reviewed, compiles with 0 warnings and passes its tests. Section 4 lists what to check on screen.
 
-### Commits on the branch, oldest first
+### Done, in commit order
 
-| Commit | What it does | Status |
-|---|---|---|
-| `5ed869d4` | Hides the mouse cursor on menus and pop-ups while a controller is in use. A click that reveals the cursor is not fed to the menu. | Reviewed |
-| `625b9c4e` | Adds the approved world map plan, `docs/fable2-world-map.md`. | Plan only |
-| `c165323a` | Scroll windows grow down into free space below them, keeping a 3% gap from the next box (`Engine_UiOwnedBook`, `Engine_UiCloneBinding.WindowGrow`). | Reviewed |
-| `de31f357` | Stops the top box's A button shaking while A is held (`Engine_UiHudTopBox`: the `RightTopButtonHeld`/`LeftTopButtonHeld` slides are never set). | Reviewed |
-| `a267c749` | Adds the drawn Albion map art (`Godot/assets/ui/worldmap/albion.{jpg,svg,json}`) and its generator (`tools/worldmap/`). | Done |
-| `d314b7a0` | Fable 2 menu rows on keyboard and mouse: every row full size, evenly spaced, with a straight scroll bar (`Engine_FrontEndMenuView.StillRowsOnKeyboardMouse`). The controller keeps the console carousel. | Reviewed |
-| `49167694` | Shop comparison: a buy row's stats show the difference from the equipped weapon or worn garment, e.g. `48 <s2>(+12)</s2>` (`Engine_UiItemCompare`). | Reviewed |
-| `367135d2` | World map picture page, batch A. | **Not reviewed** (section 2) |
+| Commit | What it does |
+|---|---|
+| `5ed869d4` | Hides the mouse cursor on menus while a controller is in use. |
+| `c165323a` | Scroll windows grow into free space below them. |
+| `de31f357` | The top box's A button no longer shakes while held. |
+| `d314b7a0` | On keyboard and mouse, menu rows stay still and full size, with a straight scroll bar. |
+| `49167694` | Shop comparison: buy rows show each stat's difference from what's equipped. |
+| `367135d2` | First build of the picture world map. |
+| `99c3e43e` | Adds four missing launcher `.uid` sidecars. It also, by mistake in the same commit, removed the old drawn map, its generator and its `.import`; `c508ed37` completed that swap. |
+| `d67ad0c1` | Distant people keep walking instead of sliding. |
+| `d630bb59` | Fixes see-through fur, feathers and fringe (DXT3 alpha decoded as DXT5); also both-sides culling, parallax on cut-outs, the clothing pedestal. |
+| `3e9c3a36` | Mips we make for alpha-tested textures keep their cut-out coverage, so fur and hair don't vanish at range. |
+| `c508ed37` | The user's Albion map with 18 medallions; the Map row first in Quests/Maps. |
+| `dcf51948` | Stop pop-up with Back; key and property badges; the `world_map_picture_first` setting; mod overlay. |
 
-## 2. Fix next: world map batch A
+More detail on the last three commits:
 
-The latest commit is the first build of the picture world map. It compiles and its 21 pure tests
-pass (`WorldMapPictureTests`), but the review was cut off by a container restart and never
-finished, and nothing has run in Godot.
+- **`d630bb59` (see-through fixes):**
+  - **Main fix:** codec-1 textures carry DXT3 explicit alpha. They now decode as `Bc2`, and mixed blocks keep their per-texel alpha. This is the cause of the Hobbe mage, bandit leader and furry clothing holes.
+  - **Both sides:** a surface counts as both-sided only when about 98% of its triangles are twinned.
+  - **Parallax:** off for cut-out and blended surfaces, the hero's dyed clothing included.
+  - **Pedestal:** translucent surfaces draw as two passes.
+  - **Cache:** converter version 6.
+- **`3e9c3a36` (distance coverage):**
+  - Applies to mips the converter makes for alpha-tested textures: header flag 0x20, not 0x80.
+  - Shipped mips are left as authored.
+  - Converter version 7.
+- **`c508ed37` (the user's map):**
+  - The map art is `Godot/assets/ui/worldmap/albion.jpg`, 1254x1254.
+  - Medallions are in `icons/`, with faded copies, cut by `tools/worldmap/cut_medallions.py`. Positions are in `albion.json`, written by `place_medallions.py`.
+  - 14 regions are on the map. A bottom dock holds the 4 DLC regions (snowglobe, cursed_skull, tattered_spire, colosseum) plus any guest region without a medallion.
+  - Medallions grow on hover. The Map row is first in Quests/Maps.
 
-### Files in the batch
+## 2. Open follow-ups
 
-- `Godot/src/Titles/Fable2/ui/Engine_UiWorldMapPicture.cs`. The pure logic:
-  - loading and parsing `albion.json`;
-  - design-unit placement with a y-up flip (`Fit`, `Place`, `ToDesign`);
-  - the hit test (`MarkerAt`) and the pad's nearest marker in a direction (`Nearest`);
-  - keeping the card on the page (`CardOrigin`);
-  - binding region rows to map ids (`Aliases`, `Normalise`, `IdFor`, `Bind`);
-  - the "you are here" id (`HereId`) and the page-turn state (`Active`, `LeavePicture`, `ReturnToPicture`).
-- `Godot/src/Titles/Fable2/ui/Engine_UiWorldMapCard.cs`: reads the guest's `row.region` page
-  statement, keeps the last one per region, and words the card (`Lines()`).
-- `Godot/src/Titles/Fable2/ui/Engine_UiWorldMapGlyphs.cs`: the marker art drawn as pixels:
-  - the red seal (visited);
-  - the faded dashed ring (not visited);
-  - the gold ring (here);
-  - the selection ring;
-  - the badge discs.
-- `Godot/src/Titles/Fable2/ui/Engine_UiWorldMapPictureView.cs`: the nodes (map quad, pooled
-  markers, card). The constants `SealRadius` 10, `HitRadius` 13, `CardPad` 6 and `CardGap` 14 are
-  guesses.
-- `Godot/src/Titles/Fable2/game/GameUi.WorldMapPicture.cs`: the per-frame drive:
-  - hovering a marker (or a pad jump to one) moves the list highlight to its row with `view.PointAt`;
-  - a click on a visited marker goes through the existing `_clickView`/`_clickItem` path, so it
-    runs the row's own A and the guest's stop chooser.
-- Edits to existing files:
-  - `GameUi.cs`: `DriveMinimap` hosts the picture, and `Navigate` is guarded so the pad's up/down
-    does not step the list while the picture shows.
-  - `Fable2PageProviders.cs`: `WorldMapProvider.Active` merges the picture's page switches.
-  - `Engine_OwnWords.cs`: `WithWorldMapWords(` is added to the `Shared` chain.
-- `Godot/src/Engine/text/Engine_OwnWords.WorldMap.cs`: 11 text keys in all 13 languages.
-- `Godot/assets/ui/worldmap/albion.jpg.import`: copied from a sibling import. The view falls back
-  to loading the raw jpg if the import is missing.
-- `Godot/tests/Refii.Tests/Ui/WorldMapPictureTests.cs`, plus the `.cs.uid` sidecars.
+1. **Guest distance checks (gliding, Classic mode)** — needs the live game.
+   - The host now passes the entity draw-distance scale to native code (`refii_bridge_entity_distance_scale`), but nothing reads it yet.
+   - The guest's own distance checks still use the unscaled reach, so some Classic-mode NPCs between the original and the 2x reach may still slide.
+   - Needs the compare in `pose_gate_hook.cpp` / `sub_822142E8` (RigInView), `rex_lhVisibility_Refresh`, `rex_lhCreature_LodTier` and `rex_lhAnim_WithinLodDistance`. Find where each compares a distance, then scale that compare in our hook code.
+   - Modern mode is covered by the host fix.
+2. **Do shipped mips thin out?** Only mips we synthesize are coverage-corrected.
+   - A census of shipped `MipLevels` against the full chain for 0x20 textures, using the `MipCost` / `TexMipProbe` tools, would show whether shipped levels are also a cause of thinning.
+   - If they are, decide whether to re-derive them from level 0.
+3. **Quest and family badges on the map.**
+   - Quest, job, sale and family rows (types 42-45) and the minimap fill state no region, so these badges are not built. The art and flags exist.
+   - Needs a region source found in the live game.
+4. **Property per region.** The property list has no region field.
+   - **Current behaviour:** properties are matched to regions by building name through the alias table. The log line "N of M properties placed in a region by their building name" shows how well that works.
+   - **If it works poorly:** add a region index to the native property list (`Fable2/src/hooks/src/property_list_hooks.cpp`).
+   - **Not yet on the card:** the rented, lived-in, empty and shop counts from the plan.
+5. **Combat experience multiplier, shown live.** Not started; needs the live game (see section 5).
+6. **A Fable 3-wide fix:** z-fighting may appear on cut-out surfaces that are only partly two-sided (50-97% twinned). This is a side effect of the 98% bar.
+7. **Android only (out of scope):** codec-1 textures fall back to RGBA8 on GPUs without BC.
 
-### 2.1 Review it first
+## 3. Unknowns the code logs on first run
 
-Check these before building on it:
-1. **The existing world map (screen 23):**
-   - The Regions list, the Page1 region readout, the Page2 minimap and travel through the row's A
-     must work exactly as before, including when a non-region row is highlighted.
-   - The pad's up/down must not be blocked when the picture is not showing.
-2. **Clicks:** none swallowed or sent to the wrong row. A marker click must never travel without
-   the guest's stop chooser.
-3. **Nodes:** freed when the book closes, and not duplicated when it reopens.
-4. **Per-frame cost:** no per-frame file reads (`albion.json`, the texture) and no per-frame
-   allocations in hot paths (`.AGENTS` section 5).
-5. **The asset import:** `albion.jpg.import` must be valid for Godot 4.7 (uid, md5 path,
-   `dest_files`). Let the editor re-import it and commit what it writes.
-6. **Logic:** `Nearest` and `MarkerAt` must be right with the y-up flip, and the card must stay
-   inside the page.
+- **Region binding:** `[worldmap-picture] N region row(s) bound; rows with no marker: …; markers with no row: …`. Fix `Engine_UiWorldMapPicture.Aliases` from it.
+- **Region page fields:** `[worldmap-picture] region <id> stated: …` shows each element path of the region page and what the card took it for.
+- **Page placement:** `[worldmap-picture] the page stands at …` shows where the picture was placed on the right-hand page.
+- **Properties:** "N of M properties placed in a region by their building name".
+- **The stop chooser:** it is armed by firing a region row's A from the picture and expires after 3 s. Check that:
+  - the MenuBox over screen 23 is the travel stop chooser;
+  - `MenuBoxAnswer:0` cancels it.
 
-### 2.2 Things the user asked for that batch A does not do yet
+## 4. Check in the game
 
-1. **It is not the first page of Quests/Maps.** The picture only appears once the Regions folder
-   is open and a region row is highlighted. Page order is then picture, readout (Page1), minimap
-   (Page2). The user decided the map is the *first page* of Quests/Maps. Recommended fix: a
-   host-only "Map" row at the top of Quests/Maps that opens straight onto the picture, or open
-   the book on the picture.
-2. **The picture is minimap-sized.** It is placed in the minimap's Page2 slot, sized from the
-   minimap image quad, with a 240-unit fallback. It should fill the right-hand page. Rework the
-   placement, then retune `SealRadius`, `HitRadius`, `CardPad` and `CardGap` on screen.
-3. **Page turns:** because the stick now jumps between markers, stick-right off the last marker or
-   a click on empty page turns to the readout. Check this feels right with the user.
+- **Menus:**
+  - controller cursor hidden;
+  - scroll windows grow;
+  - no A-button shake;
+  - full-size still rows on keyboard and mouse;
+  - shop comparison colours and the caption width.
+- **World map:**
+  - the Map row opens on the picture;
+  - medallions are in the right places and grow on hover;
+  - the dock and its names;
+  - the card text size;
+  - the stop pop-up and Back with mouse, pad and touch;
+  - the setting off: the list first and the readout on region rows;
+  - Esc leaves the map;
+  - no hitch when it first opens.
+- **Graphics:**
+  - no holes on the Hobbe mage, bandit leaders or fur and feather clothing;
+  - no blue back faces on the pedestal;
+  - fur and hair hold at distance;
+  - the first launch rebuilds the texture cache, so expect a slower first load.
+- **People:**
+  - distant NPCs walk, in both Classic and Modern;
+  - NPCs near indoor/outdoor boundaries keep walking.
 
-### 2.3 Unknowns to settle in the running game
+## 5. Live-game tooling
 
-The code logs what it finds, so run it once and read the log:
-- **Region names:** the line starting `[worldmap-picture] N region row(s) bound; rows with no marker: …; markers with no row: …`
-  shows any unmatched rows. The guest's region text tags are not in the repo; the alias table in
-  `Engine_UiWorldMapPicture.Aliases` is a guess at `TEXT_REGION_*`, `TEXT_LEVEL_*`, level keys
-  and plain names. Fix it from that log line.
-- **Region page elements:** `[worldmap-picture] region <id> stated: …` logs each element path of
-  the guest's region page and how the card classified it. The card finds buildings and
-  collectibles by words in the path (`building`/`owned`, `key`, `gargoyle`, `chest`, `dig`,
-  `dive`) and reads "n/m". Replace the guesses with the real element names. Only `PageTitle` and
-  `Text.StarRating` are confirmed.
-- **Unvisited regions:** "visited" currently means the row exists and isn't ghosted. Check
-  whether the guest lists unvisited regions at all.
-- **You are here:** the current region comes from `GameWhereabouts.Current` (level key, then
-  display name). Caves and interiors map to no region.
-- **Text:** the card's text size is 18 pt host theme text. Its z order, and whether text units
-  match page units, are unverified.
+- **MCP server:** refii-live, set up in `.mcp.json` (`python3 tools/refii_mcp/__main__.py`). See `tools/refii_mcp/README.md` and `.claude/skills/refii-test/SKILL.md`.
+- **Enabling it:** launcher Developer → Debug Overlays & Inspection → "Loopback Debug Channel" (cvar `debug_channel`), or `REFII_DEBUG_PORT=1`.
+- **Handshake file:** `~/.cache/refii-scratch/refii-debug.json`.
 
-## 3. Remaining world map batches (from the plan)
+## 6. Rules and commands
 
-1. **Batch B, the stop pop-up with Back.** Draw the guest's own stop chooser box as a pop-up over
-   the map: one row per stop and a Back row that is the box's cancel. It must work with mouse, pad
-   and touch.
-   - The guest's chooser state is h+392 ("stop chooser is up").
-   - Cancel runs `sub_8236FE38` (nothing happens).
-   - A chosen stop runs `sub_826C8C98` (travel).
-   - Fable 2's `DisplayFastTravelScreen` native is an empty stub, so travel must stay the row's
-     own path (`Fable2/src/vfs/src/hooks/gui_screen_stub_world_map.cpp`).
-   - Show the pop-up even for a single-stop region, so travel is always one deliberate confirm.
-2. **Bridge: property region.** `HostBridge.Property` and the native record (PlayerBuildingData,
-   0x44 bytes, `Fable2/src/hooks/src/property_list_hooks.cpp`) have no region. The guest's
-   region page computes "buildings owned" per region, so a mapping exists in the guest; find it
-   in the live game and record the level's region index when the list is built. Fallback: group
-   by the region named in the property's `NameTag`. This feeds:
-   - the card's property line, e.g. "4 owned · 31,200 value · 412 gold rent · 1 needs repair (380)";
-   - the repair badge.
-3. **Card: quests, jobs, family.** Group quest, job, sale and family rows (types 42 to 45) by
-   region. Batch A found no region field on those rows yet. This feeds the quest and family
-   badges. The badge art and `Badge` flags already exist; only the data is missing.
-4. **Settings.**
-   - A setting for whether the world map opens on the picture or the list. It needs a
-     `RuntimeCVarDefinition`, a `SettingMetadata` entry and 13-language text.
-   - Mod data for marker positions.
-
-### The map art
-
-- The art is generated by `tools/worldmap/draw_albion.py <out.svg> <out.json> [--preview]` and
-  rendered to JPEG by `tools/worldmap/render_map.js <in.svg> <out.jpg>` (Playwright, 2x).
-- `albion.json` holds the region ids, labels and positions in 1600x1100 design units (y down),
-  plus the roads. Move a marker by editing the JSON or the `REF` table in the generator. The
-  layout follows a reference map the user supplied (only as a layout guide; nothing was copied).
-- `--preview` draws the intended marker look, which the game should match:
-  - a red seal for visited;
-  - a faded dashed ring for not visited;
-  - a gold ring for here;
-  - badges for quest, repair, family and silver key.
-- `docs/fable2-world-map-preview.jpg` is a local preview and is gitignored.
-
-## 4. Check in the game: the other commits
-
-None of these could be run here. Check each, and fix what's wrong.
-
-- **Controller cursor (`5ed869d4`):**
-  - with a pad, the cursor is hidden on menus and pop-ups;
-  - moving the mouse brings it back;
-  - the first click after it reappears does not press a row.
-- **Scroll windows (`c165323a`):** the box under the map in the pause menu should use the space
-  below it before scrolling, and keep a sensible gap.
-- **A button (`de31f357`):** holding A to skip dialogue or confirm no longer shakes the button at
-  the top of the screen.
-- **Menu rows (`d314b7a0`):** on keyboard and mouse:
-  - every row is full size with no rough strip or textureless rows;
-  - the cursor ring marks the highlighted row;
-  - the scroll bar is straight;
-  - switching to a pad brings back the carousel at once.
-- **Shop comparison (`49167694`):**
-  - the colours show on the shop page;
-  - the caption "Stats — compared with {item}" fits, especially in Russian and Hungarian (the
-    item name is cut to 22 characters);
-  - clothing compares against the right worn piece (the worn hashes are assumed to be in the same
-    id space as the shop item);
-  - tattoos, makeup and accessories, and player two in local co-op, show plain stats by design.
-
-  Possible follow-up: use the game's own translated "Stats" word plus a short "vs {0}". Its
-  Babel tag wasn't found; `GUI_SCREEN_LOGBOOK_STATS` was only a guess. Also, if a stat value
-  element has a `truncate` width, `Engine_UiTextTruncate` counts raw characters and could cut
-  inside a `<s1>`/`<s2>` tag; watch for broken colour tags.
-
-## 5. Not started: live combat experience multiplier
-
-The user wants the combat experience multiplier shown live during combat, before the fight ends.
-No host code reads it yet, so it has to be found in the running game. Use the refii-live MCP
-server (`.mcp.json` runs `python3 tools/refii_mcp/__main__.py`; see `tools/refii_mcp/README.md`
-and `.claude/skills/refii-test/SKILL.md`).
-
-To find it:
-1. Turn on the loopback debug channel: launcher Developer → Debug Overlays & Inspection →
-   "Loopback Debug Channel" (cvar `debug_channel`), or set `REFII_DEBUG_PORT=1`. The handshake
-   file is `~/.cache/refii-scratch/refii-debug.json`.
-2. Load a save near enemies.
-3. Find where the multiplier lives as combat runs, and record what you find in
-   `docs/combat-multiplier.md`:
-   - the guest state or function that holds it;
-   - how it changes per hit or kill;
-   - when it resets.
-4. Then plan a HUD readout. Any new text needs all 13 languages; any new setting needs a cvar
-   and a `SettingMetadata` entry.
-
-## 6. Project rules to keep (summary of `.AGENTS`)
-
-- **Text:** in-game text in all 13 languages, through an `Engine_OwnWords` partial chained into
-  `Shared` (see `Engine_OwnWords.Shop.cs` and `Engine_OwnWords.WorldMap.cs`).
-- **New `.cs` files:** each needs a `.cs.uid` sidecar: `uid://` plus base-34 characters from
-  `abcdefghijklmnopqrstuvwxy012345678`.
-- **New settings:** each needs a `RuntimeCVarDefinition` and a `SettingMetadata` entry.
-- **Tests:**
-  - Never skip, disable or quarantine a test.
-  - Tests that make Godot objects need `[RequireGodotRuntime]`.
-  - A static initializer calling Godot natives needs `Lazy<>`.
-- **No title switches in shared code:** `TitleBoundaryTests` checks this.
-- **No AI model names** in code, comments or commit messages.
-- **Host-first, no guest polling:** see section 8 of `.AGENTS`.
-- **Work in batches:** plan → build → review → commit.
-
-### Commands
-
-Build check (0 warnings is the pass; the post-build test gate fails without `GODOT_BIN`):
+- **Text:** every in-game word in 13 languages through an `Engine_OwnWords` partial chained into `Shared`.
+- **New files:** every new `.cs` gets a `.cs.uid` (`uid://` plus base-34 characters from `abcdefghijklmnopqrstuvwxy012345678`).
+- **New settings:** each needs a `RuntimeCVarDefinition` plus a `SettingMetadata` entry.
+- **Tests:** never skip one.
+  - Godot objects in tests need `[RequireGodotRuntime]`.
+  - Godot natives in static initialisers need `Lazy<>`.
+- **Shared code:** no title switch (`TitleBoundaryTests`).
+- **Frame cost:** no per-frame allocations.
+- **Names:** no AI model names in code or commits.
+- **Godot binary:** download Godot 4.7.1 mono into `tools/godot/` (gitignored). Use an absolute `GODOT_BIN` path with `REFII_NO_BUILD_CACHE=1`; a relative path makes GdUnit match no tests. It also re-imports assets headless:
 
 ```bash
-dotnet build Godot/refii-launcher.csproj -nologo -v:q -warnaserror
+tools/godot/Godot_v4.7.1-stable_mono_linux.x86_64 --headless --path Godot --import
 ```
 
-Run one test suite:
+Build check (0 warnings):
 
 ```bash
-REFII_FORCE_TESTS=1 dotnet test Godot/tests/Refii.Tests/Refii.Tests.csproj -nologo -v:minimal -p:TreatWarningsAsErrors=false --filter "FullyQualifiedName~.WorldMapPictureTests."
+dotnet build Godot/refii-launcher.csproj -nologo -v:q -warnaserror -p:REFII_NO_TESTS=1
+```
+
+Run one suite:
+
+```bash
+REFII_FORCE_TESTS=1 dotnet test Godot/tests/Refii.Tests/Refii.Tests.csproj -nologo -v:minimal -p:TreatWarningsAsErrors=false --filter "FullyQualifiedName~.WorldMapPopupTests."
 ```
 
 Suites touched on this branch:
 
 | Area | Suites |
 |---|---|
-| World map | `WorldMapPictureTests` |
-| Shop comparison | `ShopCompareTests` |
-| Menu rows | `StillRowsOnKeyboardMouseTests`, `Fable3OneArrangementTests` |
-| Scroll windows | `ScrollWindowGrowTests` |
-| A button | `HudTopBoxTests` |
-| Cursor | `GameInputTouchTests`, `HostInputFixTests` |
-| Words and title boundary | `OwnWordsTests`, `TitleBoundaryTests`, `PageFillsTests` |
+| World map | `WorldMapPictureTests`, `WorldMapPopupTests` |
+| Text and menus | `TextTruncateTests`, `ShopCompareTests`, `StillRowsOnKeyboardMouseTests`, `ScrollWindowGrowTests` |
+| Graphics | `TransparencyFixTests`, `AlphaCoverageTests`, `CharacterShadingTests` |
+| People | `EntityPoseReachTests` |
+| Words, templates and settings | `OwnWordsTests`, `TitleBoundaryTests`, `ModUiDispatchTests`, `SettingConflictsAndInfoTests`, `EngineUiSettingsPageTests` |
+
+Debug scene: `Godot/debug/worldmap_shot.tscn` (via `WorldMapShot.cs`) renders the map page headless for a screenshot.
