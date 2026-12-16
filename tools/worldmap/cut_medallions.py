@@ -14,7 +14,7 @@ import sys
 import numpy as np
 from PIL import Image
 
-SIZE = 128
+SIZE = 256
 # How far the faded copy's colour is drawn out (0 keeps it, 1 is grey); the luma weights are the game's.
 FADE = 0.85
 # Rim radius to the outer edge of the gold, beyond the fitted rim centre line.
