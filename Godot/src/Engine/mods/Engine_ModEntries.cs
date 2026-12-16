@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 
 namespace Refii.Mods;
@@ -100,6 +101,36 @@ public static class ModEntries
 				{
 					return package.ReadEntryBytes(entry);
 				}
+			}
+		}
+
+		return null;
+	}
+
+	/// <summary>One entry's bytes from the named mod only, when it is enabled and ships it; null otherwise.</summary>
+	public static byte[]? ReadEnabledBytes(string modName, string entryPath)
+	{
+		string modsRoot = Refii.Assets.Engine_GameAssets.ModsRoot;
+		if (string.IsNullOrEmpty(modsRoot) || (!System.IO.Directory.Exists(modsRoot) && !ModSession.IsActive))
+		{
+			return null;
+		}
+
+		(ModLoadOrder order, List<ModInstall> found) = ModSession.Resolve(modsRoot);
+		foreach (ModInstall install in found)
+		{
+			if (!string.Equals(install.Name, modName, StringComparison.OrdinalIgnoreCase) ||
+				!order.Enabled.Any(name => string.Equals(name, modName, StringComparison.OrdinalIgnoreCase)) ||
+				!F2ModPackage.TryOpen(install.PackagePath, out F2ModPackage? package, out _) || package is null)
+			{
+				continue;
+			}
+
+			using (package)
+			{
+				return package.TryGetEntry(entryPath, out F2ModEntry? entry) && entry is not null
+					? package.ReadEntryBytes(entry)
+					: null;
 			}
 		}
 

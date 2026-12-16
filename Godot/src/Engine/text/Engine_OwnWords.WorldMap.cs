@@ -11,6 +11,18 @@ public static partial class Engine_OwnWords
 	private static Table WithWorldMapWords(Table table) => table
 		.Add("REFII_F2_MAP_PICTURE", "Map", "Carte", "Karte", "Mappa", "Mapa", "Карта", "Mapa", "Mapa", "Térkép",
 			"地図", "지도", "地圖")
+		.Add("REFII_MENUBOX_BACK", "Back", "Retour", "Zurück", "Indietro", "Atrás", "Назад", "Wstecz", "Zpět",
+			"Vissza", "戻る", "뒤로", "返回")
+		.Add("REFII_WORLDMAP_PROPERTY", "{0} owned · value {1} · rent {2}", "{0} possédés · valeur {1} · loyer {2}",
+			"{0} im Besitz · Wert {1} · Miete {2}", "{0} posseduti · valore {1} · affitto {2}",
+			"{0} en propiedad · valor {1} · alquiler {2}", "Во владении: {0} · стоимость {1} · аренда {2}",
+			"Posiadane: {0} · wartość {1} · czynsz {2}", "Vlastněno: {0} · hodnota {1} · nájem {2}",
+			"Birtokolt: {0} · érték {1} · bérleti díj {2}", "所有 {0} · 価値 {1} · 家賃 {2}",
+			"소유 {0} · 가치 {1} · 임대료 {2}", "擁有 {0} · 價值 {1} · 租金 {2}")
+		.Add("REFII_WORLDMAP_PROPERTY_REPAIR", "Needing repair: {0} ({1})", "À réparer : {0} ({1})",
+			"Reparaturbedürftig: {0} ({1})", "Da riparare: {0} ({1})", "Necesitan reparación: {0} ({1})",
+			"Требуют ремонта: {0} ({1})", "Do naprawy: {0} ({1})", "K opravě: {0} ({1})",
+			"Javításra szorul: {0} ({1})", "要修理: {0} ({1})", "수리 필요: {0} ({1})", "需修繕：{0} ({1})")
 		.Add("REFII_WORLDMAP_ECONOMY", "Economy {0}/5", "Économie {0}/5", "Wirtschaft {0}/5", "Economia {0}/5",
 			"Economía {0}/5", "Экономика {0}/5", "Gospodarka {0}/5", "Ekonomika {0}/5", "Gazdaság {0}/5",
 			"経済 {0}/5", "경제 {0}/5", "經濟 {0}/5")

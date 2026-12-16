@@ -52,6 +52,49 @@ public static class Engine_UiWorldMapCard
 	public sealed record Statement(
 		string Name, int Stars, int? Buildings, IReadOnlyList<Count> Collectibles, bool TravelShown);
 
+	/// <summary>One owned property as the card reads it: the name tag and its resolved name (where the region is named), its rent, value and repair.</summary>
+	public readonly record struct PropertyFacts(string Tag, string Name, int Income, int Value, bool NeedsRepair, int RepairCost);
+
+	/// <summary>What the player owns in one region.</summary>
+	public readonly record struct PropertyTotals(int Owned, long Value, long Rent, int NeedRepair, long RepairCost);
+
+	/// <summary>Whether the statement says some silver keys are still to find: the Key badge.</summary>
+	public static bool KeysLeft(Statement? statement)
+	{
+		if (statement is null)
+		{
+			return false;
+		}
+
+		IReadOnlyList<Count> counts = statement.Collectibles;
+		for (int i = 0; i < counts.Count; ++i)
+		{
+			if (counts[i].Kind == Field.SilverKeys && counts[i].Unfinished)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/// <summary>The card's property lines: what is owned, and what needs repair; none when nothing is owned here.</summary>
+	public static void PropertyLines(PropertyTotals? totals, List<string> lines, Words say)
+	{
+		if (totals is not { Owned: > 0 } own)
+		{
+			return;
+		}
+
+		// The same culture the words are filled in (Engine_OwnWords.Say): invariant.
+		var culture = System.Globalization.CultureInfo.InvariantCulture;
+		lines.Add(say("REFII_WORLDMAP_PROPERTY", own.Owned, own.Value.ToString("N0", culture), own.Rent.ToString("N0", culture)));
+		if (own.NeedRepair > 0)
+		{
+			lines.Add(say("REFII_WORLDMAP_PROPERTY_REPAIR", own.NeedRepair, own.RepairCost.ToString("N0", culture)));
+		}
+	}
+
 	/// <summary>
 	/// What a page element is about: the words in its path's last two names, ignoring case and punctuation.
 	/// `PageTitle` is the region's name; `Building` or `Owned` the buildings owned; `Key`, `Gargoyle`, `Chest`,
@@ -337,7 +380,8 @@ public static class Engine_UiWorldMapCard
 	/// statement says the A-button is not shown.
 	/// </summary>
 	public static List<string> Lines(
-		string name, Statement? statement, bool visited, bool here, string reason, Words say)
+		string name, Statement? statement, bool visited, bool here, string reason, Words say,
+		PropertyTotals? property = null)
 	{
 		var lines = new List<string>(8)
 		{
@@ -372,6 +416,7 @@ public static class Engine_UiWorldMapCard
 			}
 		}
 
+		PropertyLines(property, lines, say);
 		lines.Add(statement is { TravelShown: false } ? reason : say("REFII_WORLDMAP_TRAVEL"));
 		return lines;
 	}

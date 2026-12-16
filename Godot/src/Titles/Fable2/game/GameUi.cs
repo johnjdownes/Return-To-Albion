@@ -1528,6 +1528,9 @@ public partial class GameUi : Node, IGameTitleUi
 			Engine_UiMinimapPage.Reset();
 			Engine_UiWorldMapPicture.Reset();
 			ForgetWorldMapPointer();
+			Engine_UiMenuChooser.RowAt = null;
+			_worldChooserArmed = false;
+			_worldBoxSeen = false;
 			if (_worldMapView is not null && GodotObject.IsInstanceValid(_worldMapView))
 			{
 				_worldMapView.TakeDown();
@@ -1540,6 +1543,23 @@ public partial class GameUi : Node, IGameTitleUi
 		// THE PICTURE IS THE REGION ROW'S FIRST PAGE: the readout and the minimap follow it, a turn to the
 		// right moving on and a turn to the left moving back (Engine_UiWorldMapPicture).
 		Engine_UiWorldMapPicture.Tick((float)delta);
+		if (row is not null && Engine_UiWorldMapPicture.OpeningPending)
+		{
+			// `world_map_picture_first` off: the screen opens on Quests, the row under the host's Map row.
+			if (Engine_UiWorldMapPicture.MustLeaveMapRow(row) && row.Parent is { } siblings && _screenMenuView is not null)
+			{
+				int at = siblings.Children.IndexOf(row);
+				if (at >= 0 && at + 1 < siblings.Children.Count && _screenMenuView.PointAt(siblings.Children[at + 1]))
+				{
+					Engine_UiWorldMapPicture.SettleOpening();
+				}
+			}
+			else
+			{
+				Engine_UiWorldMapPicture.SettleOpening();
+			}
+		}
+
 		bool regionRow = Engine_UiWorldMapPage.RegionOf(row) >= 0;
 		if (row is not null && Engine_UiWorldMapPicture.Standing(row) && DriveWorldMapPicture(book, row, delta))
 		{
@@ -8011,8 +8031,10 @@ public partial class GameUi : Node, IGameTitleUi
 		{
 			_screenMenuView.Visible = false;
 		}
+		WireWorldChooser();
 		if (_surfaces.Drive(IsRevealed ? _presentation : null, modal, SurfaceInput(delta)))
 		{
+			DriveWorldMapChooser();
 			return;
 		}
 

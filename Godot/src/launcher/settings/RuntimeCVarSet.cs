@@ -113,6 +113,10 @@ public static partial class RuntimeCVarsGodot
                 "Repair your worn buildings automatically, as the world map's Repair All does: cheapest first while "
                 + "your gold lasts, with the same notice. Fable II only.",
                 OwnerTitle: Refii.Core.Engine_Title.Fable2.Folder),
+            new(Refii.Ui.Engine_UiGameplayOptions.WorldMapPictureFirstKey, "Gameplay", RuntimeCVarType.Bool, "true",
+                "Open Quests/Maps on the drawn map of Albion, where a region's medallion opens its stops. Off, the screen "
+                + "opens on the plain lists as it did, and the Map row stays at the top of them. Fable II only.",
+                OwnerTitle: Refii.Core.Engine_Title.Fable2.Folder),
             new(Refii.Net.Engine_CoopChat.Key, "Gameplay", RuntimeCVarType.Bool, "false",
                 "Text chat with your online co-op partner: a Send a message row on the Multiplayer page, and their "
                 + "messages shown as notices. Both players need it on. Blocked players' messages are never shown."),

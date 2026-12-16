@@ -159,6 +159,7 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 		in Stage stage, IReadOnlyList<Pin> pins, string? cardText, Vector2 cardMarker, Engine_UiTheme? theme)
 	{
 		EnsureParts();
+		HideChooser();
 		Visible = true;
 		DrawMap(stage.Map);
 		Grow(pins, stage.Delta);
@@ -189,7 +190,175 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 	/// <summary>Takes the whole picture down.</summary>
 	public void TakeDown()
 	{
+		HideChooser();
 		Visible = false;
+	}
+
+	// ---------------------------------------------------------------------------------------
+	// THE STOP POP-UP
+	// ---------------------------------------------------------------------------------------
+
+	private const float ChooserPad = 8f;
+
+	private const float ChooserRowPad = 5f;
+
+	private const float ChooserMinWidth = 110f;
+
+	private static readonly Color HighlightTint = new(0.80f, 0.62f, 0.35f, 0.60f);
+
+	private MeshInstance3D? _chooserBack;
+
+	private MeshInstance3D? _chooserLight;
+
+	private MeshInstance3D? _chooserTitle;
+
+	private readonly List<MeshInstance3D> _chooserTexts = new();
+
+	/// <summary>The rows' rectangles in the view's units (y up), valid for the first <see cref="_chooserRows"/>.</summary>
+	private readonly Rect2[] _chooserRects = new Rect2[Engine_UiMenuBox.MaxOptions + 1];
+
+	private int _chooserRows;
+
+	private bool _chooserShown;
+
+	private int _chooserVersion = -1;
+
+	private string _chooserBackWord = string.Empty;
+
+	private Vector2 _chooserSize;
+
+	private float _chooserTitleHeight;
+
+	private float _chooserRowHeight;
+
+	/// <summary>The row of the pop-up (0..options, the last being Back) at a point in the view's units, or -1 when no pop-up stands.</summary>
+	public int ChooserRowAt(Vector2 local) =>
+		_chooserShown ? Engine_UiWorldMapPicture.ChooserRowAt(_chooserRects, _chooserRows, local) : -1;
+
+	/// <summary>
+	/// Draws the stop pop-up the guest's chooser box states (<see cref="Engine_UiMenuChooser"/>): a panel beside the
+	/// picked medallion at <paramref name="marker"/>, the title, a row per stop and a last row of Back
+	/// (<paramref name="back"/>), the row under the cursor lit. The card gives way to it. Words are measured only when
+	/// the statement's version changes.
+	/// </summary>
+	public void FeedChooser(
+		Engine_UiMenuChooser.Snapshot chooser, string back, Rect2 page, Vector2 marker, Engine_UiTheme? theme)
+	{
+		EnsureParts();
+
+		// The pop-up stands on the picture, never in its place: a picture that is taken down (the page is the
+		// readout or the minimap, or has not settled) is not put back up to carry it.
+		if (theme is null || !Visible)
+		{
+			HideChooser();
+			return;
+		}
+
+		_cardBack?.Hide();
+		_cardLabel?.Hide();
+		if (_chooserBack is null)
+		{
+			_chooserBack = Quad("ChooserBack", PanelMaterial(CardColour));
+			_chooserLight = Quad("ChooserLight", PanelMaterial(HighlightTint));
+			_chooserTitle = TextNode("ChooserTitle", CardPointSize, CardInk);
+		}
+
+		int rows = chooser.Rows;
+		if (chooser.Version != _chooserVersion || back != _chooserBackWord)
+		{
+			MeasureChooser(chooser, back, rows, theme);
+		}
+
+		Rect2 panel = Engine_UiWorldMapPicture.ChooserPanel(page, marker, _chooserSize, CardGap);
+		Engine_UiWorldMapPicture.ChooserRows(panel, ChooserPad, _chooserTitleHeight, _chooserRowHeight, rows, _chooserRects);
+		_chooserRows = rows;
+		_chooserShown = true;
+		Vector2 centre = panel.GetCenter();
+		_chooserBack.Position = new Vector3(centre.X, centre.Y, 5f);
+		_chooserBack.Scale = new Vector3(panel.Size.X, panel.Size.Y, 1f);
+		_chooserBack.Visible = true;
+		Rect2 lit = _chooserRects[Math.Clamp(chooser.Selected, 0, rows - 1)];
+		Vector2 litCentre = lit.GetCenter();
+		_chooserLight!.Position = new Vector3(litCentre.X, litCentre.Y, 5.02f);
+		_chooserLight.Scale = new Vector3(lit.Size.X, lit.Size.Y, 1f);
+		_chooserLight.Visible = true;
+		_chooserTitle!.Visible = _chooserTitleHeight > 0f;
+		_chooserTitle.Position = new Vector3(panel.Position.X + ChooserPad + ChooserRowPad, panel.End.Y - ChooserPad, 5.05f);
+		for (int i = 0; i < _chooserTexts.Count; ++i)
+		{
+			bool used = i < rows;
+			_chooserTexts[i].Visible = used;
+			if (used)
+			{
+				_chooserTexts[i].Position = new Vector3(
+					_chooserRects[i].Position.X + ChooserRowPad, _chooserRects[i].End.Y - ChooserRowPad, 5.05f);
+			}
+		}
+	}
+
+	private ShaderMaterial PanelMaterial(Color tint)
+	{
+		var material = new ShaderMaterial { Shader = MarkerShader.Value };
+		material.SetShaderParameter(Param_tex, _white!);
+		material.SetShaderParameter(Param_tint, tint);
+		return material;
+	}
+
+	/// <summary>Words every row and the title and sizes the panel to them.</summary>
+	private void MeasureChooser(Engine_UiMenuChooser.Snapshot chooser, string back, int rows, Engine_UiTheme theme)
+	{
+		_chooserVersion = chooser.Version;
+		_chooserBackWord = back;
+		float width = 0f;
+		float height = 0f;
+		while (_chooserTexts.Count < rows)
+		{
+			_chooserTexts.Add(TextNode($"ChooserRow{_chooserTexts.Count}", CardPointSize, CardInk));
+		}
+
+		for (int i = 0; i < rows; ++i)
+		{
+			string text = i < chooser.Count ? chooser.Labels[i] ?? string.Empty : back;
+			(_, float w, float h) = theme.Measure(text, CardPointSize, 0f, 0);
+			width = Mathf.Max(width, w);
+			height = Mathf.Max(height, h);
+			MeshInstance3D label = _chooserTexts[i];
+			label.SetMeta("text_colour", chooser.IsEnabled(i) ? CardInk : FadedInk);
+			theme.SetMeshText(label, text);
+		}
+
+		_chooserTitleHeight = 0f;
+		if (!string.IsNullOrEmpty(chooser.Title))
+		{
+			(_, float w, float h) = theme.Measure(chooser.Title, CardPointSize, 0f, 0);
+			width = Mathf.Max(width, w);
+			_chooserTitleHeight = h + ChooserRowPad;
+			theme.SetMeshText(_chooserTitle!, chooser.Title);
+		}
+
+		_chooserRowHeight = height + (2f * ChooserRowPad);
+		_chooserSize = new Vector2(
+			Mathf.Max(ChooserMinWidth, width + (2f * ChooserRowPad)) + (2f * ChooserPad),
+			(2f * ChooserPad) + _chooserTitleHeight + (rows * _chooserRowHeight));
+	}
+
+	/// <summary>Takes the pop-up down (its nodes stay, hidden).</summary>
+	private void HideChooser()
+	{
+		if (!_chooserShown)
+		{
+			return;
+		}
+
+		_chooserShown = false;
+		_chooserRows = 0;
+		_chooserBack?.Hide();
+		_chooserLight?.Hide();
+		_chooserTitle?.Hide();
+		foreach (MeshInstance3D text in _chooserTexts)
+		{
+			text.Hide();
+		}
 	}
 
 	private void EnsureParts()
@@ -198,7 +367,7 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 		{
 			var image = Image.CreateEmpty(1, 1, false, Image.Format.Rgba8);
 			image.SetPixel(0, 0, Colors.White);
-			_white = ImageTexture.CreateFromImage(image);
+			_white = Refii.Textures.Engine_TextureUpload.CreateFromImageSafe(image);
 		}
 
 		if (!_mapTried)
@@ -294,6 +463,41 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 	/// </summary>
 	private static Texture2D? LoadTexture(string path)
 	{
+		if (Engine_UiWorldMapPicture.ModIconOf(path) is var (mod, inside))
+		{
+			// A mod's icon is a file in the package of the mod that named it, read once (the caller caches the
+			// result), decoded at no more than ModIconLimit pixels and skipped when empty.
+			if (Refii.Mods.ModEntries.ReadEnabledBytes(mod, Engine_UiWorldMapPicture.ModIconFolder + inside) is not { } bytes)
+			{
+				return null;
+			}
+
+			var picture = new Image();
+			Error result = Engine_UiWorldMapPicture.FormatOf(inside) switch
+			{
+				Engine_UiWorldMapPicture.ArtFormat.Jpg => picture.LoadJpgFromBuffer(bytes),
+				Engine_UiWorldMapPicture.ArtFormat.Png => picture.LoadPngFromBuffer(bytes),
+				Engine_UiWorldMapPicture.ArtFormat.Webp => picture.LoadWebpFromBuffer(bytes),
+				_ => Error.FileUnrecognized,
+			};
+			if (result != Error.Ok || picture.IsEmpty())
+			{
+				return null;
+			}
+
+			int longest = Math.Max(picture.GetWidth(), picture.GetHeight());
+			if (longest > Engine_UiWorldMapPicture.ModIconLimit)
+			{
+				float scale = (float)Engine_UiWorldMapPicture.ModIconLimit / longest;
+				picture.Resize(
+					Math.Max(1, (int)(picture.GetWidth() * scale)), Math.Max(1, (int)(picture.GetHeight() * scale)),
+					Image.Interpolation.Lanczos);
+			}
+
+			picture.GenerateMipmaps();
+			return Refii.Textures.Engine_TextureUpload.CreateFromImageSafe(picture);
+		}
+
 		if (ResourceLoader.Exists(path) && ResourceLoader.Load<Texture2D>(path) is { } imported)
 		{
 			return imported;
@@ -302,7 +506,7 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 		if (LoadRawImage(path) is { } image)
 		{
 			image.GenerateMipmaps();
-			return ImageTexture.CreateFromImage(image);
+			return Refii.Textures.Engine_TextureUpload.CreateFromImageSafe(image);
 		}
 
 		return null;
@@ -364,7 +568,7 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 			Engine_UiWorldMapGlyphs.Desaturate(washed, FadedAmount);
 			var grey = Image.CreateFromData(image.GetWidth(), image.GetHeight(), false, Image.Format.Rgba8, washed);
 			grey.GenerateMipmaps();
-			art.Faded = ImageTexture.CreateFromImage(grey);
+			art.Faded = Refii.Textures.Engine_TextureUpload.CreateFromImageSafe(grey);
 		}
 
 		return art;
@@ -512,7 +716,7 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 			var image = Image.CreateFromData(
 				Engine_UiWorldMapGlyphs.Size, Engine_UiWorldMapGlyphs.Size, false, Image.Format.Rgba8,
 				Engine_UiWorldMapGlyphs.Render(glyph));
-			texture = ImageTexture.CreateFromImage(image);
+			texture = Refii.Textures.Engine_TextureUpload.CreateFromImageSafe(image);
 			_glyphs[glyph] = texture;
 		}
 

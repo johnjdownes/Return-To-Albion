@@ -1,6 +1,6 @@
 # Plan: Fable 2 picture world map with fast travel and hover details
 
-Status: approved by the user (15 Dec 2026) with the decisions below. Nothing here is built yet.
+Status: approved by the user (15 Dec 2026) with the decisions below. Batches 2 to 5 are built (see "Built so far / still open" at the end); the property region field and the Quest/Family badges are still open.
 
 ## What the player gets
 
@@ -134,3 +134,28 @@ No art from other games is used either way.
 3. **Travel rules:** Fable 2's own (time passes, only visited regions, only player one travels
    in co-op).
 4. **Stops:** a pop-up to choose the stop in a region, with a Back option.
+
+## Built so far / still open
+
+Built:
+- The picture page: our map art, region medallions (faded until visited), the dock for the downloadable-content
+  regions, hover card, pad jump, click, and the `Map` row at the top of Quests/Maps.
+- The stop pop-up: when the guest's stop chooser opens from a medallion's A, the title draws it beside that
+  medallion with a Back row of ours (mouse, pad, touch). It is drawn only when the picture is the page showing
+  and can draw it; every other menu box keeps its own art. Back answers the guest's cancel and is ghosted when the
+  box cannot be cancelled.
+- The card: region name, economy, buildings, collectibles still to find, the travel line, and (when a property's
+  name states its region) what is owned, its value and rent, and what needs repair. Key badge for silver keys
+  left; Repair badge when an owned property there needs it.
+- `world_map_picture_first` (Gameplay page): off, regions open on the readout and the screen opens on Quests.
+- Mod overlay: an enabled mod's `ui/worldmap/albion.json` adds or replaces regions by id, with icons under
+  `ui/worldmap/` in its package.
+
+Still open:
+- The property's region index from the native list (`property_list_hooks.cpp`). Until then a property is placed by
+  the region its building name states, and one whose name states none is left out; the log says how many were placed.
+- Quest and Family badges: the quest, job, sale and family fills state text and stars, and the minimap fill's
+  icons are a texture, a world point and a facing for the hero's own region only, so no region is readable for them.
+- Whether the guest states "stop chooser is up" (h+392) to the host: until it does the pop-up is keyed on the
+  medallion's A having been fired from the picture.
+- A live check of the pop-up in the running game (the box's screen id, the picture staying up under the modal).

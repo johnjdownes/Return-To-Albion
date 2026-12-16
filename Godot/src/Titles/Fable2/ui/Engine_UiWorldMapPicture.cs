@@ -50,6 +50,32 @@ public static class Engine_UiWorldMapPicture
 	/// <summary>The medallion's diameter in design units when the data does not state one.</summary>
 	public const float DefaultMedallion = 68f;
 
+	/// <summary>Where an enabled mod ships its overlay: the entry in its package, read with the mods' UI data.</summary>
+	public const string ModDataEntry = "ui/worldmap/albion.json";
+
+	/// <summary>The folder in a mod's package its icons stand in; a mod region's `icon` is a path under it.</summary>
+	public const string ModIconFolder = "ui/worldmap/";
+
+	/// <summary>The most pixels a mod's icon is decoded to along its longer side.</summary>
+	public const int ModIconLimit = 256;
+
+	/// <summary>
+	/// A merged mod icon (`mod:&lt;mod&gt;|&lt;path&gt;`) as the mod that named it and the path inside its folder; null for a project icon.
+	/// </summary>
+	public static (string Mod, string Path)? ModIconOf(string icon)
+	{
+		if (!icon.StartsWith(ModIconPrefix, System.StringComparison.Ordinal))
+		{
+			return null;
+		}
+
+		int bar = icon.IndexOf('|', ModIconPrefix.Length);
+		return bar <= ModIconPrefix.Length ? null : (icon[ModIconPrefix.Length..bar], icon[(bar + 1)..]);
+	}
+
+	/// <summary>What a mod's icon path starts with once merged, so the art's loader reads it from the mod, not the project.</summary>
+	public const string ModIconPrefix = "mod:";
+
 	/// <summary>The row type of a region, `sub_829A3A30`'s spawn.</summary>
 	private const int RegionEventType = 41;
 
@@ -61,7 +87,7 @@ public static class Engine_UiWorldMapPicture
 	public readonly record struct Region(string Id, string Label, Vector2 Design, string Icon = "", bool Dock = false)
 	{
 		/// <summary>The icon's resource path, or empty when the region names none.</summary>
-		public string IconPath => Icon.Length == 0 ? string.Empty : Folder + Icon;
+		public string IconPath => Icon.Length == 0 ? string.Empty : Icon.StartsWith(ModIconPrefix, System.StringComparison.Ordinal) ? Icon : Folder + Icon;
 	}
 
 	/// <summary>
@@ -142,9 +168,121 @@ public static class Engine_UiWorldMapPicture
 		if (data is null)
 		{
 			GD.PushWarning($"[worldmap-picture] {DataAsset} is not a map file — the picture map stays down");
+			return null;
+		}
+
+		// ENABLED MODS' OVERLAYS, lowest priority first so the highest applies last, as every other mod UI data does.
+		foreach ((string mod, string text) in Refii.Mods.ModEntries.ReadEnabledText(ModDataEntry))
+		{
+			data = Overlay(data, text, mod, warning => GD.PushWarning($"[worldmap-picture] {warning}"));
 		}
 
 		return data;
+	}
+
+	/// <summary>
+	/// A mod's regions merged over <paramref name="data"/> by id: a region the mod names that the map has is
+	/// replaced field by field (only what the entry states changes), one it has not is added. The map's size and
+	/// the medallion's diameter stay the game's. An entry is skipped, with a warning, when it has no id, a place
+	/// off the map, an icon path that leaves the mod's folder, or — new and not a dock region — no place; the rest
+	/// of the file still applies. Text that is not an object with `regions` changes nothing.
+	/// </summary>
+	public static MapData Overlay(MapData data, string json, string mod, System.Action<string>? warn = null)
+	{
+		JsonDocument document;
+		try
+		{
+			document = JsonDocument.Parse(json);
+		}
+		catch (JsonException)
+		{
+			warn?.Invoke($"{mod}: {ModDataEntry} is not JSON; ignored");
+			return data;
+		}
+
+		using (document)
+		{
+			if (document.RootElement.ValueKind != JsonValueKind.Object ||
+				!document.RootElement.TryGetProperty("regions", out JsonElement regions) ||
+				regions.ValueKind != JsonValueKind.Array)
+			{
+				warn?.Invoke($"{mod}: {ModDataEntry} has no regions list; ignored");
+				return data;
+			}
+
+			var list = new List<Region>(data.Regions);
+			foreach (JsonElement entry in regions.EnumerateArray())
+			{
+				if (entry.ValueKind != JsonValueKind.Object ||
+					!entry.TryGetProperty("id", out JsonElement idNode) || idNode.ValueKind != JsonValueKind.String ||
+					string.IsNullOrEmpty(idNode.GetString()))
+				{
+					warn?.Invoke($"{mod}: a region with no id; skipped");
+					continue;
+				}
+
+				string id = idNode.GetString()!;
+				int at = list.FindIndex(region => region.Id == id);
+				Region region = at >= 0 ? list[at] : new Region(id, id, Vector2.Zero);
+				if (entry.TryGetProperty("label", out JsonElement label) && label.ValueKind == JsonValueKind.String &&
+					!string.IsNullOrEmpty(label.GetString()))
+				{
+					region = region with { Label = label.GetString()! };
+				}
+
+				if (entry.TryGetProperty("icon", out JsonElement icon) && icon.ValueKind == JsonValueKind.String)
+				{
+					string path = icon.GetString() ?? string.Empty;
+					if (path.Length != 0 && (path.Contains("..", System.StringComparison.Ordinal) || path.StartsWith('/') ||
+						path.Contains('\\') || path.Contains(':') || path.Contains('|') || FormatOf(path) == ArtFormat.None))
+					{
+						warn?.Invoke($"{mod}: region '{id}' has an icon '{path}' that is not a picture inside its folder; skipped");
+						continue;
+					}
+
+					region = region with { Icon = path.Length == 0 ? string.Empty : ModIconPrefix + mod + "|" + path };
+				}
+
+				bool dock = entry.TryGetProperty("dock", out JsonElement docked)
+					? docked.ValueKind == JsonValueKind.True
+					: region.Dock;
+				bool stated = entry.TryGetProperty("x", out JsonElement x) && entry.TryGetProperty("y", out JsonElement y) &&
+					x.ValueKind == JsonValueKind.Number && y.ValueKind == JsonValueKind.Number;
+				Vector2 place = region.Design;
+				if (stated)
+				{
+					place = new Vector2(entry.GetProperty("x").GetSingle(), entry.GetProperty("y").GetSingle());
+					if (!float.IsFinite(place.X) || !float.IsFinite(place.Y) || place.X < 0f || place.Y < 0f ||
+						place.X > data.Size.X || place.Y > data.Size.Y)
+					{
+						warn?.Invoke($"{mod}: region '{id}' is placed off the map; skipped");
+						continue;
+					}
+				}
+				else if (at < 0 && !dock)
+				{
+					warn?.Invoke($"{mod}: region '{id}' is new and has no x and y (or dock); skipped");
+					continue;
+				}
+				else if (at >= 0 && region.Dock && !dock)
+				{
+					warn?.Invoke($"{mod}: region '{id}' leaves the dock with no x and y; skipped");
+					continue;
+				}
+
+				region = region with { Design = dock ? Vector2.Zero : place, Dock = dock };
+				if (at >= 0)
+				{
+					list[at] = region;
+				}
+				else
+				{
+					list.Add(region);
+				}
+			}
+
+			return data with { Regions = list };
+		}
 	}
 
 	/// <summary>
@@ -449,6 +587,49 @@ public static class Engine_UiWorldMapPicture
 	}
 
 	// ---------------------------------------------------------------------------------------
+	// THE STOP POP-UP
+	// ---------------------------------------------------------------------------------------
+
+	/// <summary>
+	/// The pop-up's panel for a picked medallion at <paramref name="marker"/>: a panel of <paramref name="size"/>
+	/// standing where a card would (<see cref="CardOrigin"/>), as a rectangle (y up, so its position is its
+	/// bottom-left corner).
+	/// </summary>
+	public static Rect2 ChooserPanel(Rect2 page, Vector2 marker, Vector2 size, float gap)
+	{
+		Vector2 origin = CardOrigin(page, marker, size, gap);
+		return new Rect2(origin.X, origin.Y - size.Y, size);
+	}
+
+	/// <summary>
+	/// The rows of a pop-up's panel, top down below its title, written into <paramref name="into"/> (whose first
+	/// <paramref name="rows"/> entries are set): each is the panel's width less the padding and
+	/// <paramref name="rowHeight"/> tall. Allocates nothing.
+	/// </summary>
+	public static void ChooserRows(Rect2 panel, float pad, float titleHeight, float rowHeight, int rows, Rect2[] into)
+	{
+		float top = panel.End.Y - pad - titleHeight;
+		for (int i = 0; i < rows && i < into.Length; ++i)
+		{
+			into[i] = new Rect2(panel.Position.X + pad, top - ((i + 1) * rowHeight), panel.Size.X - (2f * pad), rowHeight);
+		}
+	}
+
+	/// <summary>The row of <paramref name="rects"/> (the first <paramref name="rows"/>) that holds <paramref name="at"/>, or -1.</summary>
+	public static int ChooserRowAt(Rect2[] rects, int rows, Vector2 at)
+	{
+		for (int i = 0; i < rows && i < rects.Length; ++i)
+		{
+			if (rects[i].HasPoint(at))
+			{
+				return i;
+			}
+		}
+
+		return -1;
+	}
+
+	// ---------------------------------------------------------------------------------------
 	// THE MEDALLION'S GROW, AND THE ART'S LOADER
 	// ---------------------------------------------------------------------------------------
 
@@ -666,6 +847,34 @@ public static class Engine_UiWorldMapPicture
 		return contained is not null && data.IndexOf(contained) >= 0 ? contained : null;
 	}
 
+	/// <summary>
+	/// The player's properties grouped by the region their building name states: the resolved name first, then
+	/// its tag (<see cref="IdFor"/> reads a region out of either). A property no region is read from is counted in
+	/// <paramref name="unmatched"/> and in no region's totals, so a card never states a figure it is unsure of.
+	/// </summary>
+	public static Dictionary<string, Engine_UiWorldMapCard.PropertyTotals> PropertiesByRegion(
+		MapData data, IEnumerable<Engine_UiWorldMapCard.PropertyFacts> properties, out int unmatched)
+	{
+		var totals = new Dictionary<string, Engine_UiWorldMapCard.PropertyTotals>(System.StringComparer.Ordinal);
+		unmatched = 0;
+		foreach (Engine_UiWorldMapCard.PropertyFacts property in properties)
+		{
+			string? id = IdFor(data, property.Name) ?? IdFor(data, property.Tag);
+			if (id is null)
+			{
+				++unmatched;
+				continue;
+			}
+
+			totals.TryGetValue(id, out Engine_UiWorldMapCard.PropertyTotals have);
+			totals[id] = new Engine_UiWorldMapCard.PropertyTotals(
+				have.Owned + 1, have.Value + property.Value, have.Rent + property.Income,
+				have.NeedRepair + (property.NeedsRepair ? 1 : 0), have.RepairCost + (property.NeedsRepair ? property.RepairCost : 0));
+		}
+
+		return totals;
+	}
+
 	/// <summary>The region ids bound to the guest's rows, and what was left over on either side.</summary>
 	public sealed class Binding
 	{
@@ -806,6 +1015,19 @@ public static class Engine_UiWorldMapPicture
 	public static void Prefer() => Preferred = true;
 
 	/// <summary>
+	/// The frame's highlighted row, as it bears on the page: only the picture's own `WorldMap` row prefers the
+	/// picture again. The Regions header stands the picture too, but does not undo `world_map_picture_first` off —
+	/// a pick of a medallion (<see cref="Prefer"/>) does, being asked for.
+	/// </summary>
+	public static void NoteRow(Engine_UiExpandableMenu.Item? row)
+	{
+		if (IsMapRow(row))
+		{
+			Prefer();
+		}
+	}
+
+	/// <summary>
 	/// The folder of the guest's region rows (type 41) for a highlighted row: the row's own parent when it is a
 	/// region row, the header itself when the row is that header, else the root entry that holds region rows — the Regions folder, whether it is open or shut,
 	/// so the picture can bind the rows while the highlight stands on the `WorldMap` row. Null for a row
@@ -870,10 +1092,55 @@ public static class Engine_UiWorldMapPicture
 	/// <summary>A turn the minimap's own flip made: rests the picture's turn too.</summary>
 	public static void NoteOtherTurn() => _turnCooldown = 0.5f;
 
+	private static bool? _pictureFirst;
+
+	/// <summary>
+	/// Whether Quests/Maps opens on the picture (`world_map_picture_first`, default on). Read once, then kept
+	/// current by the config's change event, so asking each frame costs nothing.
+	/// </summary>
+	public static bool PictureFirst
+	{
+		get
+		{
+			if (_pictureFirst is null)
+			{
+				_pictureFirst = Refii.Core.Engine_RefiiConfig.Bool(
+					Refii.Core.Engine_RefiiConfig.Read(out _), Engine_UiGameplayOptions.WorldMapPictureFirstKey, true);
+				Refii.Core.Engine_RefiiConfig.OnConfigChanged += (name, value) =>
+				{
+					if (name == Engine_UiGameplayOptions.WorldMapPictureFirstKey)
+					{
+						_pictureFirst = Refii.Core.Engine_RefiiConfig.Bool(
+							new Dictionary<string, string> { [name] = value }, name, true);
+					}
+				};
+			}
+
+			return _pictureFirst.Value;
+		}
+	}
+
+	/// <summary>Sets the preference directly (what the config's change event does), for a test or a caller that has read it.</summary>
+	public static void SetPictureFirst(bool value) => _pictureFirst = value;
+
+	/// <summary>
+	/// Set when the screen has been left, until its next opening has put the highlight right: with the picture not
+	/// first, the screen opens on Quests, not on the host `Map` row that stands above it.
+	/// </summary>
+	public static bool OpeningPending { get; private set; } = true;
+
+	/// <summary>Whether the opening must still move the highlight off the Map row (the picture is not first).</summary>
+	public static bool MustLeaveMapRow(Engine_UiExpandableMenu.Item? highlighted) =>
+		OpeningPending && !PictureFirst && IsMapRow(highlighted);
+
+	/// <summary>The opening is settled: the highlight is where the preference puts it, or the player moved it.</summary>
+	public static void SettleOpening() => OpeningPending = false;
+
 	/// <summary>The screen is left: the next visit opens on the picture again, and what was stated is forgotten.</summary>
 	public static void Reset()
 	{
-		Preferred = true;
+		Preferred = PictureFirst;
+		OpeningPending = true;
 		_turnCooldown = 0f;
 		Engine_UiWorldMapCard.Forget();
 	}

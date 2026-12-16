@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Godot;
 using Refii.Game;
@@ -95,6 +96,8 @@ public partial class GameUi
 
 	private object? _worldCardStatement;
 
+	private Engine_UiWorldMapCard.PropertyTotals? _worldCardProps;
+
 	private bool _worldCardVisited;
 
 	private bool _worldCardHere;
@@ -158,9 +161,13 @@ public partial class GameUi
 
 		// The picture's own row (or the Regions header) stands it, and the region row a medallion picks next must
 		// open on the picture, not on a readout the player once turned to.
-		if (Engine_UiWorldMapPage.RegionOf(row) < 0)
+		Engine_UiWorldMapPicture.NoteRow(row);
+
+		// The box the last frame's A opened has closed (this drive runs only while no box is up): it is no longer ours to draw.
+		if (_worldBoxSeen)
 		{
-			Engine_UiWorldMapPicture.Prefer();
+			_worldBoxSeen = false;
+			_worldChooserArmed = false;
 		}
 
 		BindWorldMapRows(data, row);
@@ -192,6 +199,12 @@ public partial class GameUi
 
 		DriveWorldMapPointer(contents, selected);
 		DriveWorldMapPad(highlighted, selected, delta);
+		if (Fable2Input.MenuAcceptPressed && Engine_UiWorldMapPage.RegionOf(highlighted) >= 0 &&
+			highlighted is { Ghosted: false })
+		{
+			ArmWorldChooser();
+		}
+
 		DriveWorldMapClick(contents, book, highlighted);
 		selected = IndexOfRow(_screenMenu?.Script.Highlighted);
 		int focus = _worldHover >= 0 ? _worldHover : selected;
@@ -490,6 +503,7 @@ public partial class GameUi
 		_worldSelectedWas = selected;
 		if (_worldWant >= 0 && _worldWant < _worldItems.Count && _worldItems[_worldWant].Row is { } wanted)
 		{
+			Engine_UiWorldMapPicture.Prefer();
 			RevealWorldRow(wanted);
 			_screenMenuView!.PointAt(wanted);
 		}
@@ -541,6 +555,7 @@ public partial class GameUi
 			// The highlight is wanted on it until it lands: a push that finds the list sliding is not lost.
 			_worldHover = -1;
 			_worldWant = target;
+			Engine_UiWorldMapPicture.Prefer();
 			RevealWorldRow(row);
 			_screenMenuView!.PointAt(row);
 		}
@@ -623,6 +638,8 @@ public partial class GameUi
 		if (_worldItems[hit].Row is { Ghosted: false } row && _screenMenuView is not null)
 		{
 			_worldHover = hit;
+			Engine_UiWorldMapPicture.Prefer();
+			ArmWorldChooser();
 			RevealWorldRow(row);
 			_clickView = _screenMenuView;
 			_clickItem = row;
@@ -633,12 +650,100 @@ public partial class GameUi
 		return true;
 	}
 
+	private Func<Vector2, int>? _worldChooserRowAt;
+
+	private Func<bool>? _worldChooserCanDraw;
+
+	/// <summary>The row's A was fired from the picture (a click on a medallion, or A on a region row), so the box that opens next is the stop chooser.</summary>
+	private bool _worldChooserArmed;
+
+	private ulong _worldChooserArmedAt;
+
+	/// <summary>The armed box has been seen up; its closing clears the arming.</summary>
+	private bool _worldBoxSeen;
+
+	/// <summary>How long an arming waits for its box to open.</summary>
+	private const ulong WorldChooserArmedMs = 3000;
+
+	private void ArmWorldChooser()
+	{
+		_worldChooserArmed = true;
+		_worldChooserArmedAt = Time.GetTicksMsec();
+	}
+
+	/// <summary>
+	/// Whether the MenuBox that is up is the stop chooser and the picture can draw it this frame (the surface asks
+	/// each frame): armed by the row's A from the picture, over the world map, with the picture standing as the page
+	/// that shows (not taken down for the readout, the minimap or a slide), its data loaded and a theme to word it.
+	/// Otherwise the box keeps its own art — so does any other box a mod raises over the map.
+	/// </summary>
+	private bool WorldMapChooserCanDraw()
+	{
+		if (_worldChooserArmed && !_worldBoxSeen && Time.GetTicksMsec() - _worldChooserArmedAt > WorldChooserArmedMs)
+		{
+			_worldChooserArmed = false;
+		}
+
+		if (!_worldChooserArmed || _modal is not { ScreenId: WorldMapScreenId } || Engine_UiWorldMapPicture.Data is null ||
+			_worldMapView is null || !GodotObject.IsInstanceValid(_worldMapView) || !_worldMapView.Visible ||
+			_presentation?.Theme is null)
+		{
+			return false;
+		}
+
+		_worldBoxSeen = true;
+		return true;
+	}
+
+	/// <summary>Wires the surface's question once.</summary>
+	private void WireWorldChooser() => _surfaces.MenuBox.DrawsChooser ??= _worldChooserCanDraw ??= WorldMapChooserCanDraw;
+
+	/// <summary>
+	/// The stop pop-up's frame, run while the guest's chooser box is up over the world map (the surface owns the
+	/// frame then, so the page's own drive does not run): the box's stated rows drawn beside the medallion that
+	/// was picked, with a Back row of ours (<see cref="Engine_UiMenuChooser"/>). The surface answers; this only draws
+	/// it and tells the surface where its rows are.
+	/// </summary>
+	private void DriveWorldMapChooser()
+	{
+		if (!_surfaces.MenuBox.ChooserUp || Engine_UiMenuChooser.Current is not { } chooser || _worldMapView is null ||
+			!GodotObject.IsInstanceValid(_worldMapView) || _modal is not { ScreenId: WorldMapScreenId })
+		{
+			return;
+		}
+
+		int picked = IndexOfRow(_screenMenu?.Script.Highlighted);
+		if (picked < 0)
+		{
+			picked = _worldCardItem;
+		}
+
+		Vector2 marker = picked >= 0 && picked < _worldPlaced.Count ? _worldPlaced[picked] : _worldPage.GetCenter();
+		_worldMapView.FeedChooser(
+			chooser, Refii.Text.Engine_OwnWords.Say("REFII_MENUBOX_BACK"), _worldPage, marker, _presentation?.Theme);
+		Engine_UiMenuChooser.RowAt = _worldChooserRowAt ??= WorldChooserRowAt;
+	}
+
+	/// <summary>The pop-up row under a canvas point, found in the view's own units.</summary>
+	private int WorldChooserRowAt(Vector2 canvas)
+	{
+		if (_worldMapView is null || !GodotObject.IsInstanceValid(_worldMapView))
+		{
+			return -1;
+		}
+
+		Vector3 local = _worldMapView.GlobalTransform.AffineInverse() *
+			new Vector3(canvas.X, canvas.Y, _worldMapView.GlobalPosition.Z);
+		return _worldMapView.ChooserRowAt(new Vector2(local.X, local.Y));
+	}
+
 	/// <summary>Words the card for the focused medallion and hands the frame to the view.</summary>
 	private void FeedWorldMap(
 		Engine_UiWorldMapPicture.MapData data, Rect2 page, in Engine_UiWorldMapPicture.PageLayout layout, int focus,
 		Engine_UiOwnedBook book, float delta)
 	{
 		string? hereId = WorldMapHereId(data);
+		Dictionary<string, Engine_UiWorldMapCard.PropertyTotals> props = WorldMapProperties(data);
 		_worldPins.Clear();
 		for (int i = 0; i < _worldItems.Count; ++i)
 		{
@@ -646,20 +751,83 @@ public partial class GameUi
 			_worldPins.Add(new Engine_UiWorldMapPictureView.Pin(
 				_worldPlaced[i], item.Dock ? layout.DockRadius : data.Medallion * 0.5f * layout.Unit, item.Icon,
 				item.Row is { Ghosted: false }, hereId is not null && item.Id == hereId, i == focus,
-				Engine_UiWorldMapPictureView.Badge.None, item.Dock ? item.Name : null));
+				BadgesOf(item, props), item.Dock ? item.Name : null));
 		}
 
 		string? card = null;
 		Vector2 marker = Vector2.Zero;
 		if (focus >= 0 && focus < _worldItems.Count)
 		{
-			card = WorldMapCardText(data, focus, hereId, book);
+			card = WorldMapCardText(data, focus, hereId, book, props);
 			marker = _worldPlaced[focus];
 		}
 
 		_worldMapView!.Feed(
 			new Engine_UiWorldMapPictureView.Stage(page, layout.Map, delta, layout.DockStep * 0.98f), _worldPins, card,
 			marker, _presentation?.Theme);
+	}
+
+	private uint _worldPropsGeneration = uint.MaxValue;
+
+	private Engine_UiWorldMapPicture.MapData? _worldPropsData;
+
+	private Dictionary<string, Engine_UiWorldMapCard.PropertyTotals> _worldProps = new();
+
+	private static readonly Dictionary<string, Engine_UiWorldMapCard.PropertyTotals> NoProperties = new();
+
+	/// <summary>
+	/// What the player owns per region, regrouped only when the guest's UI data generation moves (never per frame).
+	/// The bridge's property list has no region field, so a property's region is read from its building name; one
+	/// whose name states none is left out, and the first grouping after a change logs how many were placed.
+	/// </summary>
+	private Dictionary<string, Engine_UiWorldMapCard.PropertyTotals> WorldMapProperties(
+		Engine_UiWorldMapPicture.MapData data)
+	{
+		uint generation = Fable2Bridge.UiDataGeneration();
+		if (generation == _worldPropsGeneration && ReferenceEquals(data, _worldPropsData))
+		{
+			return _worldProps;
+		}
+
+		_worldPropsGeneration = generation;
+		_worldPropsData = data;
+		var facts = new List<Engine_UiWorldMapCard.PropertyFacts>();
+		foreach (Refii.Host.HostBridge.Property property in Fable2Bridge.GetProperties(0))
+		{
+			facts.Add(new Engine_UiWorldMapCard.PropertyFacts(
+				property.NameTag, Engine_UiPropertySource.Name(property), property.Income, property.Value,
+				Engine_UiPropertySource.IsRepairable(property), property.RepairCost));
+		}
+
+		int unmatched = 0;
+		_worldProps = facts.Count == 0
+			? NoProperties
+			: Engine_UiWorldMapPicture.PropertiesByRegion(data, facts, out unmatched);
+		if (facts.Count != 0)
+		{
+			GD.Print($"[worldmap-picture] {facts.Count - unmatched} of {facts.Count} properties placed in a region by their building name");
+		}
+
+		return _worldProps;
+	}
+
+	/// <summary>A medallion's badges: Key while silver keys are left to find, Repair while an owned property there needs it. Quest and Family are not given: the guest's quest and family rows state no region.</summary>
+	private static Engine_UiWorldMapPictureView.Badge BadgesOf(
+		WorldItem item, Dictionary<string, Engine_UiWorldMapCard.PropertyTotals> props)
+	{
+		var badges = Engine_UiWorldMapPictureView.Badge.None;
+		int index = Engine_UiWorldMapPage.RegionOf(item.Row);
+		if (item.Row is { Ghosted: false } && index >= 0 && Engine_UiWorldMapCard.KeysLeft(Engine_UiWorldMapCard.Last(index)))
+		{
+			badges |= Engine_UiWorldMapPictureView.Badge.Key;
+		}
+
+		if (props.TryGetValue(item.Id, out Engine_UiWorldMapCard.PropertyTotals own) && own.NeedRepair > 0)
+		{
+			badges |= Engine_UiWorldMapPictureView.Badge.Repair;
+		}
+
+		return badges;
 	}
 
 	/// <summary>The region the hero stands in, from the guest's level; cached by the level's key.</summary>
@@ -683,7 +851,8 @@ public partial class GameUi
 
 	/// <summary>The card's text for a medallion, rebuilt only when what it is made of changes (the fields are compared, no key is built).</summary>
 	private string WorldMapCardText(
-		Engine_UiWorldMapPicture.MapData data, int region, string? hereId, Engine_UiOwnedBook book)
+		Engine_UiWorldMapPicture.MapData data, int region, string? hereId, Engine_UiOwnedBook book,
+		Dictionary<string, Engine_UiWorldMapCard.PropertyTotals> props)
 	{
 		WorldItem item = _worldItems[region];
 		Engine_UiExpandableMenu.Item? row = item.Row;
@@ -693,7 +862,10 @@ public partial class GameUi
 		bool here = hereId is not null && item.Id == hereId;
 		string name = item.Name;
 		string culture = Refii.Text.Engine_GameCulture.Current;
-		if (region == _worldCardItem && ReferenceEquals(statement, _worldCardStatement) &&
+		Engine_UiWorldMapCard.PropertyTotals? owned = props.TryGetValue(item.Id, out Engine_UiWorldMapCard.PropertyTotals found)
+			? found
+			: null;
+		if (region == _worldCardItem && owned == _worldCardProps && ReferenceEquals(statement, _worldCardStatement) &&
 			visited == _worldCardVisited && here == _worldCardHere && culture == _worldCardCulture &&
 			name == _worldCardName)
 		{
@@ -705,6 +877,7 @@ public partial class GameUi
 				? said
 				: Refii.Text.Engine_OwnWords.Say("REFII_WORLDMAP_CANNOT_TRAVEL");
 		_worldCardItem = region;
+		_worldCardProps = owned;
 		_worldCardStatement = statement;
 		_worldCardVisited = visited;
 		_worldCardHere = here;
@@ -712,7 +885,7 @@ public partial class GameUi
 		_worldCardName = name;
 		_worldCardText = string.Join(
 			"\n", Engine_UiWorldMapCard.Lines(
-				name, statement, visited, here, reason, Refii.Text.Engine_OwnWords.Say));
+				name, statement, visited, here, reason, Refii.Text.Engine_OwnWords.Say, owned));
 		return _worldCardText;
 	}
 }

@@ -84,6 +84,23 @@ public static partial class Engine_OwnWords
 			"傷んだ建物を安い順に、ゴールドが続く限り修理します。地図の「すべて修理」と同じです。",
 			"낡은 건물을 저렴한 순서로 골드가 허락하는 만큼 수리합니다. 지도의 모두 수리와 같습니다.",
 			"依照費用由低到高，在金幣足夠時修繕破損的建築，與地圖的全部修繕相同。")
+		.Add("REFII_SET_WORLD_MAP_PICTURE_FIRST", "World Map Opens on the Picture", "La carte s'ouvre sur l'illustration",
+			"Weltkarte öffnet mit dem Bild", "La mappa si apre sull'immagine", "El mapa se abre en la ilustración",
+			"Карта открывается с рисунка", "Mapa otwiera się na rysunku", "Mapa se otevře na obrázku",
+			"A térkép a képpel nyílik", "地図を絵で開く", "지도를 그림으로 열기", "世界地圖以圖畫開啟")
+		.Add("REFII_SET_WORLD_MAP_PICTURE_FIRST_DESC",
+			"Opens Quests and Maps on the drawn map of Albion. Off, it opens on the plain lists; the Map row is still there.",
+			"Ouvre Quêtes et cartes sur la carte dessinée d'Albion. Désactivé, elle s'ouvre sur les listes ; la ligne Carte reste disponible.",
+			"Öffnet Aufträge und Karten mit der gezeichneten Karte von Albion. Ausgeschaltet öffnen sich die Listen; die Zeile „Karte“ bleibt erhalten.",
+			"Apre Missioni e mappe sulla mappa disegnata di Albion. Se disattivato, apre gli elenchi; la riga Mappa resta disponibile.",
+			"Abre Misiones y mapas en el mapa dibujado de Albion. Desactivado, abre las listas; la fila Mapa sigue disponible.",
+			"Открывает «Задания и карты» на нарисованной карте Альбиона. Выкл.: открываются списки; строка «Карта» остаётся.",
+			"Otwiera Zadania i mapy na narysowanej mapie Albionu. Wyłączone: otwiera listy; wiersz Mapa nadal jest dostępny.",
+			"Otevře Úkoly a mapy na nakreslené mapě Albionu. Vypnuto: otevře seznamy; řádek Mapa zůstane.",
+			"A Küldetések és térképek az Albion rajzolt térképével nyílik. Kikapcsolva a listákkal; a Térkép sor megmarad.",
+			"クエストと地図をアルビオンの描かれた地図で開きます。オフならリストで開き、「地図」の行は残ります。",
+			"퀘스트와 지도를 그려진 알비온 지도로 엽니다. 끄면 목록으로 열리며 지도 행은 그대로 있습니다.",
+			"以繪製的亞比恩地圖開啟任務與地圖。關閉時開啟一般清單，「地圖」列仍保留。")
 		.Add("REFII_CONTROLS_KEY_SCREENSHOT", "Screenshot", "Capture d'écran", "Screenshot", "Screenshot", "Captura de pantalla",
 			"Снимок экрана", "Zrzut ekranu", "Snímek obrazovky", "Képernyőkép", "スクリーンショット", "스크린샷", "螢幕截圖")
 		// The achievements page's filter, order and spoiler rows.
