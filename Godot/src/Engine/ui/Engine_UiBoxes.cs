@@ -203,6 +203,24 @@ public partial class Engine_UiMenuBox : Node3D, IUiSurfaceView
 	}
 
 	/// <summary>
+	/// Stands the view without drawing its art, for a box another screen draws as its own pop-up
+	/// (<see cref="Engine_UiMenuChooser"/>): the surface still counts as standing, so it masks the pad and
+	/// takes the clicks, and the authored art is not seen under the pop-up.
+	/// </summary>
+	public void ShowConcealed()
+	{
+		if (_group is null)
+		{
+			LastReport = "no art — not standing in";
+			return;
+		}
+
+		_group.Visible = false;
+		Visible = true;
+		LastReport = "concealed for the world map's pop-up";
+	}
+
+	/// <summary>
 	/// Shows the guest's stated list: the title, one row per option with its live label, the
 	/// selection on the guest's slide convention, disabled rows ghosted, and the cancel prompt only
 	/// when the box allows it.
@@ -217,6 +235,8 @@ public partial class Engine_UiMenuBox : Node3D, IUiSurfaceView
 			LastReport = "no art — not standing in";
 			return;
 		}
+
+		_group.Visible = true;
 
 		// The player card is cloned with the group and shown only while the guest raises it —
 		// see Joins.GamerTag.

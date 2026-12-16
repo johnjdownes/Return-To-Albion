@@ -75,8 +75,14 @@ public static class Engine_TexCache
 	/// 5 (2026-12-12): a short BC1 bare chain with punch-through texels is no longer extended with
 	/// opaque synthesized mips (<see cref="Engine_TexData.ShouldSynthesizeMips"/>); the image builder
 	/// extends it alpha-aware instead. v4 entries hold the opaque small mips (dark cut-out quads).
+	/// 6 (2026-12-16): codec 1 (explicit 4-bit alpha) is read as BC2 / DXT3 instead of BC3, and a mixed-alpha
+	/// block keeps its per-texel alpha (<c>Engine_LhTexCodec.ExplicitAlphaFromRamp</c>). v5 entries hold the
+	/// wrong alpha as jagged block-shaped holes in fur, feathers and fringes.
+	/// 7 (2026-12-16): the mip levels this code synthesizes for a cut-out texture (short BC2 / BC3 chains,
+	/// BC1 punch-through, enhanced albedo) keep level 0's alpha coverage (<see cref="Engine_TexAlphaCoverage"/>),
+	/// so thin cards no longer thin out with distance. v6 entries hold plain box-filtered alpha.
 	/// </remarks>
-	public const int ConverterVersion = 5;
+	public const int ConverterVersion = 7;
 
 	/// <summary>Where converted textures live for <paramref name="title"/>: <c>&lt;app&gt;/cache/&lt;Title&gt;/textures</c>.</summary>
 	public static string CacheRootFor(Refii.Core.Engine_Title title) =>

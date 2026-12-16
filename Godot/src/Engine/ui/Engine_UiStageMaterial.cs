@@ -16,13 +16,17 @@ namespace Refii.Ui;
 /// slots): the diffuse, the normal map (handed over whole, as the world shader does — Godot
 /// rebuilds z from xy exactly as the guest's `sqrt(1 − x² − y²)`), the self-illumination, and how
 /// it covers — a translucent diffuse (glass, panes; texture flag 0x80) carries a blended NEXT PASS
-/// and draws see-through, a cutout is alpha-tested at its own threshold.
+/// and draws see-through, a cutout is alpha-tested at its own threshold. A translucent surface is an
+/// alpha-tested opaque pass that writes depth plus a blended next pass that does not.
+/// <see cref="Engine_UiStageCoverRules"/> chooses between them.
 /// </remarks>
 public static class Engine_UiStageMaterial
 {
 	private static readonly StringName AlphaScissorOn = "alpha_scissor_on";
 	private static readonly StringName AlphaScissorThreshold = "alpha_scissor_threshold";
 	private static readonly StringName HasNormal = "has_normal";
+	private static readonly StringName XrAlphaThreshold = "xr_alpha_threshold";
+	private static readonly StringName XrSpecConstants = "xr_spec_constants";
 
 	/// <summary>
 	/// Gives each surface of <paramref name="mesh"/> on <paramref name="target"/> its stage
@@ -79,20 +83,37 @@ public static class Engine_UiStageMaterial
 					material.EmissionTexture = emission;
 				}
 
-				if (source.NextPass is ShaderMaterial)
+				// The cover follows the world (Engine_UiStageCoverRules): a cutout is tested at its own
+				// reference, and a translucent surface is an opaque pass that writes depth plus a blended
+				// pass for its soft edges.
+				UiStageCover choice = Engine_UiStageCoverRules.Choose(
+					source.NextPass is ShaderMaterial,
+					Flag(source, AlphaScissorOn),
+					FloatOrNaN(source, AlphaScissorThreshold),
+					ClassicAlphaThreshold(source));
+				switch (choice.Kind)
 				{
-					material.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
-					material.DepthDrawMode = BaseMaterial3D.DepthDrawModeEnum.OpaqueOnly;
-					cover = "translucent";
-				}
-				else if (Flag(source, AlphaScissorOn))
-				{
-					material.Transparency = BaseMaterial3D.TransparencyEnum.AlphaScissor;
-					Variant threshold = source.GetShaderParameter(AlphaScissorThreshold);
-					material.AlphaScissorThreshold = threshold.VariantType == Variant.Type.Float
-						? threshold.AsSingle()
-						: 0.5f;
-					cover = "cutout";
+					case UiStageCoverKind.Translucent:
+					{
+						// The blended pass is a copy taken before the first pass is switched to testing,
+						// so both carry the same textures. It writes no depth and draws every texel,
+						// blending over the opaque pixels the tested pass already wrote; only the soft
+						// edges the tested pass left out show anything new.
+						var blended = (StandardMaterial3D)material.Duplicate();
+						blended.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
+						blended.DepthDrawMode = BaseMaterial3D.DepthDrawModeEnum.Disabled;
+						material.Transparency = BaseMaterial3D.TransparencyEnum.AlphaScissor;
+						material.AlphaScissorThreshold = choice.Threshold;
+						material.NextPass = blended;
+						cover = "translucent";
+						break;
+					}
+
+					case UiStageCoverKind.Cutout:
+						material.Transparency = BaseMaterial3D.TransparencyEnum.AlphaScissor;
+						material.AlphaScissorThreshold = choice.Threshold;
+						cover = "cutout";
+						break;
 				}
 			}
 
@@ -118,6 +139,29 @@ public static class Engine_UiStageMaterial
 	{
 		Variant value = material.GetShaderParameter(name);
 		return value.VariantType == Variant.Type.Bool && value.AsBool();
+	}
+
+	/// <summary>A float uniform the material states, or NaN when it states none.</summary>
+	private static float FloatOrNaN(ShaderMaterial material, StringName name)
+	{
+		Variant value = material.GetShaderParameter(name);
+		return value.VariantType == Variant.Type.Float ? value.AsSingle() : float.NaN;
+	}
+
+	/// <summary>
+	/// The Classic material's alpha reference (<c>xr_alpha_threshold</c>), or NaN when it has none. Classic
+	/// states a test through that threshold and <c>xr_spec_constants</c> having bit 2, not <c>alpha_scissor_on</c>,
+	/// and the threshold's own default is not a statement, so both are read.
+	/// </summary>
+	private static float ClassicAlphaThreshold(ShaderMaterial material)
+	{
+		Variant constants = material.GetShaderParameter(XrSpecConstants);
+		if (constants.VariantType != Variant.Type.Int || (constants.AsInt64() & 2L) == 0)
+		{
+			return float.NaN;
+		}
+
+		return FloatOrNaN(material, XrAlphaThreshold);
 	}
 
 	/// <summary>True when the material states <paramref name="name"/> as false; unstated is not off.</summary>

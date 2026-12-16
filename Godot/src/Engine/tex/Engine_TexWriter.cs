@@ -103,7 +103,7 @@ public static class Engine_TexWriter
 			linear = encoded;
 			unitsWide = Math.Max(1, (width + 3) / 4);
 			unitsHigh = Math.Max(1, (height + 3) / 4);
-			blockBytes = format is TexSurfaceFormat.Bc3 or TexSurfaceFormat.Bc5 ? 16 : 8;
+			blockBytes = format is TexSurfaceFormat.Bc2 or TexSurfaceFormat.Bc3 or TexSurfaceFormat.Bc5 ? 16 : 8;
 		}
 
 		byte[] payload = Engine_Xbox360Tiling.Tile(linear, unitsWide, unitsHigh, blockBytes);

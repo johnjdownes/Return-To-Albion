@@ -390,7 +390,7 @@ public static class Engine_TexUploadCache
 
 		Image.Format source = image.GetFormat();
 		Image.Format target = policy.Target(source);
-		if (source is not (Image.Format.Dxt1 or Image.Format.Dxt5 or Image.Format.RgtcRg) || source == target)
+		if (source is not (Image.Format.Dxt1 or Image.Format.Dxt3 or Image.Format.Dxt5 or Image.Format.RgtcRg) || source == target)
 		{
 			return image;
 		}

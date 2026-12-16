@@ -285,9 +285,21 @@ public static class Engine_UiItemPage
 		// The books left here are the shop's, the furniture's and the decoration's (the item books state their
 		// own pages, StatedValues): a shop row's item is the SHOP's, so the definition's own seed is what is read.
 		Engine_UiItemStats.Stats stats = Engine_UiItemStats.For(definition, strings, null);
+
+		// BUY ROWS ONLY: what you would own, set against what you wear. A sell row's item is
+		// already yours. Player two's live slots have no per-player read, so a shop that belongs
+		// to player two shows the plain stats rather than player one's equipment.
+		Engine_UiItemCompare.Comparison? compared = Engine_UiItemCompare.Applies(
+			row.EventType == BuyEventType, CoopSession.LocalCoop, Fable2Input.MenuOwner)
+			? Engine_UiItemCompare.For(definition, stats, LocalEquipped(), strings, ShopStatRows)
+			: null;
 		if (shopRow)
 		{
-			ShopStatsPage(values, stats, strings);
+			ShopStatsPage(values, compared?.Lines ?? stats.Lines, stats.Augments, strings);
+			if (compared is not null)
+			{
+				values[ShopStatsCaption] = compared.Caption;
+			}
 		}
 
 		// THE SHOP'S ONE STAT LINE. `sub_82992998` writes `Damage` / `DamageValue` from the
@@ -299,7 +311,7 @@ public static class Engine_UiItemPage
 		if (shopRow)
 		{
 			values[ShopDamageLabel] = stats.Primary.Label;
-			values[ShopDamageValue] = stats.Primary.Value;
+			values[ShopDamageValue] = (compared?.Primary ?? stats.Primary).Value;
 			values[ShopValue] = "$" + System.Math.Max(detail.BasePrice, 0).ToString(CultureInfo.InvariantCulture);
 		}
 		if (stats.Any)
@@ -372,23 +384,24 @@ public static class Engine_UiItemPage
 	/// </summary>
 	private static void ShopStatsPage(
 		Dictionary<string, string> values,
-		Engine_UiItemStats.Stats stats,
+		IReadOnlyList<Engine_UiItemStats.Line> statLines,
+		IReadOnlyList<string> statAugments,
 		Refii.Text.Engine_BabelDatabase? strings)
 	{
-		int lines = System.Math.Min(stats.Lines.Count, ShopStatRows);
-		int augments = System.Math.Min(stats.Augments.Count, ShopAugmentRows);
+		int lines = System.Math.Min(statLines.Count, ShopStatRows);
+		int augments = System.Math.Min(statAugments.Count, ShopAugmentRows);
 		ShopLayout = (lines, augments);
 
 		for (int i = 0; i < lines; i++)
 		{
-			values[$"{ShopStatGroup}.Stat{i + 1}"] = stats.Lines[i].Label;
-			values[$"{ShopStatGroup}.StatValue{i + 1}"] = stats.Lines[i].Value;
+			values[$"{ShopStatGroup}.Stat{i + 1}"] = statLines[i].Label;
+			values[$"{ShopStatGroup}.StatValue{i + 1}"] = statLines[i].Value;
 		}
 
 		values[$"{ShopAugmentGroup}.Augments"] = Babel(strings, "GUI_SCREEN_AUGMENT_AUGMENTS");
 		for (int i = 0; i < augments; i++)
 		{
-			values[$"{ShopAugmentGroup}.Augment{i + 1}"] = stats.Augments[i];
+			values[$"{ShopAugmentGroup}.Augment{i + 1}"] = statAugments[i];
 		}
 	}
 
@@ -437,10 +450,27 @@ public static class Engine_UiItemPage
 	private static (int Lines, int Augments) ShopLayout;
 
 	private const string ShopStatGroup = "Text.Group";
+
+	/// <summary>The stats page's caption, which names what the lines are compared with.</summary>
+	private const string ShopStatsCaption = "Text.Group.Stats";
 	private const string ShopAugmentGroup = "Text.Group.Group";
 	private const int ShopStatRows = 8;
 	private const int ShopAugmentRows = 5;
 	private const float ShopRowPitch = 30f;
+
+	/// <summary>
+	/// The local hero's equipment for the shop comparison, from the kit the host samples on a
+	/// timer (no bridge call here), or null when it is unknown. Whose shop it is is decided by
+	/// <see cref="Engine_UiItemCompare.Applies"/>.
+	/// </summary>
+	private static Engine_UiItemCompare.Equipped? LocalEquipped()
+	{
+		CoopHeroKit.Kit kit = CoopHeroKit.Local;
+		return kit.Known
+			? new Engine_UiItemCompare.Equipped(
+				kit.MeleeId, kit.RangedId, kit.Worn ?? System.Array.Empty<uint>())
+			: null;
+	}
 
 	private static ItemDetail? Resolve(GdbMulti multi, Engine_UiExpandableMenu.Item row, uint id)
 	{

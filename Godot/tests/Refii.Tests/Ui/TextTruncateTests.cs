@@ -75,4 +75,28 @@ public class TextTruncateTests
 		// No string table: the best mark is not looked for and is cut as text.
 		AssertThat(Apply("Legendary Hammer of Doom" + mark, 200)).IsEqual("Legendary Hammer ...");
 	}
+
+	[TestCase]
+	public void ACutNeverLandsInsideATag()
+	{
+		// Room 70: seven raw characters end at the "<" of "<s2>", then at its "s": the cut backs off to before
+		// the tag each time, and goes on once the tag is whole. It never draws a torn "<s".
+		string result = Apply("ABCDEF<s2>(+12)</s2>HIJKLMNOP", 100);
+		AssertThat(result.Contains("<s>")).IsFalse();
+		AssertThat(result).IsEqual("ABCDEF<s2>(...</s2>");
+
+		// Eleven raw characters reach "AB<s2>CDEFG"; the tag is whole and the colour is closed after the dots.
+		AssertThat(Apply("AB<s2>CDEFGHIJKLMNOPQRSTUVWXYZ</s2>", 100)).IsEqual("AB<s2>CDEFG...</s2>");
+	}
+
+	[TestCase]
+	public void ATagTheCutLeavesOpenIsClosedAfterTheDots()
+	{
+		// The colour stops at the dots, so the quantity that follows is not tinted.
+		AssertThat(Apply("Ab<s2>cdefghijklmnop x5", 100)).IsEqual("Ab<s2>cd...</s2> x5");
+
+		// Nested tags close innermost first; a tag the cut already closed is not closed twice.
+		AssertThat(Apply("<s1><b>ABCDEFGHIJKLMNOPQRSTUVWXYZ</b></s1>", 100)).IsEqual("<s1><b>ABCDEFG...</b></s1>");
+		AssertThat(Apply("<s1>AB</s1>CDEFGHIJKLMNOPQRSTUVWXYZ", 100)).IsEqual("<s1>AB</s1>CDEFG...");
+	}
 }

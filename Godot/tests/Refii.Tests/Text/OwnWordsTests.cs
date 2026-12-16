@@ -111,7 +111,7 @@ public class OwnWordsTests
 				"AddFriend", "MyCode", "Continue", "Back", "ModSettings", "QuitToDesktop", "DynamicSkyAndWeather",
 				Engine_UiAchievementPage.FolderRowName, "Friends", "Friend Requests", "Invitations", "Games",
 				Engine_UiVibrationOptions.PageName, Engine_UiControlsPage.PageName, "Properties",
-				"Display", Engine_UiControllerSticksOptions.PageName,
+				"Display", Engine_UiControllerSticksOptions.PageName, Engine_UiWorldMapPicture.RowName,
 			};
 
 			var english = new List<string>();

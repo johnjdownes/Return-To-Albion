@@ -51,6 +51,8 @@ public sealed record Engine_TextureFormatPolicy(bool Enabled, bool Bc1, bool Bc2
             Image.Format.RgtcRg when !Bc5 => ReducedNormalMapMinimumEdge,
             Image.Format.Dxt1 when !Bc1 && world => ReducedColorMapMinimumEdge,
             Image.Format.Dxt5 when !Bc3 && world => ReducedColorMapMinimumEdge,
+            // Dxt3 (codec-1 explicit alpha) deliberately does not drop its top mip: a test pins that, and
+            // on a GPU without BC it falls back to RGBA8 (see Target), not ASTC.
             _ => int.MaxValue,
         };
 

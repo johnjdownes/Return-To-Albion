@@ -339,6 +339,13 @@ public sealed class Engine_UiCloneBinding
 	/// </summary>
 	public int ApplyMasks(Engine_UiScreen screen)
 	{
+		if (!ReferenceEquals(_maskScreen, screen))
+		{
+			// A grow belongs to one screen's windows; a new screen starts at the authored bands.
+			_maskGrow.Clear();
+			_liveBands.Clear();
+		}
+
 		_maskScreen = screen;
 		_maskRects.Clear();
 		_lastMaskRects.Clear();
@@ -366,7 +373,7 @@ public sealed class Engine_UiCloneBinding
 				continue;
 			}
 
-			applied += Paint(bound.Node, Spread(band));
+			applied += Paint(bound.Node, Grown(mask, Spread(band)));
 		}
 
 		return applied;
@@ -379,6 +386,57 @@ public sealed class Engine_UiCloneBinding
 	/// window follows its page by the same amount.
 	/// </summary>
 	public float ClipShiftX { get; set; }
+
+	/// <summary>How far each mask's window has been grown downward, in document units, by mask element ordinal.</summary>
+	private readonly Dictionary<int, float> _maskGrow = new();
+
+	/// <summary>
+	/// Sets how far a mask's window extends below its authored bottom edge (see
+	/// <see cref="Engine_UiOwnedBook"/>'s scroll region): the shipped windows were sized for a console
+	/// screen, and the owner grows them into the paper a taller layout leaves free. The next
+	/// <see cref="ApplyMasks"/> and live repaint paint the grown band.
+	/// </summary>
+	/// <param name="maskOrdinal">The mask element's ordinal in the screen.</param>
+	/// <param name="grow">Document units below the authored bottom; 0 or less clears it.</param>
+	/// <returns>Whether the stored grow changed, so the caller repaints the masks it cloned.</returns>
+	internal bool SetMaskGrow(int maskOrdinal, float grow)
+	{
+		float current = _maskGrow.TryGetValue(maskOrdinal, out float stored) ? stored : 0f;
+		float next = grow > 0f ? grow : 0f;
+		if (Mathf.Abs(current - next) < 0.01f)
+		{
+			return false;
+		}
+
+		if (next > 0f)
+		{
+			_maskGrow[maskOrdinal] = next;
+		}
+		else
+		{
+			_maskGrow.Remove(maskOrdinal);
+		}
+
+		// Force the live repaint of a mask the book did not clone to run again.
+		_lastMaskRects.Remove(maskOrdinal);
+		return true;
+	}
+
+	/// <summary>A band with its mask's grow applied (see <see cref="GrowDown"/>).</summary>
+	internal Rect2 Grown(int maskOrdinal, Rect2 band) =>
+		_maskGrow.TryGetValue(maskOrdinal, out float grow) ? GrowDown(band, grow) : band;
+
+	/// <summary>
+	/// A canvas band (Y up, so <c>Position.Y</c> is the BOTTOM edge) extended downward by
+	/// <paramref name="grow"/>: the bottom edge drops and the height rises by the same amount, the top
+	/// edge stays. A zero or negative grow returns the band as it was, so a window never shrinks.
+	/// </summary>
+	/// <param name="band">The window.</param>
+	/// <param name="grow">Units to add below it.</param>
+	internal static Rect2 GrowDown(Rect2 band, float grow) =>
+		grow <= 0f
+			? band
+			: new Rect2(band.Position.X, band.Position.Y - grow, band.Size.X, band.Size.Y + grow);
 
 	/// <summary>A band moved with the wide layout, as the masks it paints are.</summary>
 	internal Rect2 Spread(Rect2 band)
@@ -800,7 +858,8 @@ public sealed class Engine_UiCloneBinding
 					continue;
 				}
 
-				band = Spread(fresh);
+				_liveBands[mask] = fresh;
+				band = Grown(mask, Spread(fresh));
 				_maskRects[mask] = band;
 			}
 
@@ -821,6 +880,17 @@ public sealed class Engine_UiCloneBinding
 		_maskRects.Clear();
 		return mutated;
 	}
+
+	/// <summary>Each uncloned mask's live band as last measured, before the wide spread and any grow.</summary>
+	private readonly Dictionary<int, Rect2> _liveBands = new();
+
+	/// <summary>
+	/// The mask's window from its live pose (unspread, ungrown) as the last repaint measured it, or
+	/// null when the mask is cloned or has not been repainted yet; the caller falls back to the document rect.
+	/// </summary>
+	/// <param name="maskOrdinal">The mask element's ordinal.</param>
+	internal Rect2? LiveBandOf(int maskOrdinal) =>
+		_liveBands.TryGetValue(maskOrdinal, out Rect2 band) ? band : null;
 
 	/// <summary>The band each mask was last painted with, so a still mask is not repainted.</summary>
 	private readonly Dictionary<int, Rect2> _lastMaskRects = new();

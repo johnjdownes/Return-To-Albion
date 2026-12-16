@@ -511,15 +511,16 @@ public partial class Engine_FrontEndMenuView : Node3D
 	private bool _cursorPlaced;
 
 	/// <summary>
-	/// The cursor is the pad's: under keyboard and mouse the menu shows no cursor at all — the
-	/// highlighted row still stands in the highlight slot. Re-applied every frame, so a device
-	/// switch shows or hides it at once.
+	/// The cursor is the pad's on the carousel: under keyboard and mouse the carousel shows none, the
+	/// highlighted row standing in the highlight slot. In the still layout every row stands in that
+	/// style, so the cursor marks the highlighted row for every device (<see cref="CursorDrawnOn"/>).
+	/// Re-applied every frame, so a device switch shows or hides it at once.
 	/// </summary>
 	private void ApplyCursorVisibility()
 	{
 		if (_cursor is not null && GodotObject.IsInstanceValid(_cursor))
 		{
-			bool show = _cursorShown && _cursorPlaced && CursorDrawnOn(OneArrangement, Engine_UiInputMode.Keycaps);
+			bool show = _cursorShown && _cursorPlaced && CursorDrawnOn(OneArrangement || StillLayout, Engine_UiInputMode.Keycaps);
 			if (_cursor.Visible != show)
 			{
 				_cursor.Visible = show;
@@ -551,9 +552,75 @@ public partial class Engine_FrontEndMenuView : Node3D
 	/// with no end fade, and the cursor walks them; the window moves only to keep the cursor in it
 	/// (<see cref="Engine_UiExpandableMenu.StillTop"/>). A list that fits never moves, so the row under
 	/// a still pointer stays that row. For a title whose lists are plain lists (Fable 3's PC layout);
-	/// false keeps the carousel (Fable 2's book).
+	/// false keeps the carousel (Fable 2's book), or the carousel under the pad only
+	/// (<see cref="StillRowsOnKeyboardMouse"/>). In a still list the cursor marks the highlighted row on
+	/// every device, and the mouse's scroll bar spans the window's slots.
 	/// </summary>
 	public bool StillRows { get; set; }
+
+	/// <summary>
+	/// STILL ROWS ON KEYBOARD AND MOUSE: the list stands still (<see cref="StillRows"/>) while the
+	/// keyboard and mouse are the device, and keeps the carousel under the pad. For a title whose pad
+	/// book is the console carousel but whose PC rows should all be full size. Keycaps, not the mouse,
+	/// decide (<see cref="Engine_UiInputMode.Keycaps"/>), so a touchscreen keeps the carousel's look.
+	/// </summary>
+	public bool StillRowsOnKeyboardMouse { get; set; }
+
+	/// <summary>The effective still-rows rule: always still, or still for the keyboard and mouse only.</summary>
+	internal static bool StillLayoutFor(bool stillRows, bool stillRowsOnKeyboardMouse, bool keycaps) =>
+		stillRows || (stillRowsOnKeyboardMouse && keycaps);
+
+	/// <summary>Whether the rows stand still now: every read of the still layout goes through here.</summary>
+	private bool StillLayout => StillLayoutFor(StillRows, StillRowsOnKeyboardMouse, Engine_UiInputMode.Keycaps);
+
+	/// <summary>
+	/// The still layout's even spacing: the highlight slot's distance to the next slot down. The
+	/// carousel's own heights are uneven (they crowd toward its ends), which full-size rows must not.
+	/// </summary>
+	internal static float StillPitch => PitchBetween(Slots[HighlightSlot - 1].Y, Slots[HighlightSlot].Y);
+
+	/// <summary>The distance from the highlight slot's height to the next slot's, canvas y up. Pure.</summary>
+	internal static float PitchBetween(float highlightY, float nextY) => highlightY - nextY;
+
+	/// <summary>The pitch the rows stand at: the screen's stated one, else the still layout's even one, else null (the table's heights).</summary>
+	internal static float? PitchFor(float? stated, bool still, float stillPitch) => stated ?? (still ? stillPitch : null);
+
+	/// <summary>The pitch the rows stand at now.</summary>
+	private float? RowsPitch => PitchFor(SlotPitch, StillLayout, StillPitch);
+
+	/// <summary>The layout the rows were last laid out in, so a device switch re-lays them once.</summary>
+	private bool _laidOutStill;
+
+	/// <summary>
+	/// The still window with no band: slots 2 to the last, less an end slot the screen fades to nothing
+	/// (<paramref name="fadesTopEnd"/>: the top slot is left out; <paramref name="fadesBottomEnd"/>: the last).
+	/// </summary>
+	internal static (int TopSlot, int Rows) StillSlotsNoBand(bool fadesTopEnd, bool fadesBottomEnd, int slotCount)
+	{
+		int top = Engine_UiExpandableMenu.StillTopSlot + (fadesTopEnd ? 1 : 0);
+		int last = System.Math.Min(Engine_UiExpandableMenu.StillTopSlot + Engine_UiExpandableMenu.NumVisible - 1, slotCount) - (fadesBottomEnd ? 1 : 0);
+		return (top, System.Math.Max(1, last - top + 1));
+	}
+
+	/// <summary>Whether a still window has a track to click: two slots at least. The carousel always has.</summary>
+	internal static bool BarHasTrack(bool still, int stillRows) => !still || stillRows >= 2;
+
+	/// <summary>
+	/// A still label's width: the slot style's own truncate width when only the keyboard-and-mouse opt-in
+	/// made the list still (so labels shrink as in the carousel's highlight slot), else the column rule
+	/// (<see cref="StillLabelWidth"/>).
+	/// </summary>
+	internal static float StillLabelFit(bool stillRows, float truncate, float labelLeft, float rowScale, float? right) =>
+		stillRows ? StillLabelWidth(truncate, labelLeft, rowScale, right) : truncate;
+
+	/// <summary>
+	/// The slots the scroll bar spans (1-based, inclusive): the carousel's drawn slots, less an end
+	/// slot the screen fades to nothing, or the still window's own slots.
+	/// </summary>
+	internal static (int Top, int Bottom) BarSlots(bool still, bool fadesTopEnd, bool fadesBottomEnd, int slotCount, int stillTopSlot, int stillRows) =>
+		still
+			? (stillTopSlot, System.Math.Min(slotCount, stillTopSlot + System.Math.Max(1, stillRows) - 1))
+			: (fadesTopEnd ? 3 : 2, fadesBottomEnd ? slotCount - 2 : slotCount - 1);
 
 	/// <summary>The still window's first row (1-based), as the last refresh left it.</summary>
 	public int WindowTop { get; private set; } = 1;
@@ -832,7 +899,7 @@ public partial class Engine_FrontEndMenuView : Node3D
 			column = column is { } held ? held.Merge(bounds) : bounds;
 		}
 
-		return column is { } span && span.Grow((SlotPitch ?? RowPitch) * 0.5f).HasPoint(canvas);
+		return column is { } span && span.Grow((RowsPitch ?? RowPitch) * 0.5f).HasPoint(canvas);
 	}
 
 	/// <summary>
@@ -858,12 +925,13 @@ public partial class Engine_FrontEndMenuView : Node3D
 	}
 
 	// ---------------------------------------------------------------------------------------
-	// THE MOUSE ON THE CAROUSEL — keyboard and mouse
+	// THE MOUSE ON THE LIST — keyboard and mouse
 	// ---------------------------------------------------------------------------------------
 	//
-	// Under the keyboard and mouse the list IS the controller's carousel — the highlight pinned
-	// to slot 4, the column bowing and fading at its ends, the ring cursor with its keycap — laid
-	// out exactly as for the pad. The mouse drives it and never moves it by itself: pointer
+	// Under the keyboard and mouse a carousel list IS the controller's carousel — the highlight
+	// pinned to slot 4, the column bowing and fading at its ends — laid out as for the pad; a list
+	// that stands still there (StillRowsOnKeyboardMouse) keeps every row full size and draws the
+	// ring cursor on the highlighted row. The mouse drives it and never moves it by itself: pointer
 	// movement does nothing, a wheel notch is a D-pad step (`GameUi.PointerList`), a click picks
 	// the row it lands on, and the scroll bar below walks the highlight to the row it names.
 
@@ -913,12 +981,15 @@ public partial class Engine_FrontEndMenuView : Node3D
 
 	/// <summary>
 	/// Whether the scroll bar is up: the mouse is the device, the list keeps its device looks
-	/// (<see cref="OneArrangement"/> false) and it has more rows than the carousel draws at once
-	/// (<see cref="Engine_UiCarouselBar.Shown"/>).
+	/// (<see cref="OneArrangement"/> false), it has more rows than the carousel draws at once, or than
+	/// the still window holds (<see cref="Engine_UiCarouselBar.Shown"/>), and a still window has a track
+	/// (two slots at least).
 	/// </summary>
 	public bool Scrollable =>
 		ScrollBarOn(OneArrangement, Engine_UiInputMode.KeyboardMouse) && Menu is not null &&
-		Engine_UiCarouselBar.Shown(Menu.Visible.Count, Engine_UiCarouselBar.Capacity(FadesTopEnd, FadesBottomEnd));
+		BarHasTrack(StillLayout, StillRowsShown) &&
+		Engine_UiCarouselBar.Shown(Menu.Visible.Count,
+			StillLayout ? StillRowsShown : Engine_UiCarouselBar.Capacity(FadesTopEnd, FadesBottomEnd));
 
 	/// <summary>The 1-based row a 0..1 place on the bar names.</summary>
 	public int RowAtBar(float position) => Engine_UiCarouselBar.IndexAt(position, Menu?.Visible.Count ?? 0);
@@ -927,10 +998,10 @@ public partial class Engine_FrontEndMenuView : Node3D
 	public void ScrollTo(float position) => SeekTo(RowAtBar(position));
 
 	// THE SCROLL BAR stands OUTSIDE the ring cursor, down the book's left margin: a bronze line
-	// bowed as the console column is bowed (`g_MenuPositionSlots` x 0, 22, 42, 56 … 56, 50, 42,
+	// (straight along a still window's slots) bowed on the carousel as the console column is bowed (`g_MenuPositionSlots` x 0, 22, 42, 56 … 56, 50, 42,
 	// 22, 0) — the curve its rows hug — running past the left edge of the cursor art by a gap and
 	// half a thumb, so the ring and its keycap are never under it. It spans the slots the
-	// carousel draws, and its thumb, a bronze ring, stands at highlight over count.
+	// carousel draws, or the still window's, and its thumb, a bronze ring, stands at highlight over count.
 
 	private MeshInstance3D? _barTrack;
 	private MeshInstance3D? _barThumb;
@@ -967,11 +1038,13 @@ public partial class Engine_FrontEndMenuView : Node3D
 		_thumbSize = RowPitch * 0.62f;
 		float x = left - BarGap - (_thumbSize * 0.5f);
 		float restX = Slots[HighlightSlot - 1].X;
-		int top = FadesTopEnd ? 3 : 2;
-		int bottom = FadesBottomEnd ? Slots.Length - 2 : Slots.Length - 1;
+		bool still = StillLayout;
+		(int top, int bottom) = BarSlots(still, FadesTopEnd, FadesBottomEnd, Slots.Length, StillTopSlotShown, StillRowsShown);
 		for (int slot = top; slot <= bottom; ++slot)
 		{
-			_barPoints.Add(new Vector2(x + (Slots[slot - 1].X - restX), LayoutOrigin.Y + Slots[slot - 1].Y));
+			// Still rows stand in one column, so their track is straight; the carousel's is bowed.
+			float bow = still ? 0f : Slots[slot - 1].X - restX;
+			_barPoints.Add(new Vector2(x + bow, LayoutOrigin.Y + (still ? SlotY(slot, RowsPitch) : Slots[slot - 1].Y)));
 		}
 
 		EnsureScrollBar();
@@ -1628,7 +1701,7 @@ public partial class Engine_FrontEndMenuView : Node3D
 		{
 			Transform3D placed = CursorOnRow(
 				at.X, at.Y, at.Scale, item.IsHeading ? HeadingLabelX : ChildLabelX, _labelLift,
-				Styles[Slots[(StillRows ? HighlightSlot : slot) - 1].StyleIndex - 1].FontSize / CursorLabelSize, onLabel);
+				Styles[Slots[(StillLayout ? HighlightSlot : slot) - 1].StyleIndex - 1].FontSize / CursorLabelSize, onLabel);
 			_cursor.Transform = CursorCanvasX is { } canvasX ? CursorAtCanvasX(placed, onLabel, canvasX, Anchor.X) : placed;
 			return;
 		}
@@ -1654,6 +1727,13 @@ public partial class Engine_FrontEndMenuView : Node3D
 			return;
 		}
 
+		if (_laidOutStill != StillLayout)
+		{
+			// The device switched the layout: the bar's measured cursor edge belongs to the other one.
+			_laidOutStill = StillLayout;
+			_cursorLeft = null;
+		}
+
 		if (Menu is null || Menu.Visible.Count == 0)
 		{
 			foreach (Node3D row in _rows)
@@ -1677,10 +1757,14 @@ public partial class Engine_FrontEndMenuView : Node3D
 		int highlight = Menu.HighlightIndex + 1;
 		int centre = highlight;
 		(int first, int last) = (0, -1);
-		if (StillRows)
+		if (StillLayout)
 		{
-			(int topSlot, int rows) = Engine_UiExpandableMenu.StillSlots(slot => Position.Y + SlotY(slot, SlotPitch), Slots.Length,
+			(int topSlot, int rows) = Engine_UiExpandableMenu.StillSlots(slot => Position.Y + SlotY(slot, RowsPitch), Slots.Length,
 				ClipRect?.Position.Y, ClipRect?.End.Y);
+			if (ClipRect is null && !StillRows)
+			{
+				(topSlot, rows) = StillSlotsNoBand(FadesTopEnd, FadesBottomEnd, Slots.Length);
+			}
 			StillTopSlotShown = topSlot;
 			StillRowsShown = rows;
 			WindowTop = Engine_UiExpandableMenu.StillTop(WindowTop, highlight, Menu.Visible.Count, rows);
@@ -1939,6 +2023,12 @@ public partial class Engine_FrontEndMenuView : Node3D
 	{
 		using var _framePhase = Refii.Core.Engine_FramePhases.Measure("frontendmenuview");
 
+		if (_laidOutStill != StillLayout && _rows[0] is not null)
+		{
+			// A device switch changed the layout: lay the rows out again this frame.
+			Refresh();
+		}
+
 		ApplyCursorVisibility();
 		Seek();
 		UpdateScrollBar();
@@ -2035,7 +2125,7 @@ public partial class Engine_FrontEndMenuView : Node3D
 	private RowPose PoseFor(int slot, Engine_UiExpandableMenu.Item item)
 	{
 		// Still rows take the highlight slot's place and style in every slot; only the height is the slot's.
-		Slot placement = Slots[(StillRows ? HighlightSlot : slot) - 1];
+		Slot placement = Slots[(StillLayout ? HighlightSlot : slot) - 1];
 		Style style = Styles[placement.StyleIndex - 1];
 
 		// The end-slot fade, from `expandablemenuformatting.lua`:
@@ -2046,7 +2136,7 @@ public partial class Engine_FrontEndMenuView : Node3D
 		// Style 5 is the zero-opacity one. Both are called from a screen's POPULATE, so they are a
 		// standing property of the laid-out column, not a per-scroll condition. The list edge is an
 		// opacity treatment; the pools have no mask.
-		if (!StillRows && ((slot == 2 && FadesTopEnd) || (slot == 11 && FadesBottomEnd)))
+		if (!StillLayout && ((slot == 2 && FadesTopEnd) || (slot == 11 && FadesBottomEnd)))
 		{
 			style = Styles[4];
 		}
@@ -2061,7 +2151,7 @@ public partial class Engine_FrontEndMenuView : Node3D
 
 		// `SetGhosting` — the label's colour and opacity, the visible cue that a category cannot
 		// be entered.
-		return new RowPose(placement.X + tab, SlotY(slot, SlotPitch), scale, style.Opacity)
+		return new RowPose(placement.X + tab, SlotY(slot, RowsPitch), scale, style.Opacity)
 		{
 			LabelColour = item.IsGhosted && !heading
 				? Engine_UiMenuConstants.GhostedChildColour
@@ -2138,11 +2228,11 @@ public partial class Engine_FrontEndMenuView : Node3D
 		// The RESTING slot, not the animated one: the shipped code tweens `titletexttruncate`, but
 		// re-meshing the string every frame would cost more than the effect is worth. The point
 		// size is 18 in every style record; it is taken from the table anyway.
-		Style rowStyle = Styles[Slots[(StillRows ? HighlightSlot : System.Math.Clamp(slot, 1, Slots.Length)) - 1].StyleIndex - 1];
+		Style rowStyle = Styles[Slots[(StillLayout ? HighlightSlot : System.Math.Clamp(slot, 1, Slots.Length)) - 1].StyleIndex - 1];
 		int size = rowStyle.FontSize;
 		bool centred = LabelCanvasX is not null && LabelsCentred;
-		float truncate = StillRows && !centred
-			? StillLabelWidth(rowStyle.Truncate, Anchor.X + resting.X + (labelX * resting.Scale), resting.Scale, LabelRight)
+		float truncate = StillLayout && !centred
+			? StillLabelFit(StillRows, rowStyle.Truncate, Anchor.X + resting.X + (labelX * resting.Scale), resting.Scale, LabelRight)
 			: rowStyle.Truncate;
 		if (_labelText[row] == display && _labelSize[row] == size &&
 			_labelTruncate[row] == truncate && _labelCentred[row] == centred)

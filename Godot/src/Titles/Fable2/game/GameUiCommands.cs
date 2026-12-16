@@ -173,6 +173,7 @@ public partial class GameUi
 			{
 				LockedRowsSlate = achievements,
 				HideRatingStrip = achievements,
+				StillRowsOnKeyboardMouse = true,
 			};
 			_hostScreens[screenId] = screen;
 		}

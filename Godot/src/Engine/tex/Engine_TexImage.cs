@@ -14,6 +14,7 @@ public static class Engine_TexImage
 	public static Image.Format ToGodotFormat(TexSurfaceFormat format) => format switch
 	{
 		TexSurfaceFormat.Bc1 => Image.Format.Dxt1,
+		TexSurfaceFormat.Bc2 => Image.Format.Dxt3,
 		TexSurfaceFormat.Bc3 => Image.Format.Dxt5,
 		TexSurfaceFormat.Bc4 => Image.Format.RgtcR,
 		TexSurfaceFormat.Bc5 => Image.Format.RgtcRg,
@@ -208,7 +209,7 @@ public static class Engine_TexImage
 			return null;
 		}
 
-		hasAlpha = surface.Format is TexSurfaceFormat.Bc3 or TexSurfaceFormat.Rgba8;
+		hasAlpha = surface.Format is TexSurfaceFormat.Bc2 or TexSurfaceFormat.Bc3 or TexSurfaceFormat.Rgba8;
 
 		if (surface.Format == TexSurfaceFormat.Bc1 &&
 			Bc1HasPunchThrough(surface.Bytes))
@@ -316,9 +317,10 @@ public static class Engine_TexImage
 			return false;
 		}
 
-		int stride = surface.Format is TexSurfaceFormat.Bc3 or TexSurfaceFormat.Bc5 ? 16 : 8;
-		bool hasColour = surface.Format is TexSurfaceFormat.Bc1 or TexSurfaceFormat.Bc3;
-		bool hasGray0 = surface.Format is TexSurfaceFormat.Bc4 or TexSurfaceFormat.Bc3 or TexSurfaceFormat.Bc5;
+		int stride = surface.Format is TexSurfaceFormat.Bc2 or TexSurfaceFormat.Bc3 or TexSurfaceFormat.Bc5 ? 16 : 8;
+		bool explicitAlpha = surface.Format == TexSurfaceFormat.Bc2;
+		bool hasColour = surface.Format is TexSurfaceFormat.Bc1 or TexSurfaceFormat.Bc2 or TexSurfaceFormat.Bc3;
+		bool hasGray0 = surface.Format is TexSurfaceFormat.Bc2 or TexSurfaceFormat.Bc4 or TexSurfaceFormat.Bc3 or TexSurfaceFormat.Bc5;
 		bool hasGray1 = surface.Format == TexSurfaceFormat.Bc5;
 		if (!hasColour && !hasGray0)
 		{
@@ -352,12 +354,56 @@ public static class Engine_TexImage
 
 			if (hasGray0)
 			{
-				Engine_TexMipGen.DecodeBc4Into(seed, stride, 0, width, height, gray0);
+				if (explicitAlpha)
+				{
+					Engine_TexMipGen.DecodeExplicitAlphaInto(seed, stride, 0, width, height, gray0);
+				}
+				else
+				{
+					Engine_TexMipGen.DecodeBc4Into(seed, stride, 0, width, height, gray0);
+				}
 			}
 
 			if (hasGray1)
 			{
 				Engine_TexMipGen.DecodeBc4Into(seed, stride, 8, width, height, gray1);
+			}
+
+			// The cut-out coverage of level 0, which the synthesized levels keep. Only an alpha-tested texture
+			// with an alpha plane of its own (BC2, BC3) has one, and the flags are checked before anything is
+			// decoded. A chain that ships only level 0 has just decoded it as the seed; otherwise level 0 is
+			// decoded once, into a pooled plane.
+			AlphaCoverageTarget coverage = default;
+			if (surface.Format is TexSurfaceFormat.Bc2 or TexSurfaceFormat.Bc3 &&
+				Engine_TexAlphaCoverage.Eligible(surface.HeaderFlags))
+			{
+				int topTexels = surface.Width * surface.Height;
+				if (surface.MipLevels == 1)
+				{
+					coverage = Engine_TexAlphaCoverage.Measure(gray0[..topTexels], 1, 0, topTexels, surface.HeaderFlags);
+				}
+				else
+				{
+					byte[] top = System.Buffers.ArrayPool<byte>.Shared.Rent(topTexels);
+					try
+					{
+						Span<byte> topAlpha = top.AsSpan(0, topTexels);
+						if (explicitAlpha)
+						{
+							Engine_TexMipGen.DecodeExplicitAlphaInto(surface.Bytes, stride, 0, surface.Width, surface.Height, topAlpha);
+						}
+						else
+						{
+							Engine_TexMipGen.DecodeBc4Into(surface.Bytes, stride, 0, surface.Width, surface.Height, topAlpha);
+						}
+
+						coverage = Engine_TexAlphaCoverage.Measure(topAlpha, 1, 0, topTexels, surface.HeaderFlags);
+					}
+					finally
+					{
+						System.Buffers.ArrayPool<byte>.Shared.Return(top);
+					}
+				}
 			}
 
 			surface.Bytes.CopyTo(result);
@@ -373,9 +419,14 @@ public static class Engine_TexImage
 				if (hasGray1) Engine_TexMipGen.Downscale(gray1, w, h, 1, gray1);
 				w = nw;
 				h = nh;
+				if (hasGray0 && coverage.Active)
+				{
+					Engine_TexAlphaCoverage.Apply(gray0, 1, 0, w * h, coverage);
+				}
 
 				Span<byte> level = result.AsSpan(cursor, BlockBytesFor(w, h, surface.Format));
-				if (hasGray0) Engine_TexMipGen.EncodeBc4Into(gray0, w, h, level, stride, 0);
+				if (hasGray0 && explicitAlpha) Engine_TexMipGen.EncodeExplicitAlphaInto(gray0, w, h, level, stride, 0);
+				else if (hasGray0) Engine_TexMipGen.EncodeBc4Into(gray0, w, h, level, stride, 0);
 				if (hasGray1) Engine_TexMipGen.EncodeBc4Into(gray1, w, h, level, stride, 8);
 				if (hasColour) Engine_TexMipGen.EncodeBc1Into(colour, w, h, level, stride, stride - 8);
 				cursor += level.Length;
@@ -395,7 +446,7 @@ public static class Engine_TexImage
 	{
 		int blocksW = Math.Max(1, (width + 3) / 4);
 		int blocksH = Math.Max(1, (height + 3) / 4);
-		int blockBytes = format is TexSurfaceFormat.Bc3 or TexSurfaceFormat.Bc5 ? 16 : 8;
+		int blockBytes = format is TexSurfaceFormat.Bc2 or TexSurfaceFormat.Bc3 or TexSurfaceFormat.Bc5 ? 16 : 8;
 		return blocksW * blocksH * blockBytes;
 	}
 
@@ -692,6 +743,9 @@ public static class Engine_TexImage
 			if (!suppressMips)
 			{
 				image.GenerateMipmaps();
+
+				// These levels are ours (the file shipped none): keep the cut-out's coverage in them.
+				Engine_TexAlphaCoverage.PreserveInImage(image, surface.HeaderFlags);
 			}
 
 			return image;

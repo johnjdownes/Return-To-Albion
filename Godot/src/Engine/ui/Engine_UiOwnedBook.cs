@@ -3697,6 +3697,7 @@ public sealed partial class Engine_UiOwnedBook : Node3D
 				{
 					_scrollContentPath = contents[i];
 					_scroll.Rewind();
+					ResetWindowGrow();
 				}
 				break;
 			}
@@ -3709,6 +3710,7 @@ public sealed partial class Engine_UiOwnedBook : Node3D
 			ScrollRegionRect = null;
 			_scrollBarSpan = null;
 			_regionContent = null;
+			ResetWindowGrow();
 			return;
 		}
 
@@ -3745,6 +3747,8 @@ public sealed partial class Engine_UiOwnedBook : Node3D
 
 		float range = 0f;
 		float lead = 0f;
+		// An empty frame keeps the cached grow, not clear it and restore it the next frame.
+		float grow = _growMask >= 0 ? _growValue : 0f;
 		if (highest > lowest && OrdinalForPath(maskPath) is { } maskOrdinal &&
 			maskOrdinal >= 0 && maskOrdinal < Document.Nodes.Length)
 		{
@@ -3765,6 +3769,10 @@ public sealed partial class Engine_UiOwnedBook : Node3D
 
 			lead = Mathf.Max(0f, highest - (windowY + windowHalf));
 
+			// THE WINDOW GROWS DOWN INTO FREE PAPER, then everything below (range, clip, bar) uses
+			// the grown bottom. The top never moves, so `lead` is unchanged.
+			grow = UpdateWindowGrow(content, maskOrdinal, mask, barPath, textMoved);
+
 			// The guest's overflow (`sub_829ED788` against `sub_829EDA40`'s bounds) is the
 			// content's height less the window's, which is what hangs below the window when the
 			// content's top is the window's. Measured as that — the window's bottom to the
@@ -3773,12 +3781,25 @@ public sealed partial class Engine_UiOwnedBook : Node3D
 			// under the place its picture would take, and lost that much off the end). The
 			// binding just rewrote every stated position, so this is the authored (plus reflow)
 			// layout — this frame's offset has not been applied yet.
-			range = Mathf.Max(0f, (windowY - windowHalf) - lowest + lead);
+			range = Mathf.Max(0f, (windowY - windowHalf - grow) - lowest + lead);
 		}
 
 		_regionContent = content;
 		_regionMaskPath = maskPath;
-		StampRegionClip(content, maskPath, textMoved);
+		bool regrown = false;
+		if (_growMask >= 0 && _binding.SetMaskGrow(_growMask, grow))
+		{
+			// A mask the book did not clone is repainted by the binding's live pass and the forced stamp.
+			if (_binding.NodeFor(_growMask) is not null)
+			{
+				_masked = _binding.ApplyMasks(Document);
+			}
+
+			regrown = true;
+		}
+
+		StampRegionClip(content, maskPath, textMoved || regrown || _growForceStamp);
+		_growForceStamp = false;
 
 		// The guest's rate (`sub_828C30A8`, ~3 units a 30 Hz tick at full stick) is the region's.
 		float offset = _scroll.Step(Refii.Game.GameInput.RightStickY, ScrollDelta, range);
@@ -3824,6 +3845,18 @@ public sealed partial class Engine_UiOwnedBook : Node3D
 					Engine_UiSceneBuilder.FadeSubtree(down, fraction < 0.99f ? 1f : 0.35f);
 				}
 
+				// The thumb travels between the arrows, so the lower arrow follows the window's new
+				// bottom. The binding rewrote its stated Y this frame, so this never compounds; stated
+				// Y is in the parent's units, so divide by the parent's Y scale in the book.
+				if (grow > 0f && down is not null && down.GetParent() is Node3D downParent)
+				{
+					float parentScale = (toCanvas * downParent.GlobalTransform).Basis.Y.Length();
+					if (parentScale > 1e-6f)
+					{
+						SetStatedYOf(down, StatedYOf(down) - (grow / parentScale));
+					}
+				}
+
 				if (icon is not null && up is not null && down is not null)
 				{
 					SetStatedYOf(icon,
@@ -3833,12 +3866,227 @@ public sealed partial class Engine_UiOwnedBook : Node3D
 			}
 		}
 
-		string report = $"range {range:0} offset {offset:0}";
+		string report = $"range {range:0} offset {offset:0} grow {grow:0}";
 		if (report != _scrollReport)
 		{
 			_scrollReport = report;
 			GD.Print($"[owned-book] '{Template.Name}' scroll region: {report}");
 		}
+	}
+
+	/// <summary>The fraction of the visible canvas height kept clear below a grown window.
+	/// A fraction rather than a fixed unit count, so the gap reads the same on a tall window and a
+	/// wide one; about the breathing room the shipped pages leave under their text. Without a
+	/// visible canvas the window's own height stands in for it.</summary>
+	internal const float WindowGrowMarginFraction = 0.03f;
+
+	/// <summary>How long a region keeps re-measuring each frame after it first shows: page art
+	/// slides in, so its edges are not where they will rest for the first moments.</summary>
+	private const double WindowGrowSettleSeconds = 0.4;
+
+	// KEYED BY MASK ORDINAL: the grow widens every element under that mask on the shown page, which is
+	// right because a region's content and its mask are one window; a book whose pages share a mask
+	// (the logbook's Stats and Renown) drops the old page's grow in ResetWindowGrow.
+	private int _growMask = -1;
+	private float _growValue;
+	private double _growSettle;
+	private bool _growMeasured;
+	private bool _growForceStamp;
+	private Rect2? _growCanvas;
+	private Rect2 _growWindow;
+	private Transform3D _growBook;
+	private Transform3D _growToLocal;
+	private Node? _growSkipContent;
+	private Node? _growSkipBar;
+	private StringName? _growBackdrop;
+
+	/// <summary>The template unit text <see cref="_growBackdrop"/> was built from, so a measure that finds the same unit keeps the StringName instead of making another.</summary>
+	private string? _growBackdropSource;
+	private readonly List<Rect2> _growRects = new();
+
+	/// <summary>
+	/// Forgets the measured grow, so the next showing measures afresh (a change of region or leaving
+	/// the screen). A grow that was in force is repainted away: through the full mask pass for a
+	/// cloned mask, otherwise by forcing the region's clip stamp, so a page that shares the mask
+	/// does not keep the last page's window.
+	/// </summary>
+	private void ResetWindowGrow()
+	{
+		if (_growMask >= 0 && _binding.SetMaskGrow(_growMask, 0f))
+		{
+			if (_binding.NodeFor(_growMask) is not null && Document is not null)
+			{
+				_masked = _binding.ApplyMasks(Document);
+			}
+
+			_growForceStamp = true;
+		}
+
+		_growMask = -1;
+		_growValue = 0f;
+		_growSettle = WindowGrowSettleSeconds;
+		_growMeasured = false;
+	}
+
+	/// <summary>
+	/// The grow for the region showing now, measured when the region, the visible canvas, the window's
+	/// live band or the book's transform changed, when a text moved, and every frame for a short settle
+	/// period after it first shows. A still frame returns the cached value without walking a mesh
+	/// (CPU discipline). A change under 2 units is ignored so the settle does not repaint every sample.
+	/// </summary>
+	/// <param name="content">The scroll content group (excluded from the obstacles).</param>
+	/// <param name="maskOrdinal">The region's mask element ordinal.</param>
+	/// <param name="mask">The mask element, for the rest-pose window when no live band exists.</param>
+	/// <param name="barPath">The scroll bar's path (excluded from the obstacles); may be empty.</param>
+	/// <param name="textMoved">Whether a text was re-meshed this frame.</param>
+	/// <returns>Document units to extend the window below its authored bottom.</returns>
+	private float UpdateWindowGrow(
+		Node3D content, int maskOrdinal, UiNode mask, string barPath, bool textMoved)
+	{
+		Rect2? canvas = Engine_UiPointer.VisibleCanvas;
+		Transform3D book = GlobalTransform;
+
+		// UNSPREAD: the obstacles are measured where the meshes stand, before the wide spread.
+		Rect2 window = _binding.LiveBandOf(maskOrdinal) ?? Engine_UiCloneBinding.Clip(mask) ?? default;
+		bool dirty = textMoved || !_growMeasured || _growMask != maskOrdinal || _growCanvas != canvas ||
+			_growWindow != window || !book.IsEqualApprox(_growBook);
+		if (!dirty && _growSettle > 0.0)
+		{
+			_growSettle -= ScrollDelta;
+			dirty = true;
+		}
+
+		_growMask = maskOrdinal;
+		if (!dirty)
+		{
+			return _growValue;
+		}
+
+		_growMeasured = true;
+		_growCanvas = canvas;
+		_growWindow = window;
+		_growBook = book;
+		_growToLocal = book.AffineInverse();
+		if (window.Size.X <= 0f || window.Size.Y <= 0f)
+		{
+			return _growValue;
+		}
+
+		Rect2? local = null;
+		if (canvas is { } visible)
+		{
+			Vector3 a = _growToLocal * new Vector3(visible.Position.X, visible.Position.Y, 0f);
+			Vector3 b = _growToLocal * new Vector3(visible.End.X, visible.End.Y, 0f);
+			local = new Rect2(Mathf.Min(a.X, b.X), Mathf.Min(a.Y, b.Y), Mathf.Abs(b.X - a.X), Mathf.Abs(b.Y - a.Y));
+		}
+
+		_growRects.Clear();
+		_growSkipContent = content;
+		_growSkipBar = barPath.Length != 0 ? NodeByPath(barPath) : null;
+		string? backdropUnit = Template is { BackdropUnit.Length: > 0 } ? Template.BackdropUnit : null;
+		if (!string.Equals(backdropUnit, _growBackdropSource, System.StringComparison.Ordinal))
+		{
+			_growBackdropSource = backdropUnit;
+			_growBackdrop = backdropUnit is null ? null : new StringName(backdropUnit);
+		}
+
+		CollectGrowRects(this);
+		_growSkipContent = null;
+		_growSkipBar = null;
+
+		float grow = WindowGrow(window, _growRects, local, WindowGrowMarginFraction);
+		if (Mathf.Abs(grow - _growValue) >= 2f)
+		{
+			_growValue = grow;
+		}
+
+		return _growValue;
+	}
+
+	/// <summary>
+	/// Collects the book-local box of every drawn mesh outside the region's content and bar. Skipped:
+	/// hidden subtrees, meshes the binding culls at zero opacity (<c>Layers == 0</c>, how hidden pages
+	/// are kept), and the template's backdrop unit.
+	/// </summary>
+	/// <param name="node">The node to walk from, with its descendants.</param>
+	private void CollectGrowRects(Node node)
+	{
+		if (node is Node3D { Visible: false } || ReferenceEquals(node, _growSkipContent) ||
+			ReferenceEquals(node, _growSkipBar) || (_growBackdrop is not null && node.Name == _growBackdrop))
+		{
+			return;
+		}
+
+		if (node is MeshInstance3D { Mesh: not null } mesh && mesh.Layers != 0u)
+		{
+			Aabb box = _growToLocal * mesh.GlobalTransform * mesh.GetAabb();
+			_growRects.Add(new Rect2(box.Position.X, box.Position.Y, box.Size.X, box.Size.Y));
+		}
+
+		for (int i = 0, count = node.GetChildCount(); i < count; ++i)
+		{
+			CollectGrowRects(node.GetChild(i));
+		}
+	}
+
+	/// <summary>
+	/// How far a scroll window can extend below its authored bottom edge before it meets something.
+	/// The shipped windows were sized for a 4:3 / 16:9 console screen; the remaster's taller and wider
+	/// layouts leave paper below the window unused, so a list is cut off and scrolls with room to spare.
+	/// All rects are in one space (the book's), Y up, so <c>Position.Y</c> is the bottom edge, and only
+	/// boxes overlapping the window's X span count. A box that STRADDLES the window's bottom edge is a
+	/// cap (the paper the window sits on, or an image beside it): its bottom is a floor, so the window
+	/// never runs off its art. A box wholly below the window is an obstacle: its top is a floor. The
+	/// visible canvas bottom is a floor too. The highest floor wins, so a large box reaching below the
+	/// screen is harmless. With no cap seen, the region's paper was never found and the result is 0:
+	/// the window never grows to the screen edge on its own. The grow keeps a margin
+	/// (<paramref name="marginFraction"/> of the canvas height, or of the window's own height with no
+	/// canvas), is never negative, and never moves the top.
+	/// </summary>
+	/// <param name="window">The window's band.</param>
+	/// <param name="others">Boxes of the other drawn art (the caller leaves out the backdrop).</param>
+	/// <param name="visible">The visible canvas, or null when not yet known.</param>
+	/// <param name="marginFraction">The gap to keep, as a fraction of the reference height.</param>
+	/// <returns>Units to add below the window; 0 when no cap was found or no room is free.</returns>
+	internal static float WindowGrow(
+		Rect2 window, IReadOnlyList<Rect2> others, Rect2? visible, float marginFraction)
+	{
+		const float Slack = 0.5f;
+		float bottom = window.Position.Y;
+		float left = window.Position.X;
+		float right = left + window.Size.X;
+		float floor = visible is { } canvas ? canvas.Position.Y : float.NegativeInfinity;
+		bool capped = false;
+
+		for (int i = 0; i < others.Count; ++i)
+		{
+			Rect2 box = others[i];
+			float boxLeft = box.Position.X;
+			if (boxLeft + box.Size.X <= left || boxLeft >= right)
+			{
+				continue;
+			}
+
+			float boxBottom = box.Position.Y;
+			float boxTop = boxBottom + box.Size.Y;
+			if (boxBottom < bottom - Slack && boxTop > bottom + Slack)
+			{
+				capped = true;
+				floor = Mathf.Max(floor, boxBottom);
+			}
+			else if (boxTop <= bottom + Slack)
+			{
+				floor = Mathf.Max(floor, boxTop);
+			}
+		}
+
+		if (!capped || float.IsNegativeInfinity(floor))
+		{
+			return 0f;
+		}
+
+		float reference = visible is { } size && size.Size.Y > 1f ? size.Size.Y : window.Size.Y;
+		return Mathf.Max(0f, bottom - floor - (marginFraction * reference));
 	}
 
 	private readonly List<Engine_UiPage> _pageWidgets = new();
@@ -3936,7 +4184,7 @@ public sealed partial class Engine_UiOwnedBook : Node3D
 			return;
 		}
 
-		Rect2 band = _binding.Spread(rect);
+		Rect2 band = _binding.Grown(ordinal, _binding.Spread(rect));
 		Transform3D book = GlobalTransform;
 		if (!force && ReferenceEquals(_regionClipContent, content) && band == _regionClipBand &&
 			book.IsEqualApprox(_regionClipBook))

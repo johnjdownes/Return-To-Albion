@@ -1,3 +1,4 @@
+using System;
 using Godot;
 
 namespace Refii.Ui;
@@ -22,7 +23,7 @@ public sealed class Engine_UiMenuBoxSurface : Engine_UiModalSurface<Engine_UiMen
 	/// The guest's throttle: `sub_823DBC70` keeps one timestamp at `box+36` and refuses up, down,
 	/// A and B alike until 0.3 s have passed since the last action taken.
 	/// </summary>
-	private const double StepInterval = 0.3;
+	private const double StepInterval = Engine_UiMenuChooser.Cursor.StepInterval;
 
 	public override string Presentation => Engine_UiMenuBox.Presentation;
 
@@ -35,6 +36,25 @@ public sealed class Engine_UiMenuBoxSurface : Engine_UiModalSurface<Engine_UiMen
 	private Engine_UiModel.MenuBoxState _box;
 
 	private double _repeat;
+
+	/// <summary>
+	/// Asked each frame the box is up: whether the title draws this box as its own pop-up with a Back row of ours
+	/// (<see cref="Engine_UiMenuChooser"/>) instead of the box's art. The title answers only when it can draw it that
+	/// frame, so a box it cannot draw keeps its authored look. Null means never.
+	/// </summary>
+	public Func<bool>? DrawsChooser { get; set; }
+
+	/// <summary>True while the box is up and is being drawn as the title's pop-up this frame.</summary>
+	public bool ChooserUp => _chooser;
+
+	private bool _chooser;
+
+	/// <summary>The box's art has been hidden for the pop-up (so it is hidden once, not each frame).</summary>
+	private bool _concealed;
+
+	private readonly Engine_UiMenuChooser.Cursor _cursor = new();
+
+	private readonly string?[] _labels = new string?[Engine_UiMenuBox.MaxOptions];
 
 	protected override bool Joined => _joins is not null;
 
@@ -95,13 +115,25 @@ public sealed class Engine_UiMenuBoxSurface : Engine_UiModalSurface<Engine_UiMen
 		}
 
 		_box = box;
+		bool chooser = DrawsChooser?.Invoke() == true;
+		if (chooser != _chooser)
+		{
+			_chooser = chooser;
+			_concealed = false;
+			_cursor.Reset();
+		}
+
 		return true;
 	}
 
 	protected override void Released()
 	{
-		// Nothing to reset: `box+36` is a wall-clock stamp, not a release latch — a fresh press
-		// within 0.3 s is refused whether or not the stick recentred.
+		// `box+36` is a wall-clock stamp, not a release latch — a fresh press within 0.3 s is
+		// refused whether or not the stick recentred. Only the pop-up's state falls with the box.
+		_chooser = false;
+		_concealed = false;
+		_cursor.Reset();
+		Engine_UiMenuChooser.Withdraw();
 	}
 
 	protected override string Unstated => "no populate was stated for the box that is up";
@@ -125,13 +157,31 @@ public sealed class Engine_UiMenuBoxSurface : Engine_UiModalSurface<Engine_UiMen
 			return false;
 		}
 
-		var labels = new string?[Engine_UiMenuBox.MaxOptions];
+		string?[] labels = _labels;
 		string title = stated.Model.Text;
-		for (int i = 0; i < labels.Length && i < stated.Model.Options.Count; ++i)
+		for (int i = 0; i < labels.Length; ++i)
 		{
-			labels[i] = stated.Model.Options[i].Label;
+			labels[i] = i < stated.Model.Options.Count ? stated.Model.Options[i].Label : null;
 		}
 
+		if (_chooser)
+		{
+			// THE POP-UP: the guest's rows go to the title's pop-up, which draws them with the Back row; the box's
+			// own art stays up but unseen, so the surface still stands and masks the pad.
+			bool words = Engine_UiMenuChooser.Publish(
+				title, labels, _box.Count, _cursor.Position(_box), _box.EnabledMask, _box.Cancelable);
+			if (!_concealed || words)
+			{
+				_concealed = true;
+				View.ShowConcealed();
+				GD.Print($"[game-ui] stop chooser up — '{title}', {_box.Count} option(s) and Back " +
+					$"(populate of 0x{stated.Address:X8})");
+			}
+
+			return true;
+		}
+
+		Engine_UiMenuChooser.Withdraw();
 		bool gamerTag = GamerTagShown();
 		string? gamerName = gamerTag ? stated.GamerName : null;
 		string? gamerScore = gamerTag ? Told(_joins!.GamerScore) : null;
@@ -155,6 +205,13 @@ public sealed class Engine_UiMenuBoxSurface : Engine_UiModalSurface<Engine_UiMen
 	/// </summary>
 	protected override Engine_UiSurfaceInput Point(Engine_UiSurfaceInput input, Vector2 at)
 	{
+		if (_chooser)
+		{
+			// A click on a row of the pop-up answers it; elsewhere nothing.
+			_cursor.Click(Engine_UiMenuChooser.RowAt?.Invoke(at) ?? -1, _box);
+			return input;
+		}
+
 		int option = View?.OptionAt(at) ?? -1;
 		if (option == -2)
 		{
@@ -173,6 +230,12 @@ public sealed class Engine_UiMenuBoxSurface : Engine_UiModalSurface<Engine_UiMen
 
 	protected override void Route(Engine_UiSurfaceInput input)
 	{
+		if (_chooser)
+		{
+			RouteChooser(input);
+			return;
+		}
+
 		// One clock for every action, as `sub_823DBC70` keeps it: nothing — step, A or B — is
 		// honoured until `_repeat` reaches zero. The pump's cases 109/114 (up/down) wrap:
 		// `sel - 1 < 0 → count - 1`, `sel + 1 >= count → 0`.
@@ -206,6 +269,13 @@ public sealed class Engine_UiMenuBoxSurface : Engine_UiModalSurface<Engine_UiMen
 			Engine_UiSource.Current.PostFrontEndAction("MenuBoxAnswer:0");
 			GD.Print("[game-ui] menu box cancelled");
 		}
+	}
+
+	/// <summary>The pop-up's frame: the hover, then the pad on the guest's clock (<see cref="Engine_UiMenuChooser.Cursor"/>).</summary>
+	private void RouteChooser(Engine_UiSurfaceInput input)
+	{
+		_cursor.Hover(Engine_UiPointer.Canvas, Engine_UiMenuChooser.RowAt, _box);
+		_cursor.Route(input, _box);
 	}
 }
 

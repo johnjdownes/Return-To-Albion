@@ -834,6 +834,8 @@ public partial class GameUi : Node, IGameTitleUi
 			ApplySubtitlesEmphasis();
 			_menuView = new Engine_FrontEndMenuView
 			{
+				// Every row full size on the keyboard and mouse; the pad keeps the console carousel.
+				StillRowsOnKeyboardMouse = true,
 				Name = "FrontEndMenu",
 				Theme = theme,
 				RowTemplate = template,
@@ -1361,6 +1363,8 @@ public partial class GameUi : Node, IGameTitleUi
 
 			_pauseView = new Engine_FrontEndMenuView
 			{
+				// Every row full size on the keyboard and mouse; the pad keeps the console carousel.
+				StillRowsOnKeyboardMouse = true,
 				Name = "PauseMenu",
 				// The end fades as the pause populate states them: `sub_826A19E0` (disc
 				// `sub_8240DD98`) runs FadeOutBottomItemEarly and FadeOutTopItemEarly.
@@ -1522,19 +1526,69 @@ public partial class GameUi : Node, IGameTitleUi
 		if (screenId != WorldMapScreenId)
 		{
 			Engine_UiMinimapPage.Reset();
+			Engine_UiWorldMapPicture.Reset();
+			ForgetWorldMapPointer();
+			Engine_UiMenuChooser.RowAt = null;
+			_worldChooserArmed = false;
+			_worldBoxSeen = false;
+			if (_worldMapView is not null && GodotObject.IsInstanceValid(_worldMapView))
+			{
+				_worldMapView.TakeDown();
+			}
+
 			_minimapMarkers?.Feed(System.Array.Empty<Engine_UiMinimapPage.Marker>());
 			return;
 		}
 
+		// THE PICTURE IS THE REGION ROW'S FIRST PAGE: the readout and the minimap follow it, a turn to the
+		// right moving on and a turn to the left moving back (Engine_UiWorldMapPicture).
+		Engine_UiWorldMapPicture.Tick((float)delta);
+		if (row is not null && Engine_UiWorldMapPicture.OpeningPending)
+		{
+			// `world_map_picture_first` off: the screen opens on Quests, the row under the host's Map row.
+			if (Engine_UiWorldMapPicture.MustLeaveMapRow(row) && row.Parent is { } siblings && _screenMenuView is not null)
+			{
+				int at = siblings.Children.IndexOf(row);
+				if (at >= 0 && at + 1 < siblings.Children.Count && _screenMenuView.PointAt(siblings.Children[at + 1]))
+				{
+					Engine_UiWorldMapPicture.SettleOpening();
+				}
+			}
+			else
+			{
+				Engine_UiWorldMapPicture.SettleOpening();
+			}
+		}
+
+		bool regionRow = Engine_UiWorldMapPage.RegionOf(row) >= 0;
+		if (row is not null && Engine_UiWorldMapPicture.Standing(row) && DriveWorldMapPicture(book, row, delta))
+		{
+			_minimapMarkers?.Feed(System.Array.Empty<Engine_UiMinimapPage.Marker>());
+			return;
+		}
+
+		if (_worldMapView is not null && GodotObject.IsInstanceValid(_worldMapView))
+		{
+			_worldMapView.TakeDown();
+		}
+
 		// A click on the right-hand page turns between the region and its map.
-		int flip = Fable2Input.MenuHorizontal;
-		if (flip == 0 && Engine_UiWorldMapPage.RegionOf(row) >= 0 && PageClicked(book))
+		int flip = Engine_UiWorldMapPicture.CanTurn ? Fable2Input.MenuHorizontal : 0;
+		if (flip == 0 && regionRow && Engine_UiWorldMapPicture.CanTurn && PageClicked(book))
 		{
 			flip = Engine_UiMinimapPage.Shown ? -1 : 1;
 		}
 
-		Engine_UiMinimapPage.DriveFlip(
-			Engine_UiWorldMapPage.RegionOf(row) >= 0, flip, (float)delta);
+		bool wasMap = Engine_UiMinimapPage.Shown;
+		Engine_UiMinimapPage.DriveFlip(regionRow, flip, (float)delta);
+		if (regionRow && wasMap != Engine_UiMinimapPage.Shown)
+		{
+			Engine_UiWorldMapPicture.NoteOtherTurn();
+		}
+		else if (regionRow && !wasMap && flip < 0 && Engine_UiWorldMapPicture.Data is not null)
+		{
+			Engine_UiWorldMapPicture.ReturnToPicture();
+		}
 
 		Node3D? contents = Engine_UiMinimapPage.Standing(row)
 			? book.NodeFor(Engine_UiMinimapPage.Contents)
@@ -1833,10 +1887,14 @@ public partial class GameUi : Node, IGameTitleUi
 			// guest frame, and the page's other inputs are the cursor, the page, the data
 			// generation and the fold. Six bridge reads and eight dictionary builds per frame
 			// were a third of the UI's per-frame cost with a book open.
-			(uint, string, int, uint, bool) detailKey = (
+			(uint, string, int, uint, bool, bool, bool) detailKey = (
 				state.ScreenId, _screenMenu?.Script.Highlighted?.Name ?? string.Empty,
 				Fable2PageProviders.BookPage, Fable2Bridge.UiDataGeneration(),
-				_screenMenu is not null);
+				_screenMenu is not null,
+
+				// The world map's page turns are host-owned and change which pages stand (the picture, the
+				// readout, the minimap) without a guest frame, so they are part of the key.
+				Engine_UiWorldMapPicture.Preferred, Engine_UiMinimapPage.Shown);
 			bool refill = Engine_GuestFrame.Changed || detailKey != _detailKey ||
 				!ReferenceEquals(_detailBook, abilityBook);
 			_detailKey = detailKey;
@@ -2011,7 +2069,7 @@ public partial class GameUi : Node, IGameTitleUi
 			return true;
 		}
 
-		_screenMenuView.Navigate(Fable2Input.MenuDirection, delta);
+		_screenMenuView.Navigate(WorldMapPictureOwnsDirection(state.ScreenId) ? 0 : Fable2Input.MenuDirection, delta);
 		StateHighlightedRow();
 
 		// Change-keyed row report: one line when the list settles, one more per press.
@@ -2370,6 +2428,8 @@ public partial class GameUi : Node, IGameTitleUi
 		_screenMenuView?.QueueFree();
 		_screenMenuView = new Engine_FrontEndMenuView
 		{
+			// Every row full size on the keyboard and mouse; the pad keeps the console carousel.
+			StillRowsOnKeyboardMouse = true,
 			Name = "ScreenMenu",
 			Theme = book,
 			RowTemplate = pattern is null
@@ -2420,11 +2480,11 @@ public partial class GameUi : Node, IGameTitleUi
 
 	/// <summary>The multiplayer book — friends, requests, invitations and games.</summary>
 	private readonly Engine_UiListBookScreen _multiplayer =
-		new(Engine_UiMultiplayerPage.ScreenId, Engine_UiMultiplayerPage.MenuName, "MultiplayerMenu");
+		new(Engine_UiMultiplayerPage.ScreenId, Engine_UiMultiplayerPage.MenuName, "MultiplayerMenu") { StillRowsOnKeyboardMouse = true };
 
 	/// <summary>The Active Mods book — the enabled mods, each one's page its description.</summary>
 	private readonly Engine_UiListBookScreen _modsBook =
-		new(Engine_UiMultiplayerPage.ModsScreenId, Engine_UiMultiplayerPage.ModsMenuName, "ModsMenu");
+		new(Engine_UiMultiplayerPage.ModsScreenId, Engine_UiMultiplayerPage.ModsMenuName, "ModsMenu") { StillRowsOnKeyboardMouse = true };
 
 	/// <summary>The list book standing, if any; at most one is open at a time.</summary>
 	private Engine_UiListBookScreen? OpenListBook =>
@@ -2436,7 +2496,7 @@ public partial class GameUi : Node, IGameTitleUi
 	/// with the front end's host box (GameUiHostSurfaces), never through <see cref="OpenListBook"/>.
 	/// </summary>
 	private readonly Engine_UiListBookScreen _hostPageBook =
-		new(Engine_UiHostBoxPage.ScreenId, Engine_UiHostBoxPage.MenuName, "HostBoxMenu");
+		new(Engine_UiHostBoxPage.ScreenId, Engine_UiHostBoxPage.MenuName, "HostBoxMenu") { StillRowsOnKeyboardMouse = true };
 
 	/// <summary>The rebuilt, Godot-authored HUD. There is no mirrored one.</summary>
 	private Engine_HudView? _hud;
@@ -5043,8 +5103,8 @@ public partial class GameUi : Node, IGameTitleUi
 
 	private Engine_UiScreenMenu? _screenMenu;
 
-	/// <summary>The detail page's last inputs (screen, row, page, data generation, fold) and the book they filled — a refill runs on a change or a guest frame.</summary>
-	private (uint, string, int, uint, bool) _detailKey;
+	/// <summary>The detail page's last inputs (screen, row, page, data generation, fold, the world map's page turns) and the book they filled — a refill runs on a change or a guest frame.</summary>
+	private (uint, string, int, uint, bool, bool, bool) _detailKey;
 
 	private Engine_UiOwnedBook? _detailBook;
 
@@ -6985,8 +7045,8 @@ public partial class GameUi : Node, IGameTitleUi
 	private double _heroSuffixClock;
 
 	/// <summary>
-	/// The mouse on a list — the controller's carousel, driven by the mouse. Pointer MOVEMENT does
-	/// nothing to it. A wheel notch over the list's column is a D-pad step. The scroll bar walks
+	/// The mouse on a list — the controller's carousel (or, for a list that stands still on the keyboard
+	/// and mouse, its full-size rows), driven by the mouse. Pointer MOVEMENT does nothing to it. A wheel notch over the list's column is a D-pad step. The scroll bar walks
 	/// the highlight to the row it names. A click on a drawn row moves the highlight there and is
 	/// the A press, once the carousel has let A through (`WaitForInput`). True on the frame that
 	/// press is due — the caller treats it as accept.
@@ -7971,8 +8031,10 @@ public partial class GameUi : Node, IGameTitleUi
 		{
 			_screenMenuView.Visible = false;
 		}
+		WireWorldChooser();
 		if (_surfaces.Drive(IsRevealed ? _presentation : null, modal, SurfaceInput(delta)))
 		{
+			DriveWorldMapChooser();
 			return;
 		}
 

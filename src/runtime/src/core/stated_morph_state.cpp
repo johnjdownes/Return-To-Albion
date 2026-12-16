@@ -15,6 +15,7 @@ std::unordered_map<uint32_t, uint32_t> g_morph_generations;
 
 std::atomic<int32_t> g_keep_animated_in_view{1};
 std::atomic<float> g_viewport_aspect{0.0f};
+std::atomic<float> g_entity_distance_scale{1.0f};
 
 }  // namespace
 
@@ -63,6 +64,16 @@ void refii_bridge_set_viewport_aspect(float aspect) {
 
 float refii_bridge_viewport_aspect(void) {
   return g_viewport_aspect.load(std::memory_order_acquire);
+}
+
+// Open follow-up: no guest-side compare reads this yet (see payload_bridge.h).
+void refii_bridge_set_entity_distance_scale(float scale) {
+  g_entity_distance_scale.store((scale > 0.0f && scale < 1.0e6f) ? scale : 1.0f,
+                                std::memory_order_release);
+}
+
+float refii_bridge_entity_distance_scale(void) {
+  return g_entity_distance_scale.load(std::memory_order_acquire);
 }
 
 }  // extern "C"

@@ -37,6 +37,9 @@ public sealed class Engine_UiListBookScreen(uint screenId, string menuName, stri
 	/// </summary>
 	public System.Action<string>? Action { get; set; }
 
+	/// <summary>Stands the list's rows still, all full size, while the keyboard and mouse are the device (<see cref="Engine_FrontEndMenuView.StillRowsOnKeyboardMouse"/>).</summary>
+	public bool StillRowsOnKeyboardMouse { get; init; }
+
 	/// <summary>The view, for the shared list report.</summary>
 	public Engine_FrontEndMenuView? View => _view;
 
@@ -288,6 +291,7 @@ public sealed class Engine_UiListBookScreen(uint screenId, string menuName, stri
 			CursorTemplate = art.Art("MenuHighlight"),
 			CursorPose = cursorPose,
 			Anchor = _anchor,
+			StillRowsOnKeyboardMouse = StillRowsOnKeyboardMouse,
 			Ratings = Engine_UiRowRating.Resolve(Host.DocumentFor(Presentation)),
 			Visible = false,
 		};

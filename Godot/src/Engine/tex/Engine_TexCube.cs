@@ -159,7 +159,7 @@ public static class Engine_TexCube
 			{
 				Width = header.Width,
 				Height = header.Height,
-				Format = header.SurfaceFormat,
+				Format = Engine_TexData.PlaneSurfaceFormat(header),
 				Data = payload,
 				MipLevels = usableLevels,
 			};

@@ -741,7 +741,7 @@ public static class Engine_LhTexCodec
 
 						output[at] = mode == 2
 							? (uint)a0 | ((ulong)(uint)a1 << 8) | (packed << 16)
-							: (uint)a0 | ((ulong)(uint)a1 << 8);
+							: ExplicitAlphaFromRamp(a0, a1, packed);
 						break;
 					}
 
@@ -754,6 +754,53 @@ public static class Engine_LhTexCodec
 
 		shared = reader;
 		return true;
+	}
+
+	/// <summary>
+	/// Rebuilds the explicit 4-bit alpha block (DXT3 / BC2: sixteen nibbles, texel 0 in the low nibble of
+	/// byte 0) of a mixed-alpha block from the two endpoints and sixteen 3-bit ramp indices the variant codec
+	/// stores for it. The alpha plane of a codec-1 texture is explicit alpha, but the codec codes a mixed
+	/// block the BC3/BC4 way (two endpoints plus indices); writing only the endpoints, as this once did,
+	/// threw every per-texel value away and left the block's alpha as two garbage bytes, which showed as
+	/// jagged block-shaped holes in fur and feathers. The palette is the BC3 one (eight levels when
+	/// <paramref name="a0"/> is greater than <paramref name="a1"/>, otherwise six plus 0 and 255) and each
+	/// texel is quantised to four bits as <c>round(a / 17)</c>.
+	/// </summary>
+	/// <param name="a0">First endpoint.</param>
+	/// <param name="a1">Second endpoint.</param>
+	/// <param name="packed">Sixteen 3-bit BC3-ordered indices, texel 0 lowest.</param>
+	internal static ulong ExplicitAlphaFromRamp(int a0, int a1, ulong packed)
+	{
+		Span<int> palette = stackalloc int[8];
+		palette[0] = a0;
+		palette[1] = a1;
+		if (a0 > a1)
+		{
+			for (int i = 1; i <= 6; ++i)
+			{
+				palette[i + 1] = ((7 - i) * a0 + (i * a1)) / 7;
+			}
+		}
+		else
+		{
+			for (int i = 1; i <= 4; ++i)
+			{
+				palette[i + 1] = ((5 - i) * a0 + (i * a1)) / 5;
+			}
+
+			palette[6] = 0;
+			palette[7] = 255;
+		}
+
+		ulong result = 0;
+		for (int texel = 0; texel < 16; ++texel)
+		{
+			int alpha = palette[(int)((packed >> (texel * 3)) & 7)];
+			ulong nibble = (ulong)((alpha + 8) / 17);
+			result |= nibble << (texel * 4);
+		}
+
+		return result;
 	}
 
 	private static uint DecodeFreqByte(byte b) => (uint)(b & 0x0F) << ((b >> 4) & 0x0F);

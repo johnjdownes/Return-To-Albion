@@ -161,6 +161,12 @@ void refii_bridge_set_keep_animated_in_view(int32_t enabled);
 int32_t refii_bridge_keep_animated_in_view(void);
 void refii_bridge_set_viewport_aspect(float aspect);
 float refii_bridge_viewport_aspect(void);
+// The host's `entity_draw_distance_scale` (how much farther than the original it draws
+// characters). 1.0 until the host states it; non-finite, non-positive or above 1e6 resets to 1.0.
+// Open follow-up: the guest-side distance compares (pose_gate_hook.cpp / sub_822142E8, the
+// visibility refresh, creature LOD tier and animation LOD distance) do not read this yet.
+void refii_bridge_set_entity_distance_scale(float scale);
+float refii_bridge_entity_distance_scale(void);
 
 // Monotonic generation bumped whenever any player store entry or ownership changes.
 uint32_t refii_bridge_player_store_generation(void);

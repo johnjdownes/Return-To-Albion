@@ -1015,6 +1015,69 @@ public sealed class Engine_UiScreenMenu
 		return Script.CloseParent();
 	}
 
+	/// <summary>
+	/// Opens <paramref name="folder"/> without a press and leaves the cursor on the row it was on, for a host
+	/// page that picks one of the folder's rows itself (the world map's picture, whose hover highlights a
+	/// region row while the Regions folder is shut). The fold is the player's accordion, so any other folder
+	/// that stands open is shut first, as an A press would shut it; the set and the model move together, as in
+	/// <see cref="Collapse"/>. False when the folder is already open or has no rows.
+	/// </summary>
+	public bool Unfold(Engine_UiExpandableMenu.Item folder)
+	{
+		if (folder.IsOpen || folder.Children.Count == 0)
+		{
+			return false;
+		}
+
+		Engine_UiExpandableMenu.Item? keep = Script.Highlighted;
+		foreach (Engine_UiExpandableMenu.Item other in Script.Visible)
+		{
+			if (!ReferenceEquals(other, folder) && other.IsOpen && other.Children.Count > 0 &&
+				!IsAncestor(other, folder))
+			{
+				other.IsOpen = false;
+				if (_stated)
+				{
+					_open.Remove(FoldPath(other));
+				}
+			}
+		}
+
+		folder.IsOpen = true;
+		if (_stated)
+		{
+			_open.Add(FoldPath(folder));
+		}
+
+		++_foldGeneration;
+		Script.DirtyLayout();
+
+		// The cursor stays on its row; a row that went with a folder that shut puts it on that folder's header.
+		for (Engine_UiExpandableMenu.Item? row = keep; row is not null; row = row.Parent)
+		{
+			if (Script.VisibleIndexOf(row) is > 0 and int at)
+			{
+				Script.Highlight(at);
+				break;
+			}
+		}
+
+		return true;
+	}
+
+	private static bool IsAncestor(Engine_UiExpandableMenu.Item ancestor, Engine_UiExpandableMenu.Item of)
+	{
+		for (Engine_UiExpandableMenu.Item? at = of.Parent; at is not null; at = at.Parent)
+		{
+			if (ReferenceEquals(at, ancestor))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
 	/// <summary>An item's fold key — its path from the root. See <see cref="_open"/>.</summary>
 	private string FoldPath(Engine_UiExpandableMenu.Item item)
 	{
@@ -1457,6 +1520,15 @@ public sealed class Engine_UiScreenMenu
 
 			if (RunHostAction(row, label) || RefusesModRow(row, label) || RunRowAction(row, label))
 			{
+				return true;
+			}
+
+			// A HOST-ONLY ROW THAT HAS NO ACTION AND NO IDENTITY (type 0, id 0) is a row that is its page: the
+			// world map's picture row. The guest has no record of it, and the identity push would hand its screen
+			// handler a type and id that name nothing.
+			if (row.HostOnly && row.EventType == 0 && row.IdLow == 0 && row.IdHigh == 0)
+			{
+				GD.Print($"[screen-menu] '{label}' is a host row with no action — nothing to commit");
 				return true;
 			}
 

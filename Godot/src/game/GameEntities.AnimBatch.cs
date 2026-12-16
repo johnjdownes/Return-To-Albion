@@ -550,7 +550,7 @@ public partial class GameEntities
 
                 Transform3D rigWorld = toWorld * rec.DrawnTransform;
                 float reach = DrawnReach(addr) + ReachSlackMetres;
-                if (ViewsReaching(rec, rigWorld.Origin, reach) == 0)
+                if (ViewsReaching(rigWorld.Origin, reach) == 0)
                 {
                     continue;
                 }

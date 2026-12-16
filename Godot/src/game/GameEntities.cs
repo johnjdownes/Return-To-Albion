@@ -693,6 +693,29 @@ public partial class GameEntities : Node3D
                                 rec.HasFlag(EntityStateFlags.HasDrawRange)
                                 ? Refii.Level.Engine_PropDrawRange.EntityRange(rec.DrawDistance, rec.DrawFadeFactor)
                                 : null;
+                            // Pose reach follows the new range while the mesh keeps the old one
+                            // unless the live node is told, so push it (shadow proxy after, as the
+                            // rig-time order in Culling.cs).
+                            DrawRangeAction rangeAction = EntityPoseDecisions.DrawRangeActionFor(
+                                isNew, d.ChangeMask, rec.DrawRange is not null, rec.Node is not null,
+                                rec.HasFlag(EntityStateFlags.Unrigged));
+                            if (rangeAction != DrawRangeAction.None &&
+                                rec.Node is { } rangedNode && GodotObject.IsInstanceValid(rangedNode))
+                            {
+                                if (rangeAction == DrawRangeAction.Clear)
+                                {
+                                    ClearDrawRange(rangedNode);
+                                }
+                                else
+                                {
+                                    StateDrawRange(rec, rangedNode);
+                                    if (rangeAction == DrawRangeAction.Apply)
+                                    {
+                                        Refii.Level.Engine_PropDrawRange.Apply(rangedNode);
+                                        Refii.Entities.Engine_ShadowProxy.Sync(rangedNode);
+                                    }
+                                }
+                            }
                         }
 
                         if (modelChanged ||
@@ -3389,7 +3412,7 @@ public partial class GameEntities : Node3D
     /// <summary>The walk's posed rigs, for the readers that need their finished pose.</summary>
     private readonly List<DynamicEntityRecord> _afterPose = new();
 
-    /// <summary>The hero's light zone as of the latest walk, for building-boundary occlusion.</summary>
+    /// <summary>The hero's light zone as of the latest walk, for sunlight and light-zone checks (not for posing).</summary>
     private uint _heroZone = Refii.Models.Engine_ClassicZones.Outdoors;
 
     /// <summary>
@@ -3403,28 +3426,6 @@ public partial class GameEntities : Node3D
         !Refii.Lighting.Engine_LightingFrame.CurrentInterior &&
         (!Refii.Lighting.Engine_LightZones.IsIndoors(_heroZone) ||
          (Refii.Core.Engine_Views.Split && !Refii.Lighting.Engine_LightZones.IsIndoors(_secondViewZone)));
-
-    private bool IsBuildingOccluded(DynamicEntityRecord rec, float eyeDistanceSq, uint viewerZone)
-    {
-        uint entityZone = EntityLightZoneOf(rec);
-        bool indoors = entityZone != 0u && entityZone != Refii.Models.Engine_ClassicZones.Outdoors;
-        bool heroIndoors = viewerZone != 0u && viewerZone != Refii.Models.Engine_ClassicZones.Outdoors;
-        float indoorCull = PoseFullRateRadius;
-        float outdoorCull = PoseFullRateRadius + 10f;
-        if (!heroIndoors && indoors && eyeDistanceSq > indoorCull * indoorCull)
-        {
-            return true;
-        }
-        if (heroIndoors && indoors && entityZone != viewerZone)
-        {
-            return true;
-        }
-        if (heroIndoors && !indoors && eyeDistanceSq > outdoorCull * outdoorCull)
-        {
-            return true;
-        }
-        return false;
-    }
 
     private bool InViewForRepose(DynamicEntityRecord rec, Transform3D toWorld)
     {
@@ -3469,18 +3470,16 @@ public partial class GameEntities : Node3D
 
         Vector3 rigAt = rigWorld.Origin;
         float reach = DrawnReach(rec.Address) + ReachSlackMetres;
-        return ViewsReaching(rec, rigAt, reach) != 0;
+        return ViewsReaching(rigAt, reach) != 0;
     }
 
-    private int ViewsReaching(DynamicEntityRecord rec, Vector3 rigAt, float reach)
+    private int ViewsReaching(Vector3 rigAt, float reach)
     {
         int reaching = 0;
         for (int i = 0; i < _poseViewCount; ++i)
         {
             float eyeDistanceSq = _poseViews[i].Eye.DistanceSquaredTo(rigAt);
-            bool withinReach = float.IsPositiveInfinity(reach) || eyeDistanceSq <= reach * reach;
-            bool occluded = IsBuildingOccluded(rec, eyeDistanceSq, i == 0 ? _heroZone : _secondViewZone);
-            if (withinReach && !occluded)
+            if (EntityPoseDecisions.ViewReachesPose(eyeDistanceSq, reach))
             {
                 reaching |= 1 << i;
             }

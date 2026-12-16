@@ -224,7 +224,7 @@ public partial class GamePhotoMode : Node
         if ((pressed & (2 | GalleryButton)) != 0) CloseGallery();
         else if ((pressed & (64 | 256)) != 0) StepGallery(-1);
         else if ((pressed & (128 | 512)) != 0) StepGallery(1);
-        Input.MouseMode = Input.MouseModeEnum.Visible;
+        GameInput.ApplyFreeMouseMode();
         _mouseLook = Vector2.Zero;
         return true;
     }
@@ -297,7 +297,7 @@ public partial class GamePhotoMode : Node
         if (_nativeControls?.HelpOpen == true)
         {
             if ((pressed & (ControlsButton | 3)) != 0) SetHelpOpen(false);
-            Input.MouseMode = Input.MouseModeEnum.Visible;
+            GameInput.ApplyFreeMouseMode();
             _mouseLook = Vector2.Zero;
             return true;
         }
@@ -314,7 +314,7 @@ public partial class GamePhotoMode : Node
         StatePanel();
         _mouseLook = Vector2.Zero;
         _repeat = 0.32;
-        Input.MouseMode = Input.MouseModeEnum.Visible;
+        GameInput.ApplyFreeMouseMode();
     }
 
     /// <summary>The orbit camera's distance from the hero, and whether it was orbiting last frame.</summary>
@@ -328,7 +328,7 @@ public partial class GamePhotoMode : Node
     {
         bool looking = GameInput.PointerLive && Input.IsMouseButtonPressed(MouseButton.Right);
         if (!GameInput.PointerLive) _mouseLook = Vector2.Zero;
-        var mouse = looking ? Input.MouseModeEnum.Captured : Input.MouseModeEnum.Visible;
+        var mouse = looking ? Input.MouseModeEnum.Captured : GameInput.FreeMouseMode;
         if (Input.MouseMode != mouse) Input.MouseMode = mouse;
         Vector2 turn = new(Axis(pad, JoyAxis.RightX), Axis(pad, JoyAxis.RightY));
         // A touchscreen drag turns by its own angle; the pad and mouse turn inside Engine_FreeCamera.Step.
@@ -407,7 +407,7 @@ public partial class GamePhotoMode : Node
             HideLayers(GetTree().Root);
             BuildControls();
             ResetView();
-            Input.MouseMode = Input.MouseModeEnum.Visible;
+            Input.MouseMode = GameInput.FreeMouseMode;
             return true;
         }
         catch (Exception exception)

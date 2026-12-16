@@ -1,0 +1,131 @@
+{
+ "size": [
+  1254,
+  1254
+ ],
+ "medallion": 68,
+ "regions": [
+  {
+   "id": "rookridge",
+   "label": "Rookridge",
+   "x": 585,
+   "y": 205,
+   "icon": "icons/rookridge.png"
+  },
+  {
+   "id": "oakfield",
+   "label": "Oakfield",
+   "x": 1040,
+   "y": 190,
+   "icon": "icons/oakfield.png"
+  },
+  {
+   "id": "bower_lake",
+   "label": "Bower Lake",
+   "x": 495,
+   "y": 350,
+   "icon": "icons/bower_lake.png"
+  },
+  {
+   "id": "bowerstone_cemetery",
+   "label": "Bowerstone Cemetery",
+   "x": 955,
+   "y": 365,
+   "icon": "icons/bowerstone_cemetery.png"
+  },
+  {
+   "id": "bowerstone_market",
+   "label": "Bowerstone Market",
+   "x": 520,
+   "y": 480,
+   "icon": "icons/bowerstone_market.png"
+  },
+  {
+   "id": "bowerstone_old_town",
+   "label": "Bowerstone Old Town",
+   "x": 952,
+   "y": 488,
+   "icon": "icons/bowerstone_old_town.png"
+  },
+  {
+   "id": "brightwood",
+   "label": "Brightwood",
+   "x": 1048,
+   "y": 640,
+   "icon": "icons/brightwood.png"
+  },
+  {
+   "id": "wraithmarsh",
+   "label": "Wraithmarsh",
+   "x": 312,
+   "y": 548,
+   "icon": "icons/wraithmarsh.png"
+  },
+  {
+   "id": "bloodstone",
+   "label": "Bloodstone",
+   "x": 320,
+   "y": 758,
+   "icon": "icons/bloodstone.png"
+  },
+  {
+   "id": "bandit_coast",
+   "label": "Bandit Coast",
+   "x": 950,
+   "y": 718,
+   "icon": "icons/bandit_coast.png"
+  },
+  {
+   "id": "westcliff",
+   "label": "Westcliff",
+   "x": 828,
+   "y": 822,
+   "icon": "icons/westcliff.png"
+  },
+  {
+   "id": "guild_cave",
+   "label": "Guild Cave",
+   "x": 958,
+   "y": 912,
+   "icon": "icons/guild_cave.png"
+  },
+  {
+   "id": "knothole_island",
+   "label": "Knothole Island",
+   "x": 585,
+   "y": 1050,
+   "icon": "icons/knothole_island.png"
+  },
+  {
+   "id": "fairfax_gardens",
+   "label": "Fairfax Gardens",
+   "x": 790,
+   "y": 1065,
+   "icon": "icons/fairfax_gardens.png"
+  },
+  {
+   "id": "snowglobe",
+   "label": "Snowglobe",
+   "dock": true,
+   "icon": "icons/snowglobe.png"
+  },
+  {
+   "id": "cursed_skull",
+   "label": "Cursed Skull",
+   "dock": true,
+   "icon": "icons/cursed_skull.png"
+  },
+  {
+   "id": "tattered_spire",
+   "label": "Tattered Spire",
+   "dock": true,
+   "icon": "icons/tattered_spire.png"
+  },
+  {
+   "id": "colosseum",
+   "label": "Colosseum",
+   "dock": true,
+   "icon": "icons/colosseum.png"
+  }
+ ]
+}

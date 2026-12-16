@@ -34,6 +34,7 @@ internal static class Engine_BcEncoder
     {
         TexSurfaceFormat.Bc1 => 8,
         TexSurfaceFormat.Bc4 => 8,
+        TexSurfaceFormat.Bc2 => 16,
         TexSurfaceFormat.Bc3 => 16,
         TexSurfaceFormat.Bc5 => 16,
         _ => 0,
@@ -80,6 +81,11 @@ internal static class Engine_BcEncoder
                         WriteBlock(target, cursor, Bc4Block(texels, 4));
                         break;
 
+                    case TexSurfaceFormat.Bc2:
+                        WriteBlock(target, cursor, ExplicitAlphaBlock(texels));
+                        WriteBlock(target, cursor + 8, Bc1Block(texels, refined));
+                        break;
+
                     case TexSurfaceFormat.Bc3:
                         WriteBlock(target, cursor, Bc4Block(texels[3..], 4));
                         WriteBlock(target, cursor + 8, Bc1Block(texels, refined));
@@ -96,6 +102,21 @@ internal static class Engine_BcEncoder
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// The 8-byte explicit alpha half of a BC2 (DXT3) block: each texel's alpha as <c>round(a / 17)</c> in a
+    /// nibble, texel 0 in the low nibble of byte 0.
+    /// </summary>
+    private static ulong ExplicitAlphaBlock(ReadOnlySpan<byte> texels)
+    {
+        ulong block = 0;
+        for (int i = 0; i < 16; ++i)
+        {
+            block |= (ulong)((texels[(i * 4) + 3] + 8) / 17) << (i * 4);
+        }
+
+        return block;
     }
 
     private static void WriteBlock(Span<byte> output, int at, ulong block) =>

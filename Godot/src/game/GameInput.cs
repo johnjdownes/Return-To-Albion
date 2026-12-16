@@ -387,7 +387,10 @@ public partial class GameInput : Node
 				return;
 			}
 
-			if (!OnHostUi(@event)) Engine_UiPointer.Feed(@event);
+			// A press that only brings a hidden cursor back is not a click on what lies under it.
+			bool swallow = @event is InputEventMouseButton { Pressed: true } && !IsTouchPointer(@event) &&
+				SwallowsRevealClick(true, Engine_UiInputMode.KeyboardMouse, Godot.Input.MouseMode);
+			if (!swallow && !OnHostUi(@event)) Engine_UiPointer.Feed(@event);
 			if (!IsTouchPointer(@event))
 			{
 				FeedMouseMotion(@event);

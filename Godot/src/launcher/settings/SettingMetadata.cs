@@ -1444,6 +1444,10 @@ public static partial class SettingMetadata
                 SettingsTab.Gameplay, "Features & Media", SettingTier.Essential, "Repair Buildings Automatically",
                 "Repairs your worn buildings for you, cheapest first while your gold lasts.",
                 Order: 27),
+            [Refii.Ui.Engine_UiGameplayOptions.WorldMapPictureFirstKey] = new(
+                SettingsTab.Gameplay, "Features & Media", SettingTier.Essential, "World Map Opens on the Picture",
+                "Opens Quests/Maps on the drawn map of Albion. Off, it opens on the plain lists; the Map row is still there.",
+                Order: 28),
             ["pubgame_vector_shapes"] = new(
                 SettingsTab.Gameplay, "Features & Media", SettingTier.Essential, "Sharp Vector Pub Games Artwork",
                 "Renders Keystone, Spinnerbox, and Fortune's Tower cleanly at any resolution.",

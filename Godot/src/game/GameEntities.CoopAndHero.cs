@@ -87,6 +87,18 @@ public partial class GameEntities
         return false;
     }
 
+    /// <summary>
+    /// A range that went away: drops the stamp and the visibility range, as the principal branch
+    /// of the walk does, and syncs the shadow proxy.
+    /// </summary>
+    private static void ClearDrawRange(MeshInstance3D node)
+    {
+        node.RemoveMeta(Refii.Level.Engine_PropDrawRange.Meta);
+        node.VisibilityRangeEnd = 0f;
+        node.VisibilityRangeEndMargin = 0f;
+        Refii.Entities.Engine_ShadowProxy.Sync(node);
+    }
+
     private bool StateDrawRange(DynamicEntityRecord rec, GeometryInstance3D node)
     {
         if (IsPrincipal(rec.Address) || rec.DrawRange is not { } stated)

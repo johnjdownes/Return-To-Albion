@@ -732,7 +732,7 @@ public static class Engine_HeroTextureMorph
                         slot2Id,
                         slot3Id,
                         orm?.GetInstanceId() ?? 0ul,
-                        orm is not null && hasHeight);
+                        orm is not null && ParallaxAllowed(plan.BaseMaterial, hasHeight));
 
                     ShaderMaterial? copy = null;
                     lock (DuplicateGate)
@@ -761,7 +761,7 @@ public static class Engine_HeroTextureMorph
                     if (orm is not null)
                     {
                         SetOnAllPasses(copy, "orm_tex", orm);
-                        SetOnAllPasses(copy, "has_height", hasHeight);
+                        SetOnAllPasses(copy, "has_height", ParallaxAllowed(plan.BaseMaterial, hasHeight));
                     }
 
                     if (canCache)
@@ -1205,6 +1205,20 @@ public static class Engine_HeroTextureMorph
 
     internal static int EffectiveLayerMode(int mode, bool ignoreLayerAlpha) =>
         ignoreLayerAlpha && mode == 1 ? 3 : mode;
+
+    /// <summary>
+    /// Whether a morphed copy of <paramref name="baseMaterial"/> may switch parallax on. The world material
+    /// keeps it off for alpha-tested and blended surfaces (it drags transparent padding across a card's edge),
+    /// so a dyed fur or feather piece must not turn it back on: the base's tested scissor or blended next pass
+    /// decides, the same facts <c>Engine_MdlMaterial.ParallaxHeightOn</c> takes.
+    /// </summary>
+    internal static bool ParallaxAllowed(ShaderMaterial baseMaterial, bool heightSolved)
+    {
+        Variant scissor = baseMaterial.GetShaderParameter("alpha_scissor_on");
+        bool cutout = scissor.VariantType == Variant.Type.Bool && scissor.AsBool();
+        bool translucent = baseMaterial.NextPass is ShaderMaterial;
+        return Refii.Models.Engine_MdlMaterial.ParallaxHeightOn(heightSolved, cutout, translucent);
+    }
 
     internal static void SetOnAllPasses(ShaderMaterial copy, StringName parameter, Variant value)
     {

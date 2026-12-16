@@ -106,6 +106,32 @@ public sealed class GameInputTouchTests
         AssertThat(GameInput.ShouldCaptureMouse(mouseInput: true, mouseLock: true, devices: true, playing: false, mapHasMouse: true, overlay: false, keyboardMouse: true, blocksInput: false, keyboardCaptured: false, touch: false)).IsTrue();
     }
 
+    /// <summary>A free cursor is hidden only for a focused controller user with no dev tool or touchscreen.</summary>
+    [TestCase]
+    public void FreeCursorHiddenOnlyForController()
+    {
+        const Godot.Input.MouseModeEnum hidden = Godot.Input.MouseModeEnum.Hidden;
+        const Godot.Input.MouseModeEnum visible = Godot.Input.MouseModeEnum.Visible;
+        AssertThat(GameInput.FreeCursorMode(mouseInput: true, keyboardMouse: false, touch: false, devices: true, blocksInput: false, keyboardCaptured: false)).IsEqual(hidden);
+        AssertThat(GameInput.FreeCursorMode(mouseInput: true, keyboardMouse: true, touch: false, devices: true, blocksInput: false, keyboardCaptured: false)).IsEqual(visible);
+        AssertThat(GameInput.FreeCursorMode(mouseInput: true, keyboardMouse: true, touch: true, devices: true, blocksInput: false, keyboardCaptured: false)).IsEqual(visible);
+        AssertThat(GameInput.FreeCursorMode(mouseInput: true, keyboardMouse: false, touch: false, devices: false, blocksInput: false, keyboardCaptured: false)).IsEqual(visible);
+        AssertThat(GameInput.FreeCursorMode(mouseInput: true, keyboardMouse: false, touch: false, devices: true, blocksInput: true, keyboardCaptured: false)).IsEqual(visible);
+        AssertThat(GameInput.FreeCursorMode(mouseInput: true, keyboardMouse: false, touch: false, devices: true, blocksInput: false, keyboardCaptured: true)).IsEqual(visible);
+        AssertThat(GameInput.FreeCursorMode(mouseInput: false, keyboardMouse: false, touch: false, devices: true, blocksInput: false, keyboardCaptured: false)).IsEqual(visible);
+    }
+
+    /// <summary>The press that reveals a hidden cursor is swallowed, so it never clicks a menu row.</summary>
+    [TestCase]
+    public void RevealClickSwallowedOnlyWhileHiddenForController()
+    {
+        AssertThat(GameInput.SwallowsRevealClick(true, false, Godot.Input.MouseModeEnum.Hidden)).IsTrue();
+        AssertThat(GameInput.SwallowsRevealClick(false, false, Godot.Input.MouseModeEnum.Hidden)).IsFalse();
+        AssertThat(GameInput.SwallowsRevealClick(true, true, Godot.Input.MouseModeEnum.Hidden)).IsFalse();
+        AssertThat(GameInput.SwallowsRevealClick(true, false, Godot.Input.MouseModeEnum.Visible)).IsFalse();
+        AssertThat(GameInput.SwallowsRevealClick(true, false, Godot.Input.MouseModeEnum.Captured)).IsFalse();
+    }
+
     /// <summary>A trigger rest or a light touch at or below the game's 30/255 press threshold keeps the device.</summary>
     [TestCase]
     public void LightTriggerBelowThresholdDoesNotSwitchToPad()

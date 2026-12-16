@@ -822,6 +822,16 @@ public static class Fable2UiTemplates
 			Name = "WorldMapMenu",
 			Entries =
 			{
+				// THE PICTURE MAP IS THE FIRST PAGE OF QUESTS/MAPS: a host-only row, ours, above the guest's
+				// five categories, so the screen opens on the drawn map. It has no guest row or page behind it
+				// (the guest is never told it is highlighted): its page is the picture
+				// (Engine_UiWorldMapPicture), whose medallions drive the Regions rows below. The tag is our own
+				// key (Refii.Text.Engine_OwnWords); the shipped text bank has no such string.
+				new Engine_UiMenuEntry
+				{
+					Name = Engine_UiWorldMapPicture.RowName, Tag = Engine_UiWorldMapPicture.RowTag,
+					Icon = @"Art\GUI\WheelIcons\icon_logbook.tga", HostOnly = true,
+				},
 				WorldMapCategory("Quests", "GUI_SCREEN_WORLD_MAP_QUESTS"),
 				WorldMapCategory("Jobs", "GUI_SCREEN_WORLD_MAP_JOBS"),
 				WorldMapCategory("Sales", "GUI_SCREEN_WORLD_MAP_SALES"),
