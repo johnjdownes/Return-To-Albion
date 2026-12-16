@@ -197,6 +197,11 @@ REFII_HOST_ABI_EXPORT void RefiiHostSetViewportAspect(float aspect) {
     refii_bridge_set_viewport_aspect(aspect);
 }
 
+/// States the host's entity draw-distance scale so native distance checks can match what is drawn.
+REFII_HOST_ABI_EXPORT void RefiiHostSetEntityDistanceScale(float scale) {
+    refii_bridge_set_entity_distance_scale(scale);
+}
+
 /// Registers the facial bone/parent pairs for a guest skeleton key once per archetype/region.
 REFII_HOST_ABI_EXPORT void RefiiHostRegisterFacialBones(
     uint64_t skeleton_key, const refii::hostcore::RefiiFacialBonePair* pairs, uint32_t count) {

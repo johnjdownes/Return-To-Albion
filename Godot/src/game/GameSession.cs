@@ -619,6 +619,7 @@ public partial class GameSession : Node
 	private double _classicStatusTimer;
 	private int _p2ConfigGen = -1;
 	private float _lastViewportAspect = -1f;
+	private float _lastEntityDistanceScale = -1f;
 	private bool _weaponHookAttempted;
 
 	private void SyncNativeVisibilityConeAndKeepAnimatedInView()
@@ -645,6 +646,13 @@ public partial class GameSession : Node
 				_lastViewportAspect = aspect;
 				Refii.Host.HostBridge.SetViewportAspect(aspect);
 			}
+		}
+
+		float entityScale = Refii.Level.Engine_PropDrawRange.EntityDistanceScale;
+		if (entityScale != _lastEntityDistanceScale)
+		{
+			_lastEntityDistanceScale = entityScale;
+			Refii.Host.HostBridge.SetEntityDistanceScale(entityScale);
 		}
 
 		int gen = Refii.Core.Engine_Switches.Generation;

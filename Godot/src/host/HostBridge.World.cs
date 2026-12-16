@@ -724,6 +724,22 @@ public static partial class HostBridge
 	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
 	private static extern void RefiiHostSetViewportAspect(float aspect);
 
+	/// <summary>
+	/// States <c>entity_draw_distance_scale</c> to the native side, which otherwise judges
+	/// distance at the original's reach while the host draws characters farther out.
+	/// </summary>
+	public static void SetEntityDistanceScale(float scale)
+	{
+		if (TryGetAbiVersion() is null)
+		{
+			return;
+		}
+		RefiiHostSetEntityDistanceScale(scale);
+	}
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	private static extern void RefiiHostSetEntityDistanceScale(float scale);
+
 	/// <summary>Publishes the mounted region's VFS-owned <c>.save</c> record hashes to native P4A tracking.</summary>
 	public static void SetStaticOwnedRecords(uint[]? hashes) =>
 		SetStaticOwnedRecords(hashes, null);

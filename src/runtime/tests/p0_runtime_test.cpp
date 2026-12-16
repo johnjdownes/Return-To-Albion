@@ -221,6 +221,14 @@ void TestMorphGenerationAndBatchCache() {
   assert(std::fabs(refii_bridge_viewport_aspect() - (16.0f / 9.0f)) < 1e-4f);
   refii_bridge_set_viewport_aspect(0.0f);
 
+  assert(refii_bridge_entity_distance_scale() == 1.0f);
+  refii_bridge_set_entity_distance_scale(2.0f);
+  assert(refii_bridge_entity_distance_scale() == 2.0f);
+  refii_bridge_set_entity_distance_scale(-1.0f);
+  assert(refii_bridge_entity_distance_scale() == 1.0f);
+  refii_bridge_set_entity_distance_scale(std::nanf(""));
+  assert(refii_bridge_entity_distance_scale() == 1.0f);
+
   refii::hostcore::RefiiAnimBatchCache cache;
   assert(!cache.IsAnimUnchanged(entity, 0x1234ULL, 1u, 2u));
   cache.CommitAnim(entity, 0x1234ULL, 1u, 2u);
