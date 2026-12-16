@@ -43,6 +43,12 @@ public sealed class TexSurface
 	/// </summary>
 	internal int PooledLength { get; init; } = -1;
 
+	/// <summary>
+	/// The source header's flags dword (0x20 alpha test, 0x80 translucent), or 0 when unknown. The mip
+	/// builders read it to decide whether a level's alpha coverage is kept (<see cref="Engine_TexAlphaCoverage"/>).
+	/// </summary>
+	internal int HeaderFlags { get; init; }
+
 	/// <summary>The surface's bytes, whichever kind of buffer holds them.</summary>
 	public ReadOnlySpan<byte> Bytes => PooledLength < 0 ? Data : new ReadOnlySpan<byte>(Data, 0, PooledLength);
 
@@ -218,6 +224,7 @@ public static class Engine_TexData
 				Format = pooled.Format,
 				Data = pooled.Bytes.ToArray(),
 				MipLevels = pooled.MipLevels,
+				HeaderFlags = pooled.HeaderFlags,
 			};
 			Release(pooled);
 		}
@@ -349,6 +356,7 @@ public static class Engine_TexData
 					Height = header.Height,
 					Format = format,
 					Data = blocks,
+					HeaderFlags = header.Flags,
 				};
 				return true;
 			}
@@ -368,6 +376,7 @@ public static class Engine_TexData
 					Data = chain,
 					PooledLength = length,
 					MipLevels = levels,
+					HeaderFlags = header.Flags,
 				};
 				return true;
 			}
@@ -385,20 +394,21 @@ public static class Engine_TexData
 			return false;
 		}
 
+		// The surface is rebuilt once more here so it carries the header's flags from construction; the
+		// declared format replaces the decoded one only when the bytes fit it.
 		TexSurfaceFormat declared = header.SurfaceFormat;
-		if (declared != TexSurfaceFormat.Unsupported &&
+		bool useDeclared = declared != TexSurfaceFormat.Unsupported &&
 			declared != surface.Format &&
-			Fits(surface, declared))
+			Fits(surface, declared);
+		surface = new TexSurface
 		{
-			surface = new TexSurface
-			{
-				Width = surface.Width,
-				Height = surface.Height,
-				Format = declared,
-				Data = surface.Data,
-				MipLevels = surface.MipLevels,
-			};
-		}
+			Width = surface.Width,
+			Height = surface.Height,
+			Format = useDeclared ? declared : surface.Format,
+			Data = surface.Data,
+			MipLevels = surface.MipLevels,
+			HeaderFlags = header.Flags,
+		};
 
 		return true;
 	}
@@ -493,6 +503,7 @@ public static class Engine_TexData
 			Height = header.Height,
 			Format = format,
 			Data = data,
+			HeaderFlags = header.Flags,
 		};
 
 		return true;

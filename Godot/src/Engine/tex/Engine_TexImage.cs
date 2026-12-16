@@ -369,6 +369,43 @@ public static class Engine_TexImage
 				Engine_TexMipGen.DecodeBc4Into(seed, stride, 8, width, height, gray1);
 			}
 
+			// The cut-out coverage of level 0, which the synthesized levels keep. Only an alpha-tested texture
+			// with an alpha plane of its own (BC2, BC3) has one, and the flags are checked before anything is
+			// decoded. A chain that ships only level 0 has just decoded it as the seed; otherwise level 0 is
+			// decoded once, into a pooled plane.
+			AlphaCoverageTarget coverage = default;
+			if (surface.Format is TexSurfaceFormat.Bc2 or TexSurfaceFormat.Bc3 &&
+				Engine_TexAlphaCoverage.Eligible(surface.HeaderFlags))
+			{
+				int topTexels = surface.Width * surface.Height;
+				if (surface.MipLevels == 1)
+				{
+					coverage = Engine_TexAlphaCoverage.Measure(gray0[..topTexels], 1, 0, topTexels, surface.HeaderFlags);
+				}
+				else
+				{
+					byte[] top = System.Buffers.ArrayPool<byte>.Shared.Rent(topTexels);
+					try
+					{
+						Span<byte> topAlpha = top.AsSpan(0, topTexels);
+						if (explicitAlpha)
+						{
+							Engine_TexMipGen.DecodeExplicitAlphaInto(surface.Bytes, stride, 0, surface.Width, surface.Height, topAlpha);
+						}
+						else
+						{
+							Engine_TexMipGen.DecodeBc4Into(surface.Bytes, stride, 0, surface.Width, surface.Height, topAlpha);
+						}
+
+						coverage = Engine_TexAlphaCoverage.Measure(topAlpha, 1, 0, topTexels, surface.HeaderFlags);
+					}
+					finally
+					{
+						System.Buffers.ArrayPool<byte>.Shared.Return(top);
+					}
+				}
+			}
+
 			surface.Bytes.CopyTo(result);
 			int cursor = surface.Bytes.Length;
 			int w = width;
@@ -382,6 +419,10 @@ public static class Engine_TexImage
 				if (hasGray1) Engine_TexMipGen.Downscale(gray1, w, h, 1, gray1);
 				w = nw;
 				h = nh;
+				if (hasGray0 && coverage.Active)
+				{
+					Engine_TexAlphaCoverage.Apply(gray0, 1, 0, w * h, coverage);
+				}
 
 				Span<byte> level = result.AsSpan(cursor, BlockBytesFor(w, h, surface.Format));
 				if (hasGray0 && explicitAlpha) Engine_TexMipGen.EncodeExplicitAlphaInto(gray0, w, h, level, stride, 0);
@@ -702,6 +743,9 @@ public static class Engine_TexImage
 			if (!suppressMips)
 			{
 				image.GenerateMipmaps();
+
+				// These levels are ours (the file shipped none): keep the cut-out's coverage in them.
+				Engine_TexAlphaCoverage.PreserveInImage(image, surface.HeaderFlags);
 			}
 
 			return image;

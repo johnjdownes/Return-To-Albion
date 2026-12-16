@@ -3935,6 +3935,18 @@ public static class Engine_TexLibrary
 
 		work.Convert(Image.Format.Rgba8);
 
+		// The cut-out coverage of the ORIGINAL level 0, from the source header's flags (inactive for anything
+		// but an alpha-tested albedo); the upscaled chain's generated levels keep it.
+		AlphaCoverageTarget coverage = default;
+		if (compress && semantic == TexSemantic.Albedo &&
+			TexHeader.TryParse(source, out TexHeader sourceHeader, out _) &&
+			Engine_TexAlphaCoverage.Eligible(sourceHeader.Flags))
+		{
+			using var level0 = new Engine_ImageBytes(work);
+			coverage = Engine_TexAlphaCoverage.Measure(
+				level0.Span, 4, 3, work.GetWidth() * work.GetHeight(), sourceHeader.Flags);
+		}
+
 		int pad = wrap ? WrapPad(work.GetWidth(), work.GetHeight()) : 0;
 		using Image? padded = pad > 0 ? WrapPadded(work, pad) : null;
 		if (!backend.TryUpscale(padded ?? work, policy.Filter, scale, out Image? upscaled) ||
@@ -3969,6 +3981,10 @@ public static class Engine_TexLibrary
 		if (compress)
 		{
 			upscaled.GenerateMipmaps();
+
+			// The upscaled albedo's levels are ours: an alpha-tested texture keeps the coverage its
+			// original level 0 had (measured above, before the upscale), as the shipped chain would have.
+			Engine_TexAlphaCoverage.PreserveInImage(upscaled, coverage);
 
 			// A Normal map IS compressed as A Normal map: BC5 keeps two channels at full
 			// precision, where DXT's 5:6:5 endpoints put visible banding into exactly the smooth
