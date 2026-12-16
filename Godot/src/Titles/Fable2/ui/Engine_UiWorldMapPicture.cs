@@ -13,8 +13,8 @@ using Refii.Ui;
 /// (23): the host-only `WorldMap` row at the top of the list (<see cref="RowName"/>), and a region row's own
 /// first page. The art and the marker data are assets (`assets/ui/worldmap/albion.jpg` and `albion.json`: the
 /// size the medallions are authored against, the medallion's diameter, and each region's id, label, icon and
-/// place in those design units, y down; the regions marked `dock` are not on the map and stand in a row along
-/// the page's foot). Everything the player is told is the guest's: the medallions are bound to the guest's own
+/// place in those design units, y down; the regions marked `dock` are not on the map and stand in a row: in the strip painted along the art's
+/// foot (`dock_band`) when it has one, else along the page's foot). Everything the player is told is the guest's: the medallions are bound to the guest's own
 /// region rows (type 41, id `index + 999`), hovering or picking one moves the list's highlight onto its row —
 /// the lever a list click uses — so the guest fills its own region page, and A on a visited region is that
 /// row's own A (the guest's stop chooser). Nothing about travel is decided here.
@@ -92,10 +92,16 @@ public static class Engine_UiWorldMapPicture
 
 	/// <summary>
 	/// The data file: the size the places are authored against, the medallion's diameter in those units, and the
-	/// regions (those on the map and the dock's).
+	/// regions (those on the map and the dock's). <paramref name="DockBand"/> is the empty strip painted in the art
+	/// that the dock's row stands in: its top and bottom in design units (y down); <see cref="Vector2.Zero"/> when the
+	/// art has none, and the dock then stands in a strip of its own below the art.
 	/// </summary>
-	public sealed record MapData(Vector2 Size, IReadOnlyList<Region> Regions, float Medallion = DefaultMedallion)
+	public sealed record MapData(
+		Vector2 Size, IReadOnlyList<Region> Regions, float Medallion = DefaultMedallion, Vector2 DockBand = default)
 	{
+		/// <summary>Whether the art has a painted strip for the dock.</summary>
+		public bool HasDockBand => HasBand(DockBand);
+
 		/// <summary>The index of the region with that id, or -1.</summary>
 		public int IndexOf(string id)
 		{
@@ -180,11 +186,20 @@ public static class Engine_UiWorldMapPicture
 		return data;
 	}
 
+	/// <summary>The "here" ring's radius as a multiple of the (drawn) medallion's.</summary>
+	public const float HereRing = 1.24f;
+
+	/// <summary>How far below a dock medallion's centre its name starts: clear of the grown medallion and of the "here" ring about it.</summary>
+	public static float LabelDrop(float radius) => Mathf.Max(radius * GrowTo * HereRing, (radius * GrowTo) + 2f);
+
+	/// <summary>Whether a dock band (top, bottom; zero for none) names a strip.</summary>
+	public static bool HasBand(Vector2 band) => band.Y > band.X;
+
 	/// <summary>
 	/// A mod's regions merged over <paramref name="data"/> by id: a region the mod names that the map has is
-	/// replaced field by field (only what the entry states changes), one it has not is added. The map's size and
-	/// the medallion's diameter stay the game's. An entry is skipped, with a warning, when it has no id, a place
-	/// off the map, an icon path that leaves the mod's folder, or — new and not a dock region — no place; the rest
+	/// replaced field by field (only what the entry states changes), one it has not is added. The map's size,
+	/// the dock band and the medallion's diameter stay the game's. An entry is skipped, with a warning, when it has no id, a place
+	/// off the map (or on it but reaching into the dock band), an icon path that leaves the mod's folder, or — new and not a dock region — no place; the rest
 	/// of the file still applies. Text that is not an object with `regions` changes nothing.
 	/// </summary>
 	public static MapData Overlay(MapData data, string json, string mod, System.Action<string>? warn = null)
@@ -258,6 +273,12 @@ public static class Engine_UiWorldMapPicture
 						warn?.Invoke($"{mod}: region '{id}' is placed off the map; skipped");
 						continue;
 					}
+
+					if (!dock && data.HasDockBand && place.Y + (data.Medallion * 0.5f) > data.DockBand.X)
+					{
+						warn?.Invoke($"{mod}: region '{id}' is placed in the dock band; skipped");
+						continue;
+					}
 				}
 				else if (at < 0 && !dock)
 				{
@@ -289,7 +310,9 @@ public static class Engine_UiWorldMapPicture
 	/// A data file's text as <see cref="MapData"/>: `size` [w, h], `medallion` (the diameter, optional) and
 	/// `regions` of `id`, `label`, `icon`, `x`, `y` — or `dock: true` and no place, for a region that is not on
 	/// the map (extra keys, such as the roads of an older file, are ignored). Null for text that is not that,
-	/// or has a size or medallion that is not positive, or no region, or a region off the dock with no place.
+	/// or has a size or medallion that is not positive, or no region, or a region off the dock with no place. The
+	/// optional `dock_band` [top, bottom] (design units, y down) is the painted strip the dock stands in; absent
+	/// means none, and one that is not two numbers with 0 &lt;= top &lt; bottom &lt;= the size's height refuses the file.
 	/// </summary>
 	public static MapData? Parse(string json)
 	{
@@ -321,6 +344,22 @@ public static class Engine_UiWorldMapPicture
 				}
 			}
 
+			Vector2 band = Vector2.Zero;
+			if (root.TryGetProperty("dock_band", out JsonElement bandNode))
+			{
+				if (bandNode.ValueKind != JsonValueKind.Array || bandNode.GetArrayLength() != 2 ||
+					bandNode[0].ValueKind != JsonValueKind.Number || bandNode[1].ValueKind != JsonValueKind.Number)
+				{
+					return null;
+				}
+
+				band = new Vector2(bandNode[0].GetSingle(), bandNode[1].GetSingle());
+				if (!float.IsFinite(band.X) || !float.IsFinite(band.Y) || band.X < 0f || band.X >= band.Y || band.Y > extent.Y)
+				{
+					return null;
+				}
+			}
+
 			var list = new List<Region>(regions.GetArrayLength());
 			foreach (JsonElement entry in regions.EnumerateArray())
 			{
@@ -338,7 +377,7 @@ public static class Engine_UiWorldMapPicture
 					dock));
 			}
 
-			return list.Count == 0 ? null : new MapData(extent, list, medallion);
+			return list.Count == 0 ? null : new MapData(extent, list, medallion, band);
 		}
 		catch (System.Exception ex) when (ex is JsonException or System.InvalidOperationException or
 			System.FormatException or KeyNotFoundException)
@@ -473,8 +512,9 @@ public static class Engine_UiWorldMapPicture
 	/// <param name="DockRadius">The dock medallions' radius.</param>
 	/// <param name="DockStep">The distance between neighbouring dock medallions, and the width a label may take.</param>
 	/// <param name="LabelTop">The height of the top of a dock label.</param>
+	/// <param name="SingleLine">The dock stands in the art's own band: its names are one line, drawn just under the medallion at rest.</param>
 	public readonly record struct PageLayout(
-		Rect2 Map, float Unit, float DockY, float DockRadius, float DockStep, float LabelTop);
+		Rect2 Map, float Unit, float DockY, float DockRadius, float DockStep, float LabelTop, bool SingleLine = false);
 
 	/// <summary>
 	/// THE PICTURE FILLS ITS PAGE. From the page's own bounds (y up) it first settles the dock's row — the dock is
@@ -485,9 +525,22 @@ public static class Engine_UiWorldMapPicture
 	/// page allows (as wide as the page less a margin, and as tall as is left once the strip and the margins are
 	/// taken from the height), keeping the art's aspect, and the map and the dock together are centred in the
 	/// page. With no dock there is no strip and the map takes the room.
+	/// <para>
+	/// With a <paramref name="dockBand"/> (top and bottom in design units, y down; zero for none) and a dock, the
+	/// art carries its own strip: none is reserved, the map takes the whole page less its margins, and the row
+	/// stands inside the band — its radius (from the map's width, not the page's) capped so the medallion at rest,
+	/// the room its grown size needs below the centre, and one name line fit the band's height, the block centred in
+	/// the band. The cap is on the resting size: a medallion grown by a hover may spill past the band's top.
+	/// </para>
 	/// </summary>
-	public static PageLayout Layout(Rect2 page, Vector2 design, int dockCount, float labelHeight)
+	public static PageLayout Layout(
+		Rect2 page, Vector2 design, int dockCount, float labelHeight, Vector2 dockBand = default)
 	{
+		if (dockCount > 0 && HasBand(dockBand) && design.Y > 0f)
+		{
+			return LayoutInBand(page, design, dockCount, labelHeight, dockBand);
+		}
+
 		float width = page.Size.X;
 		float margin = Mathf.Max(2f, 0.035f * Mathf.Min(width, page.Size.Y));
 		float usable = Mathf.Max(1f, width - (2f * margin));
@@ -511,6 +564,35 @@ public static class Engine_UiWorldMapPicture
 
 		float dockY = map.Position.Y - 3f - (radius * 1.35f);
 		return new PageLayout(map, unit, dockY, radius, step, dockY - (radius * 1.35f) - 2f);
+	}
+
+	private static PageLayout LayoutInBand(Rect2 page, Vector2 design, int dockCount, float labelHeight, Vector2 band)
+	{
+		float margin = Mathf.Max(2f, 0.035f * Mathf.Min(page.Size.X, page.Size.Y));
+		float usable = Mathf.Max(1f, page.Size.X - (2f * margin));
+		float available = Mathf.Max(1f, page.Size.Y - (2f * margin));
+		float aspect = design.X > 0f ? design.Y / design.X : 1f;
+		float mapWidth = Mathf.Min(usable, available / Mathf.Max(0.01f, aspect));
+		float mapHeight = mapWidth * aspect;
+		var map = new Rect2(
+			page.GetCenter().X - (mapWidth * 0.5f), page.GetCenter().Y - (mapHeight * 0.5f), mapWidth, mapHeight);
+		float unit = design.X > 0f ? mapWidth / design.X : 1f;
+
+		float bandTop = Place(map, design, new Vector2(0f, band.X)).Y;
+		float bandBottom = Place(map, design, new Vector2(0f, band.Y)).Y;
+		float bandHeight = bandTop - bandBottom;
+
+		// One name line is kept (half the two-line label height); a hovered medallion may grow past the band.
+		float line = labelHeight * 0.5f;
+		float radius = Mathf.Max(2f, mapWidth * 0.09f);
+		float step = Mathf.Min(radius * 2.5f, mapWidth / dockCount);
+		radius = Mathf.Min(radius, step * 0.45f);
+		radius = Mathf.Max(2f, Mathf.Min(radius, (bandHeight - line - 4f) / (1f + (HereRing * GrowTo))));
+
+		float drop = LabelDrop(radius);
+		float block = radius + drop + line;
+		float dockY = ((bandTop + bandBottom) * 0.5f) + (block * 0.5f) - radius;
+		return new PageLayout(map, unit, dockY, radius, step, dockY - drop, true);
 	}
 
 	/// <summary>The centre of dock slot <paramref name="index"/> of <paramref name="count"/>, in the page's units.</summary>

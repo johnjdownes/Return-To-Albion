@@ -306,6 +306,125 @@ public sealed class WorldMapPictureTests
 		(page.End.Y - layout.Map.End.Y,
 			(dock ? layout.LabelTop - label : layout.Map.Position.Y) - page.Position.Y);
 
+	private const string BandHead = "{\"size\":[1000,1000],";
+
+	private const string BandTail = "\"regions\":[{\"id\":\"a\",\"x\":1,\"y\":1}]}";
+
+	[TestCase]
+	public void ADockBandIsReadAndAMissingOneIsNone()
+	{
+		Engine_UiWorldMapPicture.MapData with = Engine_UiWorldMapPicture.Parse(BandHead + "\"dock_band\":[800,950]," + BandTail)!;
+		AssertThat(with.DockBand).IsEqual(new Vector2(800f, 950f));
+		AssertThat(with.HasDockBand).IsTrue();
+		Engine_UiWorldMapPicture.MapData without = Engine_UiWorldMapPicture.Parse(BandHead + BandTail)!;
+		AssertThat(without.DockBand).IsEqual(Vector2.Zero);
+		AssertThat(without.HasDockBand).IsFalse();
+	}
+
+	[TestCase]
+	public void AMalformedDockBandRefusesTheFile()
+	{
+		foreach (string band in new[] { "[800]", "[1,2,3]", "\"x\"", "[\"a\",\"b\"]", "[900,900]", "[950,800]", "[-1,500]", "[500,1001]" })
+		{
+			AssertThat(Engine_UiWorldMapPicture.Parse(BandHead + "\"dock_band\":" + band + "," + BandTail)).OverrideFailureMessage(band).IsNull();
+		}
+	}
+
+	[TestCase]
+	public void AModOverlayKeepsTheGamesDockBand()
+	{
+		Engine_UiWorldMapPicture.MapData data = Engine_UiWorldMapPicture.Parse(BandHead + "\"dock_band\":[800,950]," + BandTail)!;
+		Engine_UiWorldMapPicture.MapData merged = Engine_UiWorldMapPicture.Overlay(
+			data, "{\"dock_band\":[1,2],\"regions\":[{\"id\":\"a\",\"label\":\"B\"}]}", "mod");
+		AssertThat(merged.DockBand).IsEqual(new Vector2(800f, 950f));
+	}
+
+	[TestCase]
+	public void WithABandTheMapFillsThePageAndTheDockStandsInIt()
+	{
+		Engine_UiWorldMapPicture.MapData data = Shipped();
+		Vector2 design = data.Size;
+		Vector2 band = data.DockBand;
+		const float Label = 30f;
+		foreach (Rect2 page in new[] { new Rect2(-165f, -240f, 330f, 480f), new Rect2(0f, 0f, 330f, 330f), new Rect2(-150f, -220f, 300f, 440f) })
+		{
+			Engine_UiWorldMapPicture.PageLayout layout = Engine_UiWorldMapPicture.Layout(page, design, 4, Label, band);
+			AssertThat(layout.SingleLine).IsTrue();
+			float margin = Mathf.Max(2f, 0.035f * Mathf.Min(page.Size.X, page.Size.Y));
+			float side = Mathf.Min(page.Size.X - (2f * margin), page.Size.Y - (2f * margin));
+			AssertThat(Mathf.IsEqualApprox(layout.Map.Size.X, side)).IsTrue();
+			AssertThat(Mathf.IsEqualApprox(layout.Map.GetCenter().X, page.GetCenter().X)).IsTrue();
+			AssertThat(Mathf.IsEqualApprox(layout.Map.GetCenter().Y, page.GetCenter().Y)).IsTrue();
+
+			float top = Engine_UiWorldMapPicture.Place(layout.Map, design, new Vector2(0f, band.X)).Y;
+			float bottom = Engine_UiWorldMapPicture.Place(layout.Map, design, new Vector2(0f, band.Y)).Y;
+			// 1.8x is out of reach once the name clears the grown medallion and its ring (measured 1.74x, 1.66x on the narrower page).
+			AssertThat(layout.DockRadius >= (page.Size.X >= 330f ? 1.7f : 1.6f) * (data.Medallion * 0.5f * layout.Unit)).OverrideFailureMessage($"{layout.DockRadius} vs {data.Medallion * 0.5f * layout.Unit}").IsTrue();
+			float grown = layout.DockRadius * Engine_UiWorldMapPicture.GrowTo;
+			AssertThat(layout.DockY - layout.LabelTop >= Engine_UiWorldMapPicture.LabelDrop(layout.DockRadius) - 0.001f).IsTrue();
+			AssertThat(layout.DockY + layout.DockRadius <= top + 0.001f).IsTrue();
+			AssertThat(layout.LabelTop - (Label * 0.5f) >= bottom - 0.001f).IsTrue();
+
+			// The name hangs clear of the grown medallion and of the "here" ring drawn about it.
+			AssertThat(layout.LabelTop <= layout.DockY - grown - 2f + 0.001f).IsTrue();
+			AssertThat(layout.LabelTop <= layout.DockY - (Engine_UiWorldMapPicture.HereRing * grown) + 0.001f).OverrideFailureMessage($"ring {Engine_UiWorldMapPicture.HereRing * grown} label {layout.DockY - layout.LabelTop}").IsTrue();
+
+			// The row is centred on the page and inside the map's width.
+			Vector2 first = Engine_UiWorldMapPicture.DockAt(layout, page.GetCenter().X, 0, 4);
+			Vector2 last = Engine_UiWorldMapPicture.DockAt(layout, page.GetCenter().X, 3, 4);
+			AssertThat(Mathf.IsEqualApprox((first.X + last.X) * 0.5f, page.GetCenter().X)).IsTrue();
+			AssertThat(first.X - layout.DockRadius >= layout.Map.Position.X && last.X + layout.DockRadius <= layout.Map.End.X).IsTrue();
+		}
+	}
+
+	[TestCase]
+	public void AModRegionReachingIntoTheDockBandIsSkipped()
+	{
+		Engine_UiWorldMapPicture.MapData data = Engine_UiWorldMapPicture.Parse(
+			BandHead + "\"medallion\":100,\"dock_band\":[800,950]," + BandTail)!;
+		var said = new List<string>();
+		Engine_UiWorldMapPicture.MapData merged = Engine_UiWorldMapPicture.Overlay(
+			data,
+			"{\"regions\":[{\"id\":\"low\",\"x\":500,\"y\":760},{\"id\":\"fine\",\"x\":500,\"y\":750}]}", "mod", said.Add);
+		AssertThat(merged.IndexOf("low")).IsEqual(-1);
+		AssertThat(merged.IndexOf("fine")).IsGreaterEqual(0);
+		AssertThat(said.Count).IsEqual(1);
+	}
+
+	[TestCase]
+	public void ABandIsIgnoredWithNoDockAndTheOldLayoutStandsWithout()
+	{
+		var design = new Vector2(1254f, 1254f);
+		var page = new Rect2(0f, 0f, 400f, 440f);
+		var band = new Vector2(1004f, 1240f);
+		AssertThat(Engine_UiWorldMapPicture.Layout(page, design, 0, 28f, band)).IsEqual(Engine_UiWorldMapPicture.Layout(page, design, 0, 28f));
+		AssertThat(Engine_UiWorldMapPicture.Layout(page, design, 4, 28f, Vector2.Zero)).IsEqual(Engine_UiWorldMapPicture.Layout(page, design, 4, 28f));
+	}
+
+	[TestCase]
+	public void TheShippedMapHasItsDockBandWithTheMarkersAboveIt()
+	{
+		Engine_UiWorldMapPicture.MapData data = Shipped();
+		AssertThat(data.DockBand).IsEqual(new Vector2(1004f, 1240f));
+		int onMap = 0;
+		int docked = 0;
+		foreach (Engine_UiWorldMapPicture.Region region in data.Regions)
+		{
+			if (region.Dock)
+			{
+				++docked;
+				continue;
+			}
+
+			++onMap;
+			AssertThat(region.Design.X - (data.Medallion * 0.5f) >= 0f && region.Design.X + (data.Medallion * 0.5f) <= data.Size.X).OverrideFailureMessage(region.Id).IsTrue();
+			AssertThat(region.Design.Y - (data.Medallion * 0.5f) >= 0f && region.Design.Y + (data.Medallion * 0.5f) < data.DockBand.X).OverrideFailureMessage(region.Id).IsTrue();
+		}
+
+		AssertThat(onMap).IsEqual(14);
+		AssertThat(docked).IsEqual(4);
+	}
+
 	[TestCase]
 	public void ThePictureFillsThePageAndKeepsAStripForTheDock()
 	{

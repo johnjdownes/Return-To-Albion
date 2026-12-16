@@ -42,9 +42,11 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 
 	/// <summary>
 	/// What the page states this frame: its own bounds (the card stays inside them), the map art's rectangle,
-	/// the seconds the frame took (the medallions' ease), and the width a dock name may take.
+	/// the seconds the frame took (the medallions' ease), the width a dock name may take, and whether the names are
+	/// one line (the dock stands in the art's own band): then a name is cut to the width, not wrapped, and hangs just
+	/// under the grown medallion and its ring.
 	/// </summary>
-	public readonly record struct Stage(Rect2 Page, Rect2 Map, float Delta, float LabelWidth);
+	public readonly record struct Stage(Rect2 Page, Rect2 Map, float Delta, float LabelWidth, bool SingleLine = false);
 
 	/// <summary>The card's padding and its distance from its medallion, in page units.</summary>
 	public const float CardPad = 6f;
@@ -125,7 +127,7 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 	/// <summary>The dock names' text nodes and what each shows.</summary>
 	private readonly List<MeshInstance3D> _labels = new();
 
-	private readonly List<(string Text, float Width, bool Visited)> _labelShown = new();
+	private readonly List<(string Text, float Width, bool Visited, bool Single)> _labelShown = new();
 
 	private float _labelHeight;
 
@@ -170,7 +172,7 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 			DrawPin(pins[i], i);
 			if (pins[i].Label is { } name)
 			{
-				DrawLabel(labels++, pins[i], i, name, stage.LabelWidth, theme);
+				DrawLabel(labels++, pins[i], i, name, stage.LabelWidth, theme, stage.SingleLine);
 			}
 		}
 
@@ -727,14 +729,14 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 	// THE DOCK'S NAMES AND THE CARD
 	// ---------------------------------------------------------------------------------------
 
-	/// <summary>A dock medallion's name, centred under it, wrapped to the width its slot allows.</summary>
+	/// <summary>A dock medallion's name, centred under it: wrapped to the width its slot allows, or on one line cut to it (<paramref name="single"/>).</summary>
 	private void DrawLabel(
-		int slot, in Pin pin, int order, string text, float width, Engine_UiTheme? theme)
+		int slot, in Pin pin, int order, string text, float width, Engine_UiTheme? theme, bool single)
 	{
 		while (_labels.Count <= slot)
 		{
 			_labels.Add(TextNode($"DockName{_labels.Count}", LabelPointSize, CardInk));
-			_labelShown.Add((string.Empty, 0f, true));
+			_labelShown.Add((string.Empty, 0f, true, false));
 		}
 
 		MeshInstance3D label = _labels[slot];
@@ -744,19 +746,31 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 			return;
 		}
 
-		(string Text, float Width, bool Visited) shown = _labelShown[slot];
-		if (shown.Text != text || shown.Width != width || shown.Visited != pin.Visited)
+		(string Text, float Width, bool Visited, bool Single) shown = _labelShown[slot];
+		if (shown.Text != text || shown.Width != width || shown.Visited != pin.Visited || shown.Single != single)
 		{
-			_labelShown[slot] = (text, width, pin.Visited);
+			_labelShown[slot] = (text, width, pin.Visited, single);
 			label.SetMeta("text_halign", 1);
-			label.SetMeta("text_wrap", 1);
+			label.SetMeta("text_wrap", single ? 0 : 1);
 			label.SetMeta("text_box", new Vector2(width, 0f));
 			label.SetMeta("text_colour", pin.Visited ? CardInk : FadedInk);
-			theme.SetMeshText(label, text);
+
+			// One line: cut to the slot with the markup-safe ellipsis, once per change of text (never per frame).
+			string drawn = text;
+			if (single)
+			{
+				(_, float glyphs, float line) = theme.Measure("Mg", LabelPointSize, 0f, 0);
+				drawn = Engine_UiTextTruncate.Apply(
+					text, (int)width, t => (int)theme.Measure(t, LabelPointSize, 0f, 0).Item2,
+					Mathf.Max(1, (int)(glyphs * 0.5f)), (int)line, null);
+			}
+
+			theme.SetMeshText(label, drawn);
 		}
 
-		// Under the medallion at rest, so a grown one rises over the name's top and the name does not move.
-		label.Position = new Vector3(pin.At.X, pin.At.Y - (pin.Radius * 1.35f) - 2f, 2f + (order * 0.02f));
+		// Under the grown medallion (and its "here" ring), so a hovered one does not cover its own name.
+		float below = single ? Engine_UiWorldMapPicture.LabelDrop(pin.Radius) : (pin.Radius * Engine_UiWorldMapPicture.GrowTo) + 2f;
+		label.Position = new Vector3(pin.At.X, pin.At.Y - below, 2f + (order * 0.02f));
 		label.Visible = true;
 	}
 

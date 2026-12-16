@@ -84,9 +84,10 @@ public partial class WorldMapShot : Node
 		}
 
 		var page = new Rect2(-165f, -240f, 330f, 480f);
-		int docked = data.DockCount + 2;
+		// The data's own dock count: what the game shows for the shipped data.
+		int docked = data.DockCount;
 		Engine_UiWorldMapPicture.PageLayout layout = Engine_UiWorldMapPicture.Layout(
-			page, data.Size, docked, 30f);
+			page, data.Size, docked, 30f, data.DockBand);
 		var unvisited = new HashSet<string> { "wraithmarsh", "bloodstone", "colosseum", "snowglobe", "fairfax_gardens" };
 		float mapRadius = data.Medallion * 0.5f * layout.Unit;
 		_pins.Clear();
@@ -105,15 +106,8 @@ public partial class WorldMapShot : Node
 				region.Dock ? region.Label : null));
 		}
 
-		for (int extra = 0; extra < 2; ++extra)
-		{
-			_pins.Add(new Engine_UiWorldMapPictureView.Pin(
-				Engine_UiWorldMapPicture.DockAt(layout, page.GetCenter().X, dock++, docked), layout.DockRadius,
-				string.Empty, true, false, false, Engine_UiWorldMapPictureView.Badge.None, "Extra"));
-		}
-
 		_view!.Feed(
-			new Engine_UiWorldMapPictureView.Stage(page, layout.Map, delta, layout.DockStep * 0.98f), _pins, null,
+			new Engine_UiWorldMapPictureView.Stage(page, layout.Map, delta, layout.DockStep * 0.98f, layout.SingleLine), _pins, null,
 			Vector2.Zero, null);
 	}
 }

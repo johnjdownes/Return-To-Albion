@@ -189,7 +189,7 @@ public partial class GameUi
 
 		Engine_UiTheme? theme = _presentation?.Theme;
 		Engine_UiWorldMapPicture.PageLayout layout = Engine_UiWorldMapPicture.Layout(
-			page, data.Size, docked, _worldMapView.LabelHeight(theme));
+			page, data.Size, docked, _worldMapView.LabelHeight(theme), data.DockBand);
 		PlaceWorldItems(data, layout, page.GetCenter().X);
 
 		// What the guest stated for the highlighted row is kept per region, before the card reads it.
@@ -422,7 +422,8 @@ public partial class GameUi
 
 			_worldPlaced.Add(at);
 
-			// The pad reads design units (y down); a dock item lies below the map, which the same mapping states.
+			// The pad reads design units (y down). A dock item stands in the art's painted bottom strip when it
+			// has one (else below the map); the same mapping states both.
 			_worldDesign.Add(Engine_UiWorldMapPicture.ToDesign(layout.Map, data.Size, at));
 			_worldReachable.Add(item.Row is not null);
 			_worldRadii.Add(_worldMapView!.DrawnRadius(i, radius));
@@ -763,7 +764,7 @@ public partial class GameUi
 		}
 
 		_worldMapView!.Feed(
-			new Engine_UiWorldMapPictureView.Stage(page, layout.Map, delta, layout.DockStep * 0.98f), _worldPins, card,
+			new Engine_UiWorldMapPictureView.Stage(page, layout.Map, delta, layout.DockStep * 0.98f, layout.SingleLine), _worldPins, card,
 			marker, _presentation?.Theme);
 	}
 

@@ -139,7 +139,8 @@ No art from other games is used either way.
 
 Built:
 - The picture page: our map art, region medallions (faded until visited), the dock for the downloadable-content
-  regions, hover card, pad jump, click, and the `Map` row at the top of Quests/Maps.
+  regions (a row standing inside the empty strip painted along the art's foot, `dock_band` in `albion.json`;
+  an art with no band keeps the row in a strip of its own below it), hover card, pad jump, click, and the `Map` row at the top of Quests/Maps.
 - The stop pop-up: when the guest's stop chooser opens from a medallion's A, the title draws it beside that
   medallion with a Back row of ours (mouse, pad, touch). It is drawn only when the picture is the page showing
   and can draw it; every other menu box keeps its own art. Back answers the guest's cancel and is ghosted when the
