@@ -3,12 +3,12 @@ using Godot;
 namespace Refii.Titles.Fable2;
 
 /// <summary>
-/// THE PICTURE MAP'S MARKER ART, drawn here as pixels so the game ships no second set of images: the look is
-/// the one `tools/worldmap/draw_albion.py --preview` shows — a red seal for a visited region, a faded dashed
-/// ring for one not yet visited, a gold ring for where the hero is, and small round badges (quest, repair,
-/// family, silver key). Each glyph is drawn in the preview's design units (the seal is 17 across its radius),
-/// onto a square texture whose half-extent <see cref="ExtentOf"/> states; the view scales design units to
-/// page units. Pure: bytes in, no Godot object made.
+/// THE PICTURE MAP'S DRAWN GLYPHS, as pixels so the game ships no second set of images: a red seal for a visited
+/// region and a faded dashed ring for one not yet visited (the fallbacks, drawn where a region's own medallion
+/// icon is missing), the gold ring for where the hero is, the pick's ring, and small round badges (quest,
+/// repair, family, silver key). Each glyph is drawn in design units (the seal is 17 across its radius), onto a
+/// square texture whose half-extent <see cref="ExtentOf"/> states; the view scales design units to page
+/// units. Pure: bytes in, no Godot object made.
 /// </summary>
 public static class Engine_UiWorldMapGlyphs
 {
@@ -75,6 +75,23 @@ public static class Engine_UiWorldMapGlyphs
 	}
 
 	private static byte ToByte(float value) => (byte)Mathf.RoundToInt(Mathf.Clamp(value, 0f, 1f) * 255f);
+
+	/// <summary>
+	/// Draws the colour out of straight-alpha RGBA bytes in place, <paramref name="amount"/> of the way to
+	/// their grey (0 leaves them, 1 is grey): a region not yet visited shows its medallion in washed-out colour.
+	/// Alpha is kept, so the round edge stays round.
+	/// </summary>
+	public static void Desaturate(byte[] rgba, float amount)
+	{
+		amount = Mathf.Clamp(amount, 0f, 1f);
+		for (int i = 0; i + 3 < rgba.Length; i += 4)
+		{
+			float grey = (0.299f * rgba[i]) + (0.587f * rgba[i + 1]) + (0.114f * rgba[i + 2]);
+			rgba[i] = ToByte((rgba[i] + ((grey - rgba[i]) * amount)) / 255f);
+			rgba[i + 1] = ToByte((rgba[i + 1] + ((grey - rgba[i + 1]) * amount)) / 255f);
+			rgba[i + 2] = ToByte((rgba[i + 2] + ((grey - rgba[i + 2]) * amount)) / 255f);
+		}
+	}
 
 	/// <summary>The glyph's colour at a design point (y down), layers laid over each other in the preview's order.</summary>
 	private static Color Sample(Glyph glyph, Vector2 at, float step)

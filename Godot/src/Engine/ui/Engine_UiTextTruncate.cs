@@ -30,7 +30,8 @@ namespace Refii.Ui;
 /// <item>then <c>...</c>, the quantity, the best mark and the icon are appended in that order and
 /// the result goes back through <c>SetText</c> (<c>sub_82B40840</c>), markup and all.</item>
 /// </list>
-/// Characters are counted in the raw string, so a cut can fall inside a tag, as the guest's does.
+/// Characters are counted in the raw string, as the guest does, but the host never leaves the cut inside a tag or a
+/// colour open (see <c>Left</c>): plain text is cut exactly as the guest cuts it.
 /// Widths are the layout's own measure (<c>sub_82B40B28</c> → <c>sub_82D40300</c> with the icon
 /// biller <c>sub_82B40A40</c>), integer pixels.
 /// </remarks>
@@ -116,7 +117,7 @@ public static class Engine_UiTextTruncate
 		}
 
 		int count = Math.Max(1, room / unit);
-		string cut = Left(rest, count);
+		string cut = Left(rest, count, out string closers);
 		for (int width = measure(cut); width < room; width = measure(cut))
 		{
 			if (count >= rest.Length)
@@ -125,10 +126,10 @@ public static class Engine_UiTextTruncate
 			}
 
 			count += Math.Max(1, (room - width) / unit);
-			cut = Left(rest, count);
+			cut = Left(rest, count, out closers);
 		}
 
-		string result = cut + Ellipsis;
+		string result = cut + Ellipsis + closers;
 		if (hasQuantity)
 		{
 			result += quantity;
@@ -147,5 +148,92 @@ public static class Engine_UiTextTruncate
 		return result;
 	}
 
-	private static string Left(string text, int count) => text[..Math.Min(count, text.Length)];
+	/// <summary>
+	/// The first <paramref name="count"/> characters of <paramref name="text"/>, cut so that the markup stays
+	/// whole: a cut that would land inside a <c>&lt;...&gt;</c> tag is pulled back to before the tag's
+	/// <c>&lt;</c>, and the tags the kept text leaves open (a <c>&lt;s2&gt;</c> with no <c>&lt;/s2&gt;</c>) are
+	/// returned in <paramref name="closers"/>, to stand after the dots so the dots take the colour and nothing
+	/// after them does. The guest cuts raw characters (see the class remarks) and its text parser forgives a
+	/// torn tag; ours would draw the torn tag's letters, and a colour left open would tint the quantity and
+	/// the best mark appended after the dots. Text with no tag (<c>closers</c> empty) is cut exactly as the
+	/// guest cuts it.
+	/// </summary>
+	private static string Left(string text, int count, out string closers)
+	{
+		closers = string.Empty;
+		string kept = text[..Math.Min(count, text.Length)];
+		if (kept.IndexOf('<') < 0)
+		{
+			return kept;
+		}
+
+		int open = kept.LastIndexOf('<');
+		if (kept.IndexOf('>', open) < 0)
+		{
+			kept = kept[..open];
+		}
+
+		// Walk the paired tags (a name of letters and digits; `<exclamation.img>` and the like stand alone).
+		System.Collections.Generic.List<string>? stack = null;
+		for (int at = kept.IndexOf('<'); at >= 0; at = kept.IndexOf('<', at + 1))
+		{
+			int end = kept.IndexOf('>', at);
+			if (end < 0)
+			{
+				break;
+			}
+
+			bool closing = at + 1 < end && kept[at + 1] == '/';
+			string name = kept.Substring(at + (closing ? 2 : 1), end - at - (closing ? 2 : 1));
+			if (!IsPairedName(name))
+			{
+				continue;
+			}
+
+			if (!closing)
+			{
+				(stack ??= new System.Collections.Generic.List<string>()).Add(name);
+			}
+			else if (stack is not null)
+			{
+				int match = stack.LastIndexOf(name);
+				if (match >= 0)
+				{
+					stack.RemoveRange(match, stack.Count - match);
+				}
+			}
+		}
+
+		if (stack is { Count: > 0 })
+		{
+			var closing = new System.Text.StringBuilder();
+			for (int i = stack.Count - 1; i >= 0; --i)
+			{
+				closing.Append("</").Append(stack[i]).Append('>');
+			}
+
+			closers = closing.ToString();
+		}
+
+		return kept;
+	}
+
+	/// <summary>Whether a tag's text is a paired tag's name: letters and digits only, starting with a letter.</summary>
+	private static bool IsPairedName(string name)
+	{
+		if (name.Length == 0 || !char.IsLetter(name[0]))
+		{
+			return false;
+		}
+
+		foreach (char c in name)
+		{
+			if (!char.IsLetterOrDigit(c))
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
 }

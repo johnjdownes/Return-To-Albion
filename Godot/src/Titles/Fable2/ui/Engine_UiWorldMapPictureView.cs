@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Godot;
 
@@ -6,16 +7,21 @@ namespace Refii.Titles.Fable2;
 using Refii.Ui;
 
 /// <summary>
-/// The picture map's nodes: the map art, a marker per region, the badges beside the markers and the hover
-/// card, standing as a child of the live `Page2.Contents` so the book's own slide and fold carry them. It
-/// draws what it is fed and decides nothing; the drive (`GameUi.WorldMapPicture`) places, hit-tests and
-/// words. Markers use the minimap markers' shader (`ui_world_marker.gdshader`, unlit, blended, on the UI's
-/// layer); the card's text is the host theme's own text mesh, so it is the game's font.
+/// The picture map's nodes: the map art, a medallion per region (the art's own round icons, or the drawn seal
+/// where an icon is missing), the rings, badges and dock names beside them and the hover card, standing as a
+/// child of the live `Page2.Contents` so the book's own slide and fold carry them. It draws what it is fed and
+/// decides nothing; the drive (`GameUi.WorldMapPicture`) places, hit-tests and words. Sprites use the minimap
+/// markers' shader (`ui_world_marker.gdshader`, unlit, blended, on the UI's layer); the card's and the dock's
+/// text is the host theme's own text mesh, so it is the game's font.
+///
+/// A medallion eases to <see cref="Engine_UiWorldMapPicture.GrowTo"/> times its size while it is hovered or
+/// picked, and rises a little in Z so it stands over its neighbours; that animation lives here, and
+/// <see cref="DrawnRadius"/> hands the drive the radius it is drawn at so a hit test and the picture agree.
 /// </summary>
 public sealed partial class Engine_UiWorldMapPictureView : Node3D
 {
-	/// <summary>What a marker is badged with.</summary>
-	[System.Flags]
+	/// <summary>What a medallion is badged with.</summary>
+	[Flags]
 	public enum Badge
 	{
 		None = 0,
@@ -25,35 +31,57 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 		Key = 8,
 	}
 
-	/// <summary>One marker to draw: its place in page units, whether its region is visited, where the hero is, which one is picked, its badges.</summary>
-	public readonly record struct Pin(Vector2 At, bool Visited, bool Here, bool Selected, Badge Badges);
+	/// <summary>
+	/// One medallion to draw: its centre and radius in page units (before it grows), the icon's resource path
+	/// (empty for none, which draws the fallback seal), whether its region is visited, where the hero is, which
+	/// one is picked, its badges, and — for a dock medallion — the name to stand beneath it (null on the map).
+	/// </summary>
+	public readonly record struct Pin(
+		Vector2 At, float Radius, string Icon, bool Visited, bool Here, bool Selected, Badge Badges,
+		string? Label = null);
 
-	/// <summary>The marker seal's radius in page units (the design's 17 across the seal).</summary>
-	public const float SealRadius = 10f;
+	/// <summary>
+	/// What the page states this frame: its own bounds (the card stays inside them), the map art's rectangle,
+	/// the seconds the frame took (the medallions' ease), and the width a dock name may take.
+	/// </summary>
+	public readonly record struct Stage(Rect2 Page, Rect2 Map, float Delta, float LabelWidth);
 
-	/// <summary>Page units per design unit of marker art.</summary>
-	public const float MarkerScale = SealRadius / 17f;
-
-	/// <summary>How near a pointer must be to a marker's centre to pick it, in page units.</summary>
-	public const float HitRadius = 13f;
-
-	/// <summary>The card's padding and its distance from its marker, in page units.</summary>
+	/// <summary>The card's padding and its distance from its medallion, in page units.</summary>
 	public const float CardPad = 6f;
 
 	public const float CardGap = 14f;
 
-	/// <summary>The card's text size (a point size the theme picks its font for) and the card's widest line, in page units.</summary>
+	/// <summary>The card's and the dock names' text sizes (a point size the theme picks its font for).</summary>
 	private const int CardPointSize = 18;
+
+	private const int LabelPointSize = 14;
 
 	private static readonly StringName Param_tint = "tint";
 	private static readonly StringName Param_tex = "tex";
 
-	private static readonly Shader MarkerShader =
-		GD.Load<Shader>("res://src/Engine/ui/ui_world_marker.gdshader");
+	// A static initialiser that loads a resource crashes a test host that merely touches the type, so the
+	// shader is loaded on first use.
+	private static readonly Lazy<Shader> MarkerShader =
+		new(() => GD.Load<Shader>("res://src/Engine/ui/ui_world_marker.gdshader"));
 
 	private static readonly Color CardColour = new(0.93f, 0.87f, 0.72f, 0.97f);
 
 	private static readonly Color CardInk = new(0.22f, 0.14f, 0.08f, 1f);
+
+	private static readonly Color FadedInk = new(0.22f, 0.14f, 0.08f, 0.55f);
+
+	/// <summary>The faded medallion's tint: the washed-out icon, a little translucent.</summary>
+	private static readonly Color FadedTint = new(1f, 1f, 1f, 0.85f);
+
+	/// <summary>How far an unvisited medallion's colour is drawn out.</summary>
+	private const float FadedAmount = 0.85f;
+
+	/// <summary>A medallion's two textures: its own colours and the faded ones.</summary>
+	private sealed class IconArt
+	{
+		public Texture2D? Normal;
+		public Texture2D? Faded;
+	}
 
 	/// <summary>The map art, or null when it could not be loaded.</summary>
 	private Texture2D? _mapArt;
@@ -68,11 +96,21 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 
 	private ShaderMaterial? _mapMaterial;
 
+	/// <summary>The sprite quads, their materials, and what each last showed (a shader parameter is set only when it changes).</summary>
 	private readonly List<MeshInstance3D> _sprites = new();
 
 	private readonly List<ShaderMaterial> _spriteMaterials = new();
 
+	private readonly List<Texture2D?> _spriteTexture = new();
+
+	private readonly List<Color> _spriteTint = new();
+
 	private int _spritesUsed;
+
+	/// <summary>Each medallion's current grow (1 at rest) and drawn radius, by pin order.</summary>
+	private float[] _grow = Array.Empty<float>();
+
+	private float[] _radius = Array.Empty<float>();
 
 	private MeshInstance3D? _cardBack;
 
@@ -84,22 +122,55 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 
 	private Vector2 _cardSize;
 
-	/// <summary>Whether the map art stands (it is the page's floor; without it markers still draw on the paper).</summary>
+	/// <summary>The dock names' text nodes and what each shows.</summary>
+	private readonly List<MeshInstance3D> _labels = new();
+
+	private readonly List<(string Text, float Width, bool Visited)> _labelShown = new();
+
+	private float _labelHeight;
+
+	/// <summary>Whether the map art stands (it is the page's floor; without it medallions still draw on the paper).</summary>
 	public bool HasArt => _mapArt is not null;
 
+	/// <summary>The radius medallion <paramref name="index"/> is drawn at now, or its stated radius before it has been drawn.</summary>
+	public float DrawnRadius(int index, float stated) =>
+		index >= 0 && index < _radius.Length && _radius[index] > 0f ? _radius[index] : stated;
+
 	/// <summary>
-	/// States this frame: the map's rectangle in the contents' units (y up, position its bottom-left), the
-	/// markers, and the card — its text and the marker it hangs from; null text hides it.
+	/// The height two dock-name lines take in the theme's font, for the page's layout to keep a strip for; a
+	/// fixed height when there is no theme or font.
 	/// </summary>
-	public void Feed(Rect2 rect, IReadOnlyList<Pin> pins, string? cardText, Vector2 cardMarker, Engine_UiTheme? theme)
+	public float LabelHeight(Engine_UiTheme? theme)
+	{
+		if (_labelHeight <= 0f && theme is not null)
+		{
+			(_, _, float line) = theme.Measure("Mg", LabelPointSize, 0f, 0);
+			_labelHeight = line > 0f ? 2f * line : 0f;
+		}
+
+		return _labelHeight > 0f ? _labelHeight : 30f;
+	}
+
+	/// <summary>
+	/// States this frame: the stage, the medallions, and the card — its text and the point it hangs from; null
+	/// text hides it. Allocates nothing once the pools have grown to the page's size.
+	/// </summary>
+	public void Feed(
+		in Stage stage, IReadOnlyList<Pin> pins, string? cardText, Vector2 cardMarker, Engine_UiTheme? theme)
 	{
 		EnsureParts();
 		Visible = true;
-		DrawMap(rect);
+		DrawMap(stage.Map);
+		Grow(pins, stage.Delta);
 		_spritesUsed = 0;
+		int labels = 0;
 		for (int i = 0; i < pins.Count; ++i)
 		{
 			DrawPin(pins[i], i);
+			if (pins[i].Label is { } name)
+			{
+				DrawLabel(labels++, pins[i], i, name, stage.LabelWidth, theme);
+			}
 		}
 
 		for (int i = _spritesUsed; i < _sprites.Count; ++i)
@@ -107,7 +178,12 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 			_sprites[i].Visible = false;
 		}
 
-		DrawCard(rect, cardText, cardMarker, theme);
+		for (int i = labels; i < _labels.Count; ++i)
+		{
+			_labels[i].Visible = false;
+		}
+
+		DrawCard(stage.Page, cardText, cardMarker, theme);
 	}
 
 	/// <summary>Takes the whole picture down.</summary>
@@ -133,7 +209,7 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 
 		if (_map is null)
 		{
-			_mapMaterial = new ShaderMaterial { Shader = MarkerShader };
+			_mapMaterial = new ShaderMaterial { Shader = MarkerShader.Value };
 			_map = Quad("Map", _mapMaterial);
 			if (_mapArt is not null)
 			{
@@ -145,24 +221,30 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 
 		if (_cardBack is null)
 		{
-			_cardBackMaterial = new ShaderMaterial { Shader = MarkerShader };
+			_cardBackMaterial = new ShaderMaterial { Shader = MarkerShader.Value };
 			_cardBackMaterial.SetShaderParameter(Param_tex, _white);
 			_cardBackMaterial.SetShaderParameter(Param_tint, CardColour);
 			_cardBack = Quad("CardBack", _cardBackMaterial);
-			_cardLabel = new MeshInstance3D
-			{
-				Name = "CardText",
-				Visible = false,
-				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-			};
-			_cardLabel.SetMeta("text_size", CardPointSize);
-			_cardLabel.SetMeta("text_halign", 0);
-			_cardLabel.SetMeta("text_valign", 0);
-			_cardLabel.SetMeta("text_wrap", 0);
-			_cardLabel.SetMeta("text_box", Vector2.Zero);
-			_cardLabel.SetMeta("text_colour", CardInk);
-			AddChild(_cardLabel);
+			_cardLabel = TextNode("CardText", CardPointSize, CardInk);
 		}
+	}
+
+	private MeshInstance3D TextNode(string name, int pointSize, Color ink)
+	{
+		var label = new MeshInstance3D
+		{
+			Name = name,
+			Visible = false,
+			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+		};
+		label.SetMeta("text_size", pointSize);
+		label.SetMeta("text_halign", 0);
+		label.SetMeta("text_valign", 0);
+		label.SetMeta("text_wrap", 0);
+		label.SetMeta("text_box", Vector2.Zero);
+		label.SetMeta("text_colour", ink);
+		AddChild(label);
+		return label;
 	}
 
 	private MeshInstance3D Quad(string name, ShaderMaterial material)
@@ -179,30 +261,113 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 		return quad;
 	}
 
+	// ---------------------------------------------------------------------------------------
+	// THE ART
+	// ---------------------------------------------------------------------------------------
+
 	/// <summary>
-	/// The art: the imported texture when the project has imported it, else the file's own bytes (a build whose
-	/// import has not run). Null with a warning when neither stands — the markers then draw on the paper.
+	/// A picture's decoded bytes, for a build whose import has not run: the file's own bytes through the decoder its
+	/// extension names; null when the file is missing or does not decode.
 	/// </summary>
-	private static Texture2D? LoadArt()
+	internal static Image? LoadRawImage(string path)
 	{
-		if (ResourceLoader.Exists(Engine_UiWorldMapPicture.MapAsset) &&
-			ResourceLoader.Load<Texture2D>(Engine_UiWorldMapPicture.MapAsset) is { } imported)
+		if (!Godot.FileAccess.FileExists(path))
+		{
+			return null;
+		}
+
+		byte[] bytes = Godot.FileAccess.GetFileAsBytes(path);
+		var image = new Image();
+		Error result = Engine_UiWorldMapPicture.FormatOf(path) switch
+		{
+			Engine_UiWorldMapPicture.ArtFormat.Jpg => image.LoadJpgFromBuffer(bytes),
+			Engine_UiWorldMapPicture.ArtFormat.Png => image.LoadPngFromBuffer(bytes),
+			Engine_UiWorldMapPicture.ArtFormat.Webp => image.LoadWebpFromBuffer(bytes),
+			_ => Error.FileUnrecognized,
+		};
+		return result == Error.Ok ? image : null;
+	}
+
+	/// <summary>
+	/// A picture's texture: the imported one (its mipmaps are the import's) as it is, with no pixel read back; else,
+	/// for a build whose import has not run, one made from the file's bytes with mipmaps. Null when neither stands.
+	/// </summary>
+	private static Texture2D? LoadTexture(string path)
+	{
+		if (ResourceLoader.Exists(path) && ResourceLoader.Load<Texture2D>(path) is { } imported)
 		{
 			return imported;
 		}
 
-		if (Godot.FileAccess.FileExists(Engine_UiWorldMapPicture.MapAsset))
+		if (LoadRawImage(path) is { } image)
 		{
-			var image = new Image();
-			if (image.LoadJpgFromBuffer(Godot.FileAccess.GetFileAsBytes(Engine_UiWorldMapPicture.MapAsset)) == Error.Ok)
+			image.GenerateMipmaps();
+			return ImageTexture.CreateFromImage(image);
+		}
+
+		return null;
+	}
+
+	/// <summary>The textures are shared by every pause session: reloading 36 icons on each opening is work for nothing.</summary>
+	private static Texture2D? _sharedMap;
+
+	private static bool _sharedMapTried;
+
+	private static readonly Dictionary<string, IconArt> SharedIcons = new(StringComparer.Ordinal);
+
+	/// <summary>The map's texture; null with a warning when it did not load — the medallions then draw on the paper.</summary>
+	private static Texture2D? LoadArt()
+	{
+		if (!_sharedMapTried)
+		{
+			_sharedMapTried = true;
+			_sharedMap = LoadTexture(Engine_UiWorldMapPicture.MapAsset);
+			if (_sharedMap is null)
 			{
-				image.GenerateMipmaps();
-				return ImageTexture.CreateFromImage(image);
+				GD.PushWarning($"[worldmap-picture] the map art {Engine_UiWorldMapPicture.MapAsset} did not load — medallions only");
 			}
 		}
 
-		GD.PushWarning($"[worldmap-picture] the map art {Engine_UiWorldMapPicture.MapAsset} did not load — markers only");
-		return null;
+		return _sharedMap;
+	}
+
+	/// <summary>
+	/// A medallion's two textures, loaded once: its own, and the faded copy beside it (`&lt;id&gt;_faded.png`, made by
+	/// `tools/worldmap/cut_medallions.py`). A build with an icon but no faded copy washes the colour out of the
+	/// icon's own pixels once, as a fallback; with no icon the seal is drawn instead.
+	/// </summary>
+	private static IconArt IconFor(string path)
+	{
+		if (SharedIcons.TryGetValue(path, out IconArt? known))
+		{
+			return known;
+		}
+
+		var art = new IconArt { Normal = LoadTexture(path) };
+		SharedIcons[path] = art;
+		if (art.Normal is null)
+		{
+			GD.PushWarning($"[worldmap-picture] the icon {path} did not load — the seal is drawn instead");
+			return art;
+		}
+
+		art.Faded = LoadTexture(Engine_UiWorldMapPicture.FadedPath(path));
+		if (art.Faded is null && art.Normal.GetImage() is { } image)
+		{
+			if (image.IsCompressed())
+			{
+				image.Decompress();
+			}
+
+			image.Convert(Image.Format.Rgba8);
+			byte[] washed = image.GetData();
+			Engine_UiWorldMapGlyphs.Desaturate(washed, FadedAmount);
+			var grey = Image.CreateFromData(image.GetWidth(), image.GetHeight(), false, Image.Format.Rgba8, washed);
+			grey.GenerateMipmaps();
+			art.Faded = ImageTexture.CreateFromImage(grey);
+		}
+
+		return art;
 	}
 
 	private void DrawMap(Rect2 rect)
@@ -218,23 +383,67 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 		_map.Visible = true;
 	}
 
+	// ---------------------------------------------------------------------------------------
+	// THE MEDALLIONS
+	// ---------------------------------------------------------------------------------------
+
+	/// <summary>Eases every medallion's size towards its target: grown while it is picked, 1 otherwise.</summary>
+	private void Grow(IReadOnlyList<Pin> pins, float delta)
+	{
+		if (_grow.Length != pins.Count)
+		{
+			int was = _grow.Length;
+			Array.Resize(ref _grow, pins.Count);
+			Array.Resize(ref _radius, pins.Count);
+			for (int i = was; i < pins.Count; ++i)
+			{
+				_grow[i] = 1f;
+			}
+		}
+
+		for (int i = 0; i < pins.Count; ++i)
+		{
+			_grow[i] = Engine_UiWorldMapPicture.Ease(
+				_grow[i], pins[i].Selected ? Engine_UiWorldMapPicture.GrowTo : 1f, delta);
+			_radius[i] = pins[i].Radius * _grow[i];
+		}
+	}
+
 	private void DrawPin(in Pin pin, int order)
 	{
-		float z = 2f + (order * 0.02f);
+		float grow = _grow[order];
+		float radius = _radius[order];
+		float z = 2f + (order * 0.02f) + Engine_UiWorldMapPicture.Lift(grow);
+
+		// The rings stand outside the medallion's own rim: the pick's inside the here ring.
 		if (pin.Selected)
 		{
-			Sprite(Engine_UiWorldMapGlyphs.Glyph.Selected, pin.At, z + 0.005f);
+			Glyph(Engine_UiWorldMapGlyphs.Glyph.Selected, pin.At, radius * 1.10f / 22f, z + 0.005f);
 		}
 
 		if (pin.Here)
 		{
-			Sprite(Engine_UiWorldMapGlyphs.Glyph.Here, pin.At, z + 0.003f);
+			Glyph(Engine_UiWorldMapGlyphs.Glyph.Here, pin.At, radius * 1.24f / 27f, z + 0.003f);
 		}
 
-		Sprite(pin.Visited ? Engine_UiWorldMapGlyphs.Glyph.Seal : Engine_UiWorldMapGlyphs.Glyph.Faded, pin.At, z);
+		IconArt? art = pin.Icon.Length != 0 ? IconFor(pin.Icon) : null;
+		Texture2D? medallion = art is null ? null : pin.Visited ? art.Normal : art.Faded;
+		if (medallion is not null)
+		{
+			Sprite(medallion, pin.Visited ? Colors.White : FadedTint, pin.At, 2f * radius, z);
+		}
+		else if (pin.Visited)
+		{
+			Glyph(Engine_UiWorldMapGlyphs.Glyph.Seal, pin.At, radius / 17f, z);
+		}
+		else
+		{
+			Glyph(Engine_UiWorldMapGlyphs.Glyph.Faded, pin.At, radius / 14f, z);
+		}
 
-		// Small round badges up and to the right of the marker, a step apart.
+		// Small round badges at the medallion's top-right, a step apart along the rim.
 		int slot = 0;
+		float badgeScale = radius * 0.34f / 9f;
 		foreach ((Badge badge, Engine_UiWorldMapGlyphs.Glyph glyph) in BadgeArt)
 		{
 			if ((pin.Badges & badge) == 0)
@@ -242,8 +451,8 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 				continue;
 			}
 
-			Vector2 at = pin.At + (new Vector2(20f + (slot * 20f), 20f) * MarkerScale);
-			Sprite(glyph, at, z + 0.01f);
+			Vector2 at = pin.At + (new Vector2(0.72f, 0.72f) * radius) + new Vector2(slot * radius * 0.72f, 0f);
+			Glyph(glyph, at, badgeScale, z + 0.01f);
 			++slot;
 		}
 	}
@@ -256,23 +465,43 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 		(Badge.Key, Engine_UiWorldMapGlyphs.Glyph.BadgeKey),
 	};
 
-	private void Sprite(Engine_UiWorldMapGlyphs.Glyph glyph, Vector2 at, float z)
+	/// <summary>A drawn glyph at <paramref name="scale"/> page units per design unit of its own art.</summary>
+	private void Glyph(Engine_UiWorldMapGlyphs.Glyph glyph, Vector2 at, float scale, float z) =>
+		Sprite(GlyphTexture(glyph), Colors.White, at, 2f * Engine_UiWorldMapGlyphs.ExtentOf(glyph) * scale, z);
+
+	/// <summary>
+	/// A square sprite of <paramref name="size"/> page units. A slot's shader parameters are set only when they
+	/// differ from what the slot showed last frame: the pool is reused in the same order, so nearly every slot
+	/// repeats itself, and a parameter write is a call into the engine.
+	/// </summary>
+	private void Sprite(Texture2D texture, Color tint, Vector2 at, float size, float z)
 	{
 		while (_sprites.Count <= _spritesUsed)
 		{
-			var material = new ShaderMaterial { Shader = MarkerShader };
+			var material = new ShaderMaterial { Shader = MarkerShader.Value };
 			_sprites.Add(Quad($"Sprite{_sprites.Count}", material));
 			_spriteMaterials.Add(material);
+			_spriteTexture.Add(null);
+			_spriteTint.Add(default);
 		}
 
 		MeshInstance3D quad = _sprites[_spritesUsed];
-		float size = 2f * Engine_UiWorldMapGlyphs.ExtentOf(glyph) * MarkerScale;
 		quad.Position = new Vector3(at.X, at.Y, z);
 		quad.Scale = new Vector3(size, size, 1f);
 		quad.Visible = true;
-		ShaderMaterial shared = _spriteMaterials[_spritesUsed];
-		shared.SetShaderParameter(Param_tint, Colors.White);
-		shared.SetShaderParameter(Param_tex, GlyphTexture(glyph));
+		ShaderMaterial material2 = _spriteMaterials[_spritesUsed];
+		if (_spriteTint[_spritesUsed] != tint)
+		{
+			_spriteTint[_spritesUsed] = tint;
+			material2.SetShaderParameter(Param_tint, tint);
+		}
+
+		if (!ReferenceEquals(_spriteTexture[_spritesUsed], texture))
+		{
+			_spriteTexture[_spritesUsed] = texture;
+			material2.SetShaderParameter(Param_tex, texture);
+		}
+
 		++_spritesUsed;
 	}
 
@@ -288,6 +517,43 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 		}
 
 		return texture;
+	}
+
+	// ---------------------------------------------------------------------------------------
+	// THE DOCK'S NAMES AND THE CARD
+	// ---------------------------------------------------------------------------------------
+
+	/// <summary>A dock medallion's name, centred under it, wrapped to the width its slot allows.</summary>
+	private void DrawLabel(
+		int slot, in Pin pin, int order, string text, float width, Engine_UiTheme? theme)
+	{
+		while (_labels.Count <= slot)
+		{
+			_labels.Add(TextNode($"DockName{_labels.Count}", LabelPointSize, CardInk));
+			_labelShown.Add((string.Empty, 0f, true));
+		}
+
+		MeshInstance3D label = _labels[slot];
+		if (theme is null || text.Length == 0)
+		{
+			label.Visible = false;
+			return;
+		}
+
+		(string Text, float Width, bool Visited) shown = _labelShown[slot];
+		if (shown.Text != text || shown.Width != width || shown.Visited != pin.Visited)
+		{
+			_labelShown[slot] = (text, width, pin.Visited);
+			label.SetMeta("text_halign", 1);
+			label.SetMeta("text_wrap", 1);
+			label.SetMeta("text_box", new Vector2(width, 0f));
+			label.SetMeta("text_colour", pin.Visited ? CardInk : FadedInk);
+			theme.SetMeshText(label, text);
+		}
+
+		// Under the medallion at rest, so a grown one rises over the name's top and the name does not move.
+		label.Position = new Vector3(pin.At.X, pin.At.Y - (pin.Radius * 1.35f) - 2f, 2f + (order * 0.02f));
+		label.Visible = true;
 	}
 
 	private void DrawCard(Rect2 page, string? text, Vector2 marker, Engine_UiTheme? theme)

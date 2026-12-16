@@ -1,7 +1,7 @@
 namespace Refii.Text;
 
 /// <summary>
-/// THE PICTURE WORLD MAP'S WORDS: the hover card's lines (economy, buildings owned, the collectibles still
+/// THE PICTURE WORLD MAP'S WORDS: the name of its list row, and the hover card's lines (economy, buildings owned, the collectibles still
 /// to find, the travel line, where the hero stands), in every culture <see cref="Cultures"/> states. Shared by
 /// every title; added to <see cref="Shared"/> as it is built.
 /// </summary>
@@ -9,6 +9,8 @@ public static partial class Engine_OwnWords
 {
 	/// <summary>The picture world map's words, added to <paramref name="table"/>.</summary>
 	private static Table WithWorldMapWords(Table table) => table
+		.Add("REFII_F2_MAP_PICTURE", "Map", "Carte", "Karte", "Mappa", "Mapa", "Карта", "Mapa", "Mapa", "Térkép",
+			"地図", "지도", "地圖")
 		.Add("REFII_WORLDMAP_ECONOMY", "Economy {0}/5", "Économie {0}/5", "Wirtschaft {0}/5", "Economia {0}/5",
 			"Economía {0}/5", "Экономика {0}/5", "Gospodarka {0}/5", "Ekonomika {0}/5", "Gazdaság {0}/5",
 			"経済 {0}/5", "경제 {0}/5", "經濟 {0}/5")

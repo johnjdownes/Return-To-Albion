@@ -1527,6 +1527,7 @@ public partial class GameUi : Node, IGameTitleUi
 		{
 			Engine_UiMinimapPage.Reset();
 			Engine_UiWorldMapPicture.Reset();
+			ForgetWorldMapPointer();
 			if (_worldMapView is not null && GodotObject.IsInstanceValid(_worldMapView))
 			{
 				_worldMapView.TakeDown();
@@ -1866,10 +1867,14 @@ public partial class GameUi : Node, IGameTitleUi
 			// guest frame, and the page's other inputs are the cursor, the page, the data
 			// generation and the fold. Six bridge reads and eight dictionary builds per frame
 			// were a third of the UI's per-frame cost with a book open.
-			(uint, string, int, uint, bool) detailKey = (
+			(uint, string, int, uint, bool, bool, bool) detailKey = (
 				state.ScreenId, _screenMenu?.Script.Highlighted?.Name ?? string.Empty,
 				Fable2PageProviders.BookPage, Fable2Bridge.UiDataGeneration(),
-				_screenMenu is not null);
+				_screenMenu is not null,
+
+				// The world map's page turns are host-owned and change which pages stand (the picture, the
+				// readout, the minimap) without a guest frame, so they are part of the key.
+				Engine_UiWorldMapPicture.Preferred, Engine_UiMinimapPage.Shown);
 			bool refill = Engine_GuestFrame.Changed || detailKey != _detailKey ||
 				!ReferenceEquals(_detailBook, abilityBook);
 			_detailKey = detailKey;
@@ -5078,8 +5083,8 @@ public partial class GameUi : Node, IGameTitleUi
 
 	private Engine_UiScreenMenu? _screenMenu;
 
-	/// <summary>The detail page's last inputs (screen, row, page, data generation, fold) and the book they filled — a refill runs on a change or a guest frame.</summary>
-	private (uint, string, int, uint, bool) _detailKey;
+	/// <summary>The detail page's last inputs (screen, row, page, data generation, fold, the world map's page turns) and the book they filled — a refill runs on a change or a guest frame.</summary>
+	private (uint, string, int, uint, bool, bool, bool) _detailKey;
 
 	private Engine_UiOwnedBook? _detailBook;
 

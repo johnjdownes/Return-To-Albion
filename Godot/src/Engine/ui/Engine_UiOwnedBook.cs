@@ -3899,6 +3899,9 @@ public sealed partial class Engine_UiOwnedBook : Node3D
 	private Node? _growSkipContent;
 	private Node? _growSkipBar;
 	private StringName? _growBackdrop;
+
+	/// <summary>The template unit text <see cref="_growBackdrop"/> was built from, so a measure that finds the same unit keeps the StringName instead of making another.</summary>
+	private string? _growBackdropSource;
 	private readonly List<Rect2> _growRects = new();
 
 	/// <summary>
@@ -3980,7 +3983,13 @@ public sealed partial class Engine_UiOwnedBook : Node3D
 		_growRects.Clear();
 		_growSkipContent = content;
 		_growSkipBar = barPath.Length != 0 ? NodeByPath(barPath) : null;
-		_growBackdrop = Template is { BackdropUnit.Length: > 0 } ? new StringName(Template.BackdropUnit) : null;
+		string? backdropUnit = Template is { BackdropUnit.Length: > 0 } ? Template.BackdropUnit : null;
+		if (!string.Equals(backdropUnit, _growBackdropSource, System.StringComparison.Ordinal))
+		{
+			_growBackdropSource = backdropUnit;
+			_growBackdrop = backdropUnit is null ? null : new StringName(backdropUnit);
+		}
+
 		CollectGrowRects(this);
 		_growSkipContent = null;
 		_growSkipBar = null;

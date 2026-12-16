@@ -561,6 +561,12 @@ public static class Engine_UiGameTemplates
       "rowCommand": "",
       "entries": [
         {
+          "name": "WorldMap",
+          "tag": "REFII_F2_MAP_PICTURE",
+          "hostOnly": true,
+          "icon": "Art\\GUI\\WheelIcons\\icon_logbook.tga"
+        },
+        {
           "name": "Quests",
           "tag": "GUI_SCREEN_WORLD_MAP_QUESTS",
           "source": "capture:Quests",
