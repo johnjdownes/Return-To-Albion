@@ -288,18 +288,115 @@ public sealed class WorldMapPopupTests
 	{
 		var own = new Engine_UiWorldMapCard.PropertyTotals(4, 31200, 412, 1, 380);
 		var lines = new List<string>();
-		Engine_UiWorldMapCard.PropertyLines(own, lines, (key, args) => key + "|" + string.Join(",", args));
+		Engine_UiWorldMapCard.PropertyLines(own, null, lines, (key, args) => key + "|" + string.Join(",", args));
 		AssertThat(lines.Count).IsEqual(2);
 		AssertThat(lines[0]).Contains("31,200").Contains("412");
 		AssertThat(lines[0]).StartsWith("REFII_WORLDMAP_PROPERTY|4");
 		AssertThat(lines[1]).StartsWith("REFII_WORLDMAP_PROPERTY_REPAIR|1");
 		lines.Clear();
-		Engine_UiWorldMapCard.PropertyLines(own with { NeedRepair = 0 }, lines, (key, args) => key);
+		Engine_UiWorldMapCard.PropertyLines(own with { NeedRepair = 0 }, null, lines, (key, args) => key);
 		AssertThat(lines.Count).IsEqual(1);
 		lines.Clear();
-		Engine_UiWorldMapCard.PropertyLines(null, lines, (key, args) => key);
-		Engine_UiWorldMapCard.PropertyLines(new Engine_UiWorldMapCard.PropertyTotals(0, 0, 0, 0, 0), lines, (key, args) => key);
+		Engine_UiWorldMapCard.PropertyLines(null, null, lines, (key, args) => key);
+		Engine_UiWorldMapCard.PropertyLines(new Engine_UiWorldMapCard.PropertyTotals(0, 0, 0, 0, 0), null, lines, (key, args) => key);
 		AssertThat(lines.Count).IsEqual(0);
+	}
+
+	[TestCase]
+	public void TheCardLeavesTheValueOutWhenSomePropertiesAreUnvalued()
+	{
+		var own = new Engine_UiWorldMapCard.PropertyTotals(2, 0, 305, 1, 380, 2);
+		var lines = new List<string>();
+		Engine_UiWorldMapCard.PropertyLines(own, null, lines, (key, args) => key + "|" + string.Join(",", args));
+		AssertThat(lines.Count).IsEqual(2);
+		AssertThat(lines[0]).IsEqual("REFII_WORLDMAP_PROPERTY_RENT|2,305");
+		AssertThat(lines[1]).StartsWith("REFII_WORLDMAP_PROPERTY_REPAIR|1");
+	}
+
+	[TestCase]
+	public void TheCardStatesNoPropertyLineWhenItsCountContradictsTheGamesOwn()
+	{
+		var own = new Engine_UiWorldMapCard.PropertyTotals(2, 100, 305, 1, 380);
+		var lines = new List<string>();
+		Engine_UiWorldMapCard.PropertyLines(own, 4, lines, (key, args) => key);
+		AssertThat(lines.Count).IsEqual(0);
+		Engine_UiWorldMapCard.PropertyLines(own, 2, lines, (key, args) => key);
+		AssertThat(lines.Count).IsEqual(2);
+		lines.Clear();
+		Engine_UiWorldMapCard.PropertyLines(own, null, lines, (key, args) => key);
+		AssertThat(lines.Count).IsEqual(2);
+	}
+
+	[TestCase]
+	public void PropertiesWithNoValueAreCountedUnvalued()
+	{
+		var facts = new[]
+		{
+			new Engine_UiWorldMapCard.PropertyFacts("T1", "Bowerstone Market Shop", 100, 0, false, 0),
+			new Engine_UiWorldMapCard.PropertyFacts("T2", "Bowerstone Market House", 312, 26200, false, 0),
+		};
+		Dictionary<string, Engine_UiWorldMapCard.PropertyTotals> totals =
+			Engine_UiWorldMapPicture.PropertiesByRegion(Data(), facts, out _);
+		AssertThat(totals["bowerstone_market"].Unvalued).IsEqual(1);
+	}
+
+	[TestCase]
+	public void APlaceNotYetVisitedIsNotOffered()
+	{
+		int[] order = { 2, 0, 1, 3 };
+		bool[] visited = { true, false, true, false };
+		var into = new List<int> { 99 };
+		Engine_UiWorldMapPicture.VisitedOrder(order, visited, into);
+		AssertThat(string.Join(",", into)).IsEqual("2,0");
+		AssertThat(Engine_UiWorldMapPicture.FirstVisited(order, visited)).IsEqual(2);
+		AssertThat(Engine_UiWorldMapPicture.FirstVisited(order, new[] { false, false, false, false })).IsEqual(-1);
+		AssertThat(Engine_UiWorldMapPicture.FirstVisited(order, System.Array.Empty<bool>())).IsEqual(-1);
+	}
+
+	[TestCase]
+	public void TheVisitedSignatureReportsOnlyARealChange()
+	{
+		var remembered = new List<bool>();
+		AssertThat(Engine_UiWorldMapPicture.VisitedChanged(remembered, new[] { true, false })).IsTrue();
+		AssertThat(Engine_UiWorldMapPicture.VisitedChanged(remembered, new[] { true, false })).IsFalse();
+		AssertThat(Engine_UiWorldMapPicture.VisitedChanged(remembered, new[] { true, true })).IsTrue();
+		AssertThat(Engine_UiWorldMapPicture.VisitedChanged(remembered, new[] { true, true, false })).IsTrue();
+		AssertThat(remembered.Count).IsEqual(3);
+	}
+
+	[TestCase]
+	public void ABoxTakenAsTheChooserStaysOneUntilItCloses()
+	{
+		AssertThat(Engine_UiMenuBoxSurface.KeepsChooser(true, false, false)).IsTrue();
+		AssertThat(Engine_UiMenuBoxSurface.KeepsChooser(true, true, false)).IsTrue();
+		AssertThat(Engine_UiMenuBoxSurface.KeepsChooser(false, true, false)).IsTrue();
+
+		// A new box after a close starts unlatched: the surface resets its latch to false, so only the title's word counts.
+		AssertThat(Engine_UiMenuBoxSurface.KeepsChooser(false, false, false)).IsFalse();
+
+		// The title's pop-up is gone altogether (freed view): the latch is dropped, the box is not left concealed.
+		AssertThat(Engine_UiMenuBoxSurface.KeepsChooser(true, false, true)).IsFalse();
+		AssertThat(Engine_UiMenuBoxSurface.KeepsChooser(true, true, true)).IsTrue();
+	}
+
+	[TestCase]
+	public void TheMapStaysUpOverAModalThatLingersAfterTheChooserClosed()
+	{
+		AssertThat(GameUi.KeepMapUp(true, false, true, 100)).IsTrue();
+		AssertThat(GameUi.KeepMapUp(false, false, true, 100)).IsFalse();
+		AssertThat(GameUi.KeepMapUp(true, true, true, 100)).IsFalse();
+		AssertThat(GameUi.KeepMapUp(true, false, false, 100)).IsFalse();
+		AssertThat(GameUi.KeepMapUp(true, false, true, GameUi.WorldChooserLingerMs)).IsTrue();
+		AssertThat(GameUi.KeepMapUp(true, false, true, GameUi.WorldChooserLingerMs + 1)).IsFalse();
+	}
+
+	[TestCase]
+	public void ARowsRatingStripIsShownOnlyWhenItIsDriven()
+	{
+		AssertThat(Engine_FrontEndMenuView.StripShown(false, true)).IsTrue();
+		AssertThat(Engine_FrontEndMenuView.StripShown(false, false)).IsFalse();
+		AssertThat(Engine_FrontEndMenuView.StripShown(true, true)).IsFalse();
+		AssertThat(Engine_FrontEndMenuView.StripShown(true, false)).IsFalse();
 	}
 
 	[TestCase]
@@ -307,7 +404,7 @@ public sealed class WorldMapPopupTests
 	{
 		foreach (string key in new[]
 		{
-			"REFII_WORLDMAP_PROPERTY", "REFII_WORLDMAP_PROPERTY_REPAIR",
+			"REFII_WORLDMAP_PROPERTY", "REFII_WORLDMAP_PROPERTY_RENT", "REFII_WORLDMAP_PROPERTY_REPAIR",
 			"REFII_SET_WORLD_MAP_PICTURE_FIRST", "REFII_SET_WORLD_MAP_PICTURE_FIRST_DESC",
 			"REFII_WORLDMAP_OPEN", "REFII_WORLDMAP_CLOSE", "REFII_WORLDMAP_CHOOSE", "REFII_WORLDMAP_BACK",
 		})

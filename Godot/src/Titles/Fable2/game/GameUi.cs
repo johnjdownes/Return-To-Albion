@@ -1375,6 +1375,7 @@ public partial class GameUi : Node, IGameTitleUi
 				CursorTemplate = book?.Art("MenuHighlight"),
 				CursorPose = cursorPose,
 				Ratings = Engine_UiRowRating.Resolve(_presentation.DocumentFor(PausePresentation)),
+				RatingDocument = () => _presentation?.DocumentFor(PausePresentation),
 				Visible = false,
 			};
 
@@ -1661,7 +1662,7 @@ public partial class GameUi : Node, IGameTitleUi
 			// stated-screen block in the process body), so a Regions folder it opened is not orphaned here.
 			if (pause is { ModalUp: true } over && ScreenOwnsList(over.ScreenId))
 			{
-				HideWorldMapUnderForeignModal();
+				HideWorldMapUnderForeignModal(over, true);
 			}
 			else
 			{
@@ -8101,6 +8102,7 @@ public partial class GameUi : Node, IGameTitleUi
 		}
 
 		WireWorldChooser();
+		TrackWorldLinger(modal);
 		NoteWorldChooserClick();
 		if (_surfaces.Drive(IsRevealed ? _presentation : null, modal, SurfaceInput(delta)))
 		{

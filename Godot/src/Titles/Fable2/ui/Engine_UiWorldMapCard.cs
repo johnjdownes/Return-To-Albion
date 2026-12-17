@@ -55,8 +55,12 @@ public static class Engine_UiWorldMapCard
 	/// <summary>One owned property as the card reads it: the name tag and its resolved name (where the region is named), its rent, value and repair.</summary>
 	public readonly record struct PropertyFacts(string Tag, string Name, int Income, int Value, bool NeedsRepair, int RepairCost);
 
-	/// <summary>What the player owns in one region.</summary>
-	public readonly record struct PropertyTotals(int Owned, long Value, long Rent, int NeedRepair, long RepairCost);
+	/// <summary>
+	/// What the player owns in one region. <c>Unvalued</c> counts the owned properties that reported a value of 0 or less:
+	/// the guest has not stated their worth, so the total value is not one the card may state.
+	/// </summary>
+	public readonly record struct PropertyTotals(
+		int Owned, long Value, long Rent, int NeedRepair, long RepairCost, int Unvalued = 0);
 
 	/// <summary>Whether the statement says some silver keys are still to find: the Key badge.</summary>
 	public static bool KeysLeft(Statement? statement)
@@ -78,17 +82,28 @@ public static class Engine_UiWorldMapCard
 		return false;
 	}
 
-	/// <summary>The card's property lines: what is owned, and what needs repair; none when nothing is owned here.</summary>
-	public static void PropertyLines(PropertyTotals? totals, List<string> lines, Words say)
+	/// <summary>
+	/// The card's property lines: what is owned, and what needs repair; none when nothing is owned here. The card states no
+	/// figure it is unsure of: when the guest's own "Buildings owned" figure (<paramref name="statedBuildings"/>) differs from
+	/// our count, our grouping by building name missed some, so no property line (and no repair line) is given; and when some
+	/// of the properties are unvalued the value is left out and only the rent is stated.
+	/// </summary>
+	/// <param name="totals">What the player owns in the region, if anything.</param>
+	/// <param name="statedBuildings">The count the guest's own card line states, or null when it states none.</param>
+	/// <param name="lines">Receives the lines.</param>
+	/// <param name="say">The words.</param>
+	public static void PropertyLines(PropertyTotals? totals, int? statedBuildings, List<string> lines, Words say)
 	{
-		if (totals is not { Owned: > 0 } own)
+		if (totals is not { Owned: > 0 } own || (statedBuildings is { } stated && stated != own.Owned))
 		{
 			return;
 		}
 
 		// The same culture the words are filled in (Engine_OwnWords.Say): invariant.
 		var culture = System.Globalization.CultureInfo.InvariantCulture;
-		lines.Add(say("REFII_WORLDMAP_PROPERTY", own.Owned, own.Value.ToString("N0", culture), own.Rent.ToString("N0", culture)));
+		lines.Add(own.Unvalued > 0
+			? say("REFII_WORLDMAP_PROPERTY_RENT", own.Owned, own.Rent.ToString("N0", culture))
+			: say("REFII_WORLDMAP_PROPERTY", own.Owned, own.Value.ToString("N0", culture), own.Rent.ToString("N0", culture)));
 		if (own.NeedRepair > 0)
 		{
 			lines.Add(say("REFII_WORLDMAP_PROPERTY_REPAIR", own.NeedRepair, own.RepairCost.ToString("N0", culture)));
@@ -417,7 +432,7 @@ public static class Engine_UiWorldMapCard
 			}
 		}
 
-		PropertyLines(property, lines, say);
+		PropertyLines(property, statement?.Buildings, lines, say);
 		if (statement is { TravelShown: false })
 		{
 			lines.Add(reason);

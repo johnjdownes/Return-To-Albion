@@ -2143,6 +2143,11 @@ public partial class LauncherApp : Control
 		if (_downloadProgress is { IsComplete: true } finished)
 		{
 			_updateError = finished.HasError ? finished.GetErrorMessage() : string.Empty;
+			if (finished.GetNote().Length != 0)
+			{
+				Log(finished.GetNote());
+			}
+
 			if (finished.HasError)
 			{
 				Log("The update failed: " + _updateError);

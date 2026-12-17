@@ -46,14 +46,44 @@ public partial class Engine_FrontEndMenuView : Node3D
 	public Engine_UiRowRating? Ratings { get; set; }
 
 	/// <summary>
+	/// Asks again for the screen the rating states come from, for a view made before that screen's
+	/// document was loaded (so <see cref="Ratings"/> resolved to null and would never be tried
+	/// again). Asked only while <see cref="Ratings"/> is null, and the answer is resolved only when
+	/// it is a different screen from the one last tried, so it costs nothing per frame.
+	/// </summary>
+	public System.Func<Engine_UiScreen?>? RatingDocument { get; set; }
+
+	/// <summary>The screen <see cref="RatingDocument"/> last answered, compared by reference.</summary>
+	private Engine_UiScreen? _ratingTried;
+
+	/// <summary>Whether the "star strip but no rating state" line has been logged for this view.</summary>
+	private bool _undrivenStripLogged;
+
+	/// <summary>The tick (ms) <see cref="RatingDocument"/> was last asked, or 0 when never.</summary>
+	private ulong _ratingAskedAt;
+
+	/// <summary>The least time between two asks of <see cref="RatingDocument"/>.</summary>
+	private const ulong RatingAskMs = 1000;
+
+	/// <summary>
+	/// Whether a row's star strip is shown: only when the list carries ratings at all and there is
+	/// rating state to drive it. A strip drawn undriven shows every slide's quads at once instead of
+	/// the slide the formatter would pick.
+	/// </summary>
+	/// <param name="hideRatingStrip">The list's own request to hide the strip.</param>
+	/// <param name="hasRatings">Whether the view has rating state.</param>
+	/// <returns>True when the strip may be visible.</returns>
+	internal static bool StripShown(bool hideRatingStrip, bool hasRatings) => !hideRatingStrip && hasRatings;
+
+	/// <summary>
 	/// The face states LOCKED, not depth: a ghosted row wears the submenu's slate tab, every other
 	/// row — the folder included — the heading's leather. The indent and label layout still
-	/// follow depth. For the achievements list.
+	/// follow depth. For the achievements list and the world map list.
 	/// </summary>
 	public bool LockedRowsSlate { get; set; }
 
 	/// <summary>Hides the row art's star strip (`Tab.Stars`) outright, for a list whose rows
-	/// carry no rating at all.</summary>
+	/// carry no rating at all (the achievements list, the world map list).</summary>
 	public bool HideRatingStrip { get; set; }
 
 	/// <summary>
@@ -478,6 +508,12 @@ public partial class Engine_FrontEndMenuView : Node3D
 	/// <summary>The rating value each row's strip was last built for.</summary>
 	private readonly int[] _rowRating = new int[Slots.Length];
 
+	/// <summary>
+	/// The strip visibility last applied to each row (0 not yet, 1 hidden, 2 shown, 3 the row has no strip), so the
+	/// strip node is looked up once per state change and not every pass.
+	/// </summary>
+	private readonly byte[] _rowStrip = new byte[Slots.Length];
+
 	private readonly RowPose[] _from = new RowPose[Slots.Length];
 	private readonly RowPose[] _to = new RowPose[Slots.Length];
 
@@ -719,6 +755,7 @@ public partial class Engine_FrontEndMenuView : Node3D
 		System.Array.Clear(_rowFaced);
 		System.Array.Clear(_rowEmphasis);
 		System.Array.Clear(_rowRating);
+		System.Array.Clear(_rowStrip);
 		System.Array.Clear(_labelSize);
 		System.Array.Clear(_labelTruncate);
 		System.Array.Clear(_labelCentred);
@@ -1908,6 +1945,26 @@ public partial class Engine_FrontEndMenuView : Node3D
 			}
 		}
 
+		// The rating document is asked once per pass, not per row; when the state arrives every row is driven on it.
+		// At most once a second: a document that fails to load is retried synchronously (and reported) on every ask, so an
+		// unthrottled ask would reload a broken document on every press.
+		if (Ratings is null && RatingDocument is not null &&
+			(_ratingAskedAt == 0 || Time.GetTicksMsec() - _ratingAskedAt >= RatingAskMs))
+		{
+			_ratingAskedAt = Time.GetTicksMsec();
+			Engine_UiScreen? tried = RatingDocument();
+			if (tried is not null && !ReferenceEquals(tried, _ratingTried))
+			{
+				_ratingTried = tried;
+				Ratings = Engine_UiRowRating.Resolve(tried);
+				if (Ratings is not null)
+				{
+					System.Array.Fill(_rowRating, int.MinValue);
+					System.Array.Clear(_rowStrip);
+				}
+			}
+		}
+
 		// Was this list on screen at all a moment ago? Asked once, before any row is touched; the
 		// entering pose below needs it and the per-row answer cannot give it.
 		bool listWasOnScreen = false;
@@ -1990,6 +2047,7 @@ public partial class Engine_FrontEndMenuView : Node3D
 			{
 				_rowItem[row] = entry[i];
 				_rowRating[row] = int.MinValue;
+				_rowStrip[row] = 0;
 			}
 
 			// The label is keyed on the STRING, not the entry: `ApplyStatedLabels` writes the
@@ -2024,11 +2082,27 @@ public partial class Engine_FrontEndMenuView : Node3D
 					LockedRowsSlate ? !entry[i]!.Ghosted : IsHeading(entry[i]!), emphasis);
 			}
 
-			if (HideRatingStrip &&
-				_rows[row].GetNodeOrNull<Node3D>("Frame") is { } frame &&
-				Engine_UiTheme.FindByName(frame, "Stars") is Node3D stars)
+			byte stripWanted = StripShown(HideRatingStrip, Ratings is not null) ? (byte)2 : (byte)1;
+			if (_rowStrip[row] != stripWanted && _rowStrip[row] != 3 &&
+				_rows[row].GetNodeOrNull<Node3D>("Frame") is { } frame)
 			{
-				stars.Visible = false;
+				if (Engine_UiTheme.FindByName(frame, "Stars") is Node3D stars)
+				{
+					_rowStrip[row] = stripWanted;
+					bool shown = stripWanted == 2;
+					if (!shown && !HideRatingStrip && !_undrivenStripLogged)
+					{
+						_undrivenStripLogged = true;
+						GD.Print($"[game-ui] {Name}: the rows carry a star strip but no rating state yet — strip hidden");
+					}
+
+					stars.Visible = shown;
+				}
+				else
+				{
+					// No strip on this row's art: never searched for again until the row changes.
+					_rowStrip[row] = 3;
+				}
 			}
 
 			_rows[row].Visible = true;

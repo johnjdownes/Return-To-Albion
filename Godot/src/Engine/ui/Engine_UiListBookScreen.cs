@@ -293,6 +293,7 @@ public sealed class Engine_UiListBookScreen(uint screenId, string menuName, stri
 			Anchor = _anchor,
 			StillRowsOnKeyboardMouse = StillRowsOnKeyboardMouse,
 			Ratings = Engine_UiRowRating.Resolve(Host.DocumentFor(Presentation)),
+			RatingDocument = () => Host.DocumentFor(Presentation),
 			Visible = false,
 		};
 

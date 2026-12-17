@@ -17,6 +17,12 @@ public static partial class Engine_OwnWords
 			"Posiadane: {0} · wartość {1} · czynsz {2}", "Vlastněno: {0} · hodnota {1} · nájem {2}",
 			"Birtokolt: {0} · érték {1} · bérleti díj {2}", "所有 {0} · 価値 {1} · 家賃 {2}",
 			"소유 {0} · 가치 {1} · 임대료 {2}", "擁有 {0} · 價值 {1} · 租金 {2}")
+		.Add("REFII_WORLDMAP_PROPERTY_RENT", "{0} owned · rent {1}", "{0} possédés · loyer {1}",
+			"{0} im Besitz · Miete {1}", "{0} posseduti · affitto {1}",
+			"{0} en propiedad · alquiler {1}", "Во владении: {0} · аренда {1}",
+			"Posiadane: {0} · czynsz {1}", "Vlastněno: {0} · nájem {1}",
+			"Birtokolt: {0} · bérleti díj {1}", "所有 {0} · 家賃 {1}",
+			"소유 {0} · 임대료 {1}", "擁有 {0} · 租金 {1}")
 		.Add("REFII_WORLDMAP_PROPERTY_REPAIR", "Needing repair: {0} ({1})", "À réparer : {0} ({1})",
 			"Reparaturbedürftig: {0} ({1})", "Da riparare: {0} ({1})", "Necesitan reparación: {0} ({1})",
 			"Требуют ремонта: {0} ({1})", "Do naprawy: {0} ({1})", "K opravě: {0} ({1})",

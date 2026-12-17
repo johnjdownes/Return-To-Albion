@@ -72,6 +72,38 @@ public partial class GameUi
 
 	private readonly List<WorldItem> _worldItems = new();
 
+	/// <summary>Each item's visited state as of the last build of the list (by item index); a difference rebuilds the list and the layout.</summary>
+	private readonly List<bool> _worldVisited = new();
+
+	/// <summary>This frame's visited states, filled in place and compared against <see cref="_worldVisited"/> (no per-frame allocation).</summary>
+	private readonly List<bool> _worldVisitedNow = new();
+
+	/// <summary>
+	/// Whether a place has been visited: its guest row is enabled. The one rule for the card, the accept, the pins and the
+	/// list; a place not yet visited is not offered at all and appears after the player's first visit.
+	/// </summary>
+	/// <param name="item">The place.</param>
+	/// <returns>True when its guest row is enabled.</returns>
+	private static bool IsVisited(WorldItem item) => item.Row is { Ghosted: false };
+
+	/// <summary>
+	/// Brings the visited signature up to date; when a place became visited (or the items changed) the list is rebuilt
+	/// (its roots are only the visited places) and the layout, which runs every frame, follows.
+	/// </summary>
+	private void RefreshWorldVisited()
+	{
+		_worldVisitedNow.Clear();
+		for (int i = 0; i < _worldItems.Count; ++i)
+		{
+			_worldVisitedNow.Add(IsVisited(_worldItems[i]));
+		}
+
+		if (Engine_UiWorldMapPicture.VisitedChanged(_worldVisited, _worldVisitedNow))
+		{
+			_worldListDirty = true;
+		}
+	}
+
 	/// <summary>The `WorldMap` row the map goes back to on B, found with the folder.</summary>
 	private Engine_UiExpandableMenu.Item? _worldMapRow;
 
@@ -264,7 +296,7 @@ public partial class GameUi
 
 	/// <summary>
 	/// Opens the full-screen map: selects where the hero stands, else the first visited place on the map, else the
-	/// first place, and aims the guest's highlight at it.
+	/// first visited place (none when nothing is visited), and aims the guest's highlight at it.
 	/// </summary>
 	private void OpenWorldMapFull()
 	{
@@ -288,13 +320,14 @@ public partial class GameUi
 		{
 			BindWorldMapRows(data, highlighted);
 			BuildWorldOrder();
+			RefreshWorldVisited();
 			ChooseWorldEntry(data);
 		}
 
 		GD.Print("[worldmap-picture] the full-screen map is open");
 	}
 
-	/// <summary>Where the map opens: the hero's place, else the first visited place on the map, else the first place.</summary>
+	/// <summary>Where the map opens: the hero's place if visited, else the first visited place on the map, else the first visited place in the list; with none visited, nothing is selected.</summary>
 	private void ChooseWorldEntry(Engine_UiWorldMapPicture.MapData data)
 	{
 		if (_worldItems.Count == 0)
@@ -307,19 +340,37 @@ public partial class GameUi
 		for (int i = 0; i < _worldItems.Count; ++i)
 		{
 			WorldItem item = _worldItems[i];
+			if (!IsVisited(item))
+			{
+				continue;
+			}
+
 			if (here is not null && item.Id == here)
 			{
 				SelectWorldItem(i);
 				return;
 			}
 
-			if (visited < 0 && !item.Dock && item.Row is { Ghosted: false })
+			if (visited < 0 && !item.Dock)
 			{
 				visited = i;
 			}
 		}
 
-		SelectWorldItem(visited >= 0 ? visited : _worldOrder.Count > 0 ? _worldOrder[0] : 0);
+		if (visited < 0)
+		{
+			visited = Engine_UiWorldMapPicture.FirstVisited(_worldOrder, _worldVisited);
+		}
+
+		if (visited < 0)
+		{
+			// Nothing visited yet: nothing to offer, nothing selected.
+			_worldSelected = -1;
+			_worldWant = -1;
+			return;
+		}
+
+		SelectWorldItem(visited);
 	}
 
 	/// <summary>
@@ -667,7 +718,8 @@ public partial class GameUi
 		Engine_UiTheme? theme = _presentation?.Theme;
 		Engine_UiWorldMapCard.Remember(highlighted);
 		BuildWorldOrder();
-		if (_worldSelected < 0 || _worldSelected >= _worldItems.Count)
+		RefreshWorldVisited();
+		if (_worldSelected < 0 || _worldSelected >= _worldItems.Count || !IsVisited(_worldItems[_worldSelected]))
 		{
 			ChooseWorldEntry(data);
 		}
@@ -809,7 +861,7 @@ public partial class GameUi
 		for (int i = 0; i < _worldItems.Count; ++i)
 		{
 			WorldItem item = _worldItems[i];
-			if (item.Dock)
+			if (item.Dock || !IsVisited(item))
 			{
 				continue;
 			}
@@ -839,7 +891,7 @@ public partial class GameUi
 	/// <summary>Makes an item the selected place and wants the guest's highlight on its row (a place not yet visited has none, and leaves it where it is).</summary>
 	private void SelectWorldItem(int item)
 	{
-		if (item < 0 || item >= _worldItems.Count)
+		if (item < 0 || item >= _worldItems.Count || !IsVisited(_worldItems[item]))
 		{
 			return;
 		}
@@ -883,7 +935,7 @@ public partial class GameUi
 	/// <summary>An A on a visited place: the row's own A once the guest's highlight is on it; on a place with no row, or a ghosted one, nothing.</summary>
 	private void AcceptWorldItem(int item)
 	{
-		if (item < 0 || item >= _worldItems.Count || _worldItems[item].Row is not { Ghosted: false } row)
+		if (item < 0 || item >= _worldItems.Count || !IsVisited(_worldItems[item]) || _worldItems[item].Row is not { } row)
 		{
 			return;
 		}
@@ -965,7 +1017,7 @@ public partial class GameUi
 		int first = -1;
 		for (int i = 0; i < _worldItems.Count; ++i)
 		{
-			if (_worldItems[i].Dock)
+			if (_worldItems[i].Dock || !IsVisited(_worldItems[i]))
 			{
 				continue;
 			}
@@ -1050,7 +1102,7 @@ public partial class GameUi
 			int i = _worldPinItem[k];
 			WorldItem item = _worldItems[i];
 			_worldPins.Add(new Engine_UiWorldMapPictureView.Pin(
-				_worldPlaced[k], mapRadius, item.Icon, item.Row is { Ghosted: false },
+				_worldPlaced[k], mapRadius, item.Icon, IsVisited(item),
 				hereId is not null && item.Id == hereId, i == _worldSelected, BadgesOf(item, props)));
 		}
 
@@ -1067,7 +1119,7 @@ public partial class GameUi
 	{
 		bool back = Engine_UiMenuChooser.Current?.Cancelable ?? true;
 		bool travel = !stops && _worldSelected >= 0 && _worldSelected < _worldItems.Count &&
-			_worldItems[_worldSelected].Row is { Ghosted: false } row &&
+			IsVisited(_worldItems[_worldSelected]) && _worldItems[_worldSelected].Row is { } row &&
 			Engine_UiWorldMapCard.Last(Engine_UiWorldMapPage.RegionOf(row)) is not { TravelShown: false };
 		int key = stops ? (back ? 2 : 3) : travel ? 1 : 0;
 		string culture = Refii.Text.Engine_GameCulture.Current;
@@ -1168,19 +1220,129 @@ public partial class GameUi
 	}
 
 	/// <summary>Wires the surface's question once.</summary>
-	private void WireWorldChooser() => _surfaces.MenuBox.DrawsChooser ??= _worldChooserCanDraw ??= WorldMapChooserCanDraw;
+	private void WireWorldChooser()
+	{
+		_surfaces.MenuBox.DrawsChooser ??= _worldChooserCanDraw ??= WorldMapChooserCanDraw;
+		_surfaces.MenuBox.ChooserGone ??= _worldChooserGone ??= () => !WorldMapViewValid || !WorldListValid;
+	}
+
+	/// <summary>The surface's "the chooser's view or list no longer exists" question, made once.</summary>
+	private Func<bool>? _worldChooserGone;
 
 	/// <summary>
 	/// A box that is not the stop chooser is up over the open map or the `Map` row's preview: the view stands down (its
 	/// state kept, the next list frame shows it again), so a box we do not draw is never hidden under it. The preview
 	/// counts too: it stands at the map's depth, above the mirrored slabs a box is drawn in.
 	/// </summary>
-	private void HideWorldMapUnderForeignModal()
+	/// <param name="pause">The pause state this frame, for the linger rule.</param>
+	/// <param name="allowLinger">True only on the list drive's path (no surface owns the frame): there a modal flag lingering
+	/// after the chooser closed keeps the map up. On the owned-surface path a box is really up and the map must not cover it.</param>
+	private void HideWorldMapUnderForeignModal(Engine_UiModel.PauseState? pause = null, bool allowLinger = false)
 	{
-		if (_worldViewShown && !_surfaces.MenuBox.ChooserUp)
+		if (_worldViewShown && !_surfaces.MenuBox.ChooserUp && !(allowLinger && WorldChooserLingers(pause)))
 		{
 			HideWorldView();
 		}
+	}
+
+	/// <summary>
+	/// The longest a lingering modal keeps the map up after the stop chooser's box has closed. A time, not a frame count:
+	/// the player may run uncapped, where 30 frames can be 0.15 s, yet a slow run (about 13 fps with the guest at about
+	/// 6.5 ticks a second) needs a few guest ticks, which can pass 600 ms. The linger ends anyway the moment the modal
+	/// drops, a box opens or the screen changes, so a long bound costs nothing in the normal case; the logged real
+	/// length of the linger tunes it.
+	/// </summary>
+	internal const ulong WorldChooserLingerMs = 1500;
+
+	/// <summary>The tick (ms) the stop chooser was last up over the map, or 0 when never; it stands in for "the last box to close was the chooser".</summary>
+	private ulong _worldChooserSeenMs;
+
+	/// <summary>Whether a linger is holding the map up now (for its one log line and its one-time collapse).</summary>
+	private bool _worldLingering;
+
+	/// <summary>
+	/// Whether the map stays up over a pause state that still says a modal is up after the stop chooser's box has closed.
+	/// On Back the box is gone but the guest's pause state keeps its modal flag for some frames; taking the map down then
+	/// flashes the game's own list under it and replays the list's slide. It holds only while the modal stays up with no
+	/// box open on the same screen, within a short time limit (so it can never stick); a box opening (of any kind), a screen
+	/// change or the modal dropping ends it. Used only on the list drive's path, where no surface owns the frame.
+	/// </summary>
+	/// <param name="modalUp">Whether the pause state still says a modal is up.</param>
+	/// <param name="boxOpen">Whether any menu box is open now.</param>
+	/// <param name="sameScreen">Whether the pause state is still on the map's screen.</param>
+	/// <param name="msSinceClose">Milliseconds since the chooser was last up; the stamp existing at all stands in for "the last box to close was the stop chooser".</param>
+	/// <returns>True when the map view is kept up.</returns>
+	internal static bool KeepMapUp(bool modalUp, bool boxOpen, bool sameScreen, ulong msSinceClose) =>
+		modalUp && !boxOpen && sameScreen && msSinceClose <= WorldChooserLingerMs;
+
+	/// <summary>The lingering-modal rule applied to this frame; on its first held frame the dropped stops are closed and the prompt reset, so their collapse does not play after the map is back.</summary>
+	/// <param name="pause">The pause state this frame.</param>
+	/// <returns>True when the map is to be kept up.</returns>
+	private bool WorldChooserLingers(Engine_UiModel.PauseState? pause)
+	{
+		if (!WorldLingerHolds(pause))
+		{
+			return false;
+		}
+
+		if (!_worldLingering)
+		{
+			_worldLingering = true;
+
+			// The chooser's arming goes with its box: a different box (a notice, a refusal) opening on this screen during
+			// the linger must not be taken for the stop chooser. The player's A re-arms the normal way
+			// (CommitWorldRow, from DriveWorldMapFull once the map's own drive runs again).
+			_worldChooserArmed = false;
+			_worldBoxSeen = false;
+			CloseWorldDrop();
+			if (WorldMapViewValid)
+			{
+				_worldMapView!.SetPrompt(WorldPromptText(false), _presentation?.Theme);
+			}
+		}
+
+		return true;
+	}
+
+	/// <summary>Whether the linger rule holds this frame, from the real state.</summary>
+	/// <param name="pause">The pause state this frame.</param>
+	/// <returns>True when the map is to be kept up.</returns>
+	private bool WorldLingerHolds(Engine_UiModel.PauseState? pause)
+	{
+		ulong seen = _worldChooserSeenMs;
+		return seen != 0 && KeepMapUp(
+			pause is { ModalUp: true }, Engine_UiSource.Current.GetMenuBox() is not null,
+			pause is { ScreenId: WorldMapScreenId }, Time.GetTicksMsec() - seen);
+	}
+
+	/// <summary>
+	/// Run once every frame at the top of the process body, before the surfaces: when a linger that was holding ends (the
+	/// modal dropped, a box opened, the screen changed, or the bound ran out) prints how long it actually lasted on the frame
+	/// it ended. Also forgets the chooser's stamp when the chooser closed with no modal left, so a later non-box modal
+	/// within the bound does not keep the map up.
+	/// </summary>
+	/// <param name="pause">The pause state this frame.</param>
+	private void TrackWorldLinger(Engine_UiModel.PauseState? pause)
+	{
+		if (!_worldLingering)
+		{
+			if (_worldChooserSeenMs != 0 && !_surfaces.MenuBox.ChooserUp && pause is not { ModalUp: true })
+			{
+				_worldChooserSeenMs = 0;
+			}
+
+			return;
+		}
+
+		if (WorldLingerHolds(pause))
+		{
+			return;
+		}
+
+		ulong ms = Time.GetTicksMsec() - _worldChooserSeenMs;
+		GD.Print($"[worldmap-picture] chooser modal lingered {ms} ms after the box closed ({(ms > WorldChooserLingerMs ? "ran out" : "held")})");
+		_worldLingering = false;
+		_worldChooserSeenMs = 0;
 	}
 
 	/// <summary>
@@ -1198,6 +1360,8 @@ public partial class GameUi
 			return;
 		}
 
+		_worldChooserSeenMs = Time.GetTicksMsec();
+		_worldLingering = false;
 		SetWorldDrop(chooser);
 		_worldMapView!.SetPrompt(WorldPromptText(true), _presentation?.Theme);
 		Engine_UiMenuChooser.RowAt = _worldChooserRowAt ??= WorldChooserHoverAt;
@@ -1271,6 +1435,20 @@ public partial class GameUi
 		if (facts.Count != 0)
 		{
 			GD.Print($"[worldmap-picture] {facts.Count - unmatched} of {facts.Count} properties placed in a region by their building name");
+			if (unmatched > 0)
+			{
+				// So the building names no alias reads a region from can be added later.
+				var missed = new List<string>(unmatched);
+				foreach (Engine_UiWorldMapCard.PropertyFacts fact in facts)
+				{
+					if (Engine_UiWorldMapPicture.IdFor(data, fact.Name) is null && Engine_UiWorldMapPicture.IdFor(data, fact.Tag) is null)
+					{
+						missed.Add($"'{fact.Name}' ({fact.Tag})");
+					}
+				}
+
+				GD.Print($"[worldmap-picture] {unmatched} properties named no region: {string.Join(", ", missed)}");
+			}
 		}
 
 		return _worldProps;
@@ -1282,7 +1460,7 @@ public partial class GameUi
 	{
 		var badges = Engine_UiWorldMapPictureView.Badge.None;
 		int index = Engine_UiWorldMapPage.RegionOf(item.Row);
-		if (item.Row is { Ghosted: false } && index >= 0 && Engine_UiWorldMapCard.KeysLeft(Engine_UiWorldMapCard.Last(index)))
+		if (IsVisited(item) && index >= 0 && Engine_UiWorldMapCard.KeysLeft(Engine_UiWorldMapCard.Last(index)))
 		{
 			badges |= Engine_UiWorldMapPictureView.Badge.Key;
 		}
@@ -1323,7 +1501,7 @@ public partial class GameUi
 		Engine_UiExpandableMenu.Item? row = item.Row;
 		int index = Engine_UiWorldMapPage.RegionOf(row);
 		Engine_UiWorldMapCard.Statement? statement = index >= 0 ? Engine_UiWorldMapCard.Last(index) : null;
-		bool visited = row is { Ghosted: false };
+		bool visited = IsVisited(item);
 		bool here = hereId is not null && item.Id == hereId;
 		string name = item.Name;
 		string culture = Refii.Text.Engine_GameCulture.Current;

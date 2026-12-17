@@ -625,6 +625,73 @@ public static class Engine_UiWorldMapPicture
 		Sort(names, culture, into, mapEnd, into.Count);
 	}
 
+	/// <summary>
+	/// The display order cut down to the places the player has visited: a place not yet visited is not offered at all (not
+	/// in the list, not as a medallion), and joins after its first visit. The order of the rest is kept.
+	/// </summary>
+	/// <param name="order">The display order (display position to item index).</param>
+	/// <param name="visited">Whether each item (by index) has been visited.</param>
+	/// <param name="into">Receives the visited items in display order; cleared first.</param>
+	public static void VisitedOrder(IReadOnlyList<int> order, IReadOnlyList<bool> visited, List<int> into)
+	{
+		into.Clear();
+		for (int i = 0; i < order.Count; ++i)
+		{
+			int item = order[i];
+			if (item >= 0 && item < visited.Count && visited[item])
+			{
+				into.Add(item);
+			}
+		}
+	}
+
+	/// <summary>
+	/// The first visited place in display order, or -1 when there is none (the map then selects nothing).
+	/// </summary>
+	/// <param name="order">The display order (display position to item index).</param>
+	/// <param name="visited">Whether each item (by index) has been visited.</param>
+	/// <returns>An item index, or -1.</returns>
+	public static int FirstVisited(IReadOnlyList<int> order, IReadOnlyList<bool> visited)
+	{
+		for (int i = 0; i < order.Count; ++i)
+		{
+			int item = order[i];
+			if (item >= 0 && item < visited.Count && visited[item])
+			{
+				return item;
+			}
+		}
+
+		return -1;
+	}
+
+	/// <summary>
+	/// Brings a remembered visited signature up to date with the items' current states, in place, and says whether it
+	/// changed (so the list and the layout are rebuilt only then, and nothing is allocated on a frame that did not).
+	/// </summary>
+	/// <param name="remembered">The signature from the last build; resized and rewritten when it differs.</param>
+	/// <param name="current">Whether each item is visited now (by index).</param>
+	/// <returns>True when the signature differed.</returns>
+	public static bool VisitedChanged(List<bool> remembered, IReadOnlyList<bool> current)
+	{
+		bool changed = remembered.Count != current.Count;
+		for (int i = 0; !changed && i < current.Count; ++i)
+		{
+			changed = remembered[i] != current[i];
+		}
+
+		if (changed)
+		{
+			remembered.Clear();
+			for (int i = 0; i < current.Count; ++i)
+			{
+				remembered.Add(current[i]);
+			}
+		}
+
+		return changed;
+	}
+
 	/// <summary>An insertion sort of <c>into[from..to)</c> by name: the lists are a score long, and it is stable and allocates nothing.</summary>
 	private static void Sort(IReadOnlyList<string> names, CultureInfo culture, List<int> into, int from, int to)
 	{
@@ -935,7 +1002,8 @@ public static class Engine_UiWorldMapPicture
 			totals.TryGetValue(id, out Engine_UiWorldMapCard.PropertyTotals have);
 			totals[id] = new Engine_UiWorldMapCard.PropertyTotals(
 				have.Owned + 1, have.Value + property.Value, have.Rent + property.Income,
-				have.NeedRepair + (property.NeedsRepair ? 1 : 0), have.RepairCost + (property.NeedsRepair ? property.RepairCost : 0));
+				have.NeedRepair + (property.NeedsRepair ? 1 : 0), have.RepairCost + (property.NeedsRepair ? property.RepairCost : 0),
+				have.Unvalued + (property.Value <= 0 ? 1 : 0));
 		}
 
 		return totals;

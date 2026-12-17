@@ -13,7 +13,8 @@ the player has already visited opens a pop-up listing that region's travel stops
 regions have more than one), plus a Back row that closes the pop-up and returns to the map.
 Picking a stop travels there with the game's own fast travel and its usual time cost. A
 region with a single stop still shows the pop-up, so travel is always one deliberate
-confirm. Regions not yet visited are shown faded, with no travel.
+confirm. Regions not yet visited are not shown at all (neither in the list nor as a medallion); they appear
+after the player's first visit there.
 
 The existing Regions list stays as it is. The picture map is another way into the same rows,
 so travel, the stop chooser, co-op rules (only player one travels) and the "cannot fast
@@ -140,7 +141,7 @@ No art from other games is used either way.
 ## Built so far / still open
 
 Built:
-- The picture page: our map art, region medallions (faded until visited), the dock for the downloadable-content
+- The picture page: our map art, region medallions (none until visited), the dock for the downloadable-content
   regions (a row standing inside the empty strip painted along the art's foot, `dock_band` in `albion.json`;
   an art with no band keeps the row in a strip of its own below it), hover card, pad jump, click, and the `Map` row at the top of Quests/Maps.
 - The stop pop-up: when the guest's stop chooser opens from a medallion's A, the title draws it beside that
@@ -183,9 +184,10 @@ The user's first play of the page version found:
   off, the screen opens on Quests and the `Map` row (A or a click) opens the map.
 - **The map fills most of the screen.** Our own opaque backdrop covers the whole book, so the game's list, the
   pages and the compass ring are out of sight.
-- **Every place is listed down the left**, in one column: the Albion places in alphabetical order, a thin rule,
+- **Every visited place is listed down the left**, in one column: the Albion places in alphabetical order, a thin rule,
   then the DLC places (they are not on the map art). Each row shows the name, a "you are here" mark, and the
-  Key and Repair badges. Places not yet visited are dimmed but readable.
+  Key and Repair badges. Places not yet visited are not offered at all (no row, no medallion, not reached by the pad
+  or a click); they join after the player's first visit there, and with none visited nothing is selected.
 - **Under the list, a fixed info panel** shows the selected place's details: name, here or not visited, economy,
   buildings, collectibles left, property, and the travel line. It never leaves the screen.
 - **A on a visited place opens its stops in that panel**, as rows with a Back row (the guest's own chooser,
@@ -235,9 +237,12 @@ Feedback on the full-screen map, built as:
 
 - **The list is the pause menu's own widget.** `GameUi.WorldMapList.cs` stands an `Engine_FrontEndMenuView` over an
   `Engine_FrontEndMenu`, dressed from the pause presentation's pattern book exactly as the pause list is (same tab
-  faces, label font and cursor), on the menu layer 12 units in front of the map view. One root item per place in the
-  existing order (on-map places by name, then the downloadable content's), labelled with the resolved name and ghosted
-  when the place cannot be travelled to. Up/down go through the widget's own navigation and repeat clock; the
+  faces, label font and cursor), on the menu layer 12 units in front of the map view. One root item per VISITED place in the
+  existing order (on-map places by name, then the downloadable content's), labelled with the resolved name; a place
+  not yet visited has no root, and the list is rebuilt (and the layout follows) when a place's visited state changes
+  (`RefreshWorldVisited`; `Engine_UiWorldMapPicture.VisitedChanged / VisitedOrder / FirstVisited`). The rows wear the
+  places' leather face whether a place or a stop (`LockedRowsSlate`; only a ghosted stop wears the slate) and the row
+  art's rating strip is hidden (`HideRatingStrip`). Up/down go through the widget's own navigation and repeat clock; the
   highlighted root is the selected place. Left/right still jump between medallions. The mouse is the widget's own
   (`PointerList`: wheel as a pad step, scroll bar, click = highlight then A). The column width comes from the row art
   as drawn (measured once from the highlighted row; the authored 424 x 1.025 until then) plus the carousel's bow (56)
