@@ -1445,7 +1445,9 @@ public partial class GameUi : Node, IGameTitleUi
 			return;
 		}
 
-		bool up = _pauseTreeUp && IsRevealed && pause is not null && pause.Value.ScreenId != 31;
+		// The full-screen world map stands over the banner's depth, so the banner (and its LB/RB cycler) is down while it is open.
+		bool up = _pauseTreeUp && IsRevealed && pause is not null && pause.Value.ScreenId != 31 &&
+			!Engine_UiWorldMapPicture.Open;
 		_pauseBanner.Visible = up;
 		if (!up || _cyclerAddress == 0)
 		{
@@ -1523,29 +1525,24 @@ public partial class GameUi : Node, IGameTitleUi
 	/// </summary>
 	private void DriveMinimap(uint screenId, Engine_UiOwnedBook book, Engine_UiExpandableMenu.Item? row, double delta)
 	{
+		_worldFullFrame = false;
 		if (screenId != WorldMapScreenId)
 		{
 			Engine_UiMinimapPage.Reset();
 			Engine_UiWorldMapPicture.Reset();
-			ForgetWorldMapPointer();
+			CloseWorldMapFull(false);
 			Engine_UiMenuChooser.RowAt = null;
 			_worldChooserArmed = false;
 			_worldBoxSeen = false;
-			if (_worldMapView is not null && GodotObject.IsInstanceValid(_worldMapView))
-			{
-				_worldMapView.TakeDown();
-			}
-
 			_minimapMarkers?.Feed(System.Array.Empty<Engine_UiMinimapPage.Marker>());
 			return;
 		}
 
-		// THE PICTURE IS THE REGION ROW'S FIRST PAGE: the readout and the minimap follow it, a turn to the
-		// right moving on and a turn to the left moving back (Engine_UiWorldMapPicture).
+		// THE OPENING. With `world_map_picture_first` on the screen opens on the full-screen map (the `Map` row is
+		// the list's first row, so it is what the highlight starts on); off, it opens on Quests, the row under it.
 		Engine_UiWorldMapPicture.Tick((float)delta);
 		if (row is not null && Engine_UiWorldMapPicture.OpeningPending)
 		{
-			// `world_map_picture_first` off: the screen opens on Quests, the row under the host's Map row.
 			if (Engine_UiWorldMapPicture.MustLeaveMapRow(row) && row.Parent is { } siblings && _screenMenuView is not null)
 			{
 				int at = siblings.Children.IndexOf(row);
@@ -1556,23 +1553,39 @@ public partial class GameUi : Node, IGameTitleUi
 			}
 			else
 			{
+				if (Engine_UiWorldMapPicture.PictureFirst && Engine_UiWorldMapPicture.IsMapRow(row))
+				{
+					OpenWorldMapFull();
+				}
+
 				Engine_UiWorldMapPicture.SettleOpening();
 			}
 		}
 
+		if (Engine_UiWorldMapPicture.Open)
+		{
+			DriveWorldMapFull(book, delta);
+			_minimapMarkers?.Feed(System.Array.Empty<Engine_UiMinimapPage.Marker>());
+			return;
+		}
+
+		DriveWorldMapReturn();
 		bool regionRow = Engine_UiWorldMapPage.RegionOf(row) >= 0;
-		if (row is not null && Engine_UiWorldMapPicture.Standing(row) && DriveWorldMapPicture(book, row, delta))
+
+		// THE CLOSED `Map` ROW shows the art as a preview on the right-hand page; a click on it opens the map.
+		if (row is not null && Engine_UiWorldMapPicture.PreviewStanding(row) && DriveWorldMapPreview(book, delta))
 		{
 			_minimapMarkers?.Feed(System.Array.Empty<Engine_UiMinimapPage.Marker>());
 			return;
 		}
 
-		if (_worldMapView is not null && GodotObject.IsInstanceValid(_worldMapView))
+		if (_worldViewShown)
 		{
-			_worldMapView.TakeDown();
+			TakeDownWorldView();
 		}
 
-		// A click on the right-hand page turns between the region and its map.
+		// A click on the right-hand page turns between the region and its map: a region row of the plain list shows
+		// the game's own readout and minimap.
 		int flip = Engine_UiWorldMapPicture.CanTurn ? Fable2Input.MenuHorizontal : 0;
 		if (flip == 0 && regionRow && Engine_UiWorldMapPicture.CanTurn && PageClicked(book))
 		{
@@ -1584,10 +1597,6 @@ public partial class GameUi : Node, IGameTitleUi
 		if (regionRow && wasMap != Engine_UiMinimapPage.Shown)
 		{
 			Engine_UiWorldMapPicture.NoteOtherTurn();
-		}
-		else if (regionRow && !wasMap && flip < 0 && Engine_UiWorldMapPicture.Data is not null)
-		{
-			Engine_UiWorldMapPicture.ReturnToPicture();
 		}
 
 		Node3D? contents = Engine_UiMinimapPage.Standing(row)
@@ -1620,6 +1629,9 @@ public partial class GameUi : Node, IGameTitleUi
 
 	private bool DriveScreenMenu(double delta, Engine_UiModel.PauseState? pause)
 	{
+		// The full-screen map's drive states it ran this frame; nothing has yet.
+		_worldFullFrame = false;
+
 		// Every frame, before any early return: a list that goes away clears the statement.
 		StateHighlightedRow();
 		StateScreenListFold();
@@ -1640,6 +1652,19 @@ public partial class GameUi : Node, IGameTitleUi
 			if (_screenMenuView is not null)
 			{
 				_screenMenuView.Visible = false;
+			}
+
+			// THE FULL-SCREEN MAP stands down with its list but stays open: a box over the list (the stop chooser,
+			// or one the game raised) keeps it up unless the box is not ours to draw, and any other frame with no
+			// list (a re-sample, a screen not yet revealed) only hides it. The screen's leaving shuts it (the
+			// stated-screen block in the process body), so a Regions folder it opened is not orphaned here.
+			if (pause is { ModalUp: true } over && ScreenOwnsList(over.ScreenId))
+			{
+				HideWorldMapUnderForeignModal();
+			}
+			else
+			{
+				HideWorldView();
 			}
 
 			// Start leaving Options with a host page open comes through HERE, not the page
@@ -1892,9 +1917,9 @@ public partial class GameUi : Node, IGameTitleUi
 				Fable2PageProviders.BookPage, Fable2Bridge.UiDataGeneration(),
 				_screenMenu is not null,
 
-				// The world map's page turns are host-owned and change which pages stand (the picture, the
-				// readout, the minimap) without a guest frame, so they are part of the key.
-				Engine_UiWorldMapPicture.Preferred, Engine_UiMinimapPage.Shown);
+				// The world map's open state and page turns are host-owned and change which pages stand (the
+				// map, the readout, the minimap) without a guest frame, so they are part of the key.
+				Engine_UiWorldMapPicture.Open, Engine_UiMinimapPage.Shown);
 			bool refill = Engine_GuestFrame.Changed || detailKey != _detailKey ||
 				!ReferenceEquals(_detailBook, abilityBook);
 			_detailKey = detailKey;
@@ -2075,6 +2100,20 @@ public partial class GameUi : Node, IGameTitleUi
 		// Change-keyed row report: one line when the list settles, one more per press.
 		ReportMenuView(_screenMenuView);
 
+		// THE FULL-SCREEN MAP TOOK THIS FRAME'S POINTER, A, B, Y, the shoulders and the page turns (its drive ran
+		// in the minimap drive above, and may have closed the map on B): the list under it acts on none of them.
+		if (state.ScreenId == WorldMapScreenId && (Engine_UiWorldMapPicture.Open || _worldFullFrame))
+		{
+			// A frame the map's drive did not run (the detail book was not there to drive it) still lets B shut the
+			// map, so the player is never left on a screen that answers nothing.
+			if (Engine_UiWorldMapPicture.Open && !_worldFullFrame && Fable2Input.MenuBackPressed)
+			{
+				CloseWorldMapFull(true);
+			}
+
+			return true;
+		}
+
 		// A MOD'S ROW ACTIONS on this list (ui/templates.json "rowActions"): a prompt beside the page
 		// buttons, the button held from the guest, mod_menu_row on the press.
 		if (DriveRowActions(state.ScreenId)) return true;
@@ -2172,6 +2211,14 @@ public partial class GameUi : Node, IGameTitleUi
 
 		if (Fable2Input.MenuAcceptPressed || PointerList(_screenMenuView))
 		{
+			// A AND A CLICK ON THE `MAP` ROW OPEN THE FULL-SCREEN MAP (the preview on its page says so).
+			if (state.ScreenId == WorldMapScreenId && Engine_UiWorldMapPicture.PreviewStanding(_screenMenu.Script.Highlighted) &&
+				Engine_UiWorldMapPicture.Data is not null)
+			{
+				OpenWorldMapFull();
+				return true;
+			}
+
 			// A mod's row first: an `opens` menu, an Opens:/Mod:lua: command, or a row a mod
 			// patched in (which raises its event and then commits like any other).
 			if (_screenMenuView is { } modView && Engine_UiModMenus.Activated(modView,
@@ -2183,37 +2230,7 @@ public partial class GameUi : Node, IGameTitleUi
 				return true;
 			}
 
-			// By IDENTITY where the row can be named, by A press where it cannot.
-			// `ScreenAction(36)` posts `OnPressA` into the presentation's logic queue and the
-			// screen asks Lua which row that meant, so it commits `CurrentHighlightIdx`, not our
-			// cursor; naming the row pushes the same `GUI:PushButtonEvent` the shipped
-			// `SelectMenuItem` would. Keep the fallback — a list populated before the spawn
-			// capture was watching has labels with no identity, and inventing an
-			// `(EventType, id)` pair activates a different row.
-			//
-			// Refresh on the PRESS: a host-owned fold changes the visible list immediately and
-			// states nothing the follower would run on.
-
-			// The shared A arm (`sub_826D58F0`) plays the select cue below the root
-			// (`SE_GUI_MENU_BOX_SELECT` 0x826D59B0, skipped when `IsHighlightedItemAtRoot`);
-			// a commit by identity never runs that arm.
-			bool belowRoot = _screenMenu?.Script.Highlighted is { Parent: { Parent: not null } };
-			if (_screenMenu is { } pressed && pressed.Commit())
-			{
-				if (belowRoot)
-				{
-					Cue(frontEnd: false, "select");
-				}
-
-				_screenMenuView?.Refresh();
-				ReportMenuView(_screenMenuView);
-			}
-			else
-			{
-				uint depth = HostBridge.ScreenAction(Engine_UiScreenInput.Select);
-				GD.Print($"[game-ui] screen {state.ScreenId}: A press forwarded as " +
-					$"ScreenAction({Engine_UiScreenInput.Select}) — queue depth {depth}");
-			}
+			CommitHighlightedScreenRow(state.ScreenId);
 
 			return true;
 		}
@@ -2264,6 +2281,45 @@ public partial class GameUi : Node, IGameTitleUi
 		}
 
 		return true;
+	}
+
+	/// <summary>
+	/// The highlighted row's own A: committed by identity where the row can be named, else as an A press forwarded to
+	/// the guest. The list's A and the full-screen map's accept both end here.
+	/// </summary>
+	private void CommitHighlightedScreenRow(uint screenId)
+	{
+		// By IDENTITY where the row can be named, by A press where it cannot.
+		// `ScreenAction(36)` posts `OnPressA` into the presentation's logic queue and the
+		// screen asks Lua which row that meant, so it commits `CurrentHighlightIdx`, not our
+		// cursor; naming the row pushes the same `GUI:PushButtonEvent` the shipped
+		// `SelectMenuItem` would. Keep the fallback — a list populated before the spawn
+		// capture was watching has labels with no identity, and inventing an
+		// `(EventType, id)` pair activates a different row.
+		//
+		// Refresh on the PRESS: a host-owned fold changes the visible list immediately and
+		// states nothing the follower would run on.
+
+		// The shared A arm (`sub_826D58F0`) plays the select cue below the root
+		// (`SE_GUI_MENU_BOX_SELECT` 0x826D59B0, skipped when `IsHighlightedItemAtRoot`);
+		// a commit by identity never runs that arm.
+		bool belowRoot = _screenMenu?.Script.Highlighted is { Parent: { Parent: not null } };
+		if (_screenMenu is { } pressed && pressed.Commit())
+		{
+			if (belowRoot)
+			{
+				Cue(frontEnd: false, "select");
+			}
+
+			_screenMenuView?.Refresh();
+			ReportMenuView(_screenMenuView);
+		}
+		else
+		{
+			uint depth = HostBridge.ScreenAction(Engine_UiScreenInput.Select);
+			GD.Print($"[game-ui] screen {screenId}: A press forwarded as " +
+				$"ScreenAction({Engine_UiScreenInput.Select}) — queue depth {depth}");
+		}
 	}
 
 	/// <summary>
@@ -8017,6 +8073,12 @@ public partial class GameUi : Node, IGameTitleUi
 		uint statedScreen = modal?.ScreenId ?? uint.MaxValue;
 		if (statedScreen != _pageScreen)
 		{
+			// Leaving the world map for another screen shuts the map and arms the next opening.
+			if (_pageScreen == WorldMapScreenId)
+			{
+				Engine_UiWorldMapPicture.Reset();
+			}
+
 			_pageScreen = statedScreen;
 			Fable2PageProviders.BookPage = 0;
 			_screenPageHeld = 0;
@@ -8031,9 +8093,16 @@ public partial class GameUi : Node, IGameTitleUi
 		{
 			_screenMenuView.Visible = false;
 		}
+
+		if (statedScreen != WorldMapScreenId)
+		{
+			CloseWorldMapFull(false);
+		}
+
 		WireWorldChooser();
 		if (_surfaces.Drive(IsRevealed ? _presentation : null, modal, SurfaceInput(delta)))
 		{
+			HideWorldMapUnderForeignModal();
 			DriveWorldMapChooser();
 			return;
 		}
@@ -8062,6 +8131,7 @@ public partial class GameUi : Node, IGameTitleUi
 		// its B closes the screen rather than collapsing a fold behind it.
 		if (DriveModScreen() || DriveHostScreen(delta))
 		{
+			HideWorldMapUnderHostScreen();
 			return;
 		}
 

@@ -1,7 +1,7 @@
 namespace Refii.Text;
 
 /// <summary>
-/// THE PICTURE WORLD MAP'S WORDS: the name of its list row, and the hover card's lines (economy, buildings owned, the collectibles still
+/// THE PICTURE WORLD MAP'S WORDS: the name of its list row, the prompt line under the map (open, close, choose, back), and the info panel's lines (economy, buildings owned, the collectibles still
 /// to find, the travel line, where the hero stands), in every culture <see cref="Cultures"/> states. Shared by
 /// every title; added to <see cref="Shared"/> as it is built.
 /// </summary>
@@ -48,6 +48,15 @@ public static partial class Engine_OwnWords
 			"Punti di immersione {0}/{1}", "Puntos de buceo {0}/{1}", "Места для ныряния {0}/{1}",
 			"Miejsca nurkowania {0}/{1}", "Místa k potápění {0}/{1}", "Merülőhelyek {0}/{1}",
 			"ダイブ地点 {0}/{1}", "다이빙 지점 {0}/{1}", "潛水點 {0}/{1}")
+		.Add("REFII_WORLDMAP_OPEN", "A  Open map", "A  Ouvrir la carte", "A  Karte öffnen", "A  Apri la mappa", "A  Abrir mapa",
+			"A  Открыть карту", "A  Otwórz mapę", "A  Otevřít mapu", "A  Térkép megnyitása", "A  地図を開く", "A  지도 열기",
+			"A  開啟地圖")
+		.Add("REFII_WORLDMAP_CLOSE", "B  Close", "B  Fermer", "B  Schließen", "B  Chiudi", "B  Cerrar", "B  Закрыть",
+			"B  Zamknij", "B  Zavřít", "B  Bezárás", "B  閉じる", "B  닫기", "B  關閉")
+		.Add("REFII_WORLDMAP_CHOOSE", "A  Choose", "A  Choisir", "A  Auswählen", "A  Scegli", "A  Elegir", "A  Выбрать",
+			"A  Wybierz", "A  Vybrat", "A  Kiválasztás", "A  選択", "A  선택", "A  選擇")
+		.Add("REFII_WORLDMAP_BACK", "B  Back", "B  Retour", "B  Zurück", "B  Indietro", "B  Atrás", "B  Назад",
+			"B  Wstecz", "B  Zpět", "B  Vissza", "B  戻る", "B  뒤로", "B  返回")
 		.Add("REFII_WORLDMAP_TRAVEL", "A  Travel", "A  Voyager", "A  Reisen", "A  Viaggia", "A  Viajar",
 			"A  Путешествовать", "A  Podróżuj", "A  Cestovat", "A  Utazás", "A  移動", "A  이동", "A  前往")
 		.Add("REFII_WORLDMAP_CANNOT_TRAVEL", "Cannot fast travel now", "Voyage rapide impossible pour le moment",

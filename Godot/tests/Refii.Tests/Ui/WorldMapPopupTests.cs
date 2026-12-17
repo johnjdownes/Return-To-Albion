@@ -229,13 +229,11 @@ public sealed class WorldMapPopupTests
 	}
 
 	[TestCase]
-	public void ThePanelStandsInsideThePageAndItsRowsStackWithoutOverlap()
+	public void TheChooserRowsStackInsideTheInfoPanelWithoutOverlap()
 	{
-		var page = new Rect2(0f, 0f, 300f, 240f);
-		Rect2 panel = Engine_UiWorldMapPicture.ChooserPanel(page, new Vector2(290f, 20f), new Vector2(120f, 130f), 14f);
-		AssertThat(page.Encloses(panel)).IsTrue();
+		var panel = new Rect2(18f, 52f, 333f, 220f);
 		var rects = new Rect2[Engine_UiMenuBox.MaxOptions + 1];
-		Engine_UiWorldMapPicture.ChooserRows(panel, 8f, 20f, 24f, 4, rects);
+		Engine_UiWorldMapPicture.ChooserRows(panel, 12f, 20f, 24f, 4, rects);
 		for (int i = 0; i < 4; ++i)
 		{
 			AssertThat(panel.Encloses(rects[i])).IsTrue();
@@ -306,6 +304,7 @@ public sealed class WorldMapPopupTests
 		{
 			"REFII_MENUBOX_BACK", "REFII_WORLDMAP_PROPERTY", "REFII_WORLDMAP_PROPERTY_REPAIR",
 			"REFII_SET_WORLD_MAP_PICTURE_FIRST", "REFII_SET_WORLD_MAP_PICTURE_FIRST_DESC",
+			"REFII_WORLDMAP_OPEN", "REFII_WORLDMAP_CLOSE", "REFII_WORLDMAP_CHOOSE", "REFII_WORLDMAP_BACK",
 		})
 		{
 			AssertThat(Engine_OwnWords.Shared.Has(key)).OverrideFailureMessage(key).IsTrue();
@@ -327,16 +326,15 @@ public sealed class WorldMapPopupTests
 			var other = new Engine_UiExpandableMenu.Item("Quests", "x");
 			Engine_UiWorldMapPicture.SetPictureFirst(true);
 			Engine_UiWorldMapPicture.Reset();
-			AssertThat(Engine_UiWorldMapPicture.Preferred).IsTrue();
 			AssertThat(Engine_UiWorldMapPicture.MustLeaveMapRow(map)).IsFalse();
 
 			Engine_UiWorldMapPicture.SetPictureFirst(false);
 			Engine_UiWorldMapPicture.Reset();
-			AssertThat(Engine_UiWorldMapPicture.Preferred).IsFalse();
 			AssertThat(Engine_UiWorldMapPicture.MustLeaveMapRow(map)).IsTrue();
 			AssertThat(Engine_UiWorldMapPicture.MustLeaveMapRow(other)).IsFalse();
-			// The row is still a picture row, whatever the preference.
-			AssertThat(Engine_UiWorldMapPicture.Standing(map)).IsTrue();
+
+			// The row is still the map's own row, whatever the preference: it stands the preview and opens the map.
+			AssertThat(Engine_UiWorldMapPicture.PreviewStanding(map)).IsTrue();
 			Engine_UiWorldMapPicture.SettleOpening();
 			AssertThat(Engine_UiWorldMapPicture.MustLeaveMapRow(map)).IsFalse();
 		}
@@ -348,32 +346,22 @@ public sealed class WorldMapPopupTests
 	}
 
 	[TestCase]
-	public void RegionRowsShowTheReadoutWhenThePictureIsNotFirstUntilAMedallionIsPicked()
+	public void RegionRowsAreTheGamesOwnPagesWhateverThePreference()
 	{
 		try
 		{
-			var map = new Engine_UiExpandableMenu.Item(Engine_UiWorldMapPicture.RowName, "x") { HostOnly = true };
 			var folder = new Engine_UiExpandableMenu.Item("Regions", "x") { EventType = 301 };
 			var region = new Engine_UiExpandableMenu.Item("a", "x") { EventType = 41, IdLow = 999, Parent = folder };
 			folder.Children.Add(region);
-			Engine_UiWorldMapPicture.SetPictureFirst(false);
-			Engine_UiWorldMapPicture.Reset();
-
-			// The screen opens on Map (moved on to Quests); the Regions header and a region row are visited.
-			Engine_UiWorldMapPicture.NoteRow(folder);
-			Engine_UiWorldMapPicture.NoteRow(region);
-			AssertThat(Engine_UiWorldMapPicture.Standing(region)).IsFalse();
-			AssertThat(Engine_UiWorldMapPicture.Standing(folder)).IsTrue();
-
-			// An explicit pick of a medallion puts the picture first for that visit.
-			Engine_UiWorldMapPicture.Prefer();
-			AssertThat(Engine_UiWorldMapPicture.Standing(region)).IsTrue();
-
-			// Leaving and coming back starts from the preference again; the Map row itself prefers the picture.
-			Engine_UiWorldMapPicture.Reset();
-			AssertThat(Engine_UiWorldMapPicture.Standing(region)).IsFalse();
-			Engine_UiWorldMapPicture.NoteRow(map);
-			AssertThat(Engine_UiWorldMapPicture.Standing(region)).IsTrue();
+			foreach (bool first in new[] { true, false })
+			{
+				Engine_UiWorldMapPicture.SetPictureFirst(first);
+				Engine_UiWorldMapPicture.Reset();
+				AssertThat(Engine_UiWorldMapPicture.PreviewStanding(region)).IsFalse();
+				AssertThat(Engine_UiWorldMapPicture.PreviewStanding(folder)).IsFalse();
+				AssertThat(Engine_UiWorldMapPicture.Active(region).Count).IsEqual(0);
+				AssertThat(Engine_UiWorldMapPicture.Active(folder).Count).IsEqual(0);
+			}
 		}
 		finally
 		{

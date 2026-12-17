@@ -77,11 +77,13 @@ public sealed class WorldMapPictureTests
 		Engine_UiWorldMapPicture.Parse(RepoSourceHelper.ReadRepoFile("Godot/assets/ui/worldmap/albion.json"))!;
 
 	[TestCase]
-	public void TheShippedMapHoldsFourteenRegionsOnTheMapAndFourInTheDock()
+	public void TheShippedMapHoldsFourteenRegionsOnTheMapAndFourListedOnly()
 	{
 		Engine_UiWorldMapPicture.MapData data = Shipped();
 		AssertThat(data).IsNotNull();
-		AssertThat(data.Size).IsEqual(new Vector2(1254f, 1254f));
+		AssertThat(data.Size).IsEqual(new Vector2(1254f, 1007f));
+		AssertThat(data.Regions.Count - data.DockCount).IsEqual(14);
+		AssertThat(RepoSourceHelper.ReadRepoFile("Godot/assets/ui/worldmap/albion.json").Contains("dock_band")).IsFalse();
 		AssertThat(data.Medallion).IsEqual(68f);
 		AssertThat(data.Regions.Count).IsEqual(18);
 		AssertThat(data.DockCount).IsEqual(4);
@@ -299,259 +301,399 @@ public sealed class WorldMapPictureTests
 		AssertThat(none).IsEqual(pixels);
 	}
 
-	// ---- the page's layout --------------------------------------------------------------------
-
-	/// <summary>The space above the map and the space below the dock's names, which a centred block has equal.</summary>
-	private static (float Above, float Below) Gaps(Rect2 page, Engine_UiWorldMapPicture.PageLayout layout, float label, bool dock) =>
-		(page.End.Y - layout.Map.End.Y,
-			(dock ? layout.LabelTop - label : layout.Map.Position.Y) - page.Position.Y);
+	// ---- the dock band, gone ------------------------------------------------------------------
 
 	private const string BandHead = "{\"size\":[1000,1000],";
 
 	private const string BandTail = "\"regions\":[{\"id\":\"a\",\"x\":1,\"y\":1}]}";
 
 	[TestCase]
-	public void ADockBandIsReadAndAMissingOneIsNone()
+	public void ADockBandAnOlderFileStatesIsIgnoredWhateverItHolds()
 	{
-		Engine_UiWorldMapPicture.MapData with = Engine_UiWorldMapPicture.Parse(BandHead + "\"dock_band\":[800,950]," + BandTail)!;
-		AssertThat(with.DockBand).IsEqual(new Vector2(800f, 950f));
-		AssertThat(with.HasDockBand).IsTrue();
-		Engine_UiWorldMapPicture.MapData without = Engine_UiWorldMapPicture.Parse(BandHead + BandTail)!;
-		AssertThat(without.DockBand).IsEqual(Vector2.Zero);
-		AssertThat(without.HasDockBand).IsFalse();
-	}
-
-	[TestCase]
-	public void AMalformedDockBandRefusesTheFile()
-	{
-		foreach (string band in new[] { "[800]", "[1,2,3]", "\"x\"", "[\"a\",\"b\"]", "[900,900]", "[950,800]", "[-1,500]", "[500,1001]" })
+		foreach (string band in new[] { "[800,950]", "[800]", "\"x\"", "[950,800]", "[-1,5000]" })
 		{
-			AssertThat(Engine_UiWorldMapPicture.Parse(BandHead + "\"dock_band\":" + band + "," + BandTail)).OverrideFailureMessage(band).IsNull();
+			Engine_UiWorldMapPicture.MapData data = Engine_UiWorldMapPicture.Parse(BandHead + "\"dock_band\":" + band + "," + BandTail)!;
+			AssertThat(data).OverrideFailureMessage(band).IsNotNull();
+			AssertThat(data.Size).IsEqual(new Vector2(1000f, 1000f));
+			AssertThat(data.Regions.Count).IsEqual(1);
 		}
 	}
 
 	[TestCase]
-	public void AModOverlayKeepsTheGamesDockBand()
+	public void AModRegionLowOnTheArtIsPlacedAndOneOffTheArtIsSkipped()
 	{
-		Engine_UiWorldMapPicture.MapData data = Engine_UiWorldMapPicture.Parse(BandHead + "\"dock_band\":[800,950]," + BandTail)!;
-		Engine_UiWorldMapPicture.MapData merged = Engine_UiWorldMapPicture.Overlay(
-			data, "{\"dock_band\":[1,2],\"regions\":[{\"id\":\"a\",\"label\":\"B\"}]}", "mod");
-		AssertThat(merged.DockBand).IsEqual(new Vector2(800f, 950f));
-	}
-
-	[TestCase]
-	public void WithABandTheMapFillsThePageAndTheDockStandsInIt()
-	{
-		Engine_UiWorldMapPicture.MapData data = Shipped();
-		Vector2 design = data.Size;
-		Vector2 band = data.DockBand;
-		const float Label = 30f;
-		foreach (Rect2 page in new[] { new Rect2(-165f, -240f, 330f, 480f), new Rect2(0f, 0f, 330f, 330f), new Rect2(-150f, -220f, 300f, 440f) })
-		{
-			Engine_UiWorldMapPicture.PageLayout layout = Engine_UiWorldMapPicture.Layout(page, design, 4, Label, band);
-			AssertThat(layout.SingleLine).IsTrue();
-			float margin = Mathf.Max(2f, 0.035f * Mathf.Min(page.Size.X, page.Size.Y));
-			float side = Mathf.Min(page.Size.X - (2f * margin), page.Size.Y - (2f * margin));
-			AssertThat(Mathf.IsEqualApprox(layout.Map.Size.X, side)).IsTrue();
-			AssertThat(Mathf.IsEqualApprox(layout.Map.GetCenter().X, page.GetCenter().X)).IsTrue();
-			AssertThat(Mathf.IsEqualApprox(layout.Map.GetCenter().Y, page.GetCenter().Y)).IsTrue();
-
-			float top = Engine_UiWorldMapPicture.Place(layout.Map, design, new Vector2(0f, band.X)).Y;
-			float bottom = Engine_UiWorldMapPicture.Place(layout.Map, design, new Vector2(0f, band.Y)).Y;
-			// 1.8x is out of reach once the name clears the grown medallion and its ring (measured 1.74x, 1.66x on the narrower page).
-			AssertThat(layout.DockRadius >= (page.Size.X >= 330f ? 1.7f : 1.6f) * (data.Medallion * 0.5f * layout.Unit)).OverrideFailureMessage($"{layout.DockRadius} vs {data.Medallion * 0.5f * layout.Unit}").IsTrue();
-			float grown = layout.DockRadius * Engine_UiWorldMapPicture.GrowTo;
-			AssertThat(layout.DockY - layout.LabelTop >= Engine_UiWorldMapPicture.LabelDrop(layout.DockRadius) - 0.001f).IsTrue();
-			AssertThat(layout.DockY + layout.DockRadius <= top + 0.001f).IsTrue();
-			AssertThat(layout.LabelTop - (Label * 0.5f) >= bottom - 0.001f).IsTrue();
-
-			// The name hangs clear of the grown medallion and of the "here" ring drawn about it.
-			AssertThat(layout.LabelTop <= layout.DockY - grown - 2f + 0.001f).IsTrue();
-			AssertThat(layout.LabelTop <= layout.DockY - (Engine_UiWorldMapPicture.HereRing * grown) + 0.001f).OverrideFailureMessage($"ring {Engine_UiWorldMapPicture.HereRing * grown} label {layout.DockY - layout.LabelTop}").IsTrue();
-
-			// The row is centred on the page and inside the map's width.
-			Vector2 first = Engine_UiWorldMapPicture.DockAt(layout, page.GetCenter().X, 0, 4);
-			Vector2 last = Engine_UiWorldMapPicture.DockAt(layout, page.GetCenter().X, 3, 4);
-			AssertThat(Mathf.IsEqualApprox((first.X + last.X) * 0.5f, page.GetCenter().X)).IsTrue();
-			AssertThat(first.X - layout.DockRadius >= layout.Map.Position.X && last.X + layout.DockRadius <= layout.Map.End.X).IsTrue();
-		}
-	}
-
-	[TestCase]
-	public void AModRegionReachingIntoTheDockBandIsSkipped()
-	{
-		Engine_UiWorldMapPicture.MapData data = Engine_UiWorldMapPicture.Parse(
-			BandHead + "\"medallion\":100,\"dock_band\":[800,950]," + BandTail)!;
+		Engine_UiWorldMapPicture.MapData data = Engine_UiWorldMapPicture.Parse(BandHead + "\"medallion\":100," + BandTail)!;
 		var said = new List<string>();
 		Engine_UiWorldMapPicture.MapData merged = Engine_UiWorldMapPicture.Overlay(
 			data,
-			"{\"regions\":[{\"id\":\"low\",\"x\":500,\"y\":760},{\"id\":\"fine\",\"x\":500,\"y\":750}]}", "mod", said.Add);
-		AssertThat(merged.IndexOf("low")).IsEqual(-1);
-		AssertThat(merged.IndexOf("fine")).IsGreaterEqual(0);
+			"{\"dock_band\":[1,2],\"regions\":[{\"id\":\"low\",\"x\":500,\"y\":960},{\"id\":\"off\",\"x\":500,\"y\":1200}]}", "mod",
+			said.Add);
+		AssertThat(merged.IndexOf("low")).IsGreaterEqual(0);
+		AssertThat(merged.IndexOf("off")).IsEqual(-1);
 		AssertThat(said.Count).IsEqual(1);
+		AssertThat(merged.Size).IsEqual(data.Size);
 	}
 
 	[TestCase]
-	public void ABandIsIgnoredWithNoDockAndTheOldLayoutStandsWithout()
-	{
-		var design = new Vector2(1254f, 1254f);
-		var page = new Rect2(0f, 0f, 400f, 440f);
-		var band = new Vector2(1004f, 1240f);
-		AssertThat(Engine_UiWorldMapPicture.Layout(page, design, 0, 28f, band)).IsEqual(Engine_UiWorldMapPicture.Layout(page, design, 0, 28f));
-		AssertThat(Engine_UiWorldMapPicture.Layout(page, design, 4, 28f, Vector2.Zero)).IsEqual(Engine_UiWorldMapPicture.Layout(page, design, 4, 28f));
-	}
-
-	[TestCase]
-	public void TheShippedMapHasItsDockBandWithTheMarkersAboveIt()
+	public void TheShippedMapKeepsEveryMarkerWhollyOnTheArt()
 	{
 		Engine_UiWorldMapPicture.MapData data = Shipped();
-		AssertThat(data.DockBand).IsEqual(new Vector2(1004f, 1240f));
 		int onMap = 0;
-		int docked = 0;
+		int listedOnly = 0;
 		foreach (Engine_UiWorldMapPicture.Region region in data.Regions)
 		{
 			if (region.Dock)
 			{
-				++docked;
+				++listedOnly;
 				continue;
 			}
 
 			++onMap;
-			AssertThat(region.Design.X - (data.Medallion * 0.5f) >= 0f && region.Design.X + (data.Medallion * 0.5f) <= data.Size.X).OverrideFailureMessage(region.Id).IsTrue();
-			AssertThat(region.Design.Y - (data.Medallion * 0.5f) >= 0f && region.Design.Y + (data.Medallion * 0.5f) < data.DockBand.X).OverrideFailureMessage(region.Id).IsTrue();
+			float half = data.Medallion * 0.5f;
+			AssertThat(region.Design.X - half >= 0f && region.Design.X + half <= data.Size.X).OverrideFailureMessage(region.Id).IsTrue();
+			AssertThat(region.Design.Y - half >= 0f && region.Design.Y + half <= data.Size.Y).OverrideFailureMessage(region.Id).IsTrue();
 		}
 
 		AssertThat(onMap).IsEqual(14);
-		AssertThat(docked).IsEqual(4);
+		AssertThat(listedOnly).IsEqual(4);
 	}
 
-	[TestCase]
-	public void ThePictureFillsThePageAndKeepsAStripForTheDock()
-	{
-		var design = new Vector2(1254f, 1254f);
-		const float Label = 28f;
+	// ---- the full-screen layout ---------------------------------------------------------------
 
-		// A tall page: as wide as the page less its margins, centred, the dock below it, all inside the page.
-		var page = new Rect2(-150f, -220f, 300f, 440f);
-		Engine_UiWorldMapPicture.PageLayout layout = Engine_UiWorldMapPicture.Layout(page, design, 4, Label);
-		AssertThat(Mathf.IsEqualApprox(layout.Map.Size.X, layout.Map.Size.Y)).IsTrue();
-		AssertThat(layout.Map.Size.X > page.Size.X * 0.9f).IsTrue();
-		AssertThat(layout.Map.Position.X >= page.Position.X && layout.Map.End.X <= page.End.X).IsTrue();
-		AssertThat(Mathf.IsEqualApprox(layout.Map.GetCenter().X, page.GetCenter().X)).IsTrue();
-		AssertThat(layout.DockY + layout.DockRadius < layout.Map.Position.Y).IsTrue();
-		AssertThat(layout.DockY - (layout.DockRadius * 1.35f) >= page.Position.Y).IsTrue();
-		AssertThat(layout.LabelTop - Label >= page.Position.Y).IsTrue();
-		AssertThat(Mathf.IsEqualApprox(layout.Unit, layout.Map.Size.X / design.X)).IsTrue();
+	private static Rect2 Canvas(float width, float height) => new(-width * 0.5f, -height * 0.5f, width, height);
 
-		// Map and dock together are centred: as much page above the map as below the names.
-		(float above, float below) = Gaps(page, layout, Label, true);
-		AssertThat(Mathf.IsEqualApprox(above, below)).OverrideFailureMessage($"{above} {below}").IsTrue();
+	private static bool Inside(Rect2 outer, Rect2 inner) =>
+		inner.Position.X >= outer.Position.X - 0.01f && inner.Position.Y >= outer.Position.Y - 0.01f &&
+		inner.End.X <= outer.End.X + 0.01f && inner.End.Y <= outer.End.Y + 0.01f;
 
-		// The dock's medallions are clearly larger than the map's own (68 of 1254 design units across).
-		AssertThat(layout.DockRadius > 1.5f * (68f * 0.5f * layout.Unit)).IsTrue();
-
-		// A page whose height limits the map: the strip is used, the map still centred, and smaller than the width allows.
-		var shortPage = new Rect2(0f, 0f, 400f, 440f);
-		Engine_UiWorldMapPicture.PageLayout squat = Engine_UiWorldMapPicture.Layout(shortPage, design, 4, Label);
-		AssertThat(squat.Map.Size.X < shortPage.Size.X * 0.9f).IsTrue();
-		AssertThat(squat.Map.End.Y <= shortPage.End.Y && squat.LabelTop - Label >= shortPage.Position.Y).IsTrue();
-		AssertThat(Mathf.IsEqualApprox(squat.Map.GetCenter().X, shortPage.GetCenter().X)).IsTrue();
-		(above, below) = Gaps(shortPage, squat, Label, true);
-		AssertThat(Mathf.IsEqualApprox(above, below)).OverrideFailureMessage($"{above} {below}").IsTrue();
-
-		// The same page with no dock: no strip, so the map takes it and is larger, and it is centred by itself.
-		Engine_UiWorldMapPicture.PageLayout bare = Engine_UiWorldMapPicture.Layout(shortPage, design, 0, Label);
-		AssertThat(bare.Map.Size.X > squat.Map.Size.X + 20f).IsTrue();
-		(above, below) = Gaps(shortPage, bare, Label, false);
-		AssertThat(Mathf.IsEqualApprox(above, below)).OverrideFailureMessage($"{above} {below}").IsTrue();
-	}
+	private static bool Overlap(Rect2 a, Rect2 b) =>
+		a.Position.X < b.End.X - 0.01f && b.Position.X < a.End.X - 0.01f &&
+		a.Position.Y < b.End.Y - 0.01f && b.Position.Y < a.End.Y - 0.01f;
 
 	[TestCase]
-	public void TheDockStandsInOneCentredRowInsideThePage()
+	public void TheFullLayoutPutsTheColumnLeftAndTheMapRightOfItAtEveryShape()
 	{
-		var page = new Rect2(-150f, -220f, 300f, 440f);
-		var design = new Vector2(1254f, 1254f);
-		foreach (int count in new[] { 1, 4, 6, 10 })
+		Vector2 design = Shipped().Size;
+		foreach ((float width, float height) in new[] { (1280f, 720f), (960f, 720f), (1680f, 720f), (1920f, 1080f) })
 		{
-			Engine_UiWorldMapPicture.PageLayout layout = Engine_UiWorldMapPicture.Layout(page, design, count, 28f);
-			float left = float.MaxValue;
-			float right = float.MinValue;
-			for (int i = 0; i < count; ++i)
+			Rect2 canvas = Canvas(width, height);
+			Engine_UiWorldMapPicture.FullLayout layout = Engine_UiWorldMapPicture.Full(canvas, design, 200f);
+			string shape = $"{width}x{height}";
+			AssertThat(Mathf.IsEqualApprox(layout.Scale, height / 720f)).OverrideFailureMessage(shape).IsTrue();
+			AssertThat(layout.Canvas).IsEqual(canvas);
+
+			// Everything is inside the canvas, the column left of the map, nothing overlapping.
+			foreach (Rect2 part in new[] { layout.Column, layout.List, layout.Panel, layout.Map, layout.Prompt })
 			{
-				Vector2 at = Engine_UiWorldMapPicture.DockAt(layout, page.GetCenter().X, i, count);
-				AssertThat(Mathf.IsEqualApprox(at.Y, layout.DockY)).IsTrue();
-				left = Mathf.Min(left, at.X - layout.DockRadius);
-				right = Mathf.Max(right, at.X + layout.DockRadius);
-				if (i > 0)
-				{
-					Vector2 before = Engine_UiWorldMapPicture.DockAt(layout, page.GetCenter().X, i - 1, count);
-					AssertThat(at.X - before.X >= (2f * layout.DockRadius) - 0.001f).OverrideFailureMessage($"{count}").IsTrue();
-				}
+				AssertThat(Inside(canvas, part)).OverrideFailureMessage($"{shape} {part}").IsTrue();
 			}
 
-			AssertThat(left >= page.Position.X && right <= page.End.X).OverrideFailureMessage($"{count}").IsTrue();
-			AssertThat(Mathf.IsEqualApprox((left + right) * 0.5f, page.GetCenter().X)).OverrideFailureMessage($"{count}").IsTrue();
+			AssertThat(layout.Column.End.X <= layout.Map.Position.X).OverrideFailureMessage(shape).IsTrue();
+			AssertThat(Overlap(layout.List, layout.Panel)).OverrideFailureMessage(shape).IsFalse();
+			AssertThat(Overlap(layout.Column, layout.Map)).OverrideFailureMessage(shape).IsFalse();
+			AssertThat(Overlap(layout.Map, layout.Prompt)).OverrideFailureMessage(shape).IsFalse();
+			AssertThat(Overlap(layout.Column, layout.Prompt)).OverrideFailureMessage(shape).IsFalse();
+			AssertThat(Inside(layout.Column, layout.List) && Inside(layout.Column, layout.Panel)).OverrideFailureMessage(shape).IsTrue();
+			AssertThat(layout.List.End.Y).IsEqual(layout.Column.End.Y);
+			AssertThat(layout.List.Position.Y >= layout.Panel.End.Y).OverrideFailureMessage(shape).IsTrue();
+
+			// The art keeps the design's aspect and is centred in what is right of the column.
+			AssertThat(Mathf.IsEqualApprox(layout.Map.Size.X / layout.Map.Size.Y, design.X / design.Y)).OverrideFailureMessage(shape).IsTrue();
+			AssertThat(Mathf.IsEqualApprox(layout.Map.GetCenter().Y, layout.Column.GetCenter().Y)).OverrideFailureMessage(shape).IsTrue();
+
+			// The column is a quarter of the canvas, held between 260 and 420 design units.
+			float scale = layout.Scale;
+			AssertThat(layout.Column.Size.X >= (260f * scale) - 0.01f && layout.Column.Size.X <= (420f * scale) + 0.01f).OverrideFailureMessage(shape).IsTrue();
 		}
 	}
 
 	[TestCase]
-	public void ThePadReachesTheDockFromTheMap()
+	public void TheMapTakesMostOfTheScreenAtSixteenByNine()
 	{
-		// A map region above a dock slot, in design units the way the page states them: the dock lies below the art.
-		var page = new Rect2(-150f, -220f, 300f, 440f);
-		var design = new Vector2(1000f, 1000f);
-		Engine_UiWorldMapPicture.PageLayout layout = Engine_UiWorldMapPicture.Layout(page, design, 2, 28f);
-		Vector2 onMap = Engine_UiWorldMapPicture.Place(layout.Map, design, new Vector2(500f, 900f));
-		var placed = new List<Vector2>
-		{
-			onMap, Engine_UiWorldMapPicture.DockAt(layout, page.GetCenter().X, 0, 2),
-			Engine_UiWorldMapPicture.DockAt(layout, page.GetCenter().X, 1, 2),
-		};
-		var inDesign = new List<Vector2>();
-		foreach (Vector2 at in placed)
-		{
-			inDesign.Add(Engine_UiWorldMapPicture.ToDesign(layout.Map, design, at));
-		}
-
-		AssertThat(inDesign[1].Y > design.Y && inDesign[2].Y > design.Y).IsTrue();
-		var all = new List<bool> { true, true, true };
-		int down = Engine_UiWorldMapPicture.Nearest(inDesign, all, 0, new Vector2(0f, 1f));
-		AssertThat(down == 1 || down == 2).IsTrue();
-		AssertThat(Engine_UiWorldMapPicture.Nearest(inDesign, all, 1, new Vector2(1f, 0f))).IsEqual(2);
-		AssertThat(Engine_UiWorldMapPicture.Nearest(inDesign, all, 2, new Vector2(-1f, 0f))).IsEqual(1);
-		AssertThat(Engine_UiWorldMapPicture.Nearest(inDesign, all, 1, new Vector2(0f, -1f))).IsEqual(0);
+		Engine_UiWorldMapPicture.FullLayout layout = Engine_UiWorldMapPicture.Full(Canvas(1280f, 720f), Shipped().Size, 200f);
+		AssertThat(layout.Map.Size.Y >= 0.8f * layout.Column.Size.Y).IsTrue();
+		AssertThat(layout.Map.Size.X * layout.Map.Size.Y >= 0.5f * layout.Canvas.Size.X * layout.Canvas.Size.Y * 0.8f).IsTrue();
+		AssertThat(layout.Map.Size.X > layout.Column.Size.X * 2f).IsTrue();
 	}
 
 	[TestCase]
-	public void TheCardStaysInsideThePageWhateverMarkerItHangsFrom()
+	public void ThePanelStandsAtTheColumnsFootWithinItsClamp()
 	{
-		var page = new Rect2(-100f, -80f, 200f, 160f);
-		var card = new Vector2(90f, 50f);
-		foreach (Vector2 marker in new[]
+		Vector2 design = Shipped().Size;
+		Rect2 canvas = Canvas(1280f, 720f);
+		Engine_UiWorldMapPicture.FullLayout tiny = Engine_UiWorldMapPicture.Full(canvas, design, 1f);
+		Engine_UiWorldMapPicture.FullLayout wanted = Engine_UiWorldMapPicture.Full(canvas, design, 200f);
+		Engine_UiWorldMapPicture.FullLayout huge = Engine_UiWorldMapPicture.Full(canvas, design, 5000f);
+		foreach (Engine_UiWorldMapPicture.FullLayout layout in new[] { tiny, wanted, huge })
 		{
-			new Vector2(0f, 0f), new Vector2(-95f, -75f), new Vector2(95f, 75f), new Vector2(95f, -75f),
-			new Vector2(-95f, 75f),
-		})
-		{
-			Vector2 origin = Engine_UiWorldMapPicture.CardOrigin(page, marker, card, 14f);
-			AssertThat(origin.X >= page.Position.X - 0.001f && origin.X + card.X <= page.End.X + 0.001f)
-				.OverrideFailureMessage($"x for {marker}").IsTrue();
-			AssertThat(origin.Y <= page.End.Y + 0.001f && origin.Y - card.Y >= page.Position.Y - 0.001f)
-				.OverrideFailureMessage($"y for {marker}").IsTrue();
+			AssertThat(layout.Panel.Position.Y).IsEqual(layout.Column.Position.Y);
+			AssertThat(layout.Panel.Position.X).IsEqual(layout.Column.Position.X);
+			AssertThat(layout.Panel.Size.X).IsEqual(layout.Column.Size.X);
 		}
 
-		// Room at the right and above: right of the marker and above it.
-		Vector2 roomy = Engine_UiWorldMapPicture.CardOrigin(page, new Vector2(-50f, -50f), card, 14f);
-		AssertThat(roomy.X > -50f).IsTrue();
-		AssertThat(roomy.Y - card.Y > -50f).IsTrue();
+		AssertThat(Mathf.IsEqualApprox(tiny.Panel.Size.Y, 0.30f * tiny.Column.Size.Y)).IsTrue();
+		AssertThat(Mathf.IsEqualApprox(wanted.Panel.Size.Y, 200f)).IsTrue();
+		AssertThat(Mathf.IsEqualApprox(huge.Panel.Size.Y, 0.55f * huge.Column.Size.Y)).IsTrue();
 
-		// At the right edge it flips to the left of the marker.
-		Vector2 flipped = Engine_UiWorldMapPicture.CardOrigin(page, new Vector2(90f, 0f), card, 14f);
-		AssertThat(flipped.X + card.X < 90f).IsTrue();
+		// The list is the column above the panel, and it gets smaller as the panel gets taller.
+		AssertThat(huge.List.Size.Y < wanted.List.Size.Y && wanted.List.Size.Y < tiny.List.Size.Y).IsTrue();
+	}
 
-		// A card larger than the page takes the page's top-left.
-		Vector2 huge = Engine_UiWorldMapPicture.CardOrigin(page, Vector2.Zero, new Vector2(500f, 500f), 14f);
-		AssertThat(huge).IsEqual(new Vector2(page.Position.X, page.End.Y));
+	[TestCase]
+	public void TheLayoutScalesWithTheCanvasHeight()
+	{
+		Vector2 design = Shipped().Size;
+		Engine_UiWorldMapPicture.FullLayout small = Engine_UiWorldMapPicture.Full(Canvas(1280f, 720f), design, 0f);
+		Engine_UiWorldMapPicture.FullLayout big = Engine_UiWorldMapPicture.Full(Canvas(2560f, 1440f), design, 0f);
+		AssertThat(Mathf.IsEqualApprox(big.Scale, 2f * small.Scale)).IsTrue();
+		AssertThat(Mathf.IsEqualApprox(big.Map.Size.Y, 2f * small.Map.Size.Y)).IsTrue();
+		AssertThat(Mathf.IsEqualApprox(big.Prompt.Size.Y, 2f * small.Prompt.Size.Y)).IsTrue();
+	}
+
+	[TestCase]
+	public void ThePreviewFitsTheArtInsideThePageWithItsPromptUnderIt()
+	{
+		Vector2 design = Shipped().Size;
+		foreach (Rect2 page in new[] { new Rect2(0f, -300f, 480f, 600f), new Rect2(10f, 10f, 300f, 300f), new Rect2(-100f, -50f, 700f, 400f) })
+		{
+			(Rect2 map, Rect2 prompt) = Engine_UiWorldMapPicture.Preview(page, design, 30f);
+			float inset = 0.06f * Mathf.Min(page.Size.X, page.Size.Y);
+			var inner = new Rect2(page.Position + new Vector2(inset, inset), page.Size - new Vector2(2f * inset, 2f * inset));
+			AssertThat(Inside(inner, map)).OverrideFailureMessage($"{page} {map}").IsTrue();
+			AssertThat(Inside(inner, prompt)).OverrideFailureMessage($"{page} {prompt}").IsTrue();
+			AssertThat(Mathf.IsEqualApprox(map.Size.X / map.Size.Y, design.X / design.Y)).IsTrue();
+			AssertThat(prompt.End.Y <= map.Position.Y + 0.01f).OverrideFailureMessage($"{prompt} under {map}").IsTrue();
+			AssertThat(Mathf.IsEqualApprox(prompt.Size.Y, 30f)).IsTrue();
+			AssertThat(Mathf.IsEqualApprox(prompt.GetCenter().X, map.GetCenter().X)).IsTrue();
+			AssertThat(Mathf.IsEqualApprox(map.GetCenter().X, page.GetCenter().X)).IsTrue();
+		}
+	}
+
+	// ---- the list's rules ---------------------------------------------------------------------
+
+	[TestCase]
+	public void TheListHoldsThePlacesOnTheMapByNameThenTheListedOnlyOnesByName()
+	{
+		var names = new List<string> { "snowglobe", "Oakfield", "colosseum", "bandit coast", "Westcliff", "Cursed Skull", "rookridge" };
+		var dock = new List<bool> { true, false, true, false, false, true, false };
+		var order = new List<int> { 99, 98 };
+		Engine_UiWorldMapPicture.ListOrder(names, dock, System.Globalization.CultureInfo.InvariantCulture, order);
+		var said = new List<string>();
+		foreach (int index in order)
+		{
+			said.Add(names[index]);
+		}
+
+		AssertThat(string.Join(",", said)).IsEqual("bandit coast,Oakfield,rookridge,Westcliff,colosseum,Cursed Skull,snowglobe");
+		AssertThat(order.Count).IsEqual(names.Count);
+
+		Engine_UiWorldMapPicture.ListOrder(new List<string>(), new List<bool>(), System.Globalization.CultureInfo.InvariantCulture, order);
+		AssertThat(order.Count).IsEqual(0);
+	}
+
+	[TestCase]
+	public void TheShippedPlacesAreListedAlphabeticallyWithTheDlcLast()
+	{
+		Engine_UiWorldMapPicture.MapData data = Shipped();
+		var names = new List<string>();
+		var dock = new List<bool>();
+		foreach (Engine_UiWorldMapPicture.Region region in data.Regions)
+		{
+			names.Add(region.Label);
+			dock.Add(region.Dock);
+		}
+
+		var order = new List<int>();
+		System.Globalization.CultureInfo culture = System.Globalization.CultureInfo.InvariantCulture;
+		Engine_UiWorldMapPicture.ListOrder(names, dock, culture, order);
+		AssertThat(order.Count).IsEqual(data.Regions.Count);
+		for (int i = 0; i < order.Count; ++i)
+		{
+			AssertThat(data.Regions[order[i]].Dock).IsEqual(i >= 14);
+
+			// Within each group the names ascend, case ignored.
+			if (i > 0 && data.Regions[order[i - 1]].Dock == data.Regions[order[i]].Dock)
+			{
+				AssertThat(string.Compare(names[order[i - 1]], names[order[i]], culture, System.Globalization.CompareOptions.IgnoreCase) <= 0)
+					.OverrideFailureMessage($"{names[order[i - 1]]} before {names[order[i]]}").IsTrue();
+			}
+		}
+	}
+
+	[TestCase]
+	public void TheLanguageDecidesHowNamesSort()
+	{
+		var names = new List<string> { "Zebra", "Ärger", "Apple" };
+		var dock = new List<bool> { false, false, false };
+		var order = new List<int>();
+		Engine_UiWorldMapPicture.ListOrder(names, dock, System.Globalization.CultureInfo.GetCultureInfo("de"), order);
+		AssertThat(names[order[0]]).IsEqual("Apple");
+		AssertThat(names[order[1]]).IsEqual("Ärger");
+		AssertThat(names[order[2]]).IsEqual("Zebra");
+	}
+
+	[TestCase]
+	public void ATextStepsDownOneSizeAtATimeUntilItFitsAndStopsAtTheFloor()
+	{
+		// The text is 10 high per point of size / 10: 19 -> 19, 18 -> 18 ...
+		var asked = new List<int>();
+		float Height(int size)
+		{
+			asked.Add(size);
+			return size * 10f;
+		}
+
+		AssertThat(Engine_UiWorldMapPicture.FitSize(19, 14, 1000f, Height)).IsEqual(19);
+		AssertThat(asked.Count).IsEqual(1);
+		asked.Clear();
+		AssertThat(Engine_UiWorldMapPicture.FitSize(19, 14, 170f, Height)).IsEqual(17);
+		AssertThat(asked.Count).IsEqual(3);
+		AssertThat(Engine_UiWorldMapPicture.FitSize(19, 14, 10f, Height)).IsEqual(14);
+		AssertThat(Engine_UiWorldMapPicture.FitSize(12, 14, 10f, Height)).IsEqual(12);
+	}
+
+	[TestCase]
+	public void TheCursorStepsOneRowAndStopsAtTheEnds()
+	{
+		AssertThat(Engine_UiWorldMapPicture.StepIndex(3, 1, 10)).IsEqual(4);
+		AssertThat(Engine_UiWorldMapPicture.StepIndex(3, -1, 10)).IsEqual(2);
+		AssertThat(Engine_UiWorldMapPicture.StepIndex(9, 1, 10)).IsEqual(9);
+		AssertThat(Engine_UiWorldMapPicture.StepIndex(0, -1, 10)).IsEqual(0);
+		AssertThat(Engine_UiWorldMapPicture.StepIndex(-1, 1, 10)).IsEqual(0);
+		AssertThat(Engine_UiWorldMapPicture.StepIndex(-1, -1, 10)).IsEqual(0);
+		AssertThat(Engine_UiWorldMapPicture.StepIndex(5, 0, 10)).IsEqual(5);
+		AssertThat(Engine_UiWorldMapPicture.StepIndex(0, 1, 0)).IsEqual(-1);
+		AssertThat(Engine_UiWorldMapPicture.StepIndex(0, 1, 1)).IsEqual(0);
+	}
+
+	[TestCase]
+	public void TheListScrollsByTheSmallestChangeThatKeepsTheCursorInSight()
+	{
+		// In sight already: no change.
+		AssertThat(Engine_UiWorldMapPicture.ScrollTop(5, 3, 6, 20)).IsEqual(3);
+		AssertThat(Engine_UiWorldMapPicture.ScrollTop(3, 3, 6, 20)).IsEqual(3);
+		AssertThat(Engine_UiWorldMapPicture.ScrollTop(8, 3, 6, 20)).IsEqual(3);
+
+		// Past an end: only so far as it takes.
+		AssertThat(Engine_UiWorldMapPicture.ScrollTop(9, 3, 6, 20)).IsEqual(4);
+		AssertThat(Engine_UiWorldMapPicture.ScrollTop(2, 3, 6, 20)).IsEqual(2);
+		AssertThat(Engine_UiWorldMapPicture.ScrollTop(19, 0, 6, 20)).IsEqual(14);
+		AssertThat(Engine_UiWorldMapPicture.ScrollTop(0, 14, 6, 20)).IsEqual(0);
+
+		// Held inside the list: a list that fits scrolls not at all, and a stale top is pulled back.
+		AssertThat(Engine_UiWorldMapPicture.ScrollTop(3, 2, 10, 5)).IsEqual(0);
+		AssertThat(Engine_UiWorldMapPicture.ScrollTop(-1, 40, 6, 20)).IsEqual(14);
+		AssertThat(Engine_UiWorldMapPicture.ScrollTop(0, 0, 6, 0)).IsEqual(0);
+		AssertThat(Engine_UiWorldMapPicture.ScrollTop(4, 0, 0, 20)).IsEqual(0);
+	}
+
+	[TestCase]
+	public void AClickOnTheListFindsTheRowUnderIt()
+	{
+		var list = new Rect2(10f, 100f, 200f, 305f);
+		const float Row = 30f;
+
+		// Ten whole rows fit (the last 5 units are not a row); the first shown is display row 4.
+		AssertThat(Engine_UiWorldMapPicture.ListRowAt(list, Row, 4, 10, 30, new Vector2(50f, 404f))).IsEqual(4);
+		AssertThat(Engine_UiWorldMapPicture.ListRowAt(list, Row, 4, 10, 30, new Vector2(50f, 374f))).IsEqual(5);
+		AssertThat(Engine_UiWorldMapPicture.ListRowAt(list, Row, 4, 10, 30, new Vector2(50f, 106f))).IsEqual(13);
+		AssertThat(Engine_UiWorldMapPicture.ListRowAt(list, Row, 4, 10, 30, new Vector2(50f, 102f))).IsEqual(-1);
+
+		// Outside the list.
+		AssertThat(Engine_UiWorldMapPicture.ListRowAt(list, Row, 0, 10, 30, new Vector2(5f, 300f))).IsEqual(-1);
+		AssertThat(Engine_UiWorldMapPicture.ListRowAt(list, Row, 0, 10, 30, new Vector2(215f, 300f))).IsEqual(-1);
+		AssertThat(Engine_UiWorldMapPicture.ListRowAt(list, Row, 0, 10, 30, new Vector2(50f, 410f))).IsEqual(-1);
+		AssertThat(Engine_UiWorldMapPicture.ListRowAt(list, Row, 0, 10, 30, new Vector2(50f, 90f))).IsEqual(-1);
+
+		// A short list: the space past its last row is nothing; an empty one is nothing at all.
+		AssertThat(Engine_UiWorldMapPicture.ListRowAt(list, Row, 0, 10, 3, new Vector2(50f, 404f))).IsEqual(0);
+		AssertThat(Engine_UiWorldMapPicture.ListRowAt(list, Row, 0, 10, 3, new Vector2(50f, 300f))).IsEqual(-1);
+		AssertThat(Engine_UiWorldMapPicture.ListRowAt(list, Row, 0, 10, 0, new Vector2(50f, 404f))).IsEqual(-1);
+		AssertThat(Engine_UiWorldMapPicture.ListRowAt(list, 0f, 0, 10, 3, new Vector2(50f, 404f))).IsEqual(-1);
+	}
+
+	// ---- the map's state ----------------------------------------------------------------------
+
+	[TestCase]
+	public void TheMapOpensShutsAndIsShutByTheScreensLeaving()
+	{
+		try
+		{
+			Engine_UiWorldMapPicture.Reset();
+			AssertThat(Engine_UiWorldMapPicture.Open).IsFalse();
+			Engine_UiWorldMapPicture.OpenMap();
+			AssertThat(Engine_UiWorldMapPicture.Open).IsTrue();
+			Engine_UiWorldMapPicture.CloseMap();
+			AssertThat(Engine_UiWorldMapPicture.Open).IsFalse();
+			Engine_UiWorldMapPicture.OpenMap();
+			Engine_UiWorldMapPicture.Reset();
+			AssertThat(Engine_UiWorldMapPicture.Open).IsFalse();
+			AssertThat(Engine_UiWorldMapPicture.OpeningPending).IsTrue();
+		}
+		finally
+		{
+			Engine_UiWorldMapPicture.Reset();
+		}
+	}
+
+	[TestCase]
+	public void BothPagesAreDownWhileTheMapIsOpenOrItsPreviewStandsAndNothingElseIs()
+	{
+		var mapRow = new Engine_UiExpandableMenu.Item(Engine_UiWorldMapPicture.RowName, Engine_UiWorldMapPicture.RowTag) { HostOnly = true };
+		Engine_UiExpandableMenu.Item region = Row("Oakfield", "TEXT_REGION_OAKFIELD", 1000);
+		try
+		{
+			Engine_UiWorldMapPicture.Reset();
+
+			// Closed: the Map row's preview has both pages down; a region row has no say.
+			AssertThat(Engine_UiWorldMapPicture.PreviewStanding(mapRow)).IsTrue();
+			AssertThat(Engine_UiWorldMapPicture.PreviewStanding(region)).IsFalse();
+			AssertThat(Engine_UiWorldMapPicture.PreviewStanding(null)).IsFalse();
+			IReadOnlyDictionary<string, bool> preview = Engine_UiWorldMapPicture.Active(mapRow);
+			AssertThat(preview.Count).IsEqual(2);
+			foreach (bool up in preview.Values)
+			{
+				AssertThat(up).IsFalse();
+			}
+
+			AssertThat(Engine_UiWorldMapPicture.Active(region).Count).IsEqual(0);
+			AssertThat(Engine_UiWorldMapPicture.Active(null).Count).IsEqual(0);
+
+			// Open: the same two pages down for whatever row the guest's highlight is on, and no preview.
+			Engine_UiWorldMapPicture.OpenMap();
+			AssertThat(Engine_UiWorldMapPicture.PreviewStanding(mapRow)).IsFalse();
+			AssertThat(Engine_UiWorldMapPicture.Active(region).Count).IsEqual(2);
+			AssertThat(Engine_UiWorldMapPicture.Active(mapRow)).IsSame(Engine_UiWorldMapPicture.Active(region));
+
+			// The answer is a fixed table, not one made per call.
+			Engine_UiWorldMapPicture.CloseMap();
+			AssertThat(Engine_UiWorldMapPicture.Active(mapRow)).IsSame(preview);
+		}
+		finally
+		{
+			Engine_UiWorldMapPicture.Reset();
+		}
+	}
+
+	[TestCase]
+	public void TheChooserRowsLieInsideThePanel()
+	{
+		Rect2 panel = Engine_UiWorldMapPicture.Full(Canvas(1280f, 720f), Shipped().Size, 220f).Panel;
+		var rects = new Rect2[Engine_UiMenuBox.MaxOptions + 1];
+		const int Rows = 4;
+		Engine_UiWorldMapPicture.ChooserRows(panel, 12f, 28f, 30f, Rows, rects);
+		for (int i = 0; i < Rows; ++i)
+		{
+			AssertThat(Inside(panel, rects[i])).OverrideFailureMessage($"row {i}: {rects[i]} in {panel}").IsTrue();
+			if (i > 0)
+			{
+				AssertThat(Mathf.IsEqualApprox(rects[i].End.Y, rects[i - 1].Position.Y)).IsTrue();
+			}
+
+			AssertThat(Engine_UiWorldMapPicture.ChooserRowAt(rects, Rows, rects[i].GetCenter())).IsEqual(i);
+		}
+
+		AssertThat(Engine_UiWorldMapPicture.ChooserRowAt(rects, Rows, new Vector2(panel.Position.X - 5f, panel.GetCenter().Y))).IsEqual(-1);
 	}
 
 	// ---- the pad ------------------------------------------------------------------------------
@@ -727,37 +869,26 @@ public sealed class WorldMapPictureTests
 	// ---- the page -----------------------------------------------------------------------------
 
 	[TestCase]
-	public void ThePictureIsTheFirstPageOfARegionRowAndOnlyOfOne()
+	public void ARegionRowOfThePlainListStandsNoPictureAndTheMinimapsTurnRestsBetweenFlips()
 	{
 		Engine_UiWorldMapPicture.Reset();
 		Engine_UiExpandableMenu.Item region = Row("Oakfield", "x", 1002);
 		var quest = new Engine_UiExpandableMenu.Item("Quest", "q") { EventType = 42 };
 
-		AssertThat(Engine_UiWorldMapPicture.Standing(region)).IsTrue();
-		AssertThat(Engine_UiWorldMapPicture.Standing(quest)).IsFalse();
-		AssertThat(Engine_UiWorldMapPicture.Standing(null)).IsFalse();
-
-		IReadOnlyDictionary<string, bool> active = Engine_UiWorldMapPicture.Active(region);
-		AssertThat(active["Foreground.Book.Pages.Page1"]).IsFalse();
-		AssertThat(active["Foreground.Book.Pages.Page2"]).IsTrue();
-		AssertThat(active["Foreground.Book.Pages.Page2.Contents.Bowerstone"]).IsFalse();
-		AssertThat(active["Foreground.Book.Pages.Page2.Contents.Legend.KeyName13"]).IsFalse();
+		AssertThat(Engine_UiWorldMapPicture.PreviewStanding(region)).IsFalse();
+		AssertThat(Engine_UiWorldMapPicture.PreviewStanding(quest)).IsFalse();
+		AssertThat(Engine_UiWorldMapPicture.PreviewStanding(null)).IsFalse();
+		AssertThat(Engine_UiWorldMapPicture.Active(region).Count).IsEqual(0);
 		AssertThat(Engine_UiWorldMapPicture.Active(quest).Count).IsEqual(0);
 
-		// The turn on puts the picture down and gives the readout back; the turn back picks it up.
-		Engine_UiWorldMapPicture.LeavePicture();
-		AssertThat(Engine_UiWorldMapPicture.Standing(region)).IsFalse();
-		AssertThat(Engine_UiWorldMapPicture.Active(region).Count).IsEqual(0);
+		// The minimap's own flip rests the next one for half a second, and leaving the screen clears the rest.
+		AssertThat(Engine_UiWorldMapPicture.CanTurn).IsTrue();
+		Engine_UiWorldMapPicture.NoteOtherTurn();
 		AssertThat(Engine_UiWorldMapPicture.CanTurn).IsFalse();
 		Engine_UiWorldMapPicture.Tick(0.6f);
 		AssertThat(Engine_UiWorldMapPicture.CanTurn).IsTrue();
-		Engine_UiWorldMapPicture.ReturnToPicture();
-		AssertThat(Engine_UiWorldMapPicture.Standing(region)).IsTrue();
-
-		// Leaving the screen opens the next visit on the picture.
-		Engine_UiWorldMapPicture.LeavePicture();
+		Engine_UiWorldMapPicture.NoteOtherTurn();
 		Engine_UiWorldMapPicture.Reset();
-		AssertThat(Engine_UiWorldMapPicture.Standing(region)).IsTrue();
 		AssertThat(Engine_UiWorldMapPicture.CanTurn).IsTrue();
 	}
 
@@ -788,37 +919,31 @@ public sealed class WorldMapPictureTests
 	}
 
 	[TestCase]
-	public void TheMapRowAndTheRegionsHeaderStandThePictureWhateverTheTurn()
+	public void OnlyTheMapRowStandsThePreviewAndTheRegionsHeaderDoesNot()
 	{
 		Engine_UiWorldMapPicture.Reset();
 		var (_, map, regions, quests) = List();
 
 		AssertThat(Engine_UiWorldMapPicture.IsMapRow(map)).IsTrue();
-		AssertThat(Engine_UiWorldMapPicture.Standing(map)).IsTrue();
-		AssertThat(Engine_UiWorldMapPicture.Standing(regions)).IsTrue();
-		AssertThat(Engine_UiWorldMapPicture.Standing(quests)).IsFalse();
-		AssertThat(Engine_UiWorldMapPicture.Standing(quests.Children[0])).IsFalse();
+		AssertThat(Engine_UiWorldMapPicture.PreviewStanding(map)).IsTrue();
+		AssertThat(Engine_UiWorldMapPicture.PreviewStanding(regions)).IsFalse();
+		AssertThat(Engine_UiWorldMapPicture.PreviewStanding(regions.Children[0])).IsFalse();
+		AssertThat(Engine_UiWorldMapPicture.PreviewStanding(quests)).IsFalse();
+		AssertThat(Engine_UiWorldMapPicture.PreviewStanding(quests.Children[0])).IsFalse();
 
 		// A row that is not host-only is not the picture's, whatever it is called.
 		var impostor = new Engine_UiExpandableMenu.Item(Engine_UiWorldMapPicture.RowName, "x") { Parent = map.Parent };
 		AssertThat(Engine_UiWorldMapPicture.IsMapRow(impostor)).IsFalse();
 
-		// The picture's own row is the picture even after a turn on to a readout, which only a region row has.
-		Engine_UiWorldMapPicture.LeavePicture();
-		AssertThat(Engine_UiWorldMapPicture.Standing(map)).IsTrue();
-		AssertThat(Engine_UiWorldMapPicture.Standing(regions.Children[0])).IsFalse();
-		Engine_UiWorldMapPicture.Prefer();
-		AssertThat(Engine_UiWorldMapPicture.Standing(regions.Children[0])).IsTrue();
+		// The Regions header is still the folder of region rows (the map binds from it).
+		AssertThat(Engine_UiWorldMapPicture.IsRegionHeader(regions)).IsTrue();
+		AssertThat(Engine_UiWorldMapPicture.IsRegionHeader(quests)).IsFalse();
 
-		// The same pages switch for the map row as for a region row.
-		IReadOnlyDictionary<string, bool> active = Engine_UiWorldMapPicture.Active(map);
-		AssertThat(active["Foreground.Book.Pages.Page2"]).IsTrue();
-		AssertThat(active["Foreground.Book.Pages.Page1"]).IsFalse();
-		AssertThat(Engine_UiWorldMapPicture.Active(quests).Count).IsEqual(0);
-
-		// The answer is a fixed table, not a new one each time the book refills.
-		AssertThat(Engine_UiWorldMapPicture.Active(map)).IsSame(Engine_UiWorldMapPicture.Active(regions));
+		// The preview's pages are down for the map row only; the answer is a fixed table.
+		AssertThat(Engine_UiWorldMapPicture.Active(map).Count).IsEqual(2);
+		AssertThat(Engine_UiWorldMapPicture.Active(regions).Count).IsEqual(0);
 		AssertThat(Engine_UiWorldMapPicture.Active(quests)).IsSame(Engine_UiWorldMapPicture.Active(null));
+		AssertThat(Engine_UiWorldMapPicture.Active(map)).IsSame(Engine_UiWorldMapPicture.Active(map));
 	}
 
 	[TestCase]
@@ -992,47 +1117,6 @@ public sealed class WorldMapPictureTests
 		{
 			Engine_UiSource.Current = was;
 		}
-	}
-
-	[TestCase]
-	public void TheRestingMouseDoesNotUndoABackAndTheHighlightIsWantedUntilItLands()
-	{
-		var none = new Engine_UiWorldMapPicture.HoverState(-1, -1);
-
-		// The pointer moves onto medallion 3, which has a row and is not selected: it is hovered and wanted.
-		var state = Engine_UiWorldMapPicture.HoverStep(none, true, 3, true, -1, -1);
-		AssertThat(state).IsEqual(new Engine_UiWorldMapPicture.HoverState(3, 3));
-
-		// The highlight was refused mid-slide: still wanted on a frame the pointer is at rest.
-		state = Engine_UiWorldMapPicture.HoverStep(state, false, -1, false, -1, -1);
-		AssertThat(state.Want).IsEqual(3);
-
-		// It lands: no longer wanted, still hovered (the card and the grow follow it).
-		state = Engine_UiWorldMapPicture.HoverStep(state, false, -1, false, 3, -1);
-		AssertThat(state).IsEqual(new Engine_UiWorldMapPicture.HoverState(3, -1));
-		state = Engine_UiWorldMapPicture.HoverStep(state, false, -1, false, 3, 3);
-		AssertThat(state).IsEqual(new Engine_UiWorldMapPicture.HoverState(3, -1));
-
-		// Back closes the folder and the cursor goes to the header (-1) while the mouse rests: the hover is
-		// forgotten and nothing is wanted, so nothing puts the highlight back.
-		state = Engine_UiWorldMapPicture.HoverStep(state, false, -1, false, -1, 3);
-		AssertThat(state).IsEqual(none);
-		state = Engine_UiWorldMapPicture.HoverStep(state, false, -1, false, -1, -1);
-		AssertThat(state).IsEqual(none);
-
-		// The pad moves the cursor to 5 while the mouse rests on 3: the mouse's hover is forgotten.
-		state = Engine_UiWorldMapPicture.HoverStep(new Engine_UiWorldMapPicture.HoverState(3, -1), false, -1, false, 5, 3);
-		AssertThat(state).IsEqual(none);
-
-		// A medallion with no row is hovered but wanted for nothing; moving off to empty page clears both.
-		state = Engine_UiWorldMapPicture.HoverStep(none, true, 4, false, 2, 2);
-		AssertThat(state).IsEqual(new Engine_UiWorldMapPicture.HoverState(4, -1));
-		state = Engine_UiWorldMapPicture.HoverStep(state, true, -1, false, 2, 2);
-		AssertThat(state).IsEqual(none);
-
-		// The pointer moving onto the medallion the cursor is already on wants nothing.
-		state = Engine_UiWorldMapPicture.HoverStep(none, true, 2, true, 2, 2);
-		AssertThat(state).IsEqual(new Engine_UiWorldMapPicture.HoverState(2, -1));
 	}
 
 	// ---- the card -----------------------------------------------------------------------------
@@ -1292,10 +1376,15 @@ public sealed class WorldMapPictureTests
 	public void NoShippedMapFileIsMissingItsSidecars()
 	{
 		string worldmap = Path.Combine(RepoSourceHelper.RepoRoot, "Godot", "assets", "ui", "worldmap");
-		AssertThat(File.Exists(Path.Combine(worldmap, "albion.jpg"))).IsTrue();
-		AssertThat(File.Exists(Path.Combine(worldmap, "albion.jpg.import"))).IsTrue();
-		AssertThat(File.ReadAllText(Path.Combine(worldmap, "albion.jpg.import"))
+		AssertThat(Engine_UiWorldMapPicture.MapAsset.EndsWith("albion.webp")).IsTrue();
+		AssertThat(File.Exists(Path.Combine(worldmap, "albion.webp"))).IsTrue();
+		AssertThat(File.Exists(Path.Combine(worldmap, "albion.webp.import"))).IsTrue();
+		AssertThat(File.ReadAllText(Path.Combine(worldmap, "albion.webp.import"))
 			.Contains("source_file=\"" + Engine_UiWorldMapPicture.MapAsset + "\"")).IsTrue();
+
+		// The old jpg and its import are gone: nothing stands in the folder that the data no longer names.
+		AssertThat(File.Exists(Path.Combine(worldmap, "albion.jpg"))).IsFalse();
+		AssertThat(File.Exists(Path.Combine(worldmap, "albion.jpg.import"))).IsFalse();
 		AssertThat(Engine_UiWorldMapPicture.DataAsset.EndsWith("albion.json")).IsTrue();
 
 		// Every region's icon is a png beside its import, and each import names the png it was made from.
@@ -1322,7 +1411,7 @@ public sealed class WorldMapPictureTests
 		}
 
 		// The picture itself is drawn smaller than it is: it is imported with mipmaps too.
-		AssertThat(File.ReadAllText(Path.Combine(worldmap, "albion.jpg.import")).Contains("mipmaps/generate=true")).IsTrue();
+		AssertThat(File.ReadAllText(Path.Combine(worldmap, "albion.webp.import")).Contains("mipmaps/generate=true")).IsTrue();
 
 		// Nothing else stands in the icons folder without a place in the data: an icon and its faded copy each.
 		int pngs = Directory.GetFiles(Path.Combine(worldmap, "icons"), "*.png").Length;

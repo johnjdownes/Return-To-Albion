@@ -1,6 +1,8 @@
 # Plan: Fable 2 picture world map with fast travel and hover details
 
-Status: approved by the user (15 Dec 2026) with the decisions below. Batches 2 to 5 are built (see "Built so far / still open" at the end); the property region field and the Quest/Family badges are still open.
+Status: approved by the user (15 Dec 2026) with the decisions below. Batches 2 to 5 are built (see "Built so far / still open"); the property region field and the Quest/Family badges are still open.
+
+**Superseded in part (17 Dec 2026):** the picture no longer stands in the book's right-hand page. It opens full screen, with the places listed down the left. See "Full-screen redesign" at the end; where it disagrees with the sections above, it wins.
 
 ## What the player gets
 
@@ -160,3 +162,69 @@ Still open:
 - Whether the guest states "stop chooser is up" (h+392) to the host: until it does the pop-up is keyed on the
   medallion's A having been fired from the picture.
 - A live check of the pop-up in the running game (the box's screen id, the picture staying up under the modal).
+
+## Full-screen redesign (user, 17 Dec 2026)
+
+### Why
+
+The user's first play of the page version found:
+
+- The list jumped about. The picture moved the game's own Quests/Maps list highlight onto a region row to get
+  its details, so the Regions folder opened, the list slid and blanked, and rows drew over each other.
+- The brown compass ring and arrow around the map were the minimap page's own frame, never hidden.
+- The map filled only the right-hand page, and the art (1254 px JPEG) was stretched and pixelated.
+- The DLC names under the map were small grey text on painted sea.
+- The card ran off the right of the screen.
+- The stop chooser showed as the game's own big box, not our pop-up.
+
+### What the player gets
+
+- **Quests/Maps opens straight onto a full-screen map** (with `world_map_picture_first` on, the default). With it
+  off, the screen opens on Quests and the `Map` row (A or a click) opens the map.
+- **The map fills most of the screen.** Our own opaque backdrop covers the whole book, so the game's list, the
+  pages and the compass ring are out of sight.
+- **Every place is listed down the left**, in one column: the Albion places in alphabetical order, a thin rule,
+  then the DLC places (they are not on the map art). Each row shows the name, a "you are here" mark, and the
+  Key and Repair badges. Places not yet visited are dimmed but readable.
+- **Under the list, a fixed info panel** shows the selected place's details: name, here or not visited, economy,
+  buildings, collectibles left, property, and the travel line. It never leaves the screen.
+- **A on a visited place opens its stops in that panel**, as rows with a Back row (the guest's own chooser,
+  drawn by us). B or Back closes them.
+- **A prompt line under the map:** `A  Travel     B  Close`, or `A  Choose     B  Back` while the stops are up.
+- **B closes the map** and returns to the Quests/Maps list on the `Map` row. A second B leaves the screen as
+  before.
+- **Pad:** up/down walks the list. Left/right jumps to the nearest place on the map that way.
+- **Mouse:** pointing at a list row or a medallion selects it, a click opens its stops, and the wheel over the
+  list steps through it. A right click is B.
+- **With the map closed and the `Map` row highlighted**, the right-hand page shows the art as a preview with
+  `A  Open map` under it (the page's own contents and the ring are hidden).
+- **Region rows in the plain list** show the game's own region page and minimap again, as before the picture
+  existed. The picture is no longer a region row's first page.
+
+### The art
+
+- `Godot/assets/ui/worldmap/albion.webp`: 2560 x 2055, lossless. Made by `tools/worldmap/export_map.py` from the
+  user's 4096 px upscale (`tools/worldmap/source/albion_4096.webp`): the empty sea strip at the foot is cut off
+  below its divider line, which becomes the frame's bottom edge.
+- `albion.json` keeps the 1254-unit design space, so no marker moves. Its `size` is now `[1254, 1007]` (the
+  cropped height in those units) and `dock_band` is gone. `dock: true` now means "not on the map, listed only".
+
+### How it is built
+
+The guest's list stays the source of truth and the lever: the selection still moves the guest's highlight onto
+the region row (`PointAt`, opening the Regions folder with `Unfold`) so the guest fills that region's page for
+the info panel, and A still commits that row so travel stays the game's. What changes is that the player never
+sees that list while the map is open, and every input goes to the map instead.
+
+The view stands on the UI's menu layer (`_presentation.MenuLayer`, canvas units, y up, origin at the centre),
+not under `Page2.Contents`. Its depth is just under the host panels (`Engine_UiSurface.PanelDepth`), so it covers
+the mirrored slabs and the book while a host box (the stop chooser's concealed MenuBox, any other) stays above.
+
+Batches:
+
+1. **Everything above in one build**, with the stop chooser drawn in the info panel. Tests for every pure part.
+   Built 17 Dec 2026 and reviewed; the pause banner hides while the map is open, a host or mod screen raised
+   over it hides it, and long text is fitted (the panel's body shrinks to 14 pt at least, row names are cut).
+2. **Live check by the user** (no game runs in the cloud container): open, list, pad, mouse, stops, B, the
+   preview, leaving the screen, a box raised over the map. The chooser now logs why it is not drawn as ours, so
+   a run's log answers the "game's own box" problem if it is still there.

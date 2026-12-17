@@ -7,20 +7,22 @@ namespace Refii.Titles.Fable2;
 using Refii.Ui;
 
 /// <summary>
-/// The picture map's nodes: the map art, a medallion per region (the art's own round icons, or the drawn seal
-/// where an icon is missing), the rings, badges and dock names beside them and the hover card, standing as a
-/// child of the live `Page2.Contents` so the book's own slide and fold carry them. It draws what it is fed and
-/// decides nothing; the drive (`GameUi.WorldMapPicture`) places, hit-tests and words. Sprites use the minimap
-/// markers' shader (`ui_world_marker.gdshader`, unlit, blended, on the UI's layer); the card's and the dock's
-/// text is the host theme's own text mesh, so it is the game's font.
+/// The picture map's nodes. It stands on the UI's menu layer in CANVAS units (y up, origin at the centre) and
+/// draws two things, whichever it is fed: the open map (<see cref="FeedFull"/>: an opaque backdrop over the whole
+/// canvas, the map art with a medallion per on-map region, the list of places down the left with the info panel
+/// under it, and the prompt line under the map) or the preview of the closed `WorldMap` row's page
+/// (<see cref="FeedPreview"/>: the art and a prompt line, nothing else). It draws what it is fed and decides
+/// nothing; the drive (`GameUi.WorldMapPicture`) lays out, hit-tests and words. Sprites use the minimap markers'
+/// shader (`ui_world_marker.gdshader`, unlit, blended, on the UI's layer); the text is the host theme's own text
+/// mesh, so it is the game's font.
 ///
-/// A medallion eases to <see cref="Engine_UiWorldMapPicture.GrowTo"/> times its size while it is hovered or
-/// picked, and rises a little in Z so it stands over its neighbours; that animation lives here, and
+/// A medallion eases to <see cref="Engine_UiWorldMapPicture.GrowTo"/> times its size while it is selected, and
+/// rises a little in Z so it stands over its neighbours; that animation lives here, and
 /// <see cref="DrawnRadius"/> hands the drive the radius it is drawn at so a hit test and the picture agree.
 /// </summary>
 public sealed partial class Engine_UiWorldMapPictureView : Node3D
 {
-	/// <summary>What a medallion is badged with.</summary>
+	/// <summary>What a place is badged with.</summary>
 	[Flags]
 	public enum Badge
 	{
@@ -32,31 +34,44 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 	}
 
 	/// <summary>
-	/// One medallion to draw: its centre and radius in page units (before it grows), the icon's resource path
+	/// One medallion to draw: its centre and radius in canvas units (before it grows), the icon's resource path
 	/// (empty for none, which draws the fallback seal), whether its region is visited, where the hero is, which
-	/// one is picked, its badges, and — for a dock medallion — the name to stand beneath it (null on the map).
+	/// one is selected, and its badges.
 	/// </summary>
 	public readonly record struct Pin(
-		Vector2 At, float Radius, string Icon, bool Visited, bool Here, bool Selected, Badge Badges,
-		string? Label = null);
+		Vector2 At, float Radius, string Icon, bool Visited, bool Here, bool Selected, Badge Badges);
+
+	/// <summary>What the drive states for the open map: where everything stands, and the seconds the frame took (the medallions' ease).</summary>
+	public readonly record struct FullStage(Engine_UiWorldMapPicture.FullLayout Layout, float Delta);
 
 	/// <summary>
-	/// What the page states this frame: its own bounds (the card stays inside them), the map art's rectangle,
-	/// the seconds the frame took (the medallions' ease), the width a dock name may take, and whether the names are
-	/// one line (the dock stands in the art's own band): then a name is cut to the width, not wrapped, and hangs just
-	/// under the grown medallion and its ring.
+	/// One row of the list: the place's name, whether its region is visited (a place not yet visited is dimmed),
+	/// whether the hero is there, its badges, and whether a thin rule is drawn above it (the first of the places
+	/// that are listed only, which the map does not show).
 	/// </summary>
-	public readonly record struct Stage(Rect2 Page, Rect2 Map, float Delta, float LabelWidth, bool SingleLine = false);
+	public readonly record struct Row(string Name, bool Visited, bool Here, Badge Badges, bool RuleAbove);
 
-	/// <summary>The card's padding and its distance from its medallion, in page units.</summary>
-	public const float CardPad = 6f;
+	/// <summary>The backdrop that hides the book and its list while the map is open.</summary>
+	public static readonly Color BackdropColour = new(0.09f, 0.07f, 0.05f, 1f);
 
-	public const float CardGap = 14f;
+	/// <summary>The prompt line's ink on the backdrop.</summary>
+	public static readonly Color PromptInk = new(0.93f, 0.87f, 0.72f, 1f);
 
-	/// <summary>The card's and the dock names' text sizes (a point size the theme picks its font for).</summary>
-	private const int CardPointSize = 18;
+	/// <summary>The design sizes of the text (times the layout's scale, as a rounded point size).</summary>
+	private const float RowPoints = 22f;
 
-	private const int LabelPointSize = 14;
+	private const float PanelTitlePoints = 24f;
+
+	private const float PanelBodyPoints = 19f;
+
+	private const float PromptPoints = 20f;
+
+	/// <summary>The padding inside the list's rows and the panel, and the row's own up-and-down padding, in design units.</summary>
+	private const float PanelPad = 12f;
+
+	private const float RowSidePad = 8f;
+
+	private const float RowVerticalPad = 6f;
 
 	private static readonly StringName Param_tint = "tint";
 	private static readonly StringName Param_tex = "tex";
@@ -72,8 +87,12 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 
 	private static readonly Color FadedInk = new(0.22f, 0.14f, 0.08f, 0.55f);
 
+	private static readonly Color TrackInk = new(0.22f, 0.14f, 0.08f, 0.22f);
+
 	/// <summary>The faded medallion's tint: the washed-out icon, a little translucent.</summary>
 	private static readonly Color FadedTint = new(1f, 1f, 1f, 0.85f);
+
+	private static readonly Color HighlightTint = new(0.80f, 0.62f, 0.35f, 0.60f);
 
 	/// <summary>How far an unvisited medallion's colour is drawn out.</summary>
 	private const float FadedAmount = 0.85f;
@@ -83,6 +102,36 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 	{
 		public Texture2D? Normal;
 		public Texture2D? Faded;
+	}
+
+	/// <summary>A text node and what it last showed, so a string is meshed and measured only when it changes.</summary>
+	private sealed class TextSlot
+	{
+		public TextSlot(MeshInstance3D node) => Node = node;
+
+		public MeshInstance3D Node { get; }
+
+		public string Text { get; set; } = string.Empty;
+
+		public int Size { get; set; }
+
+		public Color Ink { get; set; }
+
+		public float Box { get; set; } = -1f;
+
+		public float Width { get; set; }
+
+		public float Height { get; set; }
+
+		/// <summary>The unfitted text, size and width a one-line slot last cut <see cref="Text"/> from.</summary>
+		public string Source { get; set; } = string.Empty;
+
+		/// <summary>What <see cref="Source"/> was cut to at <see cref="FitWidth"/>.</summary>
+		public string Fitted { get; set; } = string.Empty;
+
+		public int FitSize { get; set; }
+
+		public float FitWidth { get; set; } = -1f;
 	}
 
 	/// <summary>The map art, or null when it could not be loaded.</summary>
@@ -114,79 +163,188 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 
 	private float[] _radius = Array.Empty<float>();
 
-	private MeshInstance3D? _cardBack;
+	// The open map's own parts.
+	private MeshInstance3D? _backdrop;
 
-	private ShaderMaterial? _cardBackMaterial;
+	private MeshInstance3D? _listBack;
 
-	private MeshInstance3D? _cardLabel;
+	private MeshInstance3D? _panelBack;
 
-	private string _cardShown = string.Empty;
+	private MeshInstance3D? _bar;
 
-	private Vector2 _cardSize;
+	private MeshInstance3D? _rule;
 
-	/// <summary>The dock names' text nodes and what each shows.</summary>
-	private readonly List<MeshInstance3D> _labels = new();
+	private MeshInstance3D? _track;
 
-	private readonly List<(string Text, float Width, bool Visited, bool Single)> _labelShown = new();
+	private MeshInstance3D? _thumb;
 
-	private float _labelHeight;
+	private TextSlot? _panelTitle;
 
-	/// <summary>Whether the map art stands (it is the page's floor; without it medallions still draw on the paper).</summary>
+	private TextSlot? _panelBody;
+
+	private TextSlot? _prompt;
+
+	/// <summary>Where the prompt line stood in the last open-map frame, for the chooser's frames (which restate only the prompt's words).</summary>
+	private Rect2 _promptRect;
+
+	private readonly List<TextSlot> _rowTexts = new();
+
+	// What the last layout and theme gave: the scale, the list's row height and how many rows it holds, the panel's width.
+	private float _scale = 1f;
+
+	private float _panelWidth;
+
+	private float _rowLine;
+
+	private int _rowLineSize = -1;
+
+	private float _rowHeight;
+
+	private int _visibleRows = 1;
+
+	private string? _panelHeightTitle;
+
+	private string? _panelHeightBody;
+
+	private float _panelHeightWidth = -1f;
+
+	private float _panelHeightScale = -1f;
+
+	private float _panelHeight;
+
+	// The panel body's fitted size, cached by the text, the size asked for, the room and the box width it was fitted to.
+	private string? _bodyFitText;
+
+	private int _bodyFitAsk;
+
+	private float _bodyFitRoom = -1f;
+
+	private float _bodyFitBox = -1f;
+
+	private int _bodyFitSize;
+
+	/// <summary>Whether the map art loaded (known once the view has been fed; without it the medallions still draw, over the backdrop).</summary>
 	public bool HasArt => _mapArt is not null;
 
 	/// <summary>The radius medallion <paramref name="index"/> is drawn at now, or its stated radius before it has been drawn.</summary>
 	public float DrawnRadius(int index, float stated) =>
 		index >= 0 && index < _radius.Length && _radius[index] > 0f ? _radius[index] : stated;
 
+	/// <summary>The list's row height as of the last layout given to <see cref="Measure"/> (canvas units).</summary>
+	public float RowHeight => _rowHeight;
+
+	/// <summary>How many whole rows the list holds as of the last layout given to <see cref="Measure"/>.</summary>
+	public int VisibleRows => _visibleRows;
+
+	private static int PointSize(float design, float scale) => Math.Max(1, (int)MathF.Round(design * scale));
+
 	/// <summary>
-	/// The height two dock-name lines take in the theme's font, for the page's layout to keep a strip for; a
-	/// fixed height when there is no theme or font.
+	/// Takes a layout's measures: its scale, the list's row height (the theme's line for the row text plus the
+	/// padding above and below) and how many whole rows that makes of the list's height, and the panel's width.
+	/// Called by <see cref="FeedFull"/>, and by the drive before it hit-tests so both use the same numbers.
 	/// </summary>
-	public float LabelHeight(Engine_UiTheme? theme)
+	public void Measure(in Engine_UiWorldMapPicture.FullLayout layout, Engine_UiTheme? theme)
 	{
-		if (_labelHeight <= 0f && theme is not null)
+		_scale = layout.Scale;
+		_panelWidth = layout.Panel.Size.X;
+		int size = PointSize(RowPoints, _scale);
+		if (_rowLineSize != size || _rowLine <= 0f)
 		{
-			(_, _, float line) = theme.Measure("Mg", LabelPointSize, 0f, 0);
-			_labelHeight = line > 0f ? 2f * line : 0f;
+			float line = theme is null ? 0f : theme.Measure("Mg", size, 0f, 0).Height;
+			_rowLine = line > 0f ? line : size * 1.25f;
+			_rowLineSize = theme is null ? -1 : size;
 		}
 
-		return _labelHeight > 0f ? _labelHeight : 30f;
+		_rowHeight = _rowLine + (2f * RowVerticalPad * _scale);
+		_visibleRows = Math.Max(1, (int)MathF.Floor(layout.List.Size.Y / _rowHeight));
 	}
 
 	/// <summary>
-	/// States this frame: the stage, the medallions, and the card — its text and the point it hangs from; null
-	/// text hides it. Allocates nothing once the pools have grown to the page's size.
+	/// The height the panel wants for this title and body: the text at the panel's width and the padding, cached by
+	/// the strings (and the width and scale they were measured at). Zero when there is no theme, so the layout falls
+	/// back to the panel's smallest height.
 	/// </summary>
-	public void Feed(
-		in Stage stage, IReadOnlyList<Pin> pins, string? cardText, Vector2 cardMarker, Engine_UiTheme? theme)
+	public float PanelHeight(string? title, string? body, Engine_UiTheme? theme)
+	{
+		if (theme is null)
+		{
+			return 0f;
+		}
+
+		float width = _panelWidth > 0f ? _panelWidth : 320f * _scale;
+		if (_panelHeightTitle == title && _panelHeightBody == body && _panelHeightWidth == width &&
+			_panelHeightScale == _scale)
+		{
+			return _panelHeight;
+		}
+
+		float pad = PanelPad * _scale;
+		float height = 2f * pad;
+		if (!string.IsNullOrEmpty(title))
+		{
+			height += theme.Measure(title, PointSize(PanelTitlePoints, _scale), 0f, 0).Height;
+		}
+
+		if (!string.IsNullOrEmpty(body))
+		{
+			height += RowVerticalPad * _scale;
+			height += theme.Measure(body, PointSize(PanelBodyPoints, _scale), Math.Max(1f, width - (2f * pad)), 1).Height;
+		}
+
+		_panelHeightTitle = title;
+		_panelHeightBody = body;
+		_panelHeightWidth = width;
+		_panelHeightScale = _scale;
+		_panelHeight = height;
+		return height;
+	}
+
+	/// <summary>
+	/// States the open map this frame: the layout, the medallions (the on-map places), the list's rows from
+	/// <paramref name="top"/> with the row at <paramref name="selected"/> lit, the panel's title and body (null
+	/// title hides them), and the prompt line. Allocates nothing once the pools have grown.
+	/// </summary>
+	public void FeedFull(
+		in FullStage stage, IReadOnlyList<Pin> pins, IReadOnlyList<Row> rows, int selected, int top,
+		string? cardTitle, string? cardBody, string prompt, Engine_UiTheme? theme)
 	{
 		EnsureParts();
 		HideChooser();
 		Visible = true;
-		DrawMap(stage.Map);
+		Engine_UiWorldMapPicture.FullLayout layout = stage.Layout;
+		Measure(layout, theme);
+
+		Block(_backdrop!, layout.Canvas, 0f);
+		DrawMap(layout.Map);
 		Grow(pins, stage.Delta);
 		_spritesUsed = 0;
-		int labels = 0;
 		for (int i = 0; i < pins.Count; ++i)
 		{
 			DrawPin(pins[i], i);
-			if (pins[i].Label is { } name)
-			{
-				DrawLabel(labels++, pins[i], i, name, stage.LabelWidth, theme, stage.SingleLine);
-			}
 		}
 
-		for (int i = _spritesUsed; i < _sprites.Count; ++i)
-		{
-			_sprites[i].Visible = false;
-		}
+		Block(_listBack!, layout.List, 1f);
+		Block(_panelBack!, layout.Panel, 1f);
+		DrawRows(layout, rows, selected, top, theme);
+		DrawPanelText(layout, cardTitle, cardBody, theme);
+		_promptRect = layout.Prompt;
+		DrawPrompt(layout.Prompt, prompt, PromptInk, PointSize(PromptPoints, _scale), theme);
+		HideSpritesFrom(_spritesUsed);
+	}
 
-		for (int i = labels; i < _labels.Count; ++i)
-		{
-			_labels[i].Visible = false;
-		}
-
-		DrawCard(stage.Page, cardText, cardMarker, theme);
+	/// <summary>
+	/// States the preview the closed `WorldMap` row's page shows: the art at <paramref name="map"/> and
+	/// <paramref name="text"/> centred in <paramref name="prompt"/>, and nothing else (no backdrop, pins or list).
+	/// </summary>
+	public void FeedPreview(Rect2 map, Rect2 prompt, string text, Engine_UiTheme? theme)
+	{
+		EnsureParts();
+		HideChooser();
+		HideFull();
+		Visible = true;
+		DrawMap(map);
+		HideSpritesFrom(0);
+		DrawPrompt(prompt, text, CardInk, Math.Max(8, (int)MathF.Round(prompt.Size.Y * 0.55f)), theme);
 	}
 
 	/// <summary>Takes the whole picture down.</summary>
@@ -196,19 +354,256 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 		Visible = false;
 	}
 
-	// ---------------------------------------------------------------------------------------
-	// THE STOP POP-UP
-	// ---------------------------------------------------------------------------------------
+	private void HideSpritesFrom(int first)
+	{
+		for (int i = first; i < _sprites.Count; ++i)
+		{
+			_sprites[i].Visible = false;
+		}
+	}
 
-	private const float ChooserPad = 8f;
+	/// <summary>Hides everything only the open map draws (the preview shows none of it).</summary>
+	private void HideFull()
+	{
+		_backdrop?.Hide();
+		_listBack?.Hide();
+		_panelBack?.Hide();
+		_bar?.Hide();
+		_rule?.Hide();
+		_track?.Hide();
+		_thumb?.Hide();
+		_panelTitle?.Node.Hide();
+		_panelBody?.Node.Hide();
+		foreach (TextSlot text in _rowTexts)
+		{
+			text.Node.Hide();
+		}
+	}
+
+	/// <summary>A flat quad laid over <paramref name="rect"/> (canvas units, y up) at depth <paramref name="z"/>.</summary>
+	private static void Block(MeshInstance3D quad, Rect2 rect, float z)
+	{
+		Vector2 centre = rect.GetCenter();
+		quad.Position = new Vector3(centre.X, centre.Y, z);
+		quad.Scale = new Vector3(rect.Size.X, rect.Size.Y, 1f);
+		quad.Visible = true;
+	}
+
+	/// <summary>Meshes a slot's text when the text, size, ink or box width changed (and measures it); shows the node.</summary>
+	private static void SetText(
+		TextSlot slot, string text, int size, Color ink, float box, bool wrap, Engine_UiTheme? theme)
+	{
+		if (theme is null || text.Length == 0)
+		{
+			slot.Node.Visible = false;
+			return;
+		}
+
+		if (slot.Text != text || slot.Size != size || slot.Ink != ink || slot.Box != box)
+		{
+			slot.Text = text;
+			slot.Size = size;
+			slot.Ink = ink;
+			slot.Box = box;
+			slot.Node.SetMeta("text_size", size);
+			slot.Node.SetMeta("text_colour", ink);
+			slot.Node.SetMeta("text_wrap", wrap ? 1 : 0);
+			slot.Node.SetMeta("text_box", new Vector2(box, 0f));
+			theme.SetMeshText(slot.Node, text);
+			(_, slot.Width, slot.Height) = theme.Measure(text, size, box, wrap ? 1 : 0);
+		}
+
+		slot.Node.Visible = true;
+	}
+
+	private void DrawRows(
+		in Engine_UiWorldMapPicture.FullLayout layout, IReadOnlyList<Row> rows, int selected, int top,
+		Engine_UiTheme? theme)
+	{
+		Rect2 list = layout.List;
+		float scale = _scale;
+		int size = PointSize(RowPoints, scale);
+		float side = RowSidePad * scale;
+		float mark = _rowLine * 0.85f;
+		int shown = 0;
+		bool lit = false;
+		bool ruled = false;
+		for (int r = 0; r < _visibleRows && top + r < rows.Count; ++r)
+		{
+			int index = top + r;
+			Row row = rows[index];
+			float rowTop = list.End.Y - (r * _rowHeight);
+			float centre = rowTop - (_rowHeight * 0.5f);
+			if (index == selected)
+			{
+				lit = true;
+				Block(_bar!, new Rect2(list.Position.X, rowTop - _rowHeight, list.Size.X, _rowHeight), 1.5f);
+			}
+
+			if (row.RuleAbove && r > 0 && !ruled)
+			{
+				ruled = true;
+				Block(_rule!, new Rect2(list.Position.X + side, rowTop - (0.75f * scale), list.Size.X - (2f * side), 1.5f * scale), 1.6f);
+			}
+
+			while (_rowTexts.Count <= shown)
+			{
+				_rowTexts.Add(new TextSlot(TextNode($"Row{_rowTexts.Count}", size, CardInk)));
+			}
+
+			int badges = 0;
+			foreach ((Badge badge, _) in BadgeArt)
+			{
+				if ((row.Badges & badge) != 0)
+				{
+					++badges;
+				}
+			}
+
+			float nameX = list.Position.X + side + mark + side;
+			float nameRight = list.End.X - side - (8f * scale) - (badges * mark * 1.15f) - (6f * scale);
+			TextSlot text = _rowTexts[shown++];
+			SetText(text, CutToWidth(text, row.Name, size, Mathf.Max(1f, nameRight - nameX), theme), size, row.Visited ? CardInk : FadedInk, 0f, false, theme);
+			text.Node.Position = new Vector3(nameX, rowTop - ((_rowHeight - _rowLine) * 0.5f), 3f);
+
+			if (row.Here)
+			{
+				Glyph(
+					Engine_UiWorldMapGlyphs.Glyph.Here, new Vector2(list.Position.X + side + (mark * 0.5f), centre),
+					mark / (2f * Engine_UiWorldMapGlyphs.ExtentOf(Engine_UiWorldMapGlyphs.Glyph.Here)), 3f);
+			}
+
+			float x = list.End.X - side - (8f * scale) - (mark * 0.5f);
+			foreach ((Badge badge, Engine_UiWorldMapGlyphs.Glyph glyph) in BadgeArt)
+			{
+				if ((row.Badges & badge) == 0)
+				{
+					continue;
+				}
+
+				Glyph(glyph, new Vector2(x, centre), mark / (2f * Engine_UiWorldMapGlyphs.ExtentOf(glyph)), 3f);
+				x -= mark * 1.15f;
+			}
+		}
+
+		for (int i = shown; i < _rowTexts.Count; ++i)
+		{
+			_rowTexts[i].Node.Visible = false;
+		}
+
+		_bar!.Visible = lit;
+		_rule!.Visible = ruled;
+		DrawScrollBar(list, rows.Count, top, scale);
+	}
+
+	/// <summary>
+	/// <paramref name="name"/> cut to <paramref name="width"/> with the project's width truncation (an ellipsis, never
+	/// inside a colour tag), remembered per slot so it is measured only when the name, size or width changes.
+	/// </summary>
+	private static string CutToWidth(TextSlot slot, string name, int size, float width, Engine_UiTheme? theme)
+	{
+		if (theme is null || name.Length == 0)
+		{
+			return name;
+		}
+
+		if (slot.Source != name || slot.FitSize != size || slot.FitWidth != width)
+		{
+			slot.Source = name;
+			slot.FitSize = size;
+			slot.FitWidth = width;
+			(_, float glyphs, float line) = theme.Measure("Mg", size, 0f, 0);
+			slot.Fitted = Engine_UiTextTruncate.Apply(
+				name, (int)width, t => (int)theme.Measure(t, size, 0f, 0).Width, Mathf.Max(1, (int)(glyphs * 0.5f)),
+				(int)line, null);
+		}
+
+		return slot.Fitted;
+	}
+
+	private void DrawScrollBar(Rect2 list, int count, int top, float scale)
+	{
+		if (count <= _visibleRows)
+		{
+			_track!.Visible = false;
+			_thumb!.Visible = false;
+			return;
+		}
+
+		float height = _visibleRows * _rowHeight;
+		float width = 2f * scale;
+		var track = new Rect2(list.End.X - (4f * scale), list.End.Y - height, width, height);
+		float thumbHeight = Mathf.Max(12f * scale, height * _visibleRows / count);
+		float travel = height - thumbHeight;
+		float along = travel * top / Math.Max(1, count - _visibleRows);
+		Block(_track!, track, 1.7f);
+		Block(_thumb!, new Rect2(track.Position.X, track.End.Y - along - thumbHeight, width, thumbHeight), 1.75f);
+	}
+
+	private void DrawPanelText(
+		in Engine_UiWorldMapPicture.FullLayout layout, string? title, string? body, Engine_UiTheme? theme)
+	{
+		Rect2 panel = layout.Panel;
+		float pad = PanelPad * _scale;
+		if (string.IsNullOrEmpty(title) || theme is null)
+		{
+			_panelTitle!.Node.Visible = false;
+			_panelBody!.Node.Visible = false;
+			return;
+		}
+
+		TextSlot titleText = _panelTitle!;
+		TextSlot bodyText = _panelBody!;
+		SetText(titleText, title, PointSize(PanelTitlePoints, _scale), CardInk, 0f, false, theme);
+		titleText.Node.Position = new Vector3(panel.Position.X + pad, panel.End.Y - pad, 3f);
+		float box = Math.Max(1f, panel.Size.X - (2f * pad));
+		float room = panel.Size.Y - pad - titleText.Height - (RowVerticalPad * _scale) - pad;
+		SetText(
+			bodyText, body ?? string.Empty, FittedBodySize(body ?? string.Empty, box, room, theme), CardInk, box, true, theme);
+		bodyText.Node.Position = new Vector3(
+			panel.Position.X + pad, panel.End.Y - pad - titleText.Height - (RowVerticalPad * _scale), 3f);
+	}
+
+	/// <summary>
+	/// The body's point size: the design size, stepped down by one until the wrapped text fits the panel's room, with a
+	/// floor of 14 design points. Cached by the text, the size asked, the room and the box, so it is measured only on change.
+	/// </summary>
+	private int FittedBodySize(string body, float box, float room, Engine_UiTheme? theme)
+	{
+		int ask = PointSize(PanelBodyPoints, _scale);
+		if (theme is null || body.Length == 0)
+		{
+			return ask;
+		}
+
+		if (_bodyFitText != body || _bodyFitAsk != ask || _bodyFitRoom != room || _bodyFitBox != box)
+		{
+			_bodyFitText = body;
+			_bodyFitAsk = ask;
+			_bodyFitRoom = room;
+			_bodyFitBox = box;
+			_bodyFitSize = Engine_UiWorldMapPicture.FitSize(
+				ask, PointSize(14f, _scale), room, at => theme.Measure(body, at, box, 1).Height);
+		}
+
+		return _bodyFitSize;
+	}
+
+	private void DrawPrompt(Rect2 area, string text, Color ink, int size, Engine_UiTheme? theme)
+	{
+		SetText(_prompt!, text, size, ink, 0f, false, theme);
+		if (_prompt!.Node.Visible)
+		{
+			Vector2 centre = area.GetCenter();
+			_prompt.Node.Position = new Vector3(centre.X - (_prompt.Width * 0.5f), centre.Y + (_prompt.Height * 0.5f), 3f);
+		}
+	}
+
+	// ---------------------------------------------------------------------------------------
+	// THE STOP CHOOSER, in the info panel
+	// ---------------------------------------------------------------------------------------
 
 	private const float ChooserRowPad = 5f;
-
-	private const float ChooserMinWidth = 110f;
-
-	private static readonly Color HighlightTint = new(0.80f, 0.62f, 0.35f, 0.60f);
-
-	private MeshInstance3D? _chooserBack;
 
 	private MeshInstance3D? _chooserLight;
 
@@ -227,65 +622,74 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 
 	private string _chooserBackWord = string.Empty;
 
-	private Vector2 _chooserSize;
+	private int _chooserSize = -1;
 
 	private float _chooserTitleHeight;
 
 	private float _chooserRowHeight;
 
-	/// <summary>The row of the pop-up (0..options, the last being Back) at a point in the view's units, or -1 when no pop-up stands.</summary>
+	/// <summary>The row of the stop chooser (0..options, the last being Back) at a point in the view's units, or -1 when none stands.</summary>
 	public int ChooserRowAt(Vector2 local) =>
 		_chooserShown ? Engine_UiWorldMapPicture.ChooserRowAt(_chooserRects, _chooserRows, local) : -1;
 
 	/// <summary>
-	/// Draws the stop pop-up the guest's chooser box states (<see cref="Engine_UiMenuChooser"/>): a panel beside the
-	/// picked medallion at <paramref name="marker"/>, the title, a row per stop and a last row of Back
-	/// (<paramref name="back"/>), the row under the cursor lit. The card gives way to it. Words are measured only when
-	/// the statement's version changes.
+	/// Draws the stop chooser the guest's box states (<see cref="Engine_UiMenuChooser"/>) in the info panel
+	/// <paramref name="panel"/>: the title at its top, a row per stop and a last row of Back
+	/// (<paramref name="back"/>), the row under the cursor lit. The panel's own card text gives way to it. Words
+	/// are measured only when the statement's version (or the text size) changes. When <paramref name="prompt"/> is
+	/// given it replaces the prompt line's words (Choose, Back) while the stops are up.
 	/// </summary>
 	public void FeedChooser(
-		Engine_UiMenuChooser.Snapshot chooser, string back, Rect2 page, Vector2 marker, Engine_UiTheme? theme)
+		Engine_UiMenuChooser.Snapshot chooser, string back, Rect2 panel, Engine_UiTheme? theme, string? prompt = null)
 	{
 		EnsureParts();
 
-		// The pop-up stands on the picture, never in its place: a picture that is taken down (the page is the
-		// readout or the minimap, or has not settled) is not put back up to carry it.
+		// The chooser stands on the map, never in its place: a picture that is taken down is not put back up to carry it.
 		if (theme is null || !Visible)
 		{
 			HideChooser();
 			return;
 		}
 
-		_cardBack?.Hide();
-		_cardLabel?.Hide();
-		if (_chooserBack is null)
+		_panelTitle?.Node.Hide();
+		_panelBody?.Node.Hide();
+		if (prompt is not null && _prompt is not null)
 		{
-			_chooserBack = Quad("ChooserBack", PanelMaterial(CardColour));
+			DrawPrompt(_promptRect, prompt, PromptInk, PointSize(PromptPoints, _scale), theme);
+		}
+
+		if (_chooserLight is null)
+		{
 			_chooserLight = Quad("ChooserLight", PanelMaterial(HighlightTint));
-			_chooserTitle = TextNode("ChooserTitle", CardPointSize, CardInk);
+			_chooserTitle = TextNode("ChooserTitle", PointSize(PanelBodyPoints, _scale), CardInk);
 		}
 
 		int rows = chooser.Rows;
-		if (chooser.Version != _chooserVersion || back != _chooserBackWord)
+		int size = PointSize(PanelBodyPoints, _scale);
+		if (chooser.Version != _chooserVersion || back != _chooserBackWord || size != _chooserSize)
 		{
-			MeasureChooser(chooser, back, rows, theme);
+			MeasureChooser(chooser, back, rows, size, theme);
 		}
 
-		Rect2 panel = Engine_UiWorldMapPicture.ChooserPanel(page, marker, _chooserSize, CardGap);
-		Engine_UiWorldMapPicture.ChooserRows(panel, ChooserPad, _chooserTitleHeight, _chooserRowHeight, rows, _chooserRects);
+		float pad = PanelPad * _scale;
+		float rowHeight = _chooserRowHeight;
+		float room = panel.Size.Y - (2f * pad) - _chooserTitleHeight;
+		if (rows * rowHeight > room && rows > 0)
+		{
+			rowHeight = Mathf.Max(1f, room / rows);
+		}
+
+		Engine_UiWorldMapPicture.ChooserRows(panel, pad, _chooserTitleHeight, rowHeight, rows, _chooserRects);
 		_chooserRows = rows;
 		_chooserShown = true;
-		Vector2 centre = panel.GetCenter();
-		_chooserBack.Position = new Vector3(centre.X, centre.Y, 5f);
-		_chooserBack.Scale = new Vector3(panel.Size.X, panel.Size.Y, 1f);
-		_chooserBack.Visible = true;
 		Rect2 lit = _chooserRects[Math.Clamp(chooser.Selected, 0, rows - 1)];
 		Vector2 litCentre = lit.GetCenter();
-		_chooserLight!.Position = new Vector3(litCentre.X, litCentre.Y, 5.02f);
+		_chooserLight!.Position = new Vector3(litCentre.X, litCentre.Y, 1.5f);
 		_chooserLight.Scale = new Vector3(lit.Size.X, lit.Size.Y, 1f);
 		_chooserLight.Visible = true;
+		float rowPad = ChooserRowPad * _scale;
 		_chooserTitle!.Visible = _chooserTitleHeight > 0f;
-		_chooserTitle.Position = new Vector3(panel.Position.X + ChooserPad + ChooserRowPad, panel.End.Y - ChooserPad, 5.05f);
+		_chooserTitle.Position = new Vector3(panel.Position.X + pad + rowPad, panel.End.Y - pad, 3f);
 		for (int i = 0; i < _chooserTexts.Count; ++i)
 		{
 			bool used = i < rows;
@@ -293,7 +697,7 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 			if (used)
 			{
 				_chooserTexts[i].Position = new Vector3(
-					_chooserRects[i].Position.X + ChooserRowPad, _chooserRects[i].End.Y - ChooserRowPad, 5.05f);
+					_chooserRects[i].Position.X + rowPad, _chooserRects[i].End.Y - rowPad, 3f);
 			}
 		}
 	}
@@ -306,25 +710,26 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 		return material;
 	}
 
-	/// <summary>Words every row and the title and sizes the panel to them.</summary>
-	private void MeasureChooser(Engine_UiMenuChooser.Snapshot chooser, string back, int rows, Engine_UiTheme theme)
+	/// <summary>Words every row and the title and sizes the rows to them.</summary>
+	private void MeasureChooser(Engine_UiMenuChooser.Snapshot chooser, string back, int rows, int size, Engine_UiTheme theme)
 	{
 		_chooserVersion = chooser.Version;
 		_chooserBackWord = back;
-		float width = 0f;
+		_chooserSize = size;
 		float height = 0f;
+		float rowPad = ChooserRowPad * _scale;
 		while (_chooserTexts.Count < rows)
 		{
-			_chooserTexts.Add(TextNode($"ChooserRow{_chooserTexts.Count}", CardPointSize, CardInk));
+			_chooserTexts.Add(TextNode($"ChooserRow{_chooserTexts.Count}", size, CardInk));
 		}
 
 		for (int i = 0; i < rows; ++i)
 		{
 			string text = i < chooser.Count ? chooser.Labels[i] ?? string.Empty : back;
-			(_, float w, float h) = theme.Measure(text, CardPointSize, 0f, 0);
-			width = Mathf.Max(width, w);
+			(_, _, float h) = theme.Measure(text, size, 0f, 0);
 			height = Mathf.Max(height, h);
 			MeshInstance3D label = _chooserTexts[i];
+			label.SetMeta("text_size", size);
 			label.SetMeta("text_colour", chooser.IsEnabled(i) ? CardInk : FadedInk);
 			theme.SetMeshText(label, text);
 		}
@@ -332,19 +737,16 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 		_chooserTitleHeight = 0f;
 		if (!string.IsNullOrEmpty(chooser.Title))
 		{
-			(_, float w, float h) = theme.Measure(chooser.Title, CardPointSize, 0f, 0);
-			width = Mathf.Max(width, w);
-			_chooserTitleHeight = h + ChooserRowPad;
-			theme.SetMeshText(_chooserTitle!, chooser.Title);
+			(_, _, float h) = theme.Measure(chooser.Title, size, 0f, 0);
+			_chooserTitleHeight = h + rowPad;
+			_chooserTitle!.SetMeta("text_size", size);
+			theme.SetMeshText(_chooserTitle, chooser.Title);
 		}
 
-		_chooserRowHeight = height + (2f * ChooserRowPad);
-		_chooserSize = new Vector2(
-			Mathf.Max(ChooserMinWidth, width + (2f * ChooserRowPad)) + (2f * ChooserPad),
-			(2f * ChooserPad) + _chooserTitleHeight + (rows * _chooserRowHeight));
+		_chooserRowHeight = height + (2f * rowPad);
 	}
 
-	/// <summary>Takes the pop-up down (its nodes stay, hidden).</summary>
+	/// <summary>Takes the chooser down (its nodes stay, hidden).</summary>
 	private void HideChooser()
 	{
 		if (!_chooserShown)
@@ -354,7 +756,6 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 
 		_chooserShown = false;
 		_chooserRows = 0;
-		_chooserBack?.Hide();
 		_chooserLight?.Hide();
 		_chooserTitle?.Hide();
 		foreach (MeshInstance3D text in _chooserTexts)
@@ -390,13 +791,18 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 			_mapMaterial.SetShaderParameter(Param_tint, Colors.White);
 		}
 
-		if (_cardBack is null)
+		if (_backdrop is null)
 		{
-			_cardBackMaterial = new ShaderMaterial { Shader = MarkerShader.Value };
-			_cardBackMaterial.SetShaderParameter(Param_tex, _white);
-			_cardBackMaterial.SetShaderParameter(Param_tint, CardColour);
-			_cardBack = Quad("CardBack", _cardBackMaterial);
-			_cardLabel = TextNode("CardText", CardPointSize, CardInk);
+			_backdrop = Quad("Backdrop", PanelMaterial(BackdropColour));
+			_listBack = Quad("ListBack", PanelMaterial(CardColour));
+			_panelBack = Quad("PanelBack", PanelMaterial(CardColour));
+			_bar = Quad("RowBar", PanelMaterial(HighlightTint));
+			_rule = Quad("GroupRule", PanelMaterial(FadedInk));
+			_track = Quad("ScrollTrack", PanelMaterial(TrackInk));
+			_thumb = Quad("ScrollThumb", PanelMaterial(FadedInk));
+			_panelTitle = new TextSlot(TextNode("PanelTitle", PointSize(PanelTitlePoints, _scale), CardInk));
+			_panelBody = new TextSlot(TextNode("PanelBody", PointSize(PanelBodyPoints, _scale), CardInk));
+			_prompt = new TextSlot(TextNode("Prompt", PointSize(PromptPoints, _scale), PromptInk));
 		}
 	}
 
@@ -723,84 +1129,5 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 		}
 
 		return texture;
-	}
-
-	// ---------------------------------------------------------------------------------------
-	// THE DOCK'S NAMES AND THE CARD
-	// ---------------------------------------------------------------------------------------
-
-	/// <summary>A dock medallion's name, centred under it: wrapped to the width its slot allows, or on one line cut to it (<paramref name="single"/>).</summary>
-	private void DrawLabel(
-		int slot, in Pin pin, int order, string text, float width, Engine_UiTheme? theme, bool single)
-	{
-		while (_labels.Count <= slot)
-		{
-			_labels.Add(TextNode($"DockName{_labels.Count}", LabelPointSize, CardInk));
-			_labelShown.Add((string.Empty, 0f, true, false));
-		}
-
-		MeshInstance3D label = _labels[slot];
-		if (theme is null || text.Length == 0)
-		{
-			label.Visible = false;
-			return;
-		}
-
-		(string Text, float Width, bool Visited, bool Single) shown = _labelShown[slot];
-		if (shown.Text != text || shown.Width != width || shown.Visited != pin.Visited || shown.Single != single)
-		{
-			_labelShown[slot] = (text, width, pin.Visited, single);
-			label.SetMeta("text_halign", 1);
-			label.SetMeta("text_wrap", single ? 0 : 1);
-			label.SetMeta("text_box", new Vector2(width, 0f));
-			label.SetMeta("text_colour", pin.Visited ? CardInk : FadedInk);
-
-			// One line: cut to the slot with the markup-safe ellipsis, once per change of text (never per frame).
-			string drawn = text;
-			if (single)
-			{
-				(_, float glyphs, float line) = theme.Measure("Mg", LabelPointSize, 0f, 0);
-				drawn = Engine_UiTextTruncate.Apply(
-					text, (int)width, t => (int)theme.Measure(t, LabelPointSize, 0f, 0).Item2,
-					Mathf.Max(1, (int)(glyphs * 0.5f)), (int)line, null);
-			}
-
-			theme.SetMeshText(label, drawn);
-		}
-
-		// Under the grown medallion (and its "here" ring), so a hovered one does not cover its own name.
-		float below = single ? Engine_UiWorldMapPicture.LabelDrop(pin.Radius) : (pin.Radius * Engine_UiWorldMapPicture.GrowTo) + 2f;
-		label.Position = new Vector3(pin.At.X, pin.At.Y - below, 2f + (order * 0.02f));
-		label.Visible = true;
-	}
-
-	private void DrawCard(Rect2 page, string? text, Vector2 marker, Engine_UiTheme? theme)
-	{
-		if (_cardBack is null || _cardLabel is null)
-		{
-			return;
-		}
-
-		if (string.IsNullOrEmpty(text) || theme is null)
-		{
-			_cardBack.Visible = false;
-			_cardLabel.Visible = false;
-			return;
-		}
-
-		if (text != _cardShown)
-		{
-			_cardShown = text;
-			(_, float width, float height) = theme.Measure(text, CardPointSize, 0f, 0);
-			_cardSize = new Vector2(width, height) + new Vector2(2f * CardPad, 2f * CardPad);
-			theme.SetMeshText(_cardLabel, text);
-		}
-
-		Vector2 origin = Engine_UiWorldMapPicture.CardOrigin(page, marker, _cardSize, CardGap);
-		_cardBack.Position = new Vector3(origin.X + (_cardSize.X * 0.5f), origin.Y - (_cardSize.Y * 0.5f), 4f);
-		_cardBack.Scale = new Vector3(_cardSize.X, _cardSize.Y, 1f);
-		_cardBack.Visible = true;
-		_cardLabel.Position = new Vector3(origin.X + CardPad, origin.Y - CardPad, 4.05f);
-		_cardLabel.Visible = true;
 	}
 }

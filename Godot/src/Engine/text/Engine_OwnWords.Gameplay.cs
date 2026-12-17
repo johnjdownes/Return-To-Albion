@@ -89,18 +89,18 @@ public static partial class Engine_OwnWords
 			"Карта открывается с рисунка", "Mapa otwiera się na rysunku", "Mapa se otevře na obrázku",
 			"A térkép a képpel nyílik", "地図を絵で開く", "지도를 그림으로 열기", "世界地圖以圖畫開啟")
 		.Add("REFII_SET_WORLD_MAP_PICTURE_FIRST_DESC",
-			"Opens Quests and Maps on the drawn map of Albion. Off, it opens on the plain lists; the Map row is still there.",
-			"Ouvre Quêtes et cartes sur la carte dessinée d'Albion. Désactivé, elle s'ouvre sur les listes ; la ligne Carte reste disponible.",
-			"Öffnet Aufträge und Karten mit der gezeichneten Karte von Albion. Ausgeschaltet öffnen sich die Listen; die Zeile „Karte“ bleibt erhalten.",
-			"Apre Missioni e mappe sulla mappa disegnata di Albion. Se disattivato, apre gli elenchi; la riga Mappa resta disponibile.",
-			"Abre Misiones y mapas en el mapa dibujado de Albion. Desactivado, abre las listas; la fila Mapa sigue disponible.",
-			"Открывает «Задания и карты» на нарисованной карте Альбиона. Выкл.: открываются списки; строка «Карта» остаётся.",
-			"Otwiera Zadania i mapy na narysowanej mapie Albionu. Wyłączone: otwiera listy; wiersz Mapa nadal jest dostępny.",
-			"Otevře Úkoly a mapy na nakreslené mapě Albionu. Vypnuto: otevře seznamy; řádek Mapa zůstane.",
-			"A Küldetések és térképek az Albion rajzolt térképével nyílik. Kikapcsolva a listákkal; a Térkép sor megmarad.",
-			"クエストと地図をアルビオンの描かれた地図で開きます。オフならリストで開き、「地図」の行は残ります。",
-			"퀘스트와 지도를 그려진 알비온 지도로 엽니다. 끄면 목록으로 열리며 지도 행은 그대로 있습니다.",
-			"以繪製的亞比恩地圖開啟任務與地圖。關閉時開啟一般清單，「地圖」列仍保留。")
+			"Opens Quests/Maps straight onto the full-screen map of Albion. Off, it opens on the plain lists; the Map row still opens the map.",
+			"Ouvre Quêtes/Cartes directement sur la carte d'Albion en plein écran. Désactivé, elle s'ouvre sur les listes ; la ligne Carte ouvre toujours la carte.",
+			"Öffnet Aufträge/Karten direkt mit der Vollbildkarte von Albion. Ausgeschaltet öffnen sich die Listen; die Zeile „Karte“ öffnet die Karte weiterhin.",
+			"Apre Missioni/Mappe direttamente sulla mappa di Albion a schermo intero. Se disattivato, apre gli elenchi; la riga Mappa apre comunque la mappa.",
+			"Abre Misiones/Mapas directamente en el mapa de Albion a pantalla completa. Desactivado, abre las listas; la fila Mapa sigue abriendo el mapa.",
+			"Открывает «Задания и карты» сразу на полноэкранной карте Альбиона. Выкл.: открываются списки; строка «Карта» по-прежнему открывает карту.",
+			"Otwiera Zadania/Mapy od razu na pełnoekranowej mapie Albionu. Wyłączone: otwiera listy; wiersz Mapa nadal otwiera mapę.",
+			"Otevře Úkoly/Mapy rovnou na celoobrazovkové mapě Albionu. Vypnuto: otevře seznamy; řádek Mapa mapu stále otevře.",
+			"A Küldetések/Térképek közvetlenül az Albion teljes képernyős térképére nyílik. Kikapcsolva a listákkal; a Térkép sor továbbra is megnyitja a térképet.",
+			"クエスト/地図を、アルビオンの全画面地図でそのまま開きます。オフならリストで開き、「地図」の行からは引き続き地図を開けます。",
+			"퀘스트/지도를 알비온 전체 화면 지도로 바로 엽니다. 끄면 목록으로 열리며, 지도 행으로 지도를 열 수 있습니다.",
+			"直接以全螢幕亞比恩地圖開啟任務/地圖。關閉時開啟一般清單，「地圖」列仍可開啟地圖。")
 		.Add("REFII_CONTROLS_KEY_SCREENSHOT", "Screenshot", "Capture d'écran", "Screenshot", "Screenshot", "Captura de pantalla",
 			"Снимок экрана", "Zrzut ekranu", "Snímek obrazovky", "Képernyőkép", "スクリーンショット", "스크린샷", "螢幕截圖")
 		// The achievements page's filter, order and spoiler rows.
