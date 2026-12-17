@@ -3866,7 +3866,9 @@ public sealed partial class Engine_UiOwnedBook : Node3D
 			}
 		}
 
-		string report = $"range {range:0} offset {offset:0} grow {grow:0}";
+		string report = _growWhy.Length != 0
+			? $"range {range:0} offset {offset:0} grow {grow:0} ({_growWhy})"
+			: $"range {range:0} offset {offset:0} grow {grow:0}";
 		if (report != _scrollReport)
 		{
 			_scrollReport = report;
@@ -3904,6 +3906,13 @@ public sealed partial class Engine_UiOwnedBook : Node3D
 	private string? _growBackdropSource;
 	private readonly List<Rect2> _growRects = new();
 
+	/// <summary>The mesh behind each of <see cref="_growRects"/>, so the log line can name what stopped a window
+	/// growing; only the one that did is ever formatted.</summary>
+	private readonly List<Node> _growNodes = new();
+
+	/// <summary>Why the last measure grew the window as far as it did, for the scroll report.</summary>
+	private string _growWhy = string.Empty;
+
 	/// <summary>
 	/// Forgets the measured grow, so the next showing measures afresh (a change of region or leaving
 	/// the screen). A grow that was in force is repainted away: through the full mask pass for a
@@ -3924,6 +3933,7 @@ public sealed partial class Engine_UiOwnedBook : Node3D
 
 		_growMask = -1;
 		_growValue = 0f;
+		_growWhy = string.Empty;
 		_growSettle = WindowGrowSettleSeconds;
 		_growMeasured = false;
 	}
@@ -3981,6 +3991,7 @@ public sealed partial class Engine_UiOwnedBook : Node3D
 		}
 
 		_growRects.Clear();
+		_growNodes.Clear();
 		_growSkipContent = content;
 		_growSkipBar = barPath.Length != 0 ? NodeByPath(barPath) : null;
 		string? backdropUnit = Template is { BackdropUnit.Length: > 0 } ? Template.BackdropUnit : null;
@@ -3994,7 +4005,14 @@ public sealed partial class Engine_UiOwnedBook : Node3D
 		_growSkipContent = null;
 		_growSkipBar = null;
 
-		float grow = WindowGrow(window, _growRects, local, WindowGrowMarginFraction);
+		float grow = WindowGrow(window, _growRects, local, WindowGrowMarginFraction, out int limit);
+		_growWhy = limit switch
+		{
+			WindowGrowNoPaper => "no paper found under the window",
+			WindowGrowCanvas => "stopped by the screen's bottom",
+			_ when limit >= 0 && limit < _growNodes.Count => $"stopped by '{GrowNodeName(_growNodes[limit])}'",
+			_ => string.Empty,
+		};
 		if (Mathf.Abs(grow - _growValue) >= 2f)
 		{
 			_growValue = grow;
@@ -4002,6 +4020,11 @@ public sealed partial class Engine_UiOwnedBook : Node3D
 
 		return _growValue;
 	}
+
+	/// <summary>A mesh named with its parent (the element it draws for), for the scroll report.</summary>
+	/// <param name="node">The mesh that set the floor.</param>
+	private static string GrowNodeName(Node node) =>
+		node.GetParent() is { } parent ? $"{parent.Name}/{node.Name}" : node.Name.ToString();
 
 	/// <summary>
 	/// Collects the book-local box of every drawn mesh outside the region's content and bar. Skipped:
@@ -4021,6 +4044,7 @@ public sealed partial class Engine_UiOwnedBook : Node3D
 		{
 			Aabb box = _growToLocal * mesh.GlobalTransform * mesh.GetAabb();
 			_growRects.Add(new Rect2(box.Position.X, box.Position.Y, box.Size.X, box.Size.Y));
+			_growNodes.Add(mesh);
 		}
 
 		for (int i = 0, count = node.GetChildCount(); i < count; ++i)
@@ -4049,7 +4073,27 @@ public sealed partial class Engine_UiOwnedBook : Node3D
 	/// <param name="marginFraction">The gap to keep, as a fraction of the reference height.</param>
 	/// <returns>Units to add below the window; 0 when no cap was found or no room is free.</returns>
 	internal static float WindowGrow(
-		Rect2 window, IReadOnlyList<Rect2> others, Rect2? visible, float marginFraction)
+		Rect2 window, IReadOnlyList<Rect2> others, Rect2? visible, float marginFraction) =>
+		WindowGrow(window, others, visible, marginFraction, out _);
+
+	/// <summary><see cref="WindowGrow(Rect2, IReadOnlyList{Rect2}, Rect2?, float)"/>'s <c>limit</c>: no box straddled the window's bottom, so its paper was never found.</summary>
+	internal const int WindowGrowNoPaper = -2;
+
+	/// <summary><see cref="WindowGrow(Rect2, IReadOnlyList{Rect2}, Rect2?, float)"/>'s <c>limit</c>: the visible canvas's bottom was the highest floor.</summary>
+	internal const int WindowGrowCanvas = -1;
+
+	/// <summary>
+	/// As above, also saying what set the floor, so the log can name what keeps a window from growing.
+	/// </summary>
+	/// <param name="window">The window's band.</param>
+	/// <param name="others">Boxes of the other drawn art.</param>
+	/// <param name="visible">The visible canvas, or null when not yet known.</param>
+	/// <param name="marginFraction">The gap to keep, as a fraction of the reference height.</param>
+	/// <param name="limit">The index in <paramref name="others"/> of the box whose edge was the floor;
+	/// <see cref="WindowGrowCanvas"/> when the canvas bottom was; <see cref="WindowGrowNoPaper"/> when no cap was found.</param>
+	/// <returns>Units to add below the window.</returns>
+	internal static float WindowGrow(
+		Rect2 window, IReadOnlyList<Rect2> others, Rect2? visible, float marginFraction, out int limit)
 	{
 		const float Slack = 0.5f;
 		float bottom = window.Position.Y;
@@ -4057,6 +4101,7 @@ public sealed partial class Engine_UiOwnedBook : Node3D
 		float right = left + window.Size.X;
 		float floor = visible is { } canvas ? canvas.Position.Y : float.NegativeInfinity;
 		bool capped = false;
+		limit = visible is null ? WindowGrowNoPaper : WindowGrowCanvas;
 
 		for (int i = 0; i < others.Count; ++i)
 		{
@@ -4072,16 +4117,22 @@ public sealed partial class Engine_UiOwnedBook : Node3D
 			if (boxBottom < bottom - Slack && boxTop > bottom + Slack)
 			{
 				capped = true;
-				floor = Mathf.Max(floor, boxBottom);
+				if (boxBottom > floor)
+				{
+					floor = boxBottom;
+					limit = i;
+				}
 			}
-			else if (boxTop <= bottom + Slack)
+			else if (boxTop <= bottom + Slack && boxTop > floor)
 			{
-				floor = Mathf.Max(floor, boxTop);
+				floor = boxTop;
+				limit = i;
 			}
 		}
 
 		if (!capped || float.IsNegativeInfinity(floor))
 		{
+			limit = WindowGrowNoPaper;
 			return 0f;
 		}
 

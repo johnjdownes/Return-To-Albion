@@ -1557,7 +1557,7 @@ public partial class GameUi : Node, IGameTitleUi
 			{
 				if (Engine_UiWorldMapPicture.PictureFirst && Engine_UiWorldMapPicture.IsMapRow(row))
 				{
-					OpenWorldMapFull();
+					OpenWorldMapFull(true);
 				}
 
 				Engine_UiWorldMapPicture.SettleOpening();
@@ -2110,7 +2110,7 @@ public partial class GameUi : Node, IGameTitleUi
 			// map, so the player is never left on a screen that answers nothing.
 			if (Engine_UiWorldMapPicture.Open && !_worldFullFrame && Fable2Input.MenuBackPressed)
 			{
-				CloseWorldMapFull(true);
+				CloseWorldMapFullByBack();
 			}
 
 			return true;
@@ -2217,7 +2217,7 @@ public partial class GameUi : Node, IGameTitleUi
 			if (state.ScreenId == WorldMapScreenId && Engine_UiWorldMapPicture.PreviewStanding(_screenMenu.Script.Highlighted) &&
 				Engine_UiWorldMapPicture.Data is not null)
 			{
-				OpenWorldMapFull();
+				OpenWorldMapFull(false);
 				return true;
 			}
 
@@ -2237,8 +2237,12 @@ public partial class GameUi : Node, IGameTitleUi
 			return true;
 		}
 
-		if (Fable2Input.MenuBackPressed)
+		if (Fable2Input.MenuBackPressed || TakeWorldMapLeave(state.ScreenId))
 		{
+			// A real B while the map's leave is still pending is the leave: it must not also fire later, or a second
+			// Back reaches the pause root (whose B closes the pause menu) once the guest has changed screen.
+			ClearWorldLeave();
+
 			// B collapses one level; at the root it goes back to the pause menu. One guest
 			// decision, `sub_826D5AF0`, branching on `IsHighlightedItemAtRoot()`:
 			//
