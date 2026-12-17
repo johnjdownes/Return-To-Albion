@@ -287,13 +287,11 @@ public class ReleaseUpdatesTests
             AssertThat(ReleaseInstaller.Extract(whole, install)).IsEqual(string.Empty);
             AssertThat(File.ReadAllText(Path.Combine(install, "app.bin"))).IsEqual("app one");
 
-            // First start on the build: due, passes, and is not due again.
-            AssertThat(PackageIntegrity.IsDue(install)).IsTrue();
+            // The update already checked every file, so the first start does not hash them again.
+            AssertThat(PackageIntegrity.IsDue(install)).IsFalse();
             PackageIntegrity.Report report = PackageIntegrity.VerifyInstall(install)!;
             AssertThat(report.Passed).IsTrue();
             AssertThat(report.Checked).IsEqual(2);
-            PackageIntegrity.MarkVerified(install);
-            AssertThat(PackageIntegrity.IsDue(install)).IsFalse();
 
             // The modding project is the player's to edit; an app file is not, and a listed file has to exist.
             File.WriteAllText(Path.Combine(install, "sdk", "project.godot"), "edited");

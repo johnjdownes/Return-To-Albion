@@ -69,9 +69,28 @@ public static class PackageIntegrity
 	/// Checks the files under <paramref name="root"/> against the list at
 	/// <paramref name="listPath"/>. Null when there is no list or it names nothing.
 	/// </summary>
-	public static Report? Verify(string root, string listPath)
+	public static Report? Verify(string root, string listPath) => VerifyCore(root, listPath, null);
+
+	/// <summary>
+	/// Checks only the listed files that are in <paramref name="only"/> (ordinal paths). A path in
+	/// <paramref name="only"/> the list does not name is ignored. A delta update uses this to check
+	/// just the files it staged. Null when there is no list or it names none of them.
+	/// </summary>
+	/// <param name="root">The folder the listed paths are under.</param>
+	/// <param name="listPath">The hash list.</param>
+	/// <param name="only">The paths to check.</param>
+	/// <returns>What the check found, or null when nothing was to be checked.</returns>
+	public static Report? Verify(string root, string listPath, IReadOnlyCollection<string> only) =>
+		VerifyCore(root, listPath, new HashSet<string>(only, StringComparer.Ordinal));
+
+	private static Report? VerifyCore(string root, string listPath, HashSet<string>? only)
 	{
 		List<(string Hash, string Relative)> entries = ReadList(listPath);
+		if (only is not null)
+		{
+			entries = entries.Where(entry => only.Contains(entry.Relative)).ToList();
+		}
+
 		if (entries.Count == 0)
 		{
 			return null;
@@ -147,6 +166,26 @@ public static class PackageIntegrity
 		}
 	}
 
+	/// <summary>
+	/// True only when the install has a list and a readable marker that matches it. Unlike
+	/// <see cref="IsDue"/>, which errs towards "nothing to do" when a file cannot be read, any
+	/// IO or access error here means false: a delta update trusts unchanged files only on a
+	/// positive answer.
+	/// </summary>
+	public static bool IsVerified(string installRoot)
+	{
+		try
+		{
+			string list = Path.Combine(installRoot, HashesName);
+			string marker = Path.Combine(ReleaseInstaller.WorkDirectory(installRoot), VerifiedName);
+			return File.Exists(list) && File.Exists(marker) && File.ReadAllText(marker).Trim() == ListIdentity(list);
+		}
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+		{
+			return false;
+		}
+	}
+
 	/// <summary>Records that the install passed its current list.</summary>
 	public static void MarkVerified(string installRoot)
 	{
@@ -167,26 +206,44 @@ public static class PackageIntegrity
 		return Convert.ToHexString(Refii.Core.Engine_Hash.Sha256(stream));
 	}
 
-	private static List<(string Hash, string Relative)> ReadList(string listPath)
+	/// <summary>
+	/// Reads hash-list text into path to lowercase hex hash. The list names no path twice, so a
+	/// repeat keeps the last; paths are compared ordinally because the list is written with forward
+	/// slashes. Skips the list's own name and any unsafe path.
+	/// </summary>
+	/// <param name="text">The list's text.</param>
+	/// <returns>The hash of every listed path.</returns>
+	public static Dictionary<string, string> ParseHashes(string text)
 	{
-		var entries = new List<(string, string)>();
-		if (!File.Exists(listPath))
+		var hashes = new Dictionary<string, string>(StringComparer.Ordinal);
+		foreach ((string hash, string relative) in ParseLines(text))
 		{
-			return entries;
+			hashes[relative] = hash;
 		}
 
-		foreach (string line in File.ReadAllLines(listPath))
+		return hashes;
+	}
+
+	private static List<(string Hash, string Relative)> ReadList(string listPath) =>
+		File.Exists(listPath) ? ParseLines(File.ReadAllText(listPath)) : new List<(string, string)>();
+
+	/// <summary>The one list parser: ordered lines, so a check reports files in list order.</summary>
+	private static List<(string Hash, string Relative)> ParseLines(string text)
+	{
+		var entries = new List<(string, string)>();
+		foreach (string line in text.Split('\n'))
 		{
+			string trimmed = line.TrimEnd('\r');
 			// 64 hex digits, two separator characters, then the path.
-			if (line.Length < 67 || line[64] != ' ')
+			if (trimmed.Length < 67 || trimmed[64] != ' ')
 			{
 				continue;
 			}
 
-			string relative = line[66..].Trim();
+			string relative = trimmed[66..].Trim();
 			if (relative.Length != 0 && relative != HashesName && SafePath.IsSafeRelativePath(relative, out _))
 			{
-				entries.Add((line[..64], relative));
+				entries.Add((trimmed[..64].ToLowerInvariant(), relative));
 			}
 		}
 
