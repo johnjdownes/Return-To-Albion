@@ -1391,6 +1391,20 @@ public sealed class WorldMapPictureTests
 	}
 
 	[TestCase]
+	public void TheWorldListScaleMakesTheMapAsTallAsTheColumnAndBiggerThanAtFullSize()
+	{
+		Vector2 design = Shipped().Size;
+		float authored = 424f * Engine_FrontEndMenuView.HeaderScale;
+		float full = Engine_UiWorldMapPicture.ListColumnWidth(authored, 56f, 20f, 1f);
+		float scaled = Engine_UiWorldMapPicture.ListColumnWidth(authored, 56f, 20f, GameUi.WorldListScale);
+		Engine_UiWorldMapPicture.FullLayout before = Engine_UiWorldMapPicture.Full(Canvas(1280f, 720f), design, 200f, full);
+		Engine_UiWorldMapPicture.FullLayout after = Engine_UiWorldMapPicture.Full(Canvas(1280f, 720f), design, 200f, scaled);
+		AssertThat(Mathf.IsEqualApprox(after.Map.Size.Y, after.Column.Size.Y)).OverrideFailureMessage("height-limited").IsTrue();
+		AssertThat(after.Map.Size.X > before.Map.Size.X).IsTrue();
+		AssertThat(after.Map.Size.Y > before.Map.Size.Y).IsTrue();
+	}
+
+	[TestCase]
 	public void TheBackdropIsCoverFittedFillingTheCanvasAndKeepingItsAspect()
 	{
 		Rect2 canvas = Canvas(1280f, 720f);

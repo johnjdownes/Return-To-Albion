@@ -525,7 +525,7 @@ public static class Engine_UiWorldMapPicture
 	/// <summary>
 	/// The list column's width for a row of the pause list's art that is <paramref name="rowWidth"/> wide at its
 	/// authored size: the row, the bow of the carousel's slots (<paramref name="bow"/>, the slots' x runs from 0 to
-	/// 56) and the deepest child's extra indent (<paramref name="indent"/>), times the layout's scale.
+	/// 56) and the deepest child's extra indent (<paramref name="indent"/>), times the scale the list is drawn at.
 	/// </summary>
 	public static float ListColumnWidth(float rowWidth, float bow, float indent, float scale) =>
 		(rowWidth + bow + indent) * scale;

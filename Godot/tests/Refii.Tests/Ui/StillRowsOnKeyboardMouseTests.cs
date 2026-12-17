@@ -12,6 +12,14 @@ using Refii.Ui;
 public class StillRowsOnKeyboardMouseTests
 {
 	[TestCase]
+	public void AViewOffsetBecomesACanvasOffsetByTheRowsScaleAndIsUnchangedAtOne()
+	{
+		AssertThat(Engine_FrontEndMenuView.CanvasOffset(58f, 1f)).IsEqual(58f);
+		AssertThat(Engine_FrontEndMenuView.CanvasOffset(-100f, 0.5f)).IsEqual(-50f);
+		AssertThat(Engine_FrontEndMenuView.CanvasOffset(0f, 0.8f)).IsEqual(0f);
+	}
+
+	[TestCase]
 	public void StillRowsAlwaysStandStill()
 	{
 		AssertThat(Engine_FrontEndMenuView.StillLayoutFor(true, false, false)).IsTrue();

@@ -243,6 +243,8 @@ Feedback on the full-screen map, built as:
   as drawn (measured once from the highlighted row; the authored 424 x 1.025 until then) plus the carousel's bow (56)
   and the stops' indent (20): `Engine_UiWorldMapPicture.Full(canvas, design, panelHeight, listWidth)`. The view's
   `ClipRect` is the list rectangle (whole rows only).
+- **The list is drawn at 0.8.** `Engine_FrontEndMenuView.RowsScale` scales the whole list uniformly (the world map's
+  `WorldListScale`), so the column is about 410 units wide and the map takes the full height beside it.
 - **Stops are a drop-down.** A on a place is the guest's own travel flow. When the guest's stop chooser (a concealed
   MenuBox) is up, its stops become indented child rows under the place (`Engine_UiWorldMapPicture.SetStops`, rebuilt
   from the statement each time), opened through the model's select, highlight on the first stop. The surface keeps the

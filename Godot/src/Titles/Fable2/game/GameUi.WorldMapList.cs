@@ -35,6 +35,12 @@ public partial class GameUi
 	/// <summary>The authored row art's width until the real row is measured (x[-444..-20] is 424, times the heading's scale).</summary>
 	private const float WorldListAuthoredWidth = 424f * Engine_FrontEndMenuView.HeaderScale;
 
+	/// <summary>
+	/// The scale the list is drawn at (<see cref="Engine_FrontEndMenuView.RowsScale"/>): chosen so the column
+	/// (row art, bow and indent) fits beside a full-height map on a 16:9 canvas.
+	/// </summary>
+	internal const float WorldListScale = 0.8f;
+
 	private Engine_FrontEndMenu? _worldListMenu;
 
 	private Engine_FrontEndMenuView? _worldListView;
@@ -47,7 +53,7 @@ public partial class GameUi
 
 	private bool _worldListDirty = true;
 
-	/// <summary>A highlighted row's art as measured once drawn: its width and its left edge against the view's origin.</summary>
+	/// <summary>A highlighted row's art as measured once drawn: its width and its left edge against the view's origin, in the view's own (unscaled) units.</summary>
 	private float _worldListRowWidth = WorldListAuthoredWidth;
 
 	private float _worldListRowLeft = Engine_FrontEndMenuView.Slots[Engine_FrontEndMenuView.HighlightSlot - 1].X +
@@ -102,6 +108,7 @@ public partial class GameUi
 
 			// Every row full size on the keyboard and mouse; the pad keeps the console carousel, as the pause list.
 			view.StillRowsOnKeyboardMouse = true;
+			view.RowsScale = WorldListScale;
 			view.StatedEndFades = () => StatedMenuEndFades(_pauseAddress);
 
 			// The scroll bar's press and drag are sent as pad steps (BarTo), so they reach Navigate and the selection
@@ -160,7 +167,7 @@ public partial class GameUi
 
 	/// <summary>The list's column width for the layout: the row art, the bow and the stops' indent, in canvas units.</summary>
 	private float WorldListColumnWidth() =>
-		Engine_UiWorldMapPicture.ListColumnWidth(_worldListRowWidth, WorldListBow, WorldListIndent, 1f);
+		Engine_UiWorldMapPicture.ListColumnWidth(_worldListRowWidth, WorldListBow, WorldListIndent, WorldListScale);
 
 	/// <summary>The root item of a world item, or null.</summary>
 	private Engine_UiExpandableMenu.Item? WorldRootOf(int item) =>
@@ -262,15 +269,16 @@ public partial class GameUi
 	{
 		if (_worldListMeasured || _worldListView is not { Sliding: false } view ||
 			view.Menu?.Highlighted is not { Depth: 1 } row || view.BoundsOf(row.Name) is not { } bounds ||
-			bounds.Size.X < 200f || bounds.Size.X > 900f)
+			bounds.Size.X / WorldListScale < 200f || bounds.Size.X / WorldListScale > 900f)
 		{
 			return;
 		}
 
+		// The bounds are canvas units of the scaled list; the stored numbers are the view's own.
 		_worldListMeasured = true;
-		_worldListRowWidth = bounds.Size.X;
-		_worldListRowLeft = bounds.Position.X - view.GlobalPosition.X;
-		GD.Print($"[worldmap-picture] the list's row art measures {bounds.Size.X:0} wide, its left edge {_worldListRowLeft:0} from the view's origin");
+		_worldListRowWidth = bounds.Size.X / WorldListScale;
+		_worldListRowLeft = (bounds.Position.X - view.GlobalPosition.X) / WorldListScale;
+		GD.Print($"[worldmap-picture] the list's row art measures {_worldListRowWidth:0} wide (unscaled), its left edge {_worldListRowLeft:0} from the view's origin");
 	}
 
 	/// <summary>
@@ -292,10 +300,12 @@ public partial class GameUi
 			Engine_FrontEndMenuView.PitchFor(null, still, Engine_FrontEndMenuView.StillPitch));
 		Rect2 list = layout.List;
 		var at = new Vector3(
-			list.Position.X + WorldListBow - _worldListRowLeft, list.End.Y - WorldListHalfRow - topSlot,
+			list.Position.X + (WorldListScale * (WorldListBow - _worldListRowLeft)),
+			list.End.Y - (WorldListScale * (WorldListHalfRow + topSlot)),
 			WorldMapDepth + WorldListLift);
 		var band = new Rect2(
-			list.Position.X, list.Position.Y + WorldListHalfRow, list.Size.X, Mathf.Max(1f, list.Size.Y - WorldListHalfRow));
+			list.Position.X, list.Position.Y + (WorldListScale * WorldListHalfRow), list.Size.X,
+			Mathf.Max(1f, list.Size.Y - (WorldListScale * WorldListHalfRow)));
 
 		// A still list lays its window out from its position and band, so a change of either (the panel grew, the
 		// row was measured, the first frame) must lay it out again, or the highlighted row stands outside the band.
