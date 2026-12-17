@@ -208,7 +208,7 @@ public sealed class Engine_UiMenuBoxSurface : Engine_UiModalSurface<Engine_UiMen
 		if (_chooser)
 		{
 			// A click on a row of the pop-up answers it; elsewhere nothing.
-			_cursor.Click(Engine_UiMenuChooser.RowAt?.Invoke(at) ?? -1, _box);
+			_cursor.Click((Engine_UiMenuChooser.ClickRowAt ?? Engine_UiMenuChooser.RowAt)?.Invoke(at) ?? -1, _box);
 			return input;
 		}
 

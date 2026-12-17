@@ -228,3 +228,38 @@ Batches:
 2. **Live check by the user** (no game runs in the cloud container): open, list, pad, mouse, stops, B, the
    preview, leaving the screen, a box raised over the map. The chooser now logs why it is not drawn as ours, so
    a run's log answers the "game's own box" problem if it is still there.
+
+## Second pass (user, 17 Dec 2026)
+
+Feedback on the full-screen map, built as:
+
+- **The list is the pause menu's own widget.** `GameUi.WorldMapList.cs` stands an `Engine_FrontEndMenuView` over an
+  `Engine_FrontEndMenu`, dressed from the pause presentation's pattern book exactly as the pause list is (same tab
+  faces, label font and cursor), on the menu layer 12 units in front of the map view. One root item per place in the
+  existing order (on-map places by name, then the downloadable content's), labelled with the resolved name and ghosted
+  when the place cannot be travelled to. Up/down go through the widget's own navigation and repeat clock; the
+  highlighted root is the selected place. Left/right still jump between medallions. The mouse is the widget's own
+  (`PointerList`: wheel as a pad step, scroll bar, click = highlight then A). The column width comes from the row art
+  as drawn (measured once from the highlighted row; the authored 424 x 1.025 until then) plus the carousel's bow (56)
+  and the stops' indent (20): `Engine_UiWorldMapPicture.Full(canvas, design, panelHeight, listWidth)`. The view's
+  `ClipRect` is the list rectangle (whole rows only).
+- **Stops are a drop-down.** A on a place is the guest's own travel flow. When the guest's stop chooser (a concealed
+  MenuBox) is up, its stops become indented child rows under the place (`Engine_UiWorldMapPicture.SetStops`, rebuilt
+  from the statement each time), opened through the model's select, highlight on the first stop. The surface keeps the
+  cursor and the answers; up/down are now held inside the stops (`Engine_UiMenuChooser.Move` clamps and never lands on
+  Back). B, A on the place's row, or a click on the place or any other place is Back (the click on another place then
+  selects it). When the chooser closes the children go. The in-panel chooser drawing is gone; the game's own box is
+  still the fallback when our drawing cannot take it.
+- **Button icons in the prompts.** REFII_WORLDMAP_TRAVEL / CLOSE / CHOOSE / BACK / OPEN lead with `<a_img>` / `<b_img>`
+  in every culture; the theme meshes the icons (swapped for the player's glyph style or keycaps) and measures them in
+  the line's width, so the centred prompt stays centred.
+- **The info panel** has no box and no travel line (the prompt bar says it): the list's label colour on the backdrop, a
+  larger title under a thin rule. The reason line stays when the guest will not travel. Badge lines (quest, repair,
+  family) are worded only where the card does not already say it (`Engine_UiWorldMapCard.BadgeLines`); today only the
+  repair badge is raised and the property lines already state it.
+- **Crisp rings.** `ui_worldmap_medallion.gdshader` draws the medallion's icon inside a radius and the rim, selected and
+  "you are here" rings as analytic bands with `fwidth` anti-aliasing, so they stay sharp however far a medallion grows.
+  Badges are drawn as the player's art `assets/ui/worldmap/badges/<quest|repair|family|key>.png` as it is when it
+  exists, else a shader disc with a 128 px mark. Medallion icons may be any size (nothing assumes 256).
+- **The backdrop.** `assets/ui/worldmap/backdrop.webp` (`Engine_UiWorldMapPicture.BackdropAsset`) is drawn
+  full-canvas with the cover fit (`CoverRect`) and darkened to 85%; the flat colour is the fallback.

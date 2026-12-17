@@ -1,8 +1,8 @@
 namespace Refii.Text;
 
 /// <summary>
-/// THE PICTURE WORLD MAP'S WORDS: the name of its list row, the prompt line under the map (open, close, choose, back), and the info panel's lines (economy, buildings owned, the collectibles still
-/// to find, the travel line, where the hero stands), in every culture <see cref="Cultures"/> states. Shared by
+/// THE PICTURE WORLD MAP'S WORDS: the name of its list row, the prompt line under the map (open, close, choose, back, each led by its button's inline icon tag), and the info panel's lines (economy, buildings owned, the collectibles still
+/// to find, where the hero stands, and the badge lines: quest, repair, family), in every culture <see cref="Cultures"/> states. Shared by
 /// every title; added to <see cref="Shared"/> as it is built.
 /// </summary>
 public static partial class Engine_OwnWords
@@ -11,8 +11,6 @@ public static partial class Engine_OwnWords
 	private static Table WithWorldMapWords(Table table) => table
 		.Add("REFII_F2_MAP_PICTURE", "Map", "Carte", "Karte", "Mappa", "Mapa", "Карта", "Mapa", "Mapa", "Térkép",
 			"地図", "지도", "地圖")
-		.Add("REFII_MENUBOX_BACK", "Back", "Retour", "Zurück", "Indietro", "Atrás", "Назад", "Wstecz", "Zpět",
-			"Vissza", "戻る", "뒤로", "返回")
 		.Add("REFII_WORLDMAP_PROPERTY", "{0} owned · value {1} · rent {2}", "{0} possédés · valeur {1} · loyer {2}",
 			"{0} im Besitz · Wert {1} · Miete {2}", "{0} posseduti · valore {1} · affitto {2}",
 			"{0} en propiedad · valor {1} · alquiler {2}", "Во владении: {0} · стоимость {1} · аренда {2}",
@@ -48,17 +46,17 @@ public static partial class Engine_OwnWords
 			"Punti di immersione {0}/{1}", "Puntos de buceo {0}/{1}", "Места для ныряния {0}/{1}",
 			"Miejsca nurkowania {0}/{1}", "Místa k potápění {0}/{1}", "Merülőhelyek {0}/{1}",
 			"ダイブ地点 {0}/{1}", "다이빙 지점 {0}/{1}", "潛水點 {0}/{1}")
-		.Add("REFII_WORLDMAP_OPEN", "A  Open map", "A  Ouvrir la carte", "A  Karte öffnen", "A  Apri la mappa", "A  Abrir mapa",
-			"A  Открыть карту", "A  Otwórz mapę", "A  Otevřít mapu", "A  Térkép megnyitása", "A  地図を開く", "A  지도 열기",
-			"A  開啟地圖")
-		.Add("REFII_WORLDMAP_CLOSE", "B  Close", "B  Fermer", "B  Schließen", "B  Chiudi", "B  Cerrar", "B  Закрыть",
-			"B  Zamknij", "B  Zavřít", "B  Bezárás", "B  閉じる", "B  닫기", "B  關閉")
-		.Add("REFII_WORLDMAP_CHOOSE", "A  Choose", "A  Choisir", "A  Auswählen", "A  Scegli", "A  Elegir", "A  Выбрать",
-			"A  Wybierz", "A  Vybrat", "A  Kiválasztás", "A  選択", "A  선택", "A  選擇")
-		.Add("REFII_WORLDMAP_BACK", "B  Back", "B  Retour", "B  Zurück", "B  Indietro", "B  Atrás", "B  Назад",
-			"B  Wstecz", "B  Zpět", "B  Vissza", "B  戻る", "B  뒤로", "B  返回")
-		.Add("REFII_WORLDMAP_TRAVEL", "A  Travel", "A  Voyager", "A  Reisen", "A  Viaggia", "A  Viajar",
-			"A  Путешествовать", "A  Podróżuj", "A  Cestovat", "A  Utazás", "A  移動", "A  이동", "A  前往")
+		.Add("REFII_WORLDMAP_OPEN", "<a_img> Open map", "<a_img> Ouvrir la carte", "<a_img> Karte öffnen", "<a_img> Apri la mappa", "<a_img> Abrir mapa",
+			"<a_img> Открыть карту", "<a_img> Otwórz mapę", "<a_img> Otevřít mapu", "<a_img> Térkép megnyitása", "<a_img> 地図を開く", "<a_img> 지도 열기",
+			"<a_img> 開啟地圖")
+		.Add("REFII_WORLDMAP_CLOSE", "<b_img> Close", "<b_img> Fermer", "<b_img> Schließen", "<b_img> Chiudi", "<b_img> Cerrar", "<b_img> Закрыть",
+			"<b_img> Zamknij", "<b_img> Zavřít", "<b_img> Bezárás", "<b_img> 閉じる", "<b_img> 닫기", "<b_img> 關閉")
+		.Add("REFII_WORLDMAP_CHOOSE", "<a_img> Choose", "<a_img> Choisir", "<a_img> Auswählen", "<a_img> Scegli", "<a_img> Elegir", "<a_img> Выбрать",
+			"<a_img> Wybierz", "<a_img> Vybrat", "<a_img> Kiválasztás", "<a_img> 選択", "<a_img> 선택", "<a_img> 選擇")
+		.Add("REFII_WORLDMAP_BACK", "<b_img> Back", "<b_img> Retour", "<b_img> Zurück", "<b_img> Indietro", "<b_img> Atrás", "<b_img> Назад",
+			"<b_img> Wstecz", "<b_img> Zpět", "<b_img> Vissza", "<b_img> 戻る", "<b_img> 뒤로", "<b_img> 返回")
+		.Add("REFII_WORLDMAP_TRAVEL", "<a_img> Travel", "<a_img> Voyager", "<a_img> Reisen", "<a_img> Viaggia", "<a_img> Viajar",
+			"<a_img> Путешествовать", "<a_img> Podróżuj", "<a_img> Cestovat", "<a_img> Utazás", "<a_img> 移動", "<a_img> 이동", "<a_img> 前往")
 		.Add("REFII_WORLDMAP_CANNOT_TRAVEL", "Cannot fast travel now", "Voyage rapide impossible pour le moment",
 			"Schnellreise gerade nicht möglich", "Viaggio rapido non disponibile ora",
 			"No puedes viajar rápido ahora", "Сейчас быстрое перемещение недоступно",
@@ -69,5 +67,19 @@ public static partial class Engine_OwnWords
 			"Non ancora visitata", "Aún no visitada", "Ещё не посещено", "Jeszcze nie odwiedzono",
 			"Zatím nenavštíveno", "Még nem látogatott", "未訪問", "아직 방문하지 않음", "尚未造訪")
 		.Add("REFII_WORLDMAP_HERE", "You are here", "Vous êtes ici", "Du bist hier", "Sei qui", "Estás aquí",
-			"Вы здесь", "Jesteś tutaj", "Jsi tady", "Itt vagy", "現在地", "현재 위치", "目前位置");
+			"Вы здесь", "Jesteś tutaj", "Jsi tady", "Itt vagy", "現在地", "현재 위치", "目前位置")
+		.Add("REFII_WORLDMAP_BADGE_QUEST", "Quest here", "Quête ici", "Quest hier", "Missione qui", "Misión aquí",
+			"Здесь есть задание", "Zadanie tutaj", "Úkol zde", "Küldetés itt", "ここにクエストあり", "이곳에 퀘스트 있음",
+			"此處有任務")
+		.Add("REFII_WORLDMAP_BADGE_QUESTS", "Quests here: {0}", "Quêtes ici : {0}", "Quests hier: {0}",
+			"Missioni qui: {0}", "Misiones aquí: {0}", "Заданий здесь: {0}", "Zadania tutaj: {0}", "Úkoly zde: {0}",
+			"Küldetések itt: {0}", "ここのクエスト: {0}", "이곳의 퀘스트: {0}", "此處的任務：{0}")
+		.Add("REFII_WORLDMAP_BADGE_REPAIR", "Property needs repair", "Une propriété nécessite des réparations",
+			"Ein Besitz braucht Reparatur", "Una proprietà necessita di riparazioni", "Una propiedad necesita reparación",
+			"Недвижимость требует ремонта", "Nieruchomość wymaga naprawy", "Nemovitost vyžaduje opravu",
+			"Egy ingatlan javításra szorul", "修理が必要な物件あり", "수리가 필요한 부동산 있음", "有房產需要修繕")
+		.Add("REFII_WORLDMAP_BADGE_FAMILY", "Your family lives here", "Votre famille vit ici",
+			"Deine Familie lebt hier", "La tua famiglia vive qui", "Tu familia vive aquí", "Здесь живёт ваша семья",
+			"Twoja rodzina mieszka tutaj", "Vaše rodina žije zde", "A családod itt él", "あなたの家族はここに住んでいます",
+			"가족이 이곳에 살고 있습니다", "你的家人住在這裡");
 }

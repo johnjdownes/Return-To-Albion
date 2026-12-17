@@ -1532,6 +1532,7 @@ public partial class GameUi : Node, IGameTitleUi
 			Engine_UiWorldMapPicture.Reset();
 			CloseWorldMapFull(false);
 			Engine_UiMenuChooser.RowAt = null;
+			Engine_UiMenuChooser.ClickRowAt = null;
 			_worldChooserArmed = false;
 			_worldBoxSeen = false;
 			_minimapMarkers?.Feed(System.Array.Empty<Engine_UiMinimapPage.Marker>());
@@ -8100,6 +8101,7 @@ public partial class GameUi : Node, IGameTitleUi
 		}
 
 		WireWorldChooser();
+		NoteWorldChooserClick();
 		if (_surfaces.Drive(IsRevealed ? _presentation : null, modal, SurfaceInput(delta)))
 		{
 			HideWorldMapUnderForeignModal();

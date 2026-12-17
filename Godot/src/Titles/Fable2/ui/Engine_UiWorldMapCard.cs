@@ -376,8 +376,9 @@ public static class Engine_UiWorldMapCard
 	/// <summary>
 	/// The card's lines for one region. <paramref name="name"/> is the row's own label (the statement's title
 	/// when it has one); a region with no row (<paramref name="visited"/> false) is its name and that it is not
-	/// yet visited, nothing more. The travel line is the one the guest allows: <paramref name="reason"/> when the
-	/// statement says the A-button is not shown.
+	/// yet visited, nothing more. There is no travel line: the prompt bar under the map says A travels. The one
+	/// thing said about travel is information: <paramref name="reason"/> when the statement says the A-button is
+	/// not shown (the guest will not travel from here now).
 	/// </summary>
 	public static List<string> Lines(
 		string name, Statement? statement, bool visited, bool here, string reason, Words say,
@@ -417,7 +418,45 @@ public static class Engine_UiWorldMapCard
 		}
 
 		PropertyLines(property, lines, say);
-		lines.Add(statement is { TravelShown: false } ? reason : say("REFII_WORLDMAP_TRAVEL"));
+		if (statement is { TravelShown: false })
+		{
+			lines.Add(reason);
+		}
+
 		return lines;
+	}
+
+	/// <summary>
+	/// The extra lines a place's badges state, moved out of the list into the panel: Quest ("Quest here", or
+	/// "Quests here: N" when <paramref name="quests"/> is above one), Family, and Repair, which is an owned property
+	/// there that needs repair (the badge is raised from the property totals' repair count). A badge is worded only
+	/// where the card does not already say it: silver keys are in the statement's own counts, and the repair line
+	/// is left out when <paramref name="repairStated"/> (the property lines already say how many need repair and
+	/// what it costs).
+	/// </summary>
+	/// <param name="quest">The place has a quest.</param>
+	/// <param name="quests">How many quests, when known; zero or one says "Quest here".</param>
+	/// <param name="repair">The place has an owned property that needs repair.</param>
+	/// <param name="repairStated">The property lines already state the repair.</param>
+	/// <param name="family">The player's family lives there.</param>
+	/// <param name="say">The words.</param>
+	/// <param name="into">The lines the badges add to (appended).</param>
+	public static void BadgeLines(
+		bool quest, int quests, bool repair, bool repairStated, bool family, Words say, List<string> into)
+	{
+		if (quest)
+		{
+			into.Add(quests > 1 ? say("REFII_WORLDMAP_BADGE_QUESTS", quests) : say("REFII_WORLDMAP_BADGE_QUEST"));
+		}
+
+		if (repair && !repairStated)
+		{
+			into.Add(say("REFII_WORLDMAP_BADGE_REPAIR"));
+		}
+
+		if (family)
+		{
+			into.Add(say("REFII_WORLDMAP_BADGE_FAMILY"));
+		}
 	}
 }

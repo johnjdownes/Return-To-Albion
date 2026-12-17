@@ -10,11 +10,13 @@ namespace Refii.Titles.Fable2;
 /// The picture world map's drive (<see cref="Engine_UiWorldMapPicture"/>): the frame of the full-screen map
 /// that the `WorldMap` row opens (and the screen's opening, with `world_map_picture_first`), and of the preview
 /// the closed row's page shows. It binds the guest's region rows to the drawn places, lists every place down the
-/// left (the ones on the map by name, then the ones listed only), takes the pad, the mouse and the buttons itself
+/// left as the pause menu's own list widget (<see cref="Engine_FrontEndMenuView"/>, see `GameUi.WorldMapList`; the ones
+/// on the map by name, then the ones listed only), takes the pad, the mouse and the buttons itself
 /// while the map is open (the list under the backdrop acts on none of them), moves the list's highlight onto the
 /// selected place's row (the lever a list click uses, <see cref="Engine_FrontEndMenuView.PointAt"/>, opening the
 /// Regions folder first, so the guest fills that region's own page for the info panel), takes A on a visited
-/// place as that row's own A (the guest's stop chooser, drawn in the panel; travel stays its code), and words the
+/// place as that row's own A (the guest's stop chooser, drawn as a drop-down of indented stop rows under the region;
+/// travel stays its code), and words the
 /// panel from the statement the guest made.
 ///
 /// THE ITEMS. Every place is one item: the data's regions (on the map, or listed only for the downloadable
@@ -87,8 +89,6 @@ public partial class GameUi
 
 	private readonly List<Engine_UiWorldMapPictureView.Pin> _worldPins = new();
 
-	private readonly List<Engine_UiWorldMapPictureView.Row> _worldRows = new();
-
 	// The list's order: the places on the map by name, then the listed-only ones by name (display position -> item).
 	private readonly List<int> _worldOrder = new();
 
@@ -106,9 +106,6 @@ public partial class GameUi
 
 	/// <summary>The selected item (an index into <see cref="_worldItems"/>), or -1.</summary>
 	private int _worldSelected = -1;
-
-	/// <summary>The first display row of the list the player can see.</summary>
-	private int _worldTop;
 
 	/// <summary>The drive opened the Regions folder with <see cref="Engine_UiScreenMenu.Unfold"/>, so it shuts it on B.</summary>
 	private bool _worldUnfolded;
@@ -232,6 +229,7 @@ public partial class GameUi
 	private void TakeDownWorldView()
 	{
 		_worldViewShown = false;
+		HideWorldList();
 		if (WorldMapViewValid)
 		{
 			_worldMapView!.TakeDown();
@@ -247,6 +245,7 @@ public partial class GameUi
 		}
 
 		_worldViewShown = false;
+		HideWorldList();
 		if (WorldMapViewValid)
 		{
 			_worldMapView!.Visible = false;
@@ -277,8 +276,11 @@ public partial class GameUi
 		Engine_UiWorldMapPicture.OpenMap();
 		_worldOpenedFrame = Godot.Engine.GetProcessFrames();
 		_worldSelected = -1;
-		_worldTop = 0;
 		_worldWant = -1;
+		_worldDrop = -1;
+		_worldDropPending = -1;
+		_worldClickItem = -1;
+		_worldClickAt = 0;
 		_worldAcceptRow = null;
 		_worldReturnRow = null;
 		_worldStepper = default;
@@ -327,6 +329,10 @@ public partial class GameUi
 	private void CloseWorldMapFull(bool backToMapRow)
 	{
 		bool wasOpen = Engine_UiWorldMapPicture.Open;
+		HideWorldList();
+		CloseWorldDrop();
+		_worldClickItem = -1;
+		_worldClickAt = 0;
 		if (!wasOpen && !_worldViewShown)
 		{
 			return;
@@ -586,6 +592,7 @@ public partial class GameUi
 	private void MakeWorldItems(Engine_UiWorldMapPicture.MapData data, Engine_UiWorldMapPicture.Binding binding)
 	{
 		_worldItems.Clear();
+		_worldListDirty = true;
 		foreach (Engine_UiWorldMapPicture.Region region in data.Regions)
 		{
 			binding.Rows.TryGetValue(region.Id, out Engine_UiExpandableMenu.Item? bound);
@@ -646,12 +653,15 @@ public partial class GameUi
 			return;
 		}
 
-		// The box the last frame's A opened has closed (this drive runs only while no box is up): it is no longer ours to draw.
+		// The box the last frame's A opened has closed (this drive runs only while no box is up): it is no longer ours to draw,
+		// and the stops that dropped down under its region go (travelled, or the guest cancelled).
 		if (_worldBoxSeen)
 		{
 			_worldBoxSeen = false;
 			_worldChooserArmed = false;
 		}
+
+		CloseWorldDrop();
 
 		BindWorldMapRows(data, highlighted);
 		Engine_UiTheme? theme = _presentation?.Theme;
@@ -661,6 +671,14 @@ public partial class GameUi
 		{
 			ChooseWorldEntry(data);
 		}
+
+		if (!SyncWorldList())
+		{
+			TakeDownWorldView();
+			return;
+		}
+
+		TakePendingWorldClick();
 
 		string? hereId = WorldMapHereId(data);
 		Dictionary<string, Engine_UiWorldMapCard.PropertyTotals> props = WorldMapProperties(data);
@@ -680,6 +698,7 @@ public partial class GameUi
 		}
 
 		DriveWorldMapAccept();
+		AimWorldList();
 		if (_worldSelected != shownFor)
 		{
 			LayOutWorldMap(book, data, canvas, theme, hereId, props);
@@ -705,6 +724,7 @@ public partial class GameUi
 			return;
 		}
 
+		_worldListDirty = true;
 		_worldOrderItems = _worldItems.Count;
 		_worldOrderCulture = culture;
 		_worldNames.Clear();
@@ -741,20 +761,6 @@ public partial class GameUi
 		return _worldCulture;
 	}
 
-	/// <summary>The display position of an item in the list, or -1.</summary>
-	private int DisplayOf(int item)
-	{
-		for (int i = 0; i < _worldOrder.Count; ++i)
-		{
-			if (_worldOrder[i] == item)
-			{
-				return i;
-			}
-		}
-
-		return -1;
-	}
-
 	/// <summary>The pin (the on-map item's place in the pin lists) of an item, or -1 for one that is listed only.</summary>
 	private int PinOf(int item)
 	{
@@ -789,9 +795,10 @@ public partial class GameUi
 
 		Engine_UiWorldMapPictureView view = _worldMapView!;
 		_worldLayout = Engine_UiWorldMapPicture.Full(
-			canvas, data.Size, view.PanelHeight(_worldCardTitle, _worldCardBody, theme));
+			canvas, data.Size, view.PanelHeight(_worldCardTitle, _worldCardBody, theme), WorldListColumnWidth());
 		_worldLayoutSet = true;
 		view.Measure(_worldLayout, theme);
+		PlaceWorldList(_worldLayout);
 
 		_worldPlaced.Clear();
 		_worldDesign.Clear();
@@ -912,7 +919,7 @@ public partial class GameUi
 		}
 	}
 
-	/// <summary>The highlighted region row's own A, with the stop chooser armed to be drawn in the panel.</summary>
+	/// <summary>The highlighted region row's own A, with the stop chooser armed to drop its stops down under the region.</summary>
 	private void CommitWorldRow()
 	{
 		ArmWorldChooser();
@@ -920,21 +927,21 @@ public partial class GameUi
 	}
 
 	/// <summary>
-	/// The pad: up and down walk the list one place at a time (no wrap), left and right jump to the nearest place
-	/// on the map that way (from a place that is not on the map, to where the hero stands, else the first on the map).
+	/// The pad: up and down walk the list through the widget's own navigation and repeat clock (no wrap; the
+	/// highlighted place becomes the selection), left and right jump to the nearest place on the map that way (from a
+	/// place that is not on the map, to where the hero stands, else the first on the map) on this drive's stepper.
 	/// </summary>
 	private void DriveWorldMapPad(double delta)
 	{
 		int x = Fable2Input.MenuHorizontal;
 		int y = Fable2Input.MenuDirection;
-		if (!_worldStepper.Step(x, y, (float)delta))
+		if (_worldListView is { } list && GodotObject.IsInstanceValid(list) && list.Navigate(y, delta))
 		{
-			return;
+			SelectFromWorldList();
 		}
 
-		if (y != 0)
+		if (!_worldStepper.Step(y != 0 ? 0 : x, 0, (float)delta))
 		{
-			StepWorldList(y);
 			return;
 		}
 
@@ -949,21 +956,6 @@ public partial class GameUi
 		if (target >= 0)
 		{
 			SelectWorldItem(_worldPinItem[target]);
-		}
-	}
-
-	/// <summary>Steps the selection one row down the list (positive) or up, with the list's own move cue when it moved.</summary>
-	private void StepWorldList(int direction)
-	{
-		int from = DisplayOf(_worldSelected);
-		int display = Engine_UiWorldMapPicture.StepIndex(from, direction, _worldOrder.Count);
-		if (display >= 0)
-		{
-			SelectWorldItem(_worldOrder[display]);
-			if (display != from)
-			{
-				MoveCue(direction);
-			}
 		}
 	}
 
@@ -993,25 +985,29 @@ public partial class GameUi
 	}
 
 	/// <summary>
-	/// The mouse. On a frame the pointer moved, the list row under it (else the medallion) becomes the selection; the
-	/// wheel over the column steps the selection; a left click on a row or a medallion selects it and accepts it. A click
-	/// elsewhere does nothing (and nothing under the backdrop gets it).
+	/// The mouse. The list is the pause widget, so its own pointer rules apply (<see cref="PointerList"/>: the wheel is
+	/// a pad step, the scroll bar walks the highlight, a click on a row highlights it and is due as A once the carousel
+	/// has settled): a click due on a place selects it and accepts it. On a frame the pointer moved, the medallion
+	/// under it becomes the selection; a click on a medallion selects and accepts it. A click elsewhere does nothing
+	/// (and nothing under the backdrop gets it).
 	/// </summary>
 	private void DriveWorldMapPointer()
 	{
-		if (Engine_UiPointer.Canvas is not { } at || !_worldLayoutSet)
+		if (!_worldLayoutSet || _worldListView is not { } list || !GodotObject.IsInstanceValid(list))
 		{
 			return;
 		}
 
-		Engine_UiWorldMapPictureView view = _worldMapView!;
-		if (Engine_UiPointer.WheelSteps != 0 && _worldLayout.Column.HasPoint(at))
+		if (PointerList(list) && list.Menu?.Highlighted is { } row && WorldItemOfRoot(row) is var picked and >= 0)
 		{
-			int steps = Engine_UiPointer.TakeWheel();
-			for (int i = 0; i < Math.Abs(steps); ++i)
-			{
-				StepWorldList(Math.Sign(steps));
-			}
+			SelectWorldItem(picked);
+			AcceptWorldItem(picked);
+			return;
+		}
+
+		if (Engine_UiPointer.Canvas is not { } at)
+		{
+			return;
 		}
 
 		bool click = Engine_UiPointer.LeftPressed;
@@ -1021,13 +1017,7 @@ public partial class GameUi
 		}
 
 		int hit = -1;
-		int row = Engine_UiWorldMapPicture.ListRowAt(
-			_worldLayout.List, view.RowHeight, _worldTop, view.VisibleRows, _worldOrder.Count, at);
-		if (row >= 0)
-		{
-			hit = _worldOrder[row];
-		}
-		else if (Engine_UiWorldMapPicture.MarkerAt(_worldPlaced, _worldRadii, at) is var pin and >= 0)
+		if (Engine_UiWorldMapPicture.MarkerAt(_worldPlaced, _worldRadii, at) is var pin and >= 0)
 		{
 			hit = _worldPinItem[pin];
 		}
@@ -1064,20 +1054,9 @@ public partial class GameUi
 				hereId is not null && item.Id == hereId, i == _worldSelected, BadgesOf(item, props)));
 		}
 
-		_worldRows.Clear();
-		for (int d = 0; d < _worldOrder.Count; ++d)
-		{
-			WorldItem item = _worldItems[_worldOrder[d]];
-			_worldRows.Add(new Engine_UiWorldMapPictureView.Row(
-				item.Name, item.Row is { Ghosted: false }, hereId is not null && item.Id == hereId, BadgesOf(item, props),
-				item.Dock && (d == 0 || !_worldItems[_worldOrder[d - 1]].Dock)));
-		}
-
-		int selectedRow = DisplayOf(_worldSelected);
-		_worldTop = Engine_UiWorldMapPicture.ScrollTop(selectedRow, _worldTop, view.VisibleRows, _worldOrder.Count);
 		view.FeedFull(
-			new Engine_UiWorldMapPictureView.FullStage(_worldLayout, delta), _worldPins, _worldRows, selectedRow,
-			_worldTop, _worldCardTitle, _worldCardBody, WorldPromptText(false), theme);
+			new Engine_UiWorldMapPictureView.FullStage(_worldLayout, delta), _worldPins, _worldCardTitle, _worldCardBody,
+			WorldPromptText(false), theme);
 	}
 
 	/// <summary>
@@ -1086,10 +1065,11 @@ public partial class GameUi
 	/// </summary>
 	private string WorldPromptText(bool stops)
 	{
+		bool back = Engine_UiMenuChooser.Current?.Cancelable ?? true;
 		bool travel = !stops && _worldSelected >= 0 && _worldSelected < _worldItems.Count &&
 			_worldItems[_worldSelected].Row is { Ghosted: false } row &&
 			Engine_UiWorldMapCard.Last(Engine_UiWorldMapPage.RegionOf(row)) is not { TravelShown: false };
-		int key = stops ? 2 : travel ? 1 : 0;
+		int key = stops ? (back ? 2 : 3) : travel ? 1 : 0;
 		string culture = Refii.Text.Engine_GameCulture.Current;
 		if (key == _worldPromptKey && culture == _worldPromptCulture)
 		{
@@ -1102,6 +1082,7 @@ public partial class GameUi
 		{
 			2 => Refii.Text.Engine_OwnWords.Say("REFII_WORLDMAP_CHOOSE") + WorldPromptGap +
 				Refii.Text.Engine_OwnWords.Say("REFII_WORLDMAP_BACK"),
+			3 => Refii.Text.Engine_OwnWords.Say("REFII_WORLDMAP_CHOOSE"),
 			1 => Refii.Text.Engine_OwnWords.Say("REFII_WORLDMAP_TRAVEL") + WorldPromptGap +
 				Refii.Text.Engine_OwnWords.Say("REFII_WORLDMAP_CLOSE"),
 			_ => Refii.Text.Engine_OwnWords.Say("REFII_WORLDMAP_CLOSE"),
@@ -1114,6 +1095,8 @@ public partial class GameUi
 	// ---------------------------------------------------------------------------------------
 
 	private Func<Vector2, int>? _worldChooserRowAt;
+
+	private Func<Vector2, int>? _worldChooserClickAt;
 
 	private Func<bool>? _worldChooserCanDraw;
 
@@ -1140,8 +1123,8 @@ public partial class GameUi
 
 	/// <summary>
 	/// Whether the MenuBox that is up is the stop chooser and the map can draw it this frame (the surface asks
-	/// each frame): armed by the row's A from the map, over the world map, with the full map standing, its data loaded
-	/// and a theme to word it. Otherwise the box keeps its own art — so does any other box a mod raises over the map.
+	/// each frame): armed by the row's A from the map, over the world map, with the full map standing, its data loaded,
+	/// the list to drop the stops down in and a theme to word it. Otherwise the box keeps its own art — so does any other box a mod raises over the map.
 	/// An armed box that is left to the game says why, once per distinct reason.
 	/// </summary>
 	private bool WorldMapChooserCanDraw()
@@ -1162,6 +1145,7 @@ public partial class GameUi
 			: Engine_UiWorldMapPicture.Data is null ? "no data"
 			: _worldMapView is null || !GodotObject.IsInstanceValid(_worldMapView) ? "no view"
 			: !_worldMapView.Visible || !Engine_UiWorldMapPicture.Open ? "the view is down"
+			: !WorldListValid ? "no list"
 			: _presentation?.Theme is null ? "no theme"
 			: null;
 		if (why is not null)
@@ -1201,35 +1185,51 @@ public partial class GameUi
 
 	/// <summary>
 	/// The stop chooser's frame, run while the guest's chooser box is up over the world map (the surface owns the
-	/// frame then, so the map's own drive does not run): the box's stated rows drawn in the info panel, with a Back row
-	/// of ours (<see cref="Engine_UiMenuChooser"/>) and the prompt reworded. The surface answers; this only draws it and
-	/// tells the surface where its rows are.
+	/// frame then, so the map's own drive does not run): the box's stated stops drop down as indented rows under the
+	/// region in the list (<see cref="SetWorldDrop"/>), the list's highlight follows the surface's own cursor, and the
+	/// prompt is reworded (Choose, Back). The surface answers (a stop is `MenuBoxAnswer:{i+1}`, the region row and
+	/// every other place are its Back); this only draws it and tells the surface where its rows are.
 	/// </summary>
 	private void DriveWorldMapChooser()
 	{
 		if (!_surfaces.MenuBox.ChooserUp || Engine_UiMenuChooser.Current is not { } chooser || !WorldMapViewValid ||
-			!_worldLayoutSet || _modal is not { ScreenId: WorldMapScreenId })
+			!_worldLayoutSet || _modal is not { ScreenId: WorldMapScreenId } || !WorldListValid)
 		{
 			return;
 		}
 
-		_worldMapView!.FeedChooser(
-			chooser, Refii.Text.Engine_OwnWords.Say("REFII_MENUBOX_BACK"), _worldLayout.Panel, _presentation?.Theme,
-			WorldPromptText(true));
-		Engine_UiMenuChooser.RowAt = _worldChooserRowAt ??= WorldChooserRowAt;
+		SetWorldDrop(chooser);
+		_worldMapView!.SetPrompt(WorldPromptText(true), _presentation?.Theme);
+		Engine_UiMenuChooser.RowAt = _worldChooserRowAt ??= WorldChooserHoverAt;
+		Engine_UiMenuChooser.ClickRowAt = _worldChooserClickAt ??= WorldChooserClickAt;
 	}
 
-	/// <summary>The chooser row under a canvas point, found in the view's own units.</summary>
-	private int WorldChooserRowAt(Vector2 canvas)
+	/// <summary>The stop under a canvas point, or -1: what hovering means (nothing else moves the chooser's cursor).</summary>
+	private int WorldChooserHoverAt(Vector2 canvas)
 	{
-		if (!WorldMapViewValid)
+		if (!WorldListValid || _worldDrop < 0 || WorldRootOf(_worldDrop) is not { } region)
 		{
 			return -1;
 		}
 
-		Vector3 local = _worldMapView!.GlobalTransform.AffineInverse() *
-			new Vector3(canvas.X, canvas.Y, _worldMapView.GlobalPosition.Z);
-		return _worldMapView.ChooserRowAt(new Vector2(local.X, local.Y));
+		return Engine_UiWorldMapPicture.StopIndex(region, _worldListView!.EntryAt(canvas));
+	}
+
+	/// <summary>
+	/// The chooser row a click at a canvas point answers: a stop's index, or the Back position (the stop count) for a click
+	/// on the region row itself or on any other place of the list, so it cancels the chooser (and
+	/// <see cref="TakePendingWorldClick"/> then selects the place clicked); -1 elsewhere.
+	/// </summary>
+	private int WorldChooserClickAt(Vector2 canvas)
+	{
+		if (!WorldListValid || _worldDrop < 0 || WorldRootOf(_worldDrop) is not { } region ||
+			_worldListView!.EntryAt(canvas) is not { } entry)
+		{
+			return -1;
+		}
+
+		int stop = Engine_UiWorldMapPicture.StopIndex(region, entry);
+		return stop >= 0 ? stop : Engine_UiMenuChooser.Current?.Count ?? -1;
 	}
 
 	private uint _worldPropsGeneration = uint.MaxValue;
@@ -1348,9 +1348,19 @@ public partial class GameUi
 		_worldCardHere = here;
 		_worldCardCulture = culture;
 		_worldCardName = name;
-		_worldCardText = string.Join(
-			"\n", Engine_UiWorldMapCard.Lines(
-				name, statement, visited, here, reason, Refii.Text.Engine_OwnWords.Say, owned));
+		List<string> lines = Engine_UiWorldMapCard.Lines(
+			name, statement, visited, here, reason, Refii.Text.Engine_OwnWords.Say, owned);
+		if (visited)
+		{
+			// The badges the list used to carry, as lines where the statement does not already say them.
+			Engine_UiWorldMapPictureView.Badge badges = BadgesOf(item, props);
+			Engine_UiWorldMapCard.BadgeLines(
+				(badges & Engine_UiWorldMapPictureView.Badge.Quest) != 0, 0,
+				(badges & Engine_UiWorldMapPictureView.Badge.Repair) != 0, owned is { NeedRepair: > 0 },
+				(badges & Engine_UiWorldMapPictureView.Badge.Family) != 0, Refii.Text.Engine_OwnWords.Say, lines);
+		}
+
+		_worldCardText = string.Join("\n", lines);
 		return _worldCardText;
 	}
 }

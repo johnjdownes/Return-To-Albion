@@ -30,20 +30,24 @@ public sealed class WorldMapPopupTests
 	// THE POP-UP'S CURSOR AND ANSWERS ----------------------------------------------------------
 
 	[TestCase]
-	public void StepsWrapOverTheOptionsAndTheBackRow()
+	public void StepsAreHeldInsideTheStopsAndNeverLandOnBack()
 	{
-		// Three stops: rows 0..2, Back is row 3.
-		AssertThat(Engine_UiMenuChooser.Move(2, 1, 3)).IsEqual(new Engine_UiMenuChooser.Step(true, 3));
+		// Three stops: rows 0..2. The drop-down is clamped: no wrap, and the cursor does not wander off the stops.
+		AssertThat(Engine_UiMenuChooser.Move(2, 1, 3)).IsEqual(new Engine_UiMenuChooser.Step(false, 2));
+		AssertThat(Engine_UiMenuChooser.Move(0, -1, 3)).IsEqual(new Engine_UiMenuChooser.Step(false, 0));
+		AssertThat(Engine_UiMenuChooser.Move(0, 1, 3)).IsEqual(new Engine_UiMenuChooser.Step(false, 1));
+		AssertThat(Engine_UiMenuChooser.Move(2, -1, 3)).IsEqual(new Engine_UiMenuChooser.Step(false, 1));
+
+		// From Back (the pointer on the region) a step enters the stops at an end.
 		AssertThat(Engine_UiMenuChooser.Move(3, 1, 3)).IsEqual(new Engine_UiMenuChooser.Step(false, 0));
-		AssertThat(Engine_UiMenuChooser.Move(0, -1, 3)).IsEqual(new Engine_UiMenuChooser.Step(true, 3));
 		AssertThat(Engine_UiMenuChooser.Move(3, -1, 3)).IsEqual(new Engine_UiMenuChooser.Step(false, 2));
 	}
 
 	[TestCase]
-	public void ASingleStopRegionStillHasBack()
+	public void ASingleStopRegionHoldsItsStopAndNoStopsStaysOnBack()
 	{
-		AssertThat(Engine_UiMenuChooser.Move(0, 1, 1)).IsEqual(new Engine_UiMenuChooser.Step(true, 1));
-		AssertThat(Engine_UiMenuChooser.Move(1, 1, 1)).IsEqual(new Engine_UiMenuChooser.Step(false, 0));
+		AssertThat(Engine_UiMenuChooser.Move(0, 1, 1)).IsEqual(new Engine_UiMenuChooser.Step(false, 0));
+		AssertThat(Engine_UiMenuChooser.Move(0, -1, 1)).IsEqual(new Engine_UiMenuChooser.Step(false, 0));
 		AssertThat(Engine_UiMenuChooser.Move(0, 1, 0)).IsEqual(new Engine_UiMenuChooser.Step(true, 0));
 	}
 
@@ -127,12 +131,13 @@ public sealed class WorldMapPopupTests
 			cursor.Route(Press(accept: true), Box(3, 1));
 			AssertThat(string.Join(",", source.Levers)).IsEqual("MenuBoxAnswer:2");
 
+			// Up from the first stop stays on it (clamped): A answers that stop, not Back.
 			source.Levers.Clear();
 			cursor = new Engine_UiMenuChooser.Cursor();
 			cursor.Route(Press(direction: -1), Box(3, 0));
 			AssertThat(source.Levers.Count).IsEqual(0);
-			cursor.Route(Press(accept: true), Box(3, 0));
-			AssertThat(string.Join(",", source.Levers)).IsEqual("MenuBoxAnswer:0");
+			cursor.Route(Press(accept: true, delta: 1.0), Box(3, 0));
+			AssertThat(string.Join(",", source.Levers)).IsEqual("MenuBoxAnswer:1");
 		});
 	}
 
@@ -144,6 +149,10 @@ public sealed class WorldMapPopupTests
 			var cursor = new Engine_UiMenuChooser.Cursor();
 			cursor.Route(Press(direction: 1), Box(2, 1));
 			AssertThat(source.Levers.Count).IsEqual(0);
+			AssertThat(cursor.Position(Box(2, 1))).IsEqual(1);
+
+			// The pointer on the region is Back: A there is the guest's cancel too.
+			cursor.Hover(new Vector2(2f, 0f), at => 2, Box(2, 1));
 			AssertThat(cursor.Position(Box(2, 1))).IsEqual(2);
 			cursor.Route(Press(back: true), Box(2, 1));
 			AssertThat(string.Join(",", source.Levers)).IsEqual("MenuBoxAnswer:0");
@@ -164,7 +173,10 @@ public sealed class WorldMapPopupTests
 			var cursor = new Engine_UiMenuChooser.Cursor();
 			cursor.Route(Press(back: true), Box(1, 0, cancelable: false));
 			cursor.Click(1, Box(1, 0, cancelable: false));
-			cursor.Route(Press(direction: 1), Box(1, 0, cancelable: false));
+			AssertThat(source.Levers.Count).IsEqual(0);
+
+			// With the pointer on Back (the region) A answers nothing either.
+			cursor.Hover(new Vector2(2f, 0f), at => 1, Box(1, 0, cancelable: false));
 			cursor.Route(Press(accept: true, delta: 1.0), Box(1, 0, cancelable: false));
 			AssertThat(source.Levers.Count).IsEqual(0);
 		});
@@ -221,30 +233,23 @@ public sealed class WorldMapPopupTests
 	}
 
 	[TestCase]
+	public void AClickHasItsOwnMappingAndTheChoosersWithdrawalClearsIt()
+	{
+		Engine_UiMenuChooser.ClickRowAt = at => 7;
+		Engine_UiMenuChooser.RowAt = at => -1;
+		AssertThat(Engine_UiMenuChooser.ClickRowAt(Vector2.Zero)).IsEqual(7);
+		AssertThat(Engine_UiMenuChooser.RowAt(Vector2.Zero)).IsEqual(-1);
+		Engine_UiMenuChooser.Withdraw();
+		AssertThat(Engine_UiMenuChooser.ClickRowAt).IsNull();
+		AssertThat(Engine_UiMenuChooser.RowAt).IsNull();
+	}
+
+	[TestCase]
 	public void TheSurfaceDrawsItsOwnArtUnlessTheTitleSaysItCanDrawThePopup()
 	{
 		var surface = new Engine_UiMenuBoxSurface();
 		AssertThat(surface.DrawsChooser).IsNull();
 		AssertThat(surface.ChooserUp).IsFalse();
-	}
-
-	[TestCase]
-	public void TheChooserRowsStackInsideTheInfoPanelWithoutOverlap()
-	{
-		var panel = new Rect2(18f, 52f, 333f, 220f);
-		var rects = new Rect2[Engine_UiMenuBox.MaxOptions + 1];
-		Engine_UiWorldMapPicture.ChooserRows(panel, 12f, 20f, 24f, 4, rects);
-		for (int i = 0; i < 4; ++i)
-		{
-			AssertThat(panel.Encloses(rects[i])).IsTrue();
-			AssertThat(Engine_UiWorldMapPicture.ChooserRowAt(rects, 4, rects[i].GetCenter())).IsEqual(i);
-			if (i > 0)
-			{
-				AssertThat(rects[i].End.Y <= rects[i - 1].Position.Y + 0.001f).IsTrue();
-			}
-		}
-
-		AssertThat(Engine_UiWorldMapPicture.ChooserRowAt(rects, 4, new Vector2(-50f, -50f))).IsEqual(-1);
 	}
 
 	// THE CARD AND ITS BADGES ------------------------------------------------------------------
@@ -302,7 +307,7 @@ public sealed class WorldMapPopupTests
 	{
 		foreach (string key in new[]
 		{
-			"REFII_MENUBOX_BACK", "REFII_WORLDMAP_PROPERTY", "REFII_WORLDMAP_PROPERTY_REPAIR",
+			"REFII_WORLDMAP_PROPERTY", "REFII_WORLDMAP_PROPERTY_REPAIR",
 			"REFII_SET_WORLD_MAP_PICTURE_FIRST", "REFII_SET_WORLD_MAP_PICTURE_FIRST_DESC",
 			"REFII_WORLDMAP_OPEN", "REFII_WORLDMAP_CLOSE", "REFII_WORLDMAP_CHOOSE", "REFII_WORLDMAP_BACK",
 		})
