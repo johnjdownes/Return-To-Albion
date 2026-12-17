@@ -154,6 +154,22 @@ public sealed class BuildCacheUnitTests
         AssertThat(GodotExportCommand.ParseTimeoutSeconds("86400", 900)).IsEqual(86400);
     }
 
+    /// <summary>Verifies the teardown guard recognises plain and ANSI-coloured savepack-done lines and nothing else.</summary>
+    [TestCase]
+    public void GodotExportCommand_IsSavepackDoneLine_MatchesPlainAndColouredDoneLines()
+    {
+        const string coloured = "\u001b[92m[ DONE ]\u001b[39m \u001b[1msavepack\u001b[22m";
+        AssertThat(GodotExportCommand.IsSavepackDoneLine(coloured)).IsTrue();
+        AssertThat(GodotExportCommand.IsSavepackDoneLine(coloured + "\r")).IsTrue();
+        AssertThat(GodotExportCommand.IsSavepackDoneLine("[ DONE ] savepack")).IsTrue();
+        AssertThat(GodotExportCommand.IsSavepackDoneLine("savepack: END")).IsTrue();
+        AssertThat(GodotExportCommand.IsSavepackDoneLine(
+            "\u001b[90m[  98% ] \u001b[1msavepack\u001b[22m | Storing File: res://main.tscn.remap\u001b[39m")).IsFalse();
+        AssertThat(GodotExportCommand.IsSavepackDoneLine("\u001b[92m[ DONE ]\u001b[39m \u001b[1mreimport\u001b[22m")).IsFalse();
+        AssertThat(GodotExportCommand.IsSavepackDoneLine(null)).IsFalse();
+        AssertThat(GodotExportCommand.IsSavepackDoneLine("")).IsFalse();
+    }
+
     /// <summary>
     /// Verifies <see cref="GodotExportCommand.VerifyExportedPayload"/> against missing binaries,
     /// missing <c>.NET</c> assemblies, loose <c>data_*</c> assemblies, and embedded publish payloads.
