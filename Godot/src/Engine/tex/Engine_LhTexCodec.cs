@@ -428,6 +428,8 @@ public static class Engine_LhTexCodec
 	/// <summary>
 	/// <paramref name="scheme"/> <see cref="TexScheme.Auto"/> tries Fable 2's layout and then
 	/// Fable 3's; a caller that decoded the colour plane passes what it learnt there instead.
+	/// The output layout is the one <paramref name="mode"/> implies (mode 2 writes BC3 alpha blocks,
+	/// anything else the explicit 4-bit alpha of BC2).
 	/// </summary>
 	public static bool TryDecodeVariant(
 		byte[] body,
@@ -438,14 +440,34 @@ public static class Engine_LhTexCodec
 		int height,
 		TexScheme scheme,
 		out byte[] blocks,
+		out string error) =>
+		TryDecodeVariant(body, offset, length, mode, width, height, scheme, mode != 2, out blocks, out error);
+
+	/// <summary>
+	/// As above, with the output layout given. <paramref name="explicitAlpha"/> true writes the BC2 block
+	/// (sixteen 4-bit alphas), false the BC3 / BC4 block (two endpoints and sixteen 3-bit indices). The layout
+	/// follows the surface the texture header declares, not the plane's own <paramref name="mode"/>: the
+	/// mode only says how the stream is parsed, and a plane whose mode disagrees with its surface would
+	/// otherwise be written in the wrong layout and read back as mostly transparent or speckled alpha.
+	/// </summary>
+	public static bool TryDecodeVariant(
+		byte[] body,
+		int offset,
+		int length,
+		int mode,
+		int width,
+		int height,
+		TexScheme scheme,
+		bool explicitAlpha,
+		out byte[] blocks,
 		out string error)
 	{
-		bool ok = TryDecodeVariantPooled(body, offset, length, mode, width, height, scheme, out byte[] pooled, out error);
+		bool ok = TryDecodeVariantPooled(body, offset, length, mode, width, height, scheme, explicitAlpha, out byte[] pooled, out error);
 		blocks = Keep(pooled, (width / 4) * (height / 4) * 8);
 		return ok;
 	}
 
-	/// <summary>The same, with <paramref name="blocks"/> from the shared pool for the caller to return; width / 4 * height / 4 * 8 bytes of it are the level.</summary>
+	/// <summary>The same, with <paramref name="blocks"/> from the shared pool for the caller to return; width / 4 * height / 4 * 8 bytes of it are the level. The layout is mode-derived.</summary>
 	internal static bool TryDecodeVariantPooled(
 		byte[] body,
 		int offset,
@@ -455,14 +477,28 @@ public static class Engine_LhTexCodec
 		int height,
 		TexScheme scheme,
 		out byte[] blocks,
+		out string error) =>
+		TryDecodeVariantPooled(body, offset, length, mode, width, height, scheme, mode != 2, out blocks, out error);
+
+	/// <summary>The pooled decode with the output layout given (see the public overload that takes it).</summary>
+	internal static bool TryDecodeVariantPooled(
+		byte[] body,
+		int offset,
+		int length,
+		int mode,
+		int width,
+		int height,
+		TexScheme scheme,
+		bool explicitAlpha,
+		out byte[] blocks,
 		out string error)
 	{
 		if (scheme != TexScheme.Auto)
 		{
-			return DecodeVariant(body, offset, length, mode, width, height, scheme, out blocks, out error, out _, out _);
+			return DecodeVariant(body, offset, length, mode, explicitAlpha, width, height, scheme, out blocks, out error, out _, out _);
 		}
 
-		bool fable2Ok = DecodeVariant(body, offset, length, mode, width, height, TexScheme.Fable2, out blocks, out error, out long consumed, out long total);
+		bool fable2Ok = DecodeVariant(body, offset, length, mode, explicitAlpha, width, height, TexScheme.Fable2, out blocks, out error, out long consumed, out long total);
 		if (fable2Ok && EndsAtBody(consumed, total))
 		{
 			return true;
@@ -470,7 +506,7 @@ public static class Engine_LhTexCodec
 
 		string fable2Error = fable2Ok ? $"stream ended {total - consumed} bits short" : error;
 		byte[] fable2Blocks = blocks;
-		bool fable3Ok = DecodeVariant(body, offset, length, mode, width, height, TexScheme.Fable3, out blocks, out error, out consumed, out total);
+		bool fable3Ok = DecodeVariant(body, offset, length, mode, explicitAlpha, width, height, TexScheme.Fable3, out blocks, out error, out consumed, out total);
 		if (fable3Ok && EndsAtBody(consumed, total))
 		{
 			Return(fable2Blocks);
@@ -500,6 +536,7 @@ public static class Engine_LhTexCodec
 		int offset,
 		int length,
 		int mode,
+		bool explicitAlpha,
 		int width,
 		int height,
 		TexScheme scheme,
@@ -553,7 +590,7 @@ public static class Engine_LhTexCodec
 		int byCount = height / 4;
 		blocks = RentBlocks((long)bxCount * byCount * 8);
 
-		if (!DecodeVariantBlocks(ref reader, treeA, treeB, treeC, treeOp, mode, modeFlag, fable3, bxCount, byCount, blocks, out error))
+		if (!DecodeVariantBlocks(ref reader, treeA, treeB, treeC, treeOp, mode, explicitAlpha, modeFlag, fable3, bxCount, byCount, blocks, out error))
 		{
 			Return(blocks);
 			blocks = Array.Empty<byte>();
@@ -579,6 +616,7 @@ public static class Engine_LhTexCodec
 		HuffTree treeC,
 		HuffTree treeOp,
 		int mode,
+		bool explicitAlpha,
 		int modeFlag,
 		bool fable3,
 		int bxCount,
@@ -659,9 +697,11 @@ public static class Engine_LhTexCodec
 						break;
 
 					case 2:
-						output[at] = mode == 2
-							? v20 * 0x0101UL
-							: v20 * 0x0101010101010101UL;
+						// The LAYOUT follows the surface (explicitAlpha), not the mode: v20 is an 8-bit alpha
+						// either way (a mode-1 v20 is 17 * nibble, so its nibble comes back exactly).
+						output[at] = explicitAlpha
+							? (ulong)((v20 + 8) / 17) * 0x1111111111111111UL
+							: v20 * 0x0101UL;
 						break;
 
 					case 3:
@@ -739,9 +779,9 @@ public static class Engine_LhTexCodec
 							}
 						}
 
-						output[at] = mode == 2
-							? (uint)a0 | ((ulong)(uint)a1 << 8) | (packed << 16)
-							: ExplicitAlphaFromRamp(a0, a1, packed);
+						output[at] = explicitAlpha
+							? ExplicitAlphaFromRamp(a0, a1, packed)
+							: (uint)a0 | ((ulong)(uint)a1 << 8) | (packed << 16);
 						break;
 					}
 

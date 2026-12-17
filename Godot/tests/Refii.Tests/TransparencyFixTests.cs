@@ -307,6 +307,125 @@ public sealed class TransparencyFixTests
         }
     }
 
+    private static byte[] DecodeVariantBlocks(byte[] body, int mode, bool explicitAlpha)
+    {
+        AssertThat(Engine_LhTexCodec.TryDecodeVariant(
+            body, 0, body.Length, mode, 8, 4, Engine_LhTexCodec.TexScheme.Fable3, explicitAlpha,
+            out byte[] blocks, out string error)).IsTrue();
+        AssertThat(error).IsEqual(string.Empty);
+        return blocks;
+    }
+
+    /// <summary>A mode-2 constant block decoded for an explicit surface is the 8-bit value as replicated nibbles.</summary>
+    [TestCase]
+    public void ModeTwoConstantBlockIntoExplicitSurfaceIsNibbles()
+    {
+        byte[] body = VariantBody(2 << 3, w =>
+        {
+            w.Write(0xAA, 8);
+            w.Write(0x80, 8);
+        });
+        byte[] blocks = DecodeVariantBlocks(body, 2, true);
+        AssertThat(BitConverter.ToUInt64(blocks, 0)).IsEqual(0xAAAAAAAAAAAAAAAAUL);
+        AssertThat(BitConverter.ToUInt64(blocks, 8)).IsEqual(Nibbles(8));
+    }
+
+    /// <summary>A mode-2 mixed block decoded for an explicit surface is the per-texel nibbles of its ramp.</summary>
+    [TestCase]
+    public void ModeTwoMixedBlockIntoExplicitSurfaceIsNibbles()
+    {
+        byte[] body = VariantBody(3 << 3, w =>
+        {
+            w.Write(0, 3);
+            w.Write(0, 3);
+        });
+        byte[] layout = DecodeVariantBlocks(body, 2, false);
+        ulong a0a1 = BitConverter.ToUInt64(layout, 0);
+        int a0 = (int)(a0a1 & 0xFF);
+        int a1 = (int)((a0a1 >> 8) & 0xFF);
+        ulong packed = a0a1 >> 16;
+        byte[] blocks = DecodeVariantBlocks(body, 2, true);
+        AssertThat(BitConverter.ToUInt64(blocks, 0)).IsEqual(Engine_LhTexCodec.ExplicitAlphaFromRamp(a0, a1, packed));
+        AssertThat(BitConverter.ToUInt64(blocks, 0)).IsNotEqual(a0a1);
+    }
+
+    /// <summary>A mode-1 constant block decoded for a BC3 surface is the constant endpoint pair, not nibbles.</summary>
+    [TestCase]
+    public void ModeOneConstantBlockIntoBc3SurfaceIsEndpoints()
+    {
+        byte[] body = VariantBody(2 << 3, w =>
+        {
+            w.Write(0x05, 8);
+            w.Write(0x0A, 8);
+        });
+        byte[] blocks = DecodeVariantBlocks(body, 1, false);
+        AssertThat(BitConverter.ToUInt64(blocks, 0)).IsEqual(0x55UL * 0x0101UL);
+        AssertThat(BitConverter.ToUInt64(blocks, 8)).IsEqual(0xAAUL * 0x0101UL);
+    }
+
+    /// <summary>A mode-1 mixed block decoded for a BC3 surface is the endpoints and the packed indices.</summary>
+    [TestCase]
+    public void ModeOneMixedBlockIntoBc3SurfaceIsEndpointsAndIndices()
+    {
+        byte[] body = VariantBody(3 << 3, w =>
+        {
+            w.Write(0, 3);
+            w.Write(0, 3);
+        });
+        ulong explicitBlock = BitConverter.ToUInt64(DecodeVariantBlocks(body, 1, true), 0);
+        ulong bc3 = BitConverter.ToUInt64(DecodeVariantBlocks(body, 1, false), 0);
+        AssertThat(bc3).IsNotEqual(explicitBlock);
+        // The same body as mode 2 into BC3 is the identical layout: the layout is the surface's alone.
+        AssertThat(bc3).IsEqual(BitConverter.ToUInt64(DecodeVariantBlocks(body, 2, false), 0));
+    }
+
+    private static byte[] VariantLevel(int codec, uint alphaComp, byte[] body)
+    {
+        var d = new byte[TexHeaderBytesForLevel + body.Length];
+        BinaryPrimitives.WriteUInt32BigEndian(d.AsSpan(0), Engine_TexPlanes.CompConstantFill);
+        BinaryPrimitives.WriteUInt32BigEndian(d.AsSpan(4), 0x07E0);
+        BinaryPrimitives.WriteUInt32BigEndian(d.AsSpan(12), alphaComp);
+        BinaryPrimitives.WriteUInt32BigEndian(d.AsSpan(16), TexHeaderBytesForLevel);
+        BinaryPrimitives.WriteUInt32BigEndian(d.AsSpan(20), (uint)body.Length);
+        body.CopyTo(d, TexHeaderBytesForLevel);
+        return d;
+    }
+
+    private const int TexHeaderBytesForLevel = 48;
+
+    /// <summary>
+    /// A mode-2 alpha plane in a codec-1 level lands as BC2 nibbles (it used to land as two bytes and zeros, mostly
+    /// transparent); a mode-1 alpha plane in a codec-2 level lands in the BC3 layout.
+    /// </summary>
+    [TestCase]
+    public void LevelDecodeWritesTheAlphaPlaneInTheLayoutOfTheSurface()
+    {
+        byte[] constant = VariantBody(2 << 3, w =>
+        {
+            w.Write(0xAA, 8);
+            w.Write(0xAA, 8);
+        });
+
+        var codec1 = new TexHeader { CodecId = 1, Width = 8, Height = 4 };
+        byte[] level1 = VariantLevel(1, Engine_TexPlanes.CompVariantB, constant);
+        AssertThat(Engine_TexPlanes.TryDecodeLevel(level1, 0, codec1, out byte[] surface1, out string error1)).IsTrue();
+        AssertThat(error1).IsEqual(string.Empty);
+        AssertThat(BitConverter.ToUInt64(surface1, 0)).IsEqual(0xAAAAAAAAAAAAAAAAUL);
+        AssertThat(BitConverter.ToUInt64(surface1, 16)).IsEqual(0xAAAAAAAAAAAAAAAAUL);
+
+        var codec2 = new TexHeader { CodecId = 2, Width = 8, Height = 4 };
+        byte[] level2 = VariantLevel(2, Engine_TexPlanes.CompVariantA, VariantBody(2 << 3, w =>
+        {
+            w.Write(0x0A, 8);
+            w.Write(0x0A, 8);
+        }));
+        AssertThat(Engine_TexPlanes.TryDecodeLevel(level2, 0, codec2, out byte[] surface2, out string error2)).IsTrue();
+        AssertThat(error2).IsEqual(string.Empty);
+        // Plane 1 is the alpha half, at offset 0 of the block (colour sits at 8). A mode-1 constant carries a
+        // nibble (0xA), which is alpha 0xAA: as a BC3 constant block both endpoints are 0xAA, indices 0.
+        AssertThat(BitConverter.ToUInt64(surface2, 0)).IsEqual(0xAAUL * 0x0101UL);
+    }
+
     /// <summary>
     /// A dyed or morphed copy of a cut-out or blended surface must not turn parallax back on.
     /// </summary>

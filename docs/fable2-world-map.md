@@ -193,8 +193,9 @@ The user's first play of the page version found:
 - **A on a visited place opens its stops in that panel**, as rows with a Back row (the guest's own chooser,
   drawn by us). B or Back closes them.
 - **A prompt line under the map:** `A  Travel     B  Close`, or `A  Choose     B  Back` while the stops are up.
-- **B closes the map** and returns to the Quests/Maps list on the `Map` row. A second B leaves the screen as
-  before.
+- **B closes the map.** When the map was the screen's opening (choosing Quests/Maps in the pause menu), B goes
+  back to the pause menu it came from. When it was opened from the `Map` row (A or a click on the preview), B
+  returns to that row on the Quests/Maps list.
 - **Pad:** up/down walks the list. Left/right jumps to the nearest place on the map that way.
 - **Mouse:** pointing at a list row or a medallion selects it, a click opens its stops, and the wheel over the
   list steps through it. A right click is B.

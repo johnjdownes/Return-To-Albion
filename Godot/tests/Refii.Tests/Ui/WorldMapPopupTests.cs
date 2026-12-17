@@ -390,6 +390,21 @@ public sealed class WorldMapPopupTests
 		AssertThat(GameUi.KeepMapUp(true, false, true, GameUi.WorldChooserLingerMs + 1)).IsFalse();
 	}
 
+	/// <summary>B on a map that was the screen's opening leaves for the pause menu, but only on a later frame, with the map shut and the `Map` row at the root (or once the wait has run out).</summary>
+	[TestCase]
+	public void TheLeaveAfterBFiresOnALaterFrameOnceTheMapRowIsHome()
+	{
+		AssertThat(GameUi.WorldLeaveDue(true, false, 11, 10, true)).IsTrue();
+		AssertThat(GameUi.WorldLeaveDue(false, false, 11, 10, true)).IsFalse();
+		AssertThat(GameUi.WorldLeaveDue(true, true, 11, 10, true)).IsFalse();
+		AssertThat(GameUi.WorldLeaveDue(true, false, 10, 10, true)).IsFalse();
+		AssertThat(GameUi.WorldLeaveDue(true, false, 11, 10, false)).IsFalse();
+
+		// A leave that never finds the list at its root is dropped, never fired below it.
+		AssertThat(GameUi.WorldLeaveExpired(GameUi.WorldAcceptWaitMs)).IsFalse();
+		AssertThat(GameUi.WorldLeaveExpired(GameUi.WorldAcceptWaitMs + 1)).IsTrue();
+	}
+
 	[TestCase]
 	public void ARowsRatingStripIsShownOnlyWhenItIsDriven()
 	{

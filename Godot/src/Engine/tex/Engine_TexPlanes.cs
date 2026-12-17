@@ -228,8 +228,19 @@ public static class Engine_TexPlanes
                 case CompVariantB:
                 {
                     int mode = (int)plane.CompFlag - 1;
+
+                    // The block layout follows the surface the header declared, the same rule the
+                    // constant fill uses, not the plane's own mode (which only says how its stream is
+                    // parsed). A colour plane keeps the layout its mode implies.
+                    ConstantKind kind = ConstantKindFor(header.CodecId, p, stride);
+                    bool explicitAlpha = kind == ConstantKind.Colour ? mode != 2 : kind == ConstantKind.AlphaExplicit;
+                    if (kind != ConstantKind.Colour && explicitAlpha != (mode != 2))
+                    {
+                        NoteLayoutMismatch(mode, explicitAlpha, header.CodecId, width, height);
+                    }
+
                     if (!Engine_LhTexCodec.TryDecodeVariantPooled(d, bodyOffset, bodySize, mode,
-                            width, height, scheme, out byte[] vb, out string verr))
+                            width, height, scheme, explicitAlpha, out byte[] vb, out string verr))
                     {
                         error = $"plane {p}: {verr}";
                         return false;
@@ -263,6 +274,29 @@ public static class Engine_TexPlanes
 
         surface = outputBytes;
         return true;
+    }
+
+    private static long _modeTwoIntoExplicit;
+    private static long _modeOneIntoInterpolated;
+
+    /// <summary>Alpha planes whose mode 2 stream was written into an explicit (BC2) surface.</summary>
+    public static long ModeTwoIntoExplicitCount => System.Threading.Interlocked.Read(ref _modeTwoIntoExplicit);
+
+    /// <summary>Alpha planes whose mode 1 stream was written into an interpolated (BC3 / BC5) surface.</summary>
+    public static long ModeOneIntoInterpolatedCount => System.Threading.Interlocked.Read(ref _modeOneIntoInterpolated);
+
+    /// <summary>Counts a plane whose mode disagrees with the header's surface and logs the first of each direction.</summary>
+    private static void NoteLayoutMismatch(int mode, bool explicitAlpha, int codecId, int width, int height)
+    {
+        long n = System.Threading.Interlocked.Increment(ref explicitAlpha ? ref _modeTwoIntoExplicit : ref _modeOneIntoInterpolated);
+        if (n != 1 || Engine_AppRoot.IsTestHost)
+        {
+            return;
+        }
+
+        Godot.GD.Print(explicitAlpha
+            ? $"[tex] a mode {mode} alpha plane ({width}x{height}, codec {codecId}) is written as explicit 4-bit alpha, the layout of its surface"
+            : $"[tex] a mode {mode} alpha plane ({width}x{height}, codec {codecId}) is written as BC3 alpha, the layout of its surface");
     }
 
     private static void Scatter(ReadOnlySpan<byte> src, Span<byte> dst, int blocks, int stride, int bias)

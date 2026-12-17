@@ -106,4 +106,23 @@ public sealed class ScrollWindowGrowTests
 	[TestCase]
 	public void GrowDownNeverShrinksTheWindow() =>
 		AssertThat(Engine_UiCloneBinding.GrowDown(Window, -5f)).IsEqual(Window);
+
+	/// <summary>The limit names what set the floor, so the log can say what stops a window growing.</summary>
+	[TestCase]
+	public void TheLimitNamesTheBoxTheCanvasOrNoPaper()
+	{
+		var obstacle = new Rect2(10f, -50f, 50f, 50f);
+		Engine_UiOwnedBook.WindowGrow(Window, new List<Rect2> { DeepPaper, obstacle }, Canvas, Margin, out int byObstacle);
+		AssertThat(byObstacle).IsEqual(1);
+
+		Engine_UiOwnedBook.WindowGrow(Window, new List<Rect2> { DeepPaper }, Canvas, Margin, out int byCanvas);
+		AssertThat(byCanvas).IsEqual(Engine_UiOwnedBook.WindowGrowCanvas);
+
+		var paper = new Rect2(-20f, -100f, 200f, 400f);
+		Engine_UiOwnedBook.WindowGrow(Window, new List<Rect2> { paper }, Canvas, Margin, out int byPaper);
+		AssertThat(byPaper).IsEqual(0);
+
+		AssertThat(Engine_UiOwnedBook.WindowGrow(Window, new List<Rect2> { obstacle }, Canvas, Margin, out int none)).IsEqual(0f);
+		AssertThat(none).IsEqual(Engine_UiOwnedBook.WindowGrowNoPaper);
+	}
 }
