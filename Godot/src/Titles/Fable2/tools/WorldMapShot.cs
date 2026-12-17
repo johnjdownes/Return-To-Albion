@@ -4,11 +4,10 @@ using Godot;
 namespace Refii.Titles.Fable2;
 
 /// <summary>
-/// Renders the picture world map's page to a PNG, so the picture can be looked at without the game: the
-/// shipped art and data, the layout the drive computes for a page of the book's proportions, a mix of visited
-/// and unvisited regions, the hero's ring, one picked medallion grown, the dock with the fallback seal for two
-/// guest rows the data has no region for. There is no theme here (the game's fonts come from the game's own
-/// files), so the hover card and the dock's names are not drawn.
+/// Renders the open full-screen world map to a PNG, so the layout can be looked at without the game: the shipped
+/// art and data, the layout the drive computes for a 16:9 canvas, a mix of visited and unvisited places, the hero's
+/// ring, one selected medallion grown, the list down the left with its rule between the places on the map and the
+/// listed-only ones. There is no theme here (the game's fonts come from the game's own files), so no text is drawn.
 ///
 /// Run under a software renderer, as the shader check is:
 /// `VK_ICD_FILENAMES=/opt/lavapipe/lvp_icd.json xvfb-run -a godot --path Godot res://debug/worldmap_shot.tscn`;
@@ -18,13 +17,15 @@ public partial class WorldMapShot : Node
 {
 	private const int Frames = 40;
 
-	private static readonly Vector2I Pixels = new(660, 960);
+	private static readonly Vector2I Pixels = new(1280, 720);
 
 	private SubViewport? _viewport;
 
 	private Engine_UiWorldMapPictureView? _view;
 
 	private readonly List<Engine_UiWorldMapPictureView.Pin> _pins = new();
+
+	private readonly List<Engine_UiWorldMapPictureView.Row> _rows = new();
 
 	private int _frame;
 
@@ -34,18 +35,8 @@ public partial class WorldMapShot : Node
 		AddChild(_viewport);
 		_viewport.AddChild(new Camera3D
 		{
-			Projection = Camera3D.ProjectionType.Orthogonal, Size = 480f, Position = new Vector3(0f, 0f, 50f),
+			Projection = Camera3D.ProjectionType.Orthogonal, Size = 720f, Position = new Vector3(0f, 0f, 50f),
 			Far = 200f,
-		});
-		_viewport.AddChild(new MeshInstance3D
-		{
-			Mesh = new QuadMesh { Size = new Vector2(330f, 480f) },
-			Position = new Vector3(0f, 0f, 0.5f),
-			MaterialOverride = new StandardMaterial3D
-			{
-				ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-				AlbedoColor = new Color(0.90f, 0.84f, 0.70f),
-			},
 		});
 		_view = new Engine_UiWorldMapPictureView();
 		_viewport.AddChild(_view);
@@ -83,31 +74,42 @@ public partial class WorldMapShot : Node
 			return;
 		}
 
-		var page = new Rect2(-165f, -240f, 330f, 480f);
-		// The data's own dock count: what the game shows for the shipped data.
-		int docked = data.DockCount;
-		Engine_UiWorldMapPicture.PageLayout layout = Engine_UiWorldMapPicture.Layout(
-			page, data.Size, docked, 30f, data.DockBand);
+		var canvas = new Rect2(-640f, -360f, 1280f, 720f);
+		Engine_UiWorldMapPicture.FullLayout layout = Engine_UiWorldMapPicture.Full(canvas, data.Size, 0f);
 		var unvisited = new HashSet<string> { "wraithmarsh", "bloodstone", "colosseum", "snowglobe", "fairfax_gardens" };
-		float mapRadius = data.Medallion * 0.5f * layout.Unit;
+		float mapRadius = data.Medallion * 0.5f * (layout.Map.Size.X / data.Size.X);
 		_pins.Clear();
-		int dock = 0;
+		_rows.Clear();
+		var names = new List<string>();
+		var docks = new List<bool>();
 		foreach (Engine_UiWorldMapPicture.Region region in data.Regions)
 		{
-			Vector2 at = region.Dock
-				? Engine_UiWorldMapPicture.DockAt(layout, page.GetCenter().X, dock++, docked)
-				: Engine_UiWorldMapPicture.Place(layout.Map, data.Size, region.Design);
+			names.Add(region.Label);
+			docks.Add(region.Dock);
+			if (region.Dock)
+			{
+				continue;
+			}
+
 			_pins.Add(new Engine_UiWorldMapPictureView.Pin(
-				at, region.Dock ? layout.DockRadius : mapRadius, region.IconPath, !unvisited.Contains(region.Id),
-				region.Id == "bowerstone_market", region.Id == "oakfield",
+				Engine_UiWorldMapPicture.Place(layout.Map, data.Size, region.Design), mapRadius, region.IconPath,
+				!unvisited.Contains(region.Id), region.Id == "bowerstone_market", region.Id == "oakfield",
 				region.Id == "rookridge"
 					? Engine_UiWorldMapPictureView.Badge.Quest | Engine_UiWorldMapPictureView.Badge.Key
-					: Engine_UiWorldMapPictureView.Badge.None,
-				region.Dock ? region.Label : null));
+					: Engine_UiWorldMapPictureView.Badge.None));
 		}
 
-		_view!.Feed(
-			new Engine_UiWorldMapPictureView.Stage(page, layout.Map, delta, layout.DockStep * 0.98f, layout.SingleLine), _pins, null,
-			Vector2.Zero, null);
+		var order = new List<int>();
+		Engine_UiWorldMapPicture.ListOrder(names, docks, System.Globalization.CultureInfo.InvariantCulture, order);
+		for (int d = 0; d < order.Count; ++d)
+		{
+			Engine_UiWorldMapPicture.Region region = data.Regions[order[d]];
+			_rows.Add(new Engine_UiWorldMapPictureView.Row(
+				region.Label, !unvisited.Contains(region.Id), region.Id == "bowerstone_market",
+				Engine_UiWorldMapPictureView.Badge.None, region.Dock && (d == 0 || !data.Regions[order[d - 1]].Dock)));
+		}
+
+		_view!.FeedFull(
+			new Engine_UiWorldMapPictureView.FullStage(layout, delta), _pins, _rows, 2, 0, null, null, string.Empty, null);
 	}
 }

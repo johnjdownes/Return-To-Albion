@@ -9,26 +9,27 @@ namespace Refii.Titles.Fable2;
 using Refii.Ui;
 
 /// <summary>
-/// THE PICTURE WORLD MAP — the drawn map of Albion that stands as the first page of the world map screen
-/// (23): the host-only `WorldMap` row at the top of the list (<see cref="RowName"/>), and a region row's own
-/// first page. The art and the marker data are assets (`assets/ui/worldmap/albion.jpg` and `albion.json`: the
-/// size the medallions are authored against, the medallion's diameter, and each region's id, label, icon and
-/// place in those design units, y down; the regions marked `dock` are not on the map and stand in a row: in the strip painted along the art's
-/// foot (`dock_band`) when it has one, else along the page's foot). Everything the player is told is the guest's: the medallions are bound to the guest's own
-/// region rows (type 41, id `index + 999`), hovering or picking one moves the list's highlight onto its row —
-/// the lever a list click uses — so the guest fills its own region page, and A on a visited region is that
-/// row's own A (the guest's stop chooser). Nothing about travel is decided here.
+/// THE PICTURE WORLD MAP — the drawn map of Albion that opens full screen over the world map screen (23):
+/// the host-only `WorldMap` row at the top of the list (<see cref="RowName"/>) opens it (A or a click on the
+/// row, or the screen's opening when `world_map_picture_first` is on). The art and the marker data are assets
+/// (`assets/ui/worldmap/albion.webp` and `albion.json`: the size the medallions are authored against, the
+/// medallion's diameter, and each region's id, label, icon and place in those design units, y down; the
+/// regions marked `dock` are not on the map art at all and are only listed). Everything the player is told is
+/// the guest's: the medallions and the list down the left are bound to the guest's own region rows (type 41,
+/// id `index + 999`), selecting one moves the list's highlight onto its row — the lever a list click uses — so
+/// the guest fills its own region page, and A on a visited region is that row's own A (the guest's stop
+/// chooser). Nothing about travel is decided here.
 ///
-/// This class is the pure part: the data, the placement and hit rules, the pad's jump to the nearest marker,
-/// the row-to-region binding, the page turn. The statement the hover card reads is
-/// <see cref="Engine_UiWorldMapCard"/>; the pixels are <see cref="Engine_UiWorldMapGlyphs"/>; the nodes are
-/// <see cref="Engine_UiWorldMapPictureView"/>; the frame's drive is `GameUi.WorldMapPicture`.
+/// This class is the pure part: the data, the placement and hit rules, the full-screen layout
+/// (<see cref="Full"/>), the list's order, step and scroll rules, the pad's jump to the nearest marker, the
+/// row-to-region binding. The statement the card reads is <see cref="Engine_UiWorldMapCard"/>; the pixels are
+/// <see cref="Engine_UiWorldMapGlyphs"/>; the nodes are <see cref="Engine_UiWorldMapPictureView"/>; the
+/// frame's drive is `GameUi.WorldMapPicture`.
 ///
-/// THE PAGE. The picture stands in the slot of the book's `Page2` (the minimap): its own art and legend are
-/// hidden and the view stands under `Page2.Contents`, laid out from the page's own bounds (<see cref="Layout"/>),
-/// so the book's slide and fold carry it. A region row's pages are then three: the picture first, the readout
-/// (`Page1`), the minimap (`Page2`'s own art) — a stick turn to the right moves on, to the left moves back. The
-/// `WorldMap` row has the picture alone.
+/// THE SCREEN. Open, the picture stands on the UI's menu layer in canvas units, over an opaque backdrop that
+/// hides the book and its list: both of the book's pages are put down (<see cref="Active"/>), the places
+/// are listed in a column on the left with an info panel under it, and the map takes the rest. Closed, the
+/// `WorldMap` row's right-hand page shows the art as a preview (<see cref="Preview"/>).
 /// </summary>
 public static class Engine_UiWorldMapPicture
 {
@@ -36,7 +37,7 @@ public static class Engine_UiWorldMapPicture
 	public const string Folder = "res://assets/ui/worldmap/";
 
 	/// <summary>The map art, an imported texture (a committed `.import` beside it).</summary>
-	public const string MapAsset = Folder + "albion.jpg";
+	public const string MapAsset = Folder + "albion.webp";
 
 	/// <summary>The marker data, read as bytes (a `.json` is not imported, so the export presets include it).</summary>
 	public const string DataAsset = Folder + "albion.json";
@@ -82,7 +83,8 @@ public static class Engine_UiWorldMapPicture
 	/// <summary>
 	/// One region as the data states it: the id, the label, the place of its medallion's centre in design units
 	/// (y down; zero for a dock region, which has none), the icon (a path under <see cref="Folder"/>, empty for
-	/// none) and whether it stands in the dock rather than on the map.
+	/// none) and whether it is listed only: a region that is not on the map art (the downloadable content's)
+	/// has no medallion, and stands in the list below the places that are.
 	/// </summary>
 	public readonly record struct Region(string Id, string Label, Vector2 Design, string Icon = "", bool Dock = false)
 	{
@@ -91,17 +93,11 @@ public static class Engine_UiWorldMapPicture
 	}
 
 	/// <summary>
-	/// The data file: the size the places are authored against, the medallion's diameter in those units, and the
-	/// regions (those on the map and the dock's). <paramref name="DockBand"/> is the empty strip painted in the art
-	/// that the dock's row stands in: its top and bottom in design units (y down); <see cref="Vector2.Zero"/> when the
-	/// art has none, and the dock then stands in a strip of its own below the art.
+	/// The data file: the size the places are authored against (the art's extent in those units), the medallion's
+	/// diameter in those units, and the regions (those on the map and those listed only).
 	/// </summary>
-	public sealed record MapData(
-		Vector2 Size, IReadOnlyList<Region> Regions, float Medallion = DefaultMedallion, Vector2 DockBand = default)
+	public sealed record MapData(Vector2 Size, IReadOnlyList<Region> Regions, float Medallion = DefaultMedallion)
 	{
-		/// <summary>Whether the art has a painted strip for the dock.</summary>
-		public bool HasDockBand => HasBand(DockBand);
-
 		/// <summary>The index of the region with that id, or -1.</summary>
 		public int IndexOf(string id)
 		{
@@ -116,7 +112,7 @@ public static class Engine_UiWorldMapPicture
 			return -1;
 		}
 
-		/// <summary>How many of the regions stand in the dock.</summary>
+		/// <summary>How many of the regions are listed only (not on the map art).</summary>
 		public int DockCount
 		{
 			get
@@ -186,20 +182,11 @@ public static class Engine_UiWorldMapPicture
 		return data;
 	}
 
-	/// <summary>The "here" ring's radius as a multiple of the (drawn) medallion's.</summary>
-	public const float HereRing = 1.24f;
-
-	/// <summary>How far below a dock medallion's centre its name starts: clear of the grown medallion and of the "here" ring about it.</summary>
-	public static float LabelDrop(float radius) => Mathf.Max(radius * GrowTo * HereRing, (radius * GrowTo) + 2f);
-
-	/// <summary>Whether a dock band (top, bottom; zero for none) names a strip.</summary>
-	public static bool HasBand(Vector2 band) => band.Y > band.X;
-
 	/// <summary>
 	/// A mod's regions merged over <paramref name="data"/> by id: a region the mod names that the map has is
 	/// replaced field by field (only what the entry states changes), one it has not is added. The map's size,
-	/// the dock band and the medallion's diameter stay the game's. An entry is skipped, with a warning, when it has no id, a place
-	/// off the map (or on it but reaching into the dock band), an icon path that leaves the mod's folder, or — new and not a dock region — no place; the rest
+	/// and the medallion's diameter stay the game's. An entry is skipped, with a warning, when it has no id, a place
+	/// off the map, an icon path that leaves the mod's folder, or — new and not a dock region — no place; the rest
 	/// of the file still applies. Text that is not an object with `regions` changes nothing.
 	/// </summary>
 	public static MapData Overlay(MapData data, string json, string mod, System.Action<string>? warn = null)
@@ -273,12 +260,6 @@ public static class Engine_UiWorldMapPicture
 						warn?.Invoke($"{mod}: region '{id}' is placed off the map; skipped");
 						continue;
 					}
-
-					if (!dock && data.HasDockBand && place.Y + (data.Medallion * 0.5f) > data.DockBand.X)
-					{
-						warn?.Invoke($"{mod}: region '{id}' is placed in the dock band; skipped");
-						continue;
-					}
 				}
 				else if (at < 0 && !dock)
 				{
@@ -310,9 +291,8 @@ public static class Engine_UiWorldMapPicture
 	/// A data file's text as <see cref="MapData"/>: `size` [w, h], `medallion` (the diameter, optional) and
 	/// `regions` of `id`, `label`, `icon`, `x`, `y` — or `dock: true` and no place, for a region that is not on
 	/// the map (extra keys, such as the roads of an older file, are ignored). Null for text that is not that,
-	/// or has a size or medallion that is not positive, or no region, or a region off the dock with no place. The
-	/// optional `dock_band` [top, bottom] (design units, y down) is the painted strip the dock stands in; absent
-	/// means none, and one that is not two numbers with 0 &lt;= top &lt; bottom &lt;= the size's height refuses the file.
+	/// or has a size or medallion that is not positive, or no region, or a region off the dock with no place. A
+	/// `dock_band` key (an older file's painted strip for the dock) is ignored, whatever it holds.
 	/// </summary>
 	public static MapData? Parse(string json)
 	{
@@ -344,22 +324,6 @@ public static class Engine_UiWorldMapPicture
 				}
 			}
 
-			Vector2 band = Vector2.Zero;
-			if (root.TryGetProperty("dock_band", out JsonElement bandNode))
-			{
-				if (bandNode.ValueKind != JsonValueKind.Array || bandNode.GetArrayLength() != 2 ||
-					bandNode[0].ValueKind != JsonValueKind.Number || bandNode[1].ValueKind != JsonValueKind.Number)
-				{
-					return null;
-				}
-
-				band = new Vector2(bandNode[0].GetSingle(), bandNode[1].GetSingle());
-				if (!float.IsFinite(band.X) || !float.IsFinite(band.Y) || band.X < 0f || band.X >= band.Y || band.Y > extent.Y)
-				{
-					return null;
-				}
-			}
-
 			var list = new List<Region>(regions.GetArrayLength());
 			foreach (JsonElement entry in regions.EnumerateArray())
 			{
@@ -377,7 +341,7 @@ public static class Engine_UiWorldMapPicture
 					dock));
 			}
 
-			return list.Count == 0 ? null : new MapData(extent, list, medallion, band);
+			return list.Count == 0 ? null : new MapData(extent, list, medallion);
 		}
 		catch (System.Exception ex) when (ex is JsonException or System.InvalidOperationException or
 			System.FormatException or KeyNotFoundException)
@@ -459,146 +423,6 @@ public static class Engine_UiWorldMapPicture
 		return best;
 	}
 
-	/// <summary>Which medallion the pointer last moved onto (-1 for none) and which one the picture has still to put the list's highlight on (-1 for none).</summary>
-	public readonly record struct HoverState(int Hover, int Want);
-
-	/// <summary>
-	/// THE POINTER ACTS ON THE LIST ONLY WHEN IT MOVES. A mouse at rest over a medallion must not keep putting
-	/// the highlight back, or a Back (Esc) that closed the Regions folder would be undone the next frame and a
-	/// reopened screen would jump to a stale region. So: the hover is the medallion the pointer is over on a
-	/// frame it moved; the picture <i>wants</i> the highlight on it (when it has a row, and is not already there)
-	/// until it gets there — a highlight refused mid-slide is asked again — and gives up the moment the cursor
-	/// is moved by any other route (the pad, a collapse, the list's own click): then the hover is forgotten too,
-	/// since the pointer has said nothing since.
-	/// </summary>
-	/// <param name="was">Last frame's state.</param>
-	/// <param name="moved">Whether the pointer moved this frame.</param>
-	/// <param name="hit">The medallion under the pointer now (only read when it moved), or -1.</param>
-	/// <param name="hitHasRow">Whether that medallion has a guest row to highlight.</param>
-	/// <param name="selected">The medallion the list's highlight is on, or -1.</param>
-	/// <param name="selectedWas">The same, last frame.</param>
-	public static HoverState HoverStep(
-		HoverState was, bool moved, int hit, bool hitHasRow, int selected, int selectedWas)
-	{
-		int hover = was.Hover;
-		int want = was.Want;
-		if (selected != selectedWas && (want < 0 || selected != want))
-		{
-			hover = -1;
-			want = -1;
-		}
-
-		if (moved)
-		{
-			hover = hit;
-			want = hit >= 0 && hitHasRow && hit != selected ? hit : -1;
-		}
-
-		if (want == selected)
-		{
-			want = -1;
-		}
-
-		return new HoverState(hover, want);
-	}
-
-	/// <summary>
-	/// Where the page's picture and its dock stand: the map's square (y up), the dock's row, and the sizes the
-	/// dock's medallions take.
-	/// </summary>
-	/// <param name="Map">The map art's rectangle in the page's units, square-fitted to the art's aspect.</param>
-	/// <param name="Unit">Page units per design unit of the map.</param>
-	/// <param name="DockY">The dock medallions' centre height.</param>
-	/// <param name="DockRadius">The dock medallions' radius.</param>
-	/// <param name="DockStep">The distance between neighbouring dock medallions, and the width a label may take.</param>
-	/// <param name="LabelTop">The height of the top of a dock label.</param>
-	/// <param name="SingleLine">The dock stands in the art's own band: its names are one line, drawn just under the medallion at rest.</param>
-	public readonly record struct PageLayout(
-		Rect2 Map, float Unit, float DockY, float DockRadius, float DockStep, float LabelTop, bool SingleLine = false);
-
-	/// <summary>
-	/// THE PICTURE FILLS ITS PAGE. From the page's own bounds (y up) it first settles the dock's row — the dock is
-	/// the only way to the downloadable regions, so its medallions are made large: each a radius of nine
-	/// hundredths of the page's width (clearly larger than the map's own, which are small beside the art), or
-	/// less where the row of <paramref name="dockCount"/> has no more room, in one centred row — then the strip
-	/// those and the names under them (<paramref name="labelHeight"/> tall) take. The map is then as large as the
-	/// page allows (as wide as the page less a margin, and as tall as is left once the strip and the margins are
-	/// taken from the height), keeping the art's aspect, and the map and the dock together are centred in the
-	/// page. With no dock there is no strip and the map takes the room.
-	/// <para>
-	/// With a <paramref name="dockBand"/> (top and bottom in design units, y down; zero for none) and a dock, the
-	/// art carries its own strip: none is reserved, the map takes the whole page less its margins, and the row
-	/// stands inside the band — its radius (from the map's width, not the page's) capped so the medallion at rest,
-	/// the room its grown size needs below the centre, and one name line fit the band's height, the block centred in
-	/// the band. The cap is on the resting size: a medallion grown by a hover may spill past the band's top.
-	/// </para>
-	/// </summary>
-	public static PageLayout Layout(
-		Rect2 page, Vector2 design, int dockCount, float labelHeight, Vector2 dockBand = default)
-	{
-		if (dockCount > 0 && HasBand(dockBand) && design.Y > 0f)
-		{
-			return LayoutInBand(page, design, dockCount, labelHeight, dockBand);
-		}
-
-		float width = page.Size.X;
-		float margin = Mathf.Max(2f, 0.035f * Mathf.Min(width, page.Size.Y));
-		float usable = Mathf.Max(1f, width - (2f * margin));
-
-		// The dock first: its radius, the row's step, and the strip they and their names need.
-		int count = Mathf.Max(1, dockCount);
-		float radius = Mathf.Max(2f, width * 0.09f);
-		float step = Mathf.Min(radius * 2.5f, usable / count);
-		radius = Mathf.Min(radius, step * 0.45f);
-		float strip = dockCount > 0 ? (2f * radius * 1.35f) + labelHeight + 5f : 0f;
-
-		// Then the map in what is left, and the block of both centred.
-		float available = Mathf.Max(1f, page.Size.Y - (2f * margin) - strip);
-		float aspect = design.X > 0f ? design.Y / design.X : 1f;
-		float mapWidth = Mathf.Min(usable, available / Mathf.Max(0.01f, aspect));
-		float mapHeight = mapWidth * aspect;
-		float block = mapHeight + strip;
-		float top = page.End.Y - margin - Mathf.Max(0f, (page.Size.Y - (2f * margin) - block) * 0.5f);
-		var map = new Rect2(page.GetCenter().X - (mapWidth * 0.5f), top - mapHeight, mapWidth, mapHeight);
-		float unit = design.X > 0f ? mapWidth / design.X : 1f;
-
-		float dockY = map.Position.Y - 3f - (radius * 1.35f);
-		return new PageLayout(map, unit, dockY, radius, step, dockY - (radius * 1.35f) - 2f);
-	}
-
-	private static PageLayout LayoutInBand(Rect2 page, Vector2 design, int dockCount, float labelHeight, Vector2 band)
-	{
-		float margin = Mathf.Max(2f, 0.035f * Mathf.Min(page.Size.X, page.Size.Y));
-		float usable = Mathf.Max(1f, page.Size.X - (2f * margin));
-		float available = Mathf.Max(1f, page.Size.Y - (2f * margin));
-		float aspect = design.X > 0f ? design.Y / design.X : 1f;
-		float mapWidth = Mathf.Min(usable, available / Mathf.Max(0.01f, aspect));
-		float mapHeight = mapWidth * aspect;
-		var map = new Rect2(
-			page.GetCenter().X - (mapWidth * 0.5f), page.GetCenter().Y - (mapHeight * 0.5f), mapWidth, mapHeight);
-		float unit = design.X > 0f ? mapWidth / design.X : 1f;
-
-		float bandTop = Place(map, design, new Vector2(0f, band.X)).Y;
-		float bandBottom = Place(map, design, new Vector2(0f, band.Y)).Y;
-		float bandHeight = bandTop - bandBottom;
-
-		// One name line is kept (half the two-line label height); a hovered medallion may grow past the band.
-		float line = labelHeight * 0.5f;
-		float radius = Mathf.Max(2f, mapWidth * 0.09f);
-		float step = Mathf.Min(radius * 2.5f, mapWidth / dockCount);
-		radius = Mathf.Min(radius, step * 0.45f);
-		radius = Mathf.Max(2f, Mathf.Min(radius, (bandHeight - line - 4f) / (1f + (HereRing * GrowTo))));
-
-		float drop = LabelDrop(radius);
-		float block = radius + drop + line;
-		float dockY = ((bandTop + bandBottom) * 0.5f) + (block * 0.5f) - radius;
-		return new PageLayout(map, unit, dockY, radius, step, dockY - drop, true);
-	}
-
-	/// <summary>The centre of dock slot <paramref name="index"/> of <paramref name="count"/>, in the page's units.</summary>
-	public static Vector2 DockAt(in PageLayout layout, float pageCentreX, int index, int count) =>
-		new(pageCentreX + ((index - ((count - 1) * 0.5f)) * layout.DockStep), layout.DockY);
-
 	/// <summary>
 	/// The marker the pad jumps to from marker <paramref name="from"/> when pushed <paramref name="direction"/>
 	/// (x right, y DOWN, as the stick and the design both read), among the markers with a row; -1 for none. A
@@ -643,45 +467,204 @@ public static class Engine_UiWorldMapPicture
 		return best;
 	}
 
+	// ---------------------------------------------------------------------------------------
+	// THE FULL-SCREEN LAYOUT
+	// ---------------------------------------------------------------------------------------
+
+	/// <summary>The canvas height every size of the layout is authored against (the game's design size).</summary>
+	public const float DesignHeight = 720f;
+
 	/// <summary>
-	/// Where a card of <paramref name="size"/> stands for a marker at <paramref name="marker"/>, as its TOP-LEFT
-	/// corner (y up), kept wholly inside <paramref name="page"/>: right of and above the marker by default, to the
-	/// left when it would run out at the right, below when it would run out at the top, then clamped. A card
-	/// larger than the page takes the page's top-left.
+	/// Where everything of the open map stands, in canvas units (y up, so a rectangle's position is its bottom-left
+	/// corner): the whole canvas, the left column and its two parts (the list above, the info panel under it), the
+	/// map's rectangle, the strip under the map the prompt is written in, and the size factor (the canvas's height
+	/// over <see cref="DesignHeight"/>) the view scales its text and padding by.
 	/// </summary>
-	public static Vector2 CardOrigin(Rect2 page, Vector2 marker, Vector2 size, float gap)
+	public readonly record struct FullLayout(
+		Rect2 Canvas, Rect2 Column, Rect2 List, Rect2 Panel, Rect2 Map, Rect2 Prompt, float Scale);
+
+	/// <summary>
+	/// THE OPEN MAP'S LAYOUT. The column is a quarter of the canvas wide (kept between 260 and 420 design units)
+	/// down the left, the list above the panel (<paramref name="panelHeight"/>, the panel's wanted height, kept
+	/// between 30% and 55% of the column), and the art takes everything right of the column, as large as its
+	/// aspect allows and centred, with a strip under it for the prompt. Every size is a design-unit size times
+	/// <see cref="FullLayout.Scale"/>, so the layout holds at any window shape.
+	/// </summary>
+	public static FullLayout Full(Rect2 canvas, Vector2 design, float panelHeight)
 	{
-		float left = marker.X + gap;
-		if (left + size.X > page.End.X)
+		float scale = canvas.Size.Y / DesignHeight;
+		float margin = 18f * scale;
+		float strip = 34f * scale;
+		float width = Mathf.Clamp(0.26f * canvas.Size.X, 260f * scale, 420f * scale);
+		float bottom = canvas.Position.Y + strip + margin;
+		var column = new Rect2(canvas.Position.X + margin, bottom, width, Mathf.Max(1f, canvas.End.Y - margin - bottom));
+
+		float panelWanted = Mathf.Clamp(panelHeight, 0.30f * column.Size.Y, 0.55f * column.Size.Y);
+		var panel = new Rect2(column.Position.X, column.Position.Y, column.Size.X, panelWanted);
+		float listBottom = panel.End.Y + (margin * 0.5f);
+		var list = new Rect2(column.Position.X, listBottom, column.Size.X, Mathf.Max(1f, column.End.Y - listBottom));
+
+		float areaLeft = column.End.X + margin;
+		var area = new Rect2(areaLeft, column.Position.Y, Mathf.Max(1f, canvas.End.X - margin - areaLeft), column.Size.Y);
+		Rect2 map = FitIn(area, design);
+		var prompt = new Rect2(area.Position.X, canvas.Position.Y, area.Size.X, strip);
+		return new FullLayout(canvas, column, list, panel, map, prompt, scale);
+	}
+
+	/// <summary>The art's aspect fitted as large as it goes inside <paramref name="area"/> and centred in it.</summary>
+	private static Rect2 FitIn(Rect2 area, Vector2 design)
+	{
+		float aspect = design.X > 0f && design.Y > 0f ? design.Y / design.X : 1f;
+		float width = Mathf.Min(area.Size.X, area.Size.Y / aspect);
+		return Fit(area.GetCenter(), width, new Vector2(1f, aspect));
+	}
+
+	/// <summary>
+	/// The preview's rectangles on the right-hand page (<paramref name="page"/>, y up): the art fitted into the page
+	/// less 6% of its smaller side all round, with <paramref name="promptHeight"/> kept under it for the prompt, the
+	/// art and its prompt line together centred in that room, the prompt line as wide as the art.
+	/// </summary>
+	public static (Rect2 Map, Rect2 Prompt) Preview(Rect2 page, Vector2 design, float promptHeight)
+	{
+		float inset = 0.06f * Mathf.Min(page.Size.X, page.Size.Y);
+		var inner = new Rect2(
+			page.Position.X + inset, page.Position.Y + inset, Mathf.Max(1f, page.Size.X - (2f * inset)),
+			Mathf.Max(1f, page.Size.Y - (2f * inset)));
+		var room = new Rect2(inner.Position.X, inner.Position.Y + promptHeight, inner.Size.X, Mathf.Max(1f, inner.Size.Y - promptHeight));
+		Rect2 art = FitIn(room, design);
+		float blockBottom = inner.GetCenter().Y - ((art.Size.Y + promptHeight) * 0.5f);
+		var map = new Rect2(art.Position.X, blockBottom + promptHeight, art.Size.X, art.Size.Y);
+		var prompt = new Rect2(art.Position.X, blockBottom, art.Size.X, promptHeight);
+		return (map, prompt);
+	}
+
+	/// <summary>
+	/// The largest point size from <paramref name="size"/> down to <paramref name="floor"/>, stepping down by one, whose text
+	/// height (<paramref name="heightAt"/>, asked at most once per size) fits <paramref name="room"/>; the floor when none does.
+	/// </summary>
+	public static int FitSize(int size, int floor, float room, System.Func<int, float> heightAt)
+	{
+		floor = System.Math.Min(floor, size);
+		for (int at = size; at > floor; --at)
 		{
-			left = marker.X - gap - size.X;
+			if (heightAt(at) <= room)
+			{
+				return at;
+			}
 		}
 
-		float top = marker.Y + gap + size.Y;
-		if (top > page.End.Y)
+		return floor;
+	}
+
+	// ---------------------------------------------------------------------------------------
+	// THE LIST
+	// ---------------------------------------------------------------------------------------
+
+	/// <summary>
+	/// The order the places are listed in, written into <paramref name="into"/> (cleared first): the indices of the
+	/// places on the map by name, then those that are listed only (<paramref name="dock"/>) by name, the names
+	/// compared as <paramref name="culture"/> (the game's language) reads them with case ignored. Allocates no list of its own.
+	/// </summary>
+	public static void ListOrder(IReadOnlyList<string> names, IReadOnlyList<bool> dock, CultureInfo culture, List<int> into)
+	{
+		into.Clear();
+		for (int i = 0; i < names.Count; ++i)
 		{
-			top = marker.Y - gap;
+			if (!dock[i])
+			{
+				into.Add(i);
+			}
 		}
 
-		left = Mathf.Clamp(left, page.Position.X, Mathf.Max(page.Position.X, page.End.X - size.X));
-		top = Mathf.Clamp(top, Mathf.Min(page.End.Y, page.Position.Y + size.Y), page.End.Y);
-		return new Vector2(left, top);
+		int mapEnd = into.Count;
+		for (int i = 0; i < names.Count; ++i)
+		{
+			if (dock[i])
+			{
+				into.Add(i);
+			}
+		}
+
+		Sort(names, culture, into, 0, mapEnd);
+		Sort(names, culture, into, mapEnd, into.Count);
+	}
+
+	/// <summary>An insertion sort of <c>into[from..to)</c> by name: the lists are a score long, and it is stable and allocates nothing.</summary>
+	private static void Sort(IReadOnlyList<string> names, CultureInfo culture, List<int> into, int from, int to)
+	{
+		for (int i = from + 1; i < to; ++i)
+		{
+			int held = into[i];
+			int at = i - 1;
+			while (at >= from && string.Compare(names[into[at]], names[held], culture, CompareOptions.IgnoreCase) > 0)
+			{
+				into[at + 1] = into[at];
+				--at;
+			}
+
+			into[at + 1] = held;
+		}
+	}
+
+	/// <summary>
+	/// The list's cursor after one step: <paramref name="current"/> moved <paramref name="direction"/> rows (negative
+	/// up, positive down) and held inside <c>[0, count)</c>, with no wrap; -1 for an empty list. A cursor that stands on
+	/// no row (negative) starts at the first.
+	/// </summary>
+	public static int StepIndex(int current, int direction, int count)
+	{
+		if (count <= 0)
+		{
+			return -1;
+		}
+
+		return current < 0 ? 0 : Mathf.Clamp(current + Mathf.Sign(direction), 0, count - 1);
+	}
+
+	/// <summary>
+	/// The first visible row after the cursor moves: the smallest change of <paramref name="top"/> that keeps
+	/// <paramref name="selected"/> inside <c>[top, top + visible)</c>, held inside <c>[0, max(0, count - visible)]</c>.
+	/// </summary>
+	public static int ScrollTop(int selected, int top, int visible, int count)
+	{
+		int most = Mathf.Max(0, count - Mathf.Max(0, visible));
+		if (visible <= 0 || selected < 0)
+		{
+			return Mathf.Clamp(top, 0, most);
+		}
+
+		if (selected < top)
+		{
+			top = selected;
+		}
+		else if (selected >= top + visible)
+		{
+			top = selected - visible + 1;
+		}
+
+		return Mathf.Clamp(top, 0, most);
+	}
+
+	/// <summary>
+	/// The display position of the list's row under <paramref name="at"/> (rows run down from the list's top, each
+	/// <paramref name="rowHeight"/> tall, the first being <paramref name="top"/>), or -1 for a point outside the list,
+	/// below its last whole row or past the last place.
+	/// </summary>
+	public static int ListRowAt(Rect2 list, float rowHeight, int top, int visible, int count, Vector2 at)
+	{
+		if (rowHeight <= 0f || at.X < list.Position.X || at.X > list.End.X || at.Y < list.Position.Y || at.Y > list.End.Y)
+		{
+			return -1;
+		}
+
+		int row = (int)Mathf.Floor((list.End.Y - at.Y) / rowHeight);
+		int index = top + row;
+		return row < 0 || row >= visible || index < 0 || index >= count ? -1 : index;
 	}
 
 	// ---------------------------------------------------------------------------------------
 	// THE STOP POP-UP
 	// ---------------------------------------------------------------------------------------
-
-	/// <summary>
-	/// The pop-up's panel for a picked medallion at <paramref name="marker"/>: a panel of <paramref name="size"/>
-	/// standing where a card would (<see cref="CardOrigin"/>), as a rectangle (y up, so its position is its
-	/// bottom-left corner).
-	/// </summary>
-	public static Rect2 ChooserPanel(Rect2 page, Vector2 marker, Vector2 size, float gap)
-	{
-		Vector2 origin = CardOrigin(page, marker, size, gap);
-		return new Rect2(origin.X, origin.Y - size.Y, size);
-	}
 
 	/// <summary>
 	/// The rows of a pop-up's panel, top down below its title, written into <paramref name="into"/> (whose first
@@ -757,7 +740,7 @@ public static class Engine_UiWorldMapPicture
 
 	/// <summary>
 	/// The decoder a file's extension names, for the art a build has not imported (the raw bytes are then read):
-	/// the picture is a `.jpg`, the medallions are `.png`, and a mod's art may be either or a `.webp`. Decoding a
+	/// the picture is a `.webp`, the medallions are `.png`, and a mod's art may be any of the three. Decoding a
 	/// png as a jpg fails, which is why this is chosen by extension and not assumed.
 	/// </summary>
 	public static ArtFormat FormatOf(string path)
@@ -1046,14 +1029,10 @@ public static class Engine_UiWorldMapPicture
 	/// <summary>`Page1`, the region readout.</summary>
 	private const string RegionPage = "Foreground.Book.Pages.Page1";
 
-	/// <summary>`Page2`, the minimap — the slot the picture stands in.</summary>
+	/// <summary>`Page2`, the minimap's page: its own art, ring and legend, put down while the map is open or its preview stands.</summary>
 	private const string MapPage = "Foreground.Book.Pages.Page2";
 
-	private const string MapContents = MapPage + ".Contents";
-
-	/// <summary>The picture is the first page of a region row; a turn to the readout puts it down until the row's page is left.</summary>
-	public static bool Preferred { get; private set; } = true;
-
+	/// <summary>The rest between two page turns of the minimap's own flip (a region row in the plain list).</summary>
 	private static float _turnCooldown;
 
 	/// <summary>
@@ -1064,14 +1043,7 @@ public static class Engine_UiWorldMapPicture
 	public static bool IsMapRow(Engine_UiExpandableMenu.Item? row) =>
 		row is { HostOnly: true } && row.Name == RowName && row.Children.Count == 0;
 
-	/// <summary>
-	/// Whether the picture is the page for this highlighted row: the `WorldMap` row always, and a region row
-	/// while the picture is its page (<see cref="Preferred"/>; a turn on to the readout puts it down).
-	/// </summary>
-	public static bool Standing(Engine_UiExpandableMenu.Item? row) =>
-		!_missing && (IsMapRow(row) || IsRegionHeader(row) || (Preferred && Engine_UiWorldMapPage.RegionOf(row) >= 0));
-
-	/// <summary>Whether the row is a folder that holds region rows (the Regions header): the picture is its page, as it is the `WorldMap` row's.</summary>
+	/// <summary>Whether the row is a folder that holds region rows (the Regions header): the folder the map binds its rows from.</summary>
 	public static bool IsRegionHeader(Engine_UiExpandableMenu.Item? row)
 	{
 		if (row is null || row.Children.Count == 0 || row.EventType == RegionEventType)
@@ -1088,25 +1060,6 @@ public static class Engine_UiWorldMapPicture
 		}
 
 		return false;
-	}
-
-	/// <summary>
-	/// States that the picture is the page again without a turn's rest: the picture's own row is up, or a medallion
-	/// has been picked, and the region row that follows must open on the picture, not on the readout.
-	/// </summary>
-	public static void Prefer() => Preferred = true;
-
-	/// <summary>
-	/// The frame's highlighted row, as it bears on the page: only the picture's own `WorldMap` row prefers the
-	/// picture again. The Regions header stands the picture too, but does not undo `world_map_picture_first` off —
-	/// a pick of a medallion (<see cref="Prefer"/>) does, being asked for.
-	/// </summary>
-	public static void NoteRow(Engine_UiExpandableMenu.Item? row)
-	{
-		if (IsMapRow(row))
-		{
-			Prefer();
-		}
 	}
 
 	/// <summary>
@@ -1151,27 +1104,13 @@ public static class Engine_UiWorldMapPicture
 		return null;
 	}
 
-	/// <summary>Counts the page turn's rest down.</summary>
+	/// <summary>Counts the minimap's page turn's rest down.</summary>
 	public static void Tick(float delta) => _turnCooldown = Mathf.Max(0f, _turnCooldown - delta);
 
-	/// <summary>Whether a turn may be made now: half a second between turns, as the book's own.</summary>
+	/// <summary>Whether a minimap turn may be made now: half a second between turns, as the book's own.</summary>
 	public static bool CanTurn => _turnCooldown <= 0f;
 
-	/// <summary>Turns on from the picture to the readout.</summary>
-	public static void LeavePicture()
-	{
-		Preferred = false;
-		_turnCooldown = 0.5f;
-	}
-
-	/// <summary>Turns back to the picture from the readout.</summary>
-	public static void ReturnToPicture()
-	{
-		Preferred = true;
-		_turnCooldown = 0.5f;
-	}
-
-	/// <summary>A turn the minimap's own flip made: rests the picture's turn too.</summary>
+	/// <summary>A turn the minimap's own flip made: rests the next turn.</summary>
 	public static void NoteOtherTurn() => _turnCooldown = 0.5f;
 
 	private static bool? _pictureFirst;
@@ -1218,46 +1157,45 @@ public static class Engine_UiWorldMapPicture
 	/// <summary>The opening is settled: the highlight is where the preference puts it, or the player moved it.</summary>
 	public static void SettleOpening() => OpeningPending = false;
 
-	/// <summary>The screen is left: the next visit opens on the picture again, and what was stated is forgotten.</summary>
+	/// <summary>The screen is left: the map is shut, the next visit opens on the picture again, and what was stated is forgotten.</summary>
 	public static void Reset()
 	{
-		Preferred = PictureFirst;
+		Open = false;
 		OpeningPending = true;
 		_turnCooldown = 0f;
 		Engine_UiWorldMapCard.Forget();
 	}
 
-	/// <summary>Every legend row the minimap's own page authors, which the picture hides with it.</summary>
-	private const int LegendRows = 13;
+	/// <summary>Whether the full-screen map is open (the drive's own state: it is opened by the screen's opening, the `Map` row's A or click, or a click on the preview).</summary>
+	public static bool Open { get; private set; }
+
+	/// <summary>Opens the full-screen map.</summary>
+	public static void OpenMap() => Open = true;
+
+	/// <summary>Shuts the full-screen map.</summary>
+	public static void CloseMap() => Open = false;
+
+	/// <summary>
+	/// Whether the right-hand page shows the art as a preview: the map is shut and the highlight is on the
+	/// `WorldMap` row, with the data loaded.
+	/// </summary>
+	public static bool PreviewStanding(Engine_UiExpandableMenu.Item? row) => !_missing && !Open && IsMapRow(row);
 
 	private static readonly Dictionary<string, bool> NoPages = new(System.StringComparer.Ordinal);
 
-	private static readonly Dictionary<string, bool> PictureStands = StandingPages();
-
-	private static Dictionary<string, bool> StandingPages()
+	/// <summary>Both of the book's right-hand pages down: the readout and the minimap's own art, ring and legend.</summary>
+	private static readonly Dictionary<string, bool> PagesDown = new(System.StringComparer.Ordinal)
 	{
-		var active = new Dictionary<string, bool>(2 * LegendRows + 5, System.StringComparer.Ordinal)
-		{
-			[RegionPage] = false,
-			[MapPage] = true,
-			[MapContents + ".Bowerstone"] = false,
-			[MapContents + ".AButton"] = false,
-			[MapContents + ".Legend"] = false,
-		};
-		for (int i = 1; i <= LegendRows; ++i)
-		{
-			active[MapContents + ".Legend.KeyName" + i.ToString(CultureInfo.InvariantCulture)] = false;
-			active[MapContents + ".Legend.KeyImage" + i.ToString(CultureInfo.InvariantCulture)] = false;
-		}
-
-		return active;
-	}
+		[RegionPage] = false,
+		[MapPage] = false,
+	};
 
 	/// <summary>
-	/// What the page switches while the picture stands: the readout and the minimap's own art, legend and
-	/// A-button down, the minimap's slot up for the view to stand in. Two fixed tables, one empty and one for
-	/// the picture, which the caller must not change: the answer is asked for on every refill of the book.
+	/// What the page switches while the picture stands (the map is open, or the `WorldMap` row's preview stands):
+	/// the readout and the minimap's page both down, so the book's own art, the brown compass ring and the legend
+	/// are out of the way of the view. Two fixed tables, one empty and one for the picture, which the caller must
+	/// not change: the answer is asked for on every refill of the book.
 	/// </summary>
 	public static IReadOnlyDictionary<string, bool> Active(Engine_UiExpandableMenu.Item? row) =>
-		Standing(row) ? PictureStands : NoPages;
+		Open || PreviewStanding(row) ? PagesDown : NoPages;
 }

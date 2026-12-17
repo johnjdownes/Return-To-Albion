@@ -1446,7 +1446,7 @@ public static partial class SettingMetadata
                 Order: 27),
             [Refii.Ui.Engine_UiGameplayOptions.WorldMapPictureFirstKey] = new(
                 SettingsTab.Gameplay, "Features & Media", SettingTier.Essential, "World Map Opens on the Picture",
-                "Opens Quests/Maps on the drawn map of Albion. Off, it opens on the plain lists; the Map row is still there.",
+                "Opens Quests/Maps straight onto the full-screen map of Albion. Off, it opens on the plain lists; the Map row still opens the map.",
                 Order: 28),
             ["pubgame_vector_shapes"] = new(
                 SettingsTab.Gameplay, "Features & Media", SettingTier.Essential, "Sharp Vector Pub Games Artwork",
