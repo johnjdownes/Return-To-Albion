@@ -83,6 +83,17 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      # The build uses sccache on its own when it is on PATH (cmake/refii_compiler_cache.cmake);
+      # without it every Windows run compiled the whole tree from scratch. The action keeps the
+      # cache directory in the Actions cache between runs, as the Linux build does with ccache.
+      # Best-effort: if sccache cannot be fetched or started, the build runs uncached.
+      - uses: hendrikmuhs/ccache-action@v1.2
+        continue-on-error: true
+        with:
+          variant: sccache
+          key: ${{ inputs.preset }}
+          max-size: 2G
+
       - name: Cache fetched tools
         uses: actions/cache@v4
         with:

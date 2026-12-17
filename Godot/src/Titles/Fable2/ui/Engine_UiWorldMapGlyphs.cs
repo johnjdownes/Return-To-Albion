@@ -50,6 +50,54 @@ public static class Engine_UiWorldMapGlyphs
 		_ => new Color(0x8a / 255f, 0x8f / 255f, 0x98 / 255f),
 	};
 
+	/// <summary>The badge disc's own colour (the shader draws the disc crisply; only the mark is a picture).</summary>
+	public static Color BadgeDiscColour(Glyph glyph) => BadgeColour(glyph);
+
+	/// <summary>The dark ink of the rings and the badge rim, shared with the shader-drawn rings.</summary>
+	public static Color InkColour => Ink;
+
+	/// <summary>The cream of a badge's mark and of the selected ring's core.</summary>
+	public static Color CreamColour => Cream;
+
+	/// <summary>The gold of the "you are here" ring.</summary>
+	public static Color GoldColour => Gold;
+
+	/// <summary>The side in pixels of a badge's mark picture: it is drawn small, so a larger mark stays sharp when the map is large.</summary>
+	public const int MarkSize = 128;
+
+	/// <summary>
+	/// A badge's MARK alone (cream on transparent) as <paramref name="size"/> by <paramref name="size"/> straight-alpha
+	/// RGBA bytes over the badge's own extent: the disc and its rim are drawn by the medallion shader, crisp at any
+	/// size, so only the small figure inside them is a picture. A glyph that is not a badge gives a clear picture.
+	/// </summary>
+	public static byte[] RenderMark(Glyph glyph, int size = MarkSize)
+	{
+		var pixels = new byte[size * size * 4];
+		if (!IsBadge(glyph))
+		{
+			return pixels;
+		}
+
+		float extent = ExtentOf(glyph);
+		float step = 2f * extent / size;
+		for (int py = 0; py < size; ++py)
+		{
+			for (int px = 0; px < size; ++px)
+			{
+				var at = new Vector2(
+					(((px + 0.5f) / size * 2f) - 1f) * extent, (((py + 0.5f) / size * 2f) - 1f) * extent);
+				float coverage = Mark(glyph, at, step);
+				int offset = ((py * size) + px) * 4;
+				pixels[offset] = ToByte(Cream.R);
+				pixels[offset + 1] = ToByte(Cream.G);
+				pixels[offset + 2] = ToByte(Cream.B);
+				pixels[offset + 3] = ToByte(coverage);
+			}
+		}
+
+		return pixels;
+	}
+
 	/// <summary>The glyph as <paramref name="size"/> by <paramref name="size"/> straight-alpha RGBA bytes.</summary>
 	public static byte[] Render(Glyph glyph, int size = Size)
 	{

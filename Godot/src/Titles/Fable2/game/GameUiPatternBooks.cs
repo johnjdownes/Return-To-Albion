@@ -125,6 +125,7 @@ public partial class GameUi
 		{
 			FreeView(ref _pauseView);
 			_pauseBook = null;
+			FreeWorldListView();
 		}
 
 		if (retired.Contains(CyclerPresentation))

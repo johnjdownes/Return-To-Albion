@@ -63,6 +63,40 @@ public partial class Engine_FrontEndMenuView : Node3D
 	/// </summary>
 	public float FocusOpacity { get; set; } = 1f;
 
+	/// <summary>
+	/// A uniform scale for the whole list (rows, labels, cursor, scroll bar and pitch), applied as this node's
+	/// own <c>Scale</c>. 1 draws the list at its authored size. Every offset the view adds in its own units to
+	/// its position to get a canvas value goes through <see cref="CanvasOffset"/>.
+	/// </summary>
+	public float RowsScale
+	{
+		get => _rowsScale;
+		set
+		{
+			float scale = value > 0f ? value : 1f;
+			if (_rowsScale == scale)
+			{
+				return;
+			}
+
+			_rowsScale = scale;
+			Scale = new Vector3(scale, scale, 1f);
+			_cursorLeft = null;
+			if (_rows[0] is not null)
+			{
+				Refresh();
+			}
+		}
+	}
+
+	private float _rowsScale = 1f;
+
+	/// <summary>A distance in the view's own units as canvas units under <paramref name="scale"/>. Pure; the identity at 1.</summary>
+	internal static float CanvasOffset(float local, float scale) => local * scale;
+
+	/// <summary>A height in the view's own units as a canvas y: this node's position plus the scaled offset.</summary>
+	private float ViewToCanvasY(float local) => Position.Y + CanvasOffset(local, _rowsScale);
+
 	/// <summary>One of the twelve authored positions, in the menu component's own space.</summary>
 	public readonly struct Slot
 	{
@@ -899,7 +933,7 @@ public partial class Engine_FrontEndMenuView : Node3D
 			column = column is { } held ? held.Merge(bounds) : bounds;
 		}
 
-		return column is { } span && span.Grow((RowsPitch ?? RowPitch) * 0.5f).HasPoint(canvas);
+		return column is { } span && span.Grow(CanvasOffset((RowsPitch ?? RowPitch) * 0.5f, _rowsScale)).HasPoint(canvas);
 	}
 
 	/// <summary>
@@ -1036,15 +1070,16 @@ public partial class Engine_FrontEndMenuView : Node3D
 		// The track at each drawn slot: clear of the cursor at the highlight slot, plus the
 		// console bow for that slot. A slot the screen fades to nothing is not on it.
 		_thumbSize = RowPitch * 0.62f;
-		float x = left - BarGap - (_thumbSize * 0.5f);
+		float x = left - BarGap - CanvasOffset(_thumbSize * 0.5f, _rowsScale);
 		float restX = Slots[HighlightSlot - 1].X;
 		bool still = StillLayout;
 		(int top, int bottom) = BarSlots(still, FadesTopEnd, FadesBottomEnd, Slots.Length, StillTopSlotShown, StillRowsShown);
 		for (int slot = top; slot <= bottom; ++slot)
 		{
 			// Still rows stand in one column, so their track is straight; the carousel's is bowed.
-			float bow = still ? 0f : Slots[slot - 1].X - restX;
-			_barPoints.Add(new Vector2(x + bow, LayoutOrigin.Y + (still ? SlotY(slot, RowsPitch) : Slots[slot - 1].Y)));
+			float bow = still ? 0f : CanvasOffset(Slots[slot - 1].X - restX, _rowsScale);
+			_barPoints.Add(new Vector2(x + bow,
+				LayoutOrigin.Y + CanvasOffset(still ? SlotY(slot, RowsPitch) : Slots[slot - 1].Y, _rowsScale)));
 		}
 
 		EnsureScrollBar();
@@ -1225,7 +1260,7 @@ public partial class Engine_FrontEndMenuView : Node3D
 		}
 
 		Vector2 laid = Engine_UiSeats.PointToLayout(this, at);
-		float reach = Math.Max(_thumbSize * 0.6f, 14f);
+		float reach = Math.Max(CanvasOffset(_thumbSize * 0.6f, _rowsScale), 14f);
 		for (int i = 0; i + 1 < _barPoints.Count; ++i)
 		{
 			Vector2 a = _barPoints[i];
@@ -1702,7 +1737,7 @@ public partial class Engine_FrontEndMenuView : Node3D
 			Transform3D placed = CursorOnRow(
 				at.X, at.Y, at.Scale, item.IsHeading ? HeadingLabelX : ChildLabelX, _labelLift,
 				Styles[Slots[(StillLayout ? HighlightSlot : slot) - 1].StyleIndex - 1].FontSize / CursorLabelSize, onLabel);
-			_cursor.Transform = CursorCanvasX is { } canvasX ? CursorAtCanvasX(placed, onLabel, canvasX, Anchor.X) : placed;
+			_cursor.Transform = CursorCanvasX is { } canvasX ? CursorAtCanvasX(placed, onLabel, _rowsScale == 1f ? canvasX : Anchor.X + ((canvasX - Anchor.X) / _rowsScale), Anchor.X) : placed;
 			return;
 		}
 
@@ -1759,7 +1794,7 @@ public partial class Engine_FrontEndMenuView : Node3D
 		(int first, int last) = (0, -1);
 		if (StillLayout)
 		{
-			(int topSlot, int rows) = Engine_UiExpandableMenu.StillSlots(slot => Position.Y + SlotY(slot, RowsPitch), Slots.Length,
+			(int topSlot, int rows) = Engine_UiExpandableMenu.StillSlots(slot => ViewToCanvasY(SlotY(slot, RowsPitch)), Slots.Length,
 				ClipRect?.Position.Y, ClipRect?.End.Y);
 			if (ClipRect is null && !StillRows)
 			{
@@ -2089,7 +2124,7 @@ public partial class Engine_FrontEndMenuView : Node3D
 			// whole. Checked per frame because the slide animates rows across the edge.
 			if (ClipRect is { } clip)
 			{
-				float rowY = Position.Y + pose.Y;
+				float rowY = ViewToCanvasY(pose.Y);
 				if (rowY < clip.Position.Y || rowY > clip.End.Y)
 				{
 					_rows[r].Visible = false;
@@ -2199,7 +2234,7 @@ public partial class Engine_FrontEndMenuView : Node3D
 		RowPose resting = PoseFor(System.Math.Clamp(slot, 1, Slots.Length), item);
 		if (LabelCanvasX is { } labelCanvasX)
 		{
-			labelX = LabelAtCanvasX(labelCanvasX, Anchor.X, resting.X, resting.Scale);
+			labelX = LabelAtCanvasX(labelCanvasX, Anchor.X, CanvasOffset(resting.X, _rowsScale), resting.Scale * _rowsScale);
 		}
 
 		label.Position = new Vector3(labelX, 0f, _labelLift);
@@ -2232,7 +2267,7 @@ public partial class Engine_FrontEndMenuView : Node3D
 		int size = rowStyle.FontSize;
 		bool centred = LabelCanvasX is not null && LabelsCentred;
 		float truncate = StillLayout && !centred
-			? StillLabelFit(StillRows, rowStyle.Truncate, Anchor.X + resting.X + (labelX * resting.Scale), resting.Scale, LabelRight)
+			? StillLabelFit(StillRows, rowStyle.Truncate, Anchor.X + CanvasOffset(resting.X, _rowsScale) + CanvasOffset(labelX * resting.Scale, _rowsScale), resting.Scale * _rowsScale, LabelRight)
 			: rowStyle.Truncate;
 		if (_labelText[row] == display && _labelSize[row] == size &&
 			_labelTruncate[row] == truncate && _labelCentred[row] == centred)

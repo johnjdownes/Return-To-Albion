@@ -6,8 +6,7 @@ namespace Refii.Titles.Fable2;
 /// <summary>
 /// Renders the open full-screen world map to a PNG, so the layout can be looked at without the game: the shipped
 /// art and data, the layout the drive computes for a 16:9 canvas, a mix of visited and unvisited places, the hero's
-/// ring, one selected medallion grown, the list down the left with its rule between the places on the map and the
-/// listed-only ones. There is no theme here (the game's fonts come from the game's own files), so no text is drawn.
+/// ring and one selected medallion grown. The list is the pause menu's own widget and is not drawn here. There is no theme here (the game's fonts come from the game's own files), so no text is drawn.
 ///
 /// Run under a software renderer, as the shader check is:
 /// `VK_ICD_FILENAMES=/opt/lavapipe/lvp_icd.json xvfb-run -a godot --path Godot res://debug/worldmap_shot.tscn`;
@@ -24,8 +23,6 @@ public partial class WorldMapShot : Node
 	private Engine_UiWorldMapPictureView? _view;
 
 	private readonly List<Engine_UiWorldMapPictureView.Pin> _pins = new();
-
-	private readonly List<Engine_UiWorldMapPictureView.Row> _rows = new();
 
 	private int _frame;
 
@@ -75,17 +72,12 @@ public partial class WorldMapShot : Node
 		}
 
 		var canvas = new Rect2(-640f, -360f, 1280f, 720f);
-		Engine_UiWorldMapPicture.FullLayout layout = Engine_UiWorldMapPicture.Full(canvas, data.Size, 0f);
+		Engine_UiWorldMapPicture.FullLayout layout = Engine_UiWorldMapPicture.Full(canvas, data.Size, 0f, 510f);
 		var unvisited = new HashSet<string> { "wraithmarsh", "bloodstone", "colosseum", "snowglobe", "fairfax_gardens" };
 		float mapRadius = data.Medallion * 0.5f * (layout.Map.Size.X / data.Size.X);
 		_pins.Clear();
-		_rows.Clear();
-		var names = new List<string>();
-		var docks = new List<bool>();
 		foreach (Engine_UiWorldMapPicture.Region region in data.Regions)
 		{
-			names.Add(region.Label);
-			docks.Add(region.Dock);
 			if (region.Dock)
 			{
 				continue;
@@ -99,17 +91,7 @@ public partial class WorldMapShot : Node
 					: Engine_UiWorldMapPictureView.Badge.None));
 		}
 
-		var order = new List<int>();
-		Engine_UiWorldMapPicture.ListOrder(names, docks, System.Globalization.CultureInfo.InvariantCulture, order);
-		for (int d = 0; d < order.Count; ++d)
-		{
-			Engine_UiWorldMapPicture.Region region = data.Regions[order[d]];
-			_rows.Add(new Engine_UiWorldMapPictureView.Row(
-				region.Label, !unvisited.Contains(region.Id), region.Id == "bowerstone_market",
-				Engine_UiWorldMapPictureView.Badge.None, region.Dock && (d == 0 || !data.Regions[order[d - 1]].Dock)));
-		}
-
 		_view!.FeedFull(
-			new Engine_UiWorldMapPictureView.FullStage(layout, delta), _pins, _rows, 2, 0, null, null, string.Empty, null);
+			new Engine_UiWorldMapPictureView.FullStage(layout, delta), _pins, null, null, string.Empty, null);
 	}
 }

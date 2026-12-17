@@ -21,8 +21,9 @@ using Refii.Ui;
 /// chooser). Nothing about travel is decided here.
 ///
 /// This class is the pure part: the data, the placement and hit rules, the full-screen layout
-/// (<see cref="Full"/>), the list's order, step and scroll rules, the pad's jump to the nearest marker, the
-/// row-to-region binding. The statement the card reads is <see cref="Engine_UiWorldMapCard"/>; the pixels are
+/// (<see cref="Full"/>), the list's order and the drop-down's stop items, the backdrop's cover fit, the pad's jump
+/// to the nearest marker, the row-to-region binding. The list itself is the pause menu's own widget
+/// (<see cref="Refii.Ui.Engine_FrontEndMenuView"/>), driven by `GameUi.WorldMapPicture`. The statement the card reads is <see cref="Engine_UiWorldMapCard"/>; the pixels are
 /// <see cref="Engine_UiWorldMapGlyphs"/>; the nodes are <see cref="Engine_UiWorldMapPictureView"/>; the
 /// frame's drive is `GameUi.WorldMapPicture`.
 ///
@@ -41,6 +42,15 @@ public static class Engine_UiWorldMapPicture
 
 	/// <summary>The marker data, read as bytes (a `.json` is not imported, so the export presets include it).</summary>
 	public const string DataAsset = Folder + "albion.json";
+
+	/// <summary>
+	/// The optional backdrop picture behind the open map (a 3840 by 2160 image is the authored size). When the
+	/// file is missing the view draws its flat colour; no import file is needed until the art exists.
+	/// </summary>
+	public const string BackdropAsset = Folder + "backdrop.webp";
+
+	/// <summary>The folder the optional badge pictures stand in: `badges/&lt;quest|repair|family|key&gt;.png`.</summary>
+	public const string BadgeFolder = Folder + "badges/";
 
 	/// <summary>The name of the host-only first row of the world map's list: the picture's own row.</summary>
 	public const string RowName = "WorldMap";
@@ -484,18 +494,19 @@ public static class Engine_UiWorldMapPicture
 		Rect2 Canvas, Rect2 Column, Rect2 List, Rect2 Panel, Rect2 Map, Rect2 Prompt, float Scale);
 
 	/// <summary>
-	/// THE OPEN MAP'S LAYOUT. The column is a quarter of the canvas wide (kept between 260 and 420 design units)
-	/// down the left, the list above the panel (<paramref name="panelHeight"/>, the panel's wanted height, kept
-	/// between 30% and 55% of the column), and the art takes everything right of the column, as large as its
-	/// aspect allows and centred, with a strip under it for the prompt. Every size is a design-unit size times
-	/// <see cref="FullLayout.Scale"/>, so the layout holds at any window shape.
+	/// THE OPEN MAP'S LAYOUT. The column down the left is <paramref name="listWidth"/> wide (the pause list's own row
+	/// art at its authored size, measured by the drive, in canvas units; kept to at most 55% of the canvas so the
+	/// map is never squeezed out on a narrow window), the list above the panel (<paramref name="panelHeight"/>, the
+	/// panel's wanted height, kept between 30% and 55% of the column), and the art takes everything right of the
+	/// column, as large as its aspect allows and centred, with a strip under it for the prompt. The margins and the
+	/// strip are design-unit sizes times <see cref="FullLayout.Scale"/>, so the layout holds at any window shape.
 	/// </summary>
-	public static FullLayout Full(Rect2 canvas, Vector2 design, float panelHeight)
+	public static FullLayout Full(Rect2 canvas, Vector2 design, float panelHeight, float listWidth)
 	{
 		float scale = canvas.Size.Y / DesignHeight;
 		float margin = 18f * scale;
 		float strip = 34f * scale;
-		float width = Mathf.Clamp(0.26f * canvas.Size.X, 260f * scale, 420f * scale);
+		float width = Mathf.Clamp(listWidth, 1f, Mathf.Max(1f, 0.55f * canvas.Size.X));
 		float bottom = canvas.Position.Y + strip + margin;
 		var column = new Rect2(canvas.Position.X + margin, bottom, width, Mathf.Max(1f, canvas.End.Y - margin - bottom));
 
@@ -509,6 +520,31 @@ public static class Engine_UiWorldMapPicture
 		Rect2 map = FitIn(area, design);
 		var prompt = new Rect2(area.Position.X, canvas.Position.Y, area.Size.X, strip);
 		return new FullLayout(canvas, column, list, panel, map, prompt, scale);
+	}
+
+	/// <summary>
+	/// The list column's width for a row of the pause list's art that is <paramref name="rowWidth"/> wide at its
+	/// authored size: the row, the bow of the carousel's slots (<paramref name="bow"/>, the slots' x runs from 0 to
+	/// 56) and the deepest child's extra indent (<paramref name="indent"/>), times the scale the list is drawn at.
+	/// </summary>
+	public static float ListColumnWidth(float rowWidth, float bow, float indent, float scale) =>
+		(rowWidth + bow + indent) * scale;
+
+	/// <summary>
+	/// The rectangle a picture of <paramref name="image"/> pixels fills <paramref name="canvas"/> with under the
+	/// "cover" fit: scaled until both sides are covered, keeping its aspect, centred, so the overflow on one axis is
+	/// cropped by the screen's edge. Equal to the canvas when the aspects match; the canvas itself for an empty image.
+	/// </summary>
+	public static Rect2 CoverRect(Rect2 canvas, Vector2 image)
+	{
+		if (image.X <= 0f || image.Y <= 0f || canvas.Size.X <= 0f || canvas.Size.Y <= 0f)
+		{
+			return canvas;
+		}
+
+		float fill = Mathf.Max(canvas.Size.X / image.X, canvas.Size.Y / image.Y);
+		var size = new Vector2(image.X * fill, image.Y * fill);
+		return new Rect2(canvas.GetCenter() - (size * 0.5f), size);
 	}
 
 	/// <summary>The art's aspect fitted as large as it goes inside <paramref name="area"/> and centred in it.</summary>
@@ -606,93 +642,58 @@ public static class Engine_UiWorldMapPicture
 		}
 	}
 
-	/// <summary>
-	/// The list's cursor after one step: <paramref name="current"/> moved <paramref name="direction"/> rows (negative
-	/// up, positive down) and held inside <c>[0, count)</c>, with no wrap; -1 for an empty list. A cursor that stands on
-	/// no row (negative) starts at the first.
-	/// </summary>
-	public static int StepIndex(int current, int direction, int count)
-	{
-		if (count <= 0)
-		{
-			return -1;
-		}
-
-		return current < 0 ? 0 : Mathf.Clamp(current + Mathf.Sign(direction), 0, count - 1);
-	}
-
-	/// <summary>
-	/// The first visible row after the cursor moves: the smallest change of <paramref name="top"/> that keeps
-	/// <paramref name="selected"/> inside <c>[top, top + visible)</c>, held inside <c>[0, max(0, count - visible)]</c>.
-	/// </summary>
-	public static int ScrollTop(int selected, int top, int visible, int count)
-	{
-		int most = Mathf.Max(0, count - Mathf.Max(0, visible));
-		if (visible <= 0 || selected < 0)
-		{
-			return Mathf.Clamp(top, 0, most);
-		}
-
-		if (selected < top)
-		{
-			top = selected;
-		}
-		else if (selected >= top + visible)
-		{
-			top = selected - visible + 1;
-		}
-
-		return Mathf.Clamp(top, 0, most);
-	}
-
-	/// <summary>
-	/// The display position of the list's row under <paramref name="at"/> (rows run down from the list's top, each
-	/// <paramref name="rowHeight"/> tall, the first being <paramref name="top"/>), or -1 for a point outside the list,
-	/// below its last whole row or past the last place.
-	/// </summary>
-	public static int ListRowAt(Rect2 list, float rowHeight, int top, int visible, int count, Vector2 at)
-	{
-		if (rowHeight <= 0f || at.X < list.Position.X || at.X > list.End.X || at.Y < list.Position.Y || at.Y > list.End.Y)
-		{
-			return -1;
-		}
-
-		int row = (int)Mathf.Floor((list.End.Y - at.Y) / rowHeight);
-		int index = top + row;
-		return row < 0 || row >= visible || index < 0 || index >= count ? -1 : index;
-	}
-
 	// ---------------------------------------------------------------------------------------
-	// THE STOP POP-UP
+	// THE STOP DROP-DOWN
 	// ---------------------------------------------------------------------------------------
 
-	/// <summary>
-	/// The rows of a pop-up's panel, top down below its title, written into <paramref name="into"/> (whose first
-	/// <paramref name="rows"/> entries are set): each is the panel's width less the padding and
-	/// <paramref name="rowHeight"/> tall. Allocates nothing.
-	/// </summary>
-	public static void ChooserRows(Rect2 panel, float pad, float titleHeight, float rowHeight, int rows, Rect2[] into)
-	{
-		float top = panel.End.Y - pad - titleHeight;
-		for (int i = 0; i < rows && i < into.Length; ++i)
-		{
-			into[i] = new Rect2(panel.Position.X + pad, top - ((i + 1) * rowHeight), panel.Size.X - (2f * pad), rowHeight);
-		}
-	}
+	/// <summary>The name of a stop item under a region (its index follows).</summary>
+	public const string StopNamePrefix = "Stop";
 
-	/// <summary>The row of <paramref name="rects"/> (the first <paramref name="rows"/>) that holds <paramref name="at"/>, or -1.</summary>
-	public static int ChooserRowAt(Rect2[] rects, int rows, Vector2 at)
+	/// <summary>
+	/// Makes <paramref name="labels"/> the stops under <paramref name="region"/>: its children are replaced by one item
+	/// per label (a stop's label is its stated label, so the list's text path draws it as written), each a child of
+	/// the region. Built afresh from the statement every time, never cached across openings, so a second opening
+	/// can never show the first one's stops. An empty list leaves the region with no children. Returns how many
+	/// stops there are. A stop the guest has not enabled (<paramref name="enabledMask"/>, one bit per stop) is ghosted:
+	/// it looks so only, the guest refuses its answer. The caller opens the region through the model and puts the highlight on the first.
+	/// </summary>
+	public static int SetStops(
+		Engine_UiExpandableMenu.Item region, IReadOnlyList<string?> labels, int count, uint enabledMask = uint.MaxValue)
 	{
-		for (int i = 0; i < rows && i < rects.Length; ++i)
+		region.Children.Clear();
+		count = System.Math.Clamp(count, 0, labels.Count);
+		for (int i = 0; i < count; ++i)
 		{
-			if (rects[i].HasPoint(at))
+			region.Children.Add(new Engine_UiExpandableMenu.Item(
+				string.Create(CultureInfo.InvariantCulture, $"{StopNamePrefix}{i}"), labels[i] ?? string.Empty)
 			{
-				return i;
-			}
+				StatedLabel = labels[i] ?? string.Empty,
+				Parent = region,
+				Ghosted = i >= 32 || (enabledMask & (1u << i)) == 0,
+			});
 		}
 
-		return -1;
+		return count;
 	}
+
+	/// <summary>
+	/// Shuts a region's drop-down through its own state: the stops are removed, the region closed and the model's
+	/// highlight put on the region. Used when the chooser has closed, whether it was cancelled or travelled.
+	/// </summary>
+	public static void CollapseStops(Engine_UiExpandableMenu model, Engine_UiExpandableMenu.Item region)
+	{
+		region.IsOpen = false;
+		region.Children.Clear();
+		model.DirtyLayout();
+		if (model.VisibleIndexOf(region) is var at and > 0)
+		{
+			model.Highlight(at);
+		}
+	}
+
+	/// <summary>The index of <paramref name="item"/> among <paramref name="region"/>'s stops, or -1 when it is not one of them.</summary>
+	public static int StopIndex(Engine_UiExpandableMenu.Item region, Engine_UiExpandableMenu.Item? item) =>
+		item is null ? -1 : region.Children.IndexOf(item);
 
 	// ---------------------------------------------------------------------------------------
 	// THE MEDALLION'S GROW, AND THE ART'S LOADER

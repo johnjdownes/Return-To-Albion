@@ -50,6 +50,25 @@ public static class GodotExportCommand
     /// <summary>The largest limit accepted (24 hours); it keeps the value in milliseconds inside an <see cref="int"/>.</summary>
     internal const int MaxTimeoutSeconds = 24 * 60 * 60;
 
+    private static readonly Regex AnsiEscapePattern = new(
+        @"\u001B\[[0-?]*[ -/]*[@-~]", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// Recognises Godot's savepack-finished line, plain or ANSI-coloured, so the teardown guard can
+    /// stop a hung editor.
+    /// </summary>
+    internal static bool IsSavepackDoneLine(string? line)
+    {
+        if (string.IsNullOrEmpty(line))
+        {
+            return false;
+        }
+
+        string text = AnsiEscapePattern.Replace(line, string.Empty);
+        return text.Contains("[ DONE ] savepack", StringComparison.Ordinal) ||
+               text.Contains("savepack: end", StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>
     /// Reads a whole number of seconds from 1 to <see cref="MaxTimeoutSeconds"/> from
     /// <paramref name="rawValue"/>; any other value (null, empty, zero, negative, non-numeric, too
@@ -473,8 +492,7 @@ public static class GodotExportCommand
             }
 
             sink.WriteLine(line);
-            if (line.Contains("[ DONE ] savepack", StringComparison.Ordinal) ||
-                line.Contains("savepack: end", StringComparison.OrdinalIgnoreCase))
+            if (IsSavepackDoneLine(line))
             {
                 Interlocked.CompareExchange(ref savepackDoneStopwatchTicks, Stopwatch.GetTimestamp(), 0);
             }

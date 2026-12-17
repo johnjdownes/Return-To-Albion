@@ -8,13 +8,15 @@ using Refii.Ui;
 
 /// <summary>
 /// The picture map's nodes. It stands on the UI's menu layer in CANVAS units (y up, origin at the centre) and
-/// draws two things, whichever it is fed: the open map (<see cref="FeedFull"/>: an opaque backdrop over the whole
-/// canvas, the map art with a medallion per on-map region, the list of places down the left with the info panel
-/// under it, and the prompt line under the map) or the preview of the closed `WorldMap` row's page
-/// (<see cref="FeedPreview"/>: the art and a prompt line, nothing else). It draws what it is fed and decides
-/// nothing; the drive (`GameUi.WorldMapPicture`) lays out, hit-tests and words. Sprites use the minimap markers'
-/// shader (`ui_world_marker.gdshader`, unlit, blended, on the UI's layer); the text is the host theme's own text
-/// mesh, so it is the game's font.
+/// draws two things, whichever it is fed: the open map (<see cref="FeedFull"/>: a backdrop over the whole canvas,
+/// the map art with a medallion per on-map region, the info panel under the list's column and the prompt line under
+/// the map) or the preview of the closed `WorldMap` row's page (<see cref="FeedPreview"/>: the art and a prompt
+/// line, nothing else). It draws what it is fed and decides nothing; the drive (`GameUi.WorldMapPicture`) lays
+/// out, hit-tests and words. The list of places is NOT drawn here: it is the pause menu's own widget
+/// (<see cref="Engine_FrontEndMenuView"/>) that the drive stands over this view. Sprites use the minimap markers'
+/// shader (`ui_world_marker.gdshader`, unlit, blended, on the UI's layer); the medallions and badges use
+/// `ui_worldmap_medallion.gdshader`, whose rings are analytic bands, crisp at any size; the text is the host
+/// theme's own text mesh, so it is the game's font and draws the prompt's inline button icons.
 ///
 /// A medallion eases to <see cref="Engine_UiWorldMapPicture.GrowTo"/> times its size while it is selected, and
 /// rises a little in Z so it stands over its neighbours; that animation lives here, and
@@ -44,58 +46,60 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 	/// <summary>What the drive states for the open map: where everything stands, and the seconds the frame took (the medallions' ease).</summary>
 	public readonly record struct FullStage(Engine_UiWorldMapPicture.FullLayout Layout, float Delta);
 
-	/// <summary>
-	/// One row of the list: the place's name, whether its region is visited (a place not yet visited is dimmed),
-	/// whether the hero is there, its badges, and whether a thin rule is drawn above it (the first of the places
-	/// that are listed only, which the map does not show).
-	/// </summary>
-	public readonly record struct Row(string Name, bool Visited, bool Here, Badge Badges, bool RuleAbove);
-
-	/// <summary>The backdrop that hides the book and its list while the map is open.</summary>
+	/// <summary>The flat backdrop's colour, drawn when no backdrop picture is shipped.</summary>
 	public static readonly Color BackdropColour = new(0.09f, 0.07f, 0.05f, 1f);
+
+	/// <summary>How much the backdrop picture is darkened (multiplied) so the list and panel text read on it.</summary>
+	public const float BackdropDim = 0.85f;
 
 	/// <summary>The prompt line's ink on the backdrop.</summary>
 	public static readonly Color PromptInk = new(0.93f, 0.87f, 0.72f, 1f);
 
-	/// <summary>The design sizes of the text (times the layout's scale, as a rounded point size).</summary>
-	private const float RowPoints = 22f;
+	/// <summary>The panel's ink: the list widget's own label colour, so the panel reads as part of the same menu.</summary>
+	public static Color PanelInk => Engine_FrontEndMenuView.LabelColour;
 
-	private const float PanelTitlePoints = 24f;
+	/// <summary>The design sizes of the text (times the layout's scale, as a rounded point size).</summary>
+	private const float PanelTitlePoints = 27f;
 
 	private const float PanelBodyPoints = 19f;
 
 	private const float PromptPoints = 20f;
 
-	/// <summary>The padding inside the list's rows and the panel, and the row's own up-and-down padding, in design units.</summary>
+	/// <summary>The padding inside the panel, and the gap between its title and body, in design units.</summary>
 	private const float PanelPad = 12f;
 
-	private const float RowSidePad = 8f;
-
-	private const float RowVerticalPad = 6f;
+	private const float TitleGap = 6f;
 
 	private static readonly StringName Param_tint = "tint";
 	private static readonly StringName Param_tex = "tex";
 
 	// A static initialiser that loads a resource crashes a test host that merely touches the type, so the
-	// shader is loaded on first use.
+	// shaders are loaded on first use.
 	private static readonly Lazy<Shader> MarkerShader =
 		new(() => GD.Load<Shader>("res://src/Engine/ui/ui_world_marker.gdshader"));
 
-	private static readonly Color CardColour = new(0.93f, 0.87f, 0.72f, 0.97f);
-
-	private static readonly Color CardInk = new(0.22f, 0.14f, 0.08f, 1f);
-
-	private static readonly Color FadedInk = new(0.22f, 0.14f, 0.08f, 0.55f);
-
-	private static readonly Color TrackInk = new(0.22f, 0.14f, 0.08f, 0.22f);
+	private static readonly Lazy<Shader> MedallionShader =
+		new(() => GD.Load<Shader>("res://src/Titles/Fable2/ui/ui_worldmap_medallion.gdshader"));
 
 	/// <summary>The faded medallion's tint: the washed-out icon, a little translucent.</summary>
 	private static readonly Color FadedTint = new(1f, 1f, 1f, 0.85f);
 
-	private static readonly Color HighlightTint = new(0.80f, 0.62f, 0.35f, 0.60f);
-
 	/// <summary>How far an unvisited medallion's colour is drawn out.</summary>
 	private const float FadedAmount = 0.85f;
+
+	/// <summary>The quad a medallion is drawn in is this many radii across a half-size: it holds the outermost ring ("here", 1.31 radii).</summary>
+	public const float QuadHalfRadii = 1.34f;
+
+	/// <summary>The medallion's rim ring runs from this many radii to <see cref="RimOuterRadii"/>, over the icon's own baked rim.</summary>
+	public const float RimInnerRadii = 0.90f;
+
+	/// <summary>See <see cref="RimInnerRadii"/>.</summary>
+	public const float RimOuterRadii = 1.03f;
+
+	/// <summary>A badge's disc is this many radii across its radius, and its quad's half-size is <see cref="BadgeQuadRadii"/>.</summary>
+	private const float BadgeDiscRadii = 0.34f;
+
+	private const float BadgeQuadRadii = 0.34f * 12f / 9f;
 
 	/// <summary>A medallion's two textures: its own colours and the faded ones.</summary>
 	private sealed class IconArt
@@ -122,17 +126,15 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 		public float Width { get; set; }
 
 		public float Height { get; set; }
-
-		/// <summary>The unfitted text, size and width a one-line slot last cut <see cref="Text"/> from.</summary>
-		public string Source { get; set; } = string.Empty;
-
-		/// <summary>What <see cref="Source"/> was cut to at <see cref="FitWidth"/>.</summary>
-		public string Fitted { get; set; } = string.Empty;
-
-		public int FitSize { get; set; }
-
-		public float FitWidth { get; set; } = -1f;
 	}
+
+	/// <summary>
+	/// What a medallion quad's shader parameters stand at (so a parameter is written only when the look changes: the
+	/// pool is reused in the same order, and nearly every quad repeats itself frame to frame).
+	/// </summary>
+	private readonly record struct Look(
+		Texture2D? Picture, Color Tint, Color Disc, float Inner, float TexExtent, float RimWidth, Color Rim,
+		bool Selected, bool Here);
 
 	/// <summary>The map art, or null when it could not be loaded.</summary>
 	private Texture2D? _mapArt;
@@ -142,6 +144,8 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 	private ImageTexture? _white;
 
 	private readonly Dictionary<Engine_UiWorldMapGlyphs.Glyph, ImageTexture> _glyphs = new();
+
+	private readonly Dictionary<Engine_UiWorldMapGlyphs.Glyph, ImageTexture> _marks = new();
 
 	private MeshInstance3D? _map;
 
@@ -158,6 +162,15 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 
 	private int _spritesUsed;
 
+	/// <summary>The medallion and badge quads (the medallion shader), their materials, and the look each last had.</summary>
+	private readonly List<MeshInstance3D> _medallions = new();
+
+	private readonly List<ShaderMaterial> _medallionMaterials = new();
+
+	private readonly List<Look?> _medallionLooks = new();
+
+	private int _medallionsUsed;
+
 	/// <summary>Each medallion's current grow (1 at rest) and drawn radius, by pin order.</summary>
 	private float[] _grow = Array.Empty<float>();
 
@@ -166,17 +179,13 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 	// The open map's own parts.
 	private MeshInstance3D? _backdrop;
 
-	private MeshInstance3D? _listBack;
+	private MeshInstance3D? _backdropArt;
 
-	private MeshInstance3D? _panelBack;
+	private bool _backdropTried;
 
-	private MeshInstance3D? _bar;
+	private Texture2D? _backdropTexture;
 
-	private MeshInstance3D? _rule;
-
-	private MeshInstance3D? _track;
-
-	private MeshInstance3D? _thumb;
+	private MeshInstance3D? _panelRule;
 
 	private TextSlot? _panelTitle;
 
@@ -184,32 +193,22 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 
 	private TextSlot? _prompt;
 
-	/// <summary>Where the prompt line stood in the last open-map frame, for the chooser's frames (which restate only the prompt's words).</summary>
+	/// <summary>Where the prompt line stood in the last frame, for the chooser's frames (which restate only the prompt's words).</summary>
 	private Rect2 _promptRect;
 
-	private readonly List<TextSlot> _rowTexts = new();
+	private Color _promptInk = PromptInk;
 
-	// What the last layout and theme gave: the scale, the list's row height and how many rows it holds, the panel's width.
+	private int _promptSize;
+
+	// What the last layout and theme gave: the scale and the panel's width.
 	private float _scale = 1f;
 
 	private float _panelWidth;
 
-	private float _rowLine;
-
-	private int _rowLineSize = -1;
-
-	private float _rowHeight;
-
-	private int _visibleRows = 1;
-
 	private string? _panelHeightTitle;
-
 	private string? _panelHeightBody;
-
 	private float _panelHeightWidth = -1f;
-
 	private float _panelHeightScale = -1f;
-
 	private float _panelHeight;
 
 	// The panel body's fitted size, cached by the text, the size asked for, the room and the box width it was fitted to.
@@ -226,37 +225,23 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 	/// <summary>Whether the map art loaded (known once the view has been fed; without it the medallions still draw, over the backdrop).</summary>
 	public bool HasArt => _mapArt is not null;
 
+	/// <summary>Whether the backdrop picture is standing (the file was found and loaded); false means the flat colour.</summary>
+	public bool HasBackdropPicture => _backdropTexture is not null;
+
 	/// <summary>The radius medallion <paramref name="index"/> is drawn at now, or its stated radius before it has been drawn.</summary>
 	public float DrawnRadius(int index, float stated) =>
 		index >= 0 && index < _radius.Length && _radius[index] > 0f ? _radius[index] : stated;
 
-	/// <summary>The list's row height as of the last layout given to <see cref="Measure"/> (canvas units).</summary>
-	public float RowHeight => _rowHeight;
-
-	/// <summary>How many whole rows the list holds as of the last layout given to <see cref="Measure"/>.</summary>
-	public int VisibleRows => _visibleRows;
-
 	private static int PointSize(float design, float scale) => Math.Max(1, (int)MathF.Round(design * scale));
 
 	/// <summary>
-	/// Takes a layout's measures: its scale, the list's row height (the theme's line for the row text plus the
-	/// padding above and below) and how many whole rows that makes of the list's height, and the panel's width.
-	/// Called by <see cref="FeedFull"/>, and by the drive before it hit-tests so both use the same numbers.
+	/// Takes a layout's measures: its scale and the panel's width. Called by <see cref="FeedFull"/>, and by the
+	/// drive before it hit-tests so both use the same numbers.
 	/// </summary>
 	public void Measure(in Engine_UiWorldMapPicture.FullLayout layout, Engine_UiTheme? theme)
 	{
 		_scale = layout.Scale;
 		_panelWidth = layout.Panel.Size.X;
-		int size = PointSize(RowPoints, _scale);
-		if (_rowLineSize != size || _rowLine <= 0f)
-		{
-			float line = theme is null ? 0f : theme.Measure("Mg", size, 0f, 0).Height;
-			_rowLine = line > 0f ? line : size * 1.25f;
-			_rowLineSize = theme is null ? -1 : size;
-		}
-
-		_rowHeight = _rowLine + (2f * RowVerticalPad * _scale);
-		_visibleRows = Math.Max(1, (int)MathF.Floor(layout.List.Size.Y / _rowHeight));
 	}
 
 	/// <summary>
@@ -287,7 +272,7 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 
 		if (!string.IsNullOrEmpty(body))
 		{
-			height += RowVerticalPad * _scale;
+			height += TitleGap * _scale;
 			height += theme.Measure(body, PointSize(PanelBodyPoints, _scale), Math.Max(1f, width - (2f * pad)), 1).Height;
 		}
 
@@ -300,59 +285,71 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 	}
 
 	/// <summary>
-	/// States the open map this frame: the layout, the medallions (the on-map places), the list's rows from
-	/// <paramref name="top"/> with the row at <paramref name="selected"/> lit, the panel's title and body (null
-	/// title hides them), and the prompt line. Allocates nothing once the pools have grown.
+	/// States the open map this frame: the layout, the medallions (the on-map places), the panel's title and body
+	/// (null title hides them), and the prompt line. Allocates nothing once the pools have grown.
 	/// </summary>
 	public void FeedFull(
-		in FullStage stage, IReadOnlyList<Pin> pins, IReadOnlyList<Row> rows, int selected, int top,
-		string? cardTitle, string? cardBody, string prompt, Engine_UiTheme? theme)
+		in FullStage stage, IReadOnlyList<Pin> pins, string? cardTitle, string? cardBody, string prompt,
+		Engine_UiTheme? theme)
 	{
 		EnsureParts();
-		HideChooser();
 		Visible = true;
 		Engine_UiWorldMapPicture.FullLayout layout = stage.Layout;
 		Measure(layout, theme);
 
-		Block(_backdrop!, layout.Canvas, 0f);
+		EnsureBackdropPicture();
+		DrawBackdrop(layout.Canvas);
 		DrawMap(layout.Map);
 		Grow(pins, stage.Delta);
 		_spritesUsed = 0;
+		_medallionsUsed = 0;
 		for (int i = 0; i < pins.Count; ++i)
 		{
 			DrawPin(pins[i], i);
 		}
 
-		Block(_listBack!, layout.List, 1f);
-		Block(_panelBack!, layout.Panel, 1f);
-		DrawRows(layout, rows, selected, top, theme);
 		DrawPanelText(layout, cardTitle, cardBody, theme);
 		_promptRect = layout.Prompt;
-		DrawPrompt(layout.Prompt, prompt, PromptInk, PointSize(PromptPoints, _scale), theme);
+		_promptInk = PromptInk;
+		_promptSize = PointSize(PromptPoints, _scale);
+		DrawPrompt(layout.Prompt, prompt, _promptInk, _promptSize, theme);
 		HideSpritesFrom(_spritesUsed);
+		HideMedallionsFrom(_medallionsUsed);
+	}
+
+	/// <summary>
+	/// Rewords the prompt line in the place the last full frame gave it, for the frames the stop drop-down is open
+	/// (the drive does not restate the whole map then, only the words: Choose and Back instead of Travel and Close).
+	/// Does nothing while the map is not up.
+	/// </summary>
+	public void SetPrompt(string prompt, Engine_UiTheme? theme)
+	{
+		if (_prompt is null || !Visible || _promptSize == 0)
+		{
+			return;
+		}
+
+		DrawPrompt(_promptRect, prompt, _promptInk, _promptSize, theme);
 	}
 
 	/// <summary>
 	/// States the preview the closed `WorldMap` row's page shows: the art at <paramref name="map"/> and
-	/// <paramref name="text"/> centred in <paramref name="prompt"/>, and nothing else (no backdrop, pins or list).
+	/// <paramref name="text"/> centred in <paramref name="prompt"/>, and nothing else (no backdrop, pins or panel).
 	/// </summary>
 	public void FeedPreview(Rect2 map, Rect2 prompt, string text, Engine_UiTheme? theme)
 	{
 		EnsureParts();
-		HideChooser();
 		HideFull();
 		Visible = true;
 		DrawMap(map);
 		HideSpritesFrom(0);
-		DrawPrompt(prompt, text, CardInk, Math.Max(8, (int)MathF.Round(prompt.Size.Y * 0.55f)), theme);
+		HideMedallionsFrom(0);
+		_promptSize = 0;
+		DrawPrompt(prompt, text, new Color(0.22f, 0.14f, 0.08f, 1f), Math.Max(8, (int)MathF.Round(prompt.Size.Y * 0.55f)), theme);
 	}
 
 	/// <summary>Takes the whole picture down.</summary>
-	public void TakeDown()
-	{
-		HideChooser();
-		Visible = false;
-	}
+	public void TakeDown() => Visible = false;
 
 	private void HideSpritesFrom(int first)
 	{
@@ -362,22 +359,22 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 		}
 	}
 
+	private void HideMedallionsFrom(int first)
+	{
+		for (int i = first; i < _medallions.Count; ++i)
+		{
+			_medallions[i].Visible = false;
+		}
+	}
+
 	/// <summary>Hides everything only the open map draws (the preview shows none of it).</summary>
 	private void HideFull()
 	{
 		_backdrop?.Hide();
-		_listBack?.Hide();
-		_panelBack?.Hide();
-		_bar?.Hide();
-		_rule?.Hide();
-		_track?.Hide();
-		_thumb?.Hide();
+		_backdropArt?.Hide();
+		_panelRule?.Hide();
 		_panelTitle?.Node.Hide();
 		_panelBody?.Node.Hide();
-		foreach (TextSlot text in _rowTexts)
-		{
-			text.Node.Hide();
-		}
 	}
 
 	/// <summary>A flat quad laid over <paramref name="rect"/> (canvas units, y up) at depth <paramref name="z"/>.</summary>
@@ -387,6 +384,25 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 		quad.Position = new Vector3(centre.X, centre.Y, z);
 		quad.Scale = new Vector3(rect.Size.X, rect.Size.Y, 1f);
 		quad.Visible = true;
+	}
+
+	/// <summary>
+	/// The backdrop: the shipped picture over the whole canvas with the cover fit (it fills the canvas, the overflow
+	/// is cropped by the screen's edge, its aspect kept) and darkened by <see cref="BackdropDim"/>, else the flat
+	/// colour. The picture is looked for once; it is optional, and the flat colour stands under it either way so an
+	/// image with transparent edges never shows the book through.
+	/// </summary>
+	private void DrawBackdrop(Rect2 canvas)
+	{
+		Block(_backdrop!, canvas, 0f);
+		if (_backdropArt is null || _backdropTexture is null)
+		{
+			_backdropArt?.Hide();
+			return;
+		}
+
+		Vector2 size = _backdropTexture.GetSize();
+		Block(_backdropArt, Engine_UiWorldMapPicture.CoverRect(canvas, size), 0.05f);
 	}
 
 	/// <summary>Meshes a slot's text when the text, size, ink or box width changed (and measures it); shows the node.</summary>
@@ -416,130 +432,6 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 		slot.Node.Visible = true;
 	}
 
-	private void DrawRows(
-		in Engine_UiWorldMapPicture.FullLayout layout, IReadOnlyList<Row> rows, int selected, int top,
-		Engine_UiTheme? theme)
-	{
-		Rect2 list = layout.List;
-		float scale = _scale;
-		int size = PointSize(RowPoints, scale);
-		float side = RowSidePad * scale;
-		float mark = _rowLine * 0.85f;
-		int shown = 0;
-		bool lit = false;
-		bool ruled = false;
-		for (int r = 0; r < _visibleRows && top + r < rows.Count; ++r)
-		{
-			int index = top + r;
-			Row row = rows[index];
-			float rowTop = list.End.Y - (r * _rowHeight);
-			float centre = rowTop - (_rowHeight * 0.5f);
-			if (index == selected)
-			{
-				lit = true;
-				Block(_bar!, new Rect2(list.Position.X, rowTop - _rowHeight, list.Size.X, _rowHeight), 1.5f);
-			}
-
-			if (row.RuleAbove && r > 0 && !ruled)
-			{
-				ruled = true;
-				Block(_rule!, new Rect2(list.Position.X + side, rowTop - (0.75f * scale), list.Size.X - (2f * side), 1.5f * scale), 1.6f);
-			}
-
-			while (_rowTexts.Count <= shown)
-			{
-				_rowTexts.Add(new TextSlot(TextNode($"Row{_rowTexts.Count}", size, CardInk)));
-			}
-
-			int badges = 0;
-			foreach ((Badge badge, _) in BadgeArt)
-			{
-				if ((row.Badges & badge) != 0)
-				{
-					++badges;
-				}
-			}
-
-			float nameX = list.Position.X + side + mark + side;
-			float nameRight = list.End.X - side - (8f * scale) - (badges * mark * 1.15f) - (6f * scale);
-			TextSlot text = _rowTexts[shown++];
-			SetText(text, CutToWidth(text, row.Name, size, Mathf.Max(1f, nameRight - nameX), theme), size, row.Visited ? CardInk : FadedInk, 0f, false, theme);
-			text.Node.Position = new Vector3(nameX, rowTop - ((_rowHeight - _rowLine) * 0.5f), 3f);
-
-			if (row.Here)
-			{
-				Glyph(
-					Engine_UiWorldMapGlyphs.Glyph.Here, new Vector2(list.Position.X + side + (mark * 0.5f), centre),
-					mark / (2f * Engine_UiWorldMapGlyphs.ExtentOf(Engine_UiWorldMapGlyphs.Glyph.Here)), 3f);
-			}
-
-			float x = list.End.X - side - (8f * scale) - (mark * 0.5f);
-			foreach ((Badge badge, Engine_UiWorldMapGlyphs.Glyph glyph) in BadgeArt)
-			{
-				if ((row.Badges & badge) == 0)
-				{
-					continue;
-				}
-
-				Glyph(glyph, new Vector2(x, centre), mark / (2f * Engine_UiWorldMapGlyphs.ExtentOf(glyph)), 3f);
-				x -= mark * 1.15f;
-			}
-		}
-
-		for (int i = shown; i < _rowTexts.Count; ++i)
-		{
-			_rowTexts[i].Node.Visible = false;
-		}
-
-		_bar!.Visible = lit;
-		_rule!.Visible = ruled;
-		DrawScrollBar(list, rows.Count, top, scale);
-	}
-
-	/// <summary>
-	/// <paramref name="name"/> cut to <paramref name="width"/> with the project's width truncation (an ellipsis, never
-	/// inside a colour tag), remembered per slot so it is measured only when the name, size or width changes.
-	/// </summary>
-	private static string CutToWidth(TextSlot slot, string name, int size, float width, Engine_UiTheme? theme)
-	{
-		if (theme is null || name.Length == 0)
-		{
-			return name;
-		}
-
-		if (slot.Source != name || slot.FitSize != size || slot.FitWidth != width)
-		{
-			slot.Source = name;
-			slot.FitSize = size;
-			slot.FitWidth = width;
-			(_, float glyphs, float line) = theme.Measure("Mg", size, 0f, 0);
-			slot.Fitted = Engine_UiTextTruncate.Apply(
-				name, (int)width, t => (int)theme.Measure(t, size, 0f, 0).Width, Mathf.Max(1, (int)(glyphs * 0.5f)),
-				(int)line, null);
-		}
-
-		return slot.Fitted;
-	}
-
-	private void DrawScrollBar(Rect2 list, int count, int top, float scale)
-	{
-		if (count <= _visibleRows)
-		{
-			_track!.Visible = false;
-			_thumb!.Visible = false;
-			return;
-		}
-
-		float height = _visibleRows * _rowHeight;
-		float width = 2f * scale;
-		var track = new Rect2(list.End.X - (4f * scale), list.End.Y - height, width, height);
-		float thumbHeight = Mathf.Max(12f * scale, height * _visibleRows / count);
-		float travel = height - thumbHeight;
-		float along = travel * top / Math.Max(1, count - _visibleRows);
-		Block(_track!, track, 1.7f);
-		Block(_thumb!, new Rect2(track.Position.X, track.End.Y - along - thumbHeight, width, thumbHeight), 1.75f);
-	}
-
 	private void DrawPanelText(
 		in Engine_UiWorldMapPicture.FullLayout layout, string? title, string? body, Engine_UiTheme? theme)
 	{
@@ -547,21 +439,24 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 		float pad = PanelPad * _scale;
 		if (string.IsNullOrEmpty(title) || theme is null)
 		{
+			_panelRule!.Visible = false;
 			_panelTitle!.Node.Visible = false;
 			_panelBody!.Node.Visible = false;
 			return;
 		}
 
+		// A thin rule in the list's label colour over the title, as the pause menu's own ink, instead of a box.
+		Block(_panelRule!, new Rect2(panel.Position.X, panel.End.Y - (1.5f * _scale), panel.Size.X, 1.5f * _scale), 1f);
 		TextSlot titleText = _panelTitle!;
 		TextSlot bodyText = _panelBody!;
-		SetText(titleText, title, PointSize(PanelTitlePoints, _scale), CardInk, 0f, false, theme);
+		SetText(titleText, title, PointSize(PanelTitlePoints, _scale), PanelInk, 0f, false, theme);
 		titleText.Node.Position = new Vector3(panel.Position.X + pad, panel.End.Y - pad, 3f);
 		float box = Math.Max(1f, panel.Size.X - (2f * pad));
-		float room = panel.Size.Y - pad - titleText.Height - (RowVerticalPad * _scale) - pad;
+		float room = panel.Size.Y - pad - titleText.Height - (TitleGap * _scale) - pad;
 		SetText(
-			bodyText, body ?? string.Empty, FittedBodySize(body ?? string.Empty, box, room, theme), CardInk, box, true, theme);
+			bodyText, body ?? string.Empty, FittedBodySize(body ?? string.Empty, box, room, theme), PanelInk, box, true, theme);
 		bodyText.Node.Position = new Vector3(
-			panel.Position.X + pad, panel.End.Y - pad - titleText.Height - (RowVerticalPad * _scale), 3f);
+			panel.Position.X + pad, panel.End.Y - pad - titleText.Height - (TitleGap * _scale), 3f);
 	}
 
 	/// <summary>
@@ -589,6 +484,11 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 		return _bodyFitSize;
 	}
 
+	/// <summary>
+	/// The prompt line centred in <paramref name="area"/>. Its text may carry inline button icons (`&lt;a_img&gt;`),
+	/// which the theme meshes as quads beside the glyphs and <see cref="Engine_UiTheme.Measure"/> counts in the
+	/// line's width, so the centred line stays centred.
+	/// </summary>
 	private void DrawPrompt(Rect2 area, string text, Color ink, int size, Engine_UiTheme? theme)
 	{
 		SetText(_prompt!, text, size, ink, 0f, false, theme);
@@ -599,169 +499,12 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 		}
 	}
 
-	// ---------------------------------------------------------------------------------------
-	// THE STOP CHOOSER, in the info panel
-	// ---------------------------------------------------------------------------------------
-
-	private const float ChooserRowPad = 5f;
-
-	private MeshInstance3D? _chooserLight;
-
-	private MeshInstance3D? _chooserTitle;
-
-	private readonly List<MeshInstance3D> _chooserTexts = new();
-
-	/// <summary>The rows' rectangles in the view's units (y up), valid for the first <see cref="_chooserRows"/>.</summary>
-	private readonly Rect2[] _chooserRects = new Rect2[Engine_UiMenuBox.MaxOptions + 1];
-
-	private int _chooserRows;
-
-	private bool _chooserShown;
-
-	private int _chooserVersion = -1;
-
-	private string _chooserBackWord = string.Empty;
-
-	private int _chooserSize = -1;
-
-	private float _chooserTitleHeight;
-
-	private float _chooserRowHeight;
-
-	/// <summary>The row of the stop chooser (0..options, the last being Back) at a point in the view's units, or -1 when none stands.</summary>
-	public int ChooserRowAt(Vector2 local) =>
-		_chooserShown ? Engine_UiWorldMapPicture.ChooserRowAt(_chooserRects, _chooserRows, local) : -1;
-
-	/// <summary>
-	/// Draws the stop chooser the guest's box states (<see cref="Engine_UiMenuChooser"/>) in the info panel
-	/// <paramref name="panel"/>: the title at its top, a row per stop and a last row of Back
-	/// (<paramref name="back"/>), the row under the cursor lit. The panel's own card text gives way to it. Words
-	/// are measured only when the statement's version (or the text size) changes. When <paramref name="prompt"/> is
-	/// given it replaces the prompt line's words (Choose, Back) while the stops are up.
-	/// </summary>
-	public void FeedChooser(
-		Engine_UiMenuChooser.Snapshot chooser, string back, Rect2 panel, Engine_UiTheme? theme, string? prompt = null)
-	{
-		EnsureParts();
-
-		// The chooser stands on the map, never in its place: a picture that is taken down is not put back up to carry it.
-		if (theme is null || !Visible)
-		{
-			HideChooser();
-			return;
-		}
-
-		_panelTitle?.Node.Hide();
-		_panelBody?.Node.Hide();
-		if (prompt is not null && _prompt is not null)
-		{
-			DrawPrompt(_promptRect, prompt, PromptInk, PointSize(PromptPoints, _scale), theme);
-		}
-
-		if (_chooserLight is null)
-		{
-			_chooserLight = Quad("ChooserLight", PanelMaterial(HighlightTint));
-			_chooserTitle = TextNode("ChooserTitle", PointSize(PanelBodyPoints, _scale), CardInk);
-		}
-
-		int rows = chooser.Rows;
-		int size = PointSize(PanelBodyPoints, _scale);
-		if (chooser.Version != _chooserVersion || back != _chooserBackWord || size != _chooserSize)
-		{
-			MeasureChooser(chooser, back, rows, size, theme);
-		}
-
-		float pad = PanelPad * _scale;
-		float rowHeight = _chooserRowHeight;
-		float room = panel.Size.Y - (2f * pad) - _chooserTitleHeight;
-		if (rows * rowHeight > room && rows > 0)
-		{
-			rowHeight = Mathf.Max(1f, room / rows);
-		}
-
-		Engine_UiWorldMapPicture.ChooserRows(panel, pad, _chooserTitleHeight, rowHeight, rows, _chooserRects);
-		_chooserRows = rows;
-		_chooserShown = true;
-		Rect2 lit = _chooserRects[Math.Clamp(chooser.Selected, 0, rows - 1)];
-		Vector2 litCentre = lit.GetCenter();
-		_chooserLight!.Position = new Vector3(litCentre.X, litCentre.Y, 1.5f);
-		_chooserLight.Scale = new Vector3(lit.Size.X, lit.Size.Y, 1f);
-		_chooserLight.Visible = true;
-		float rowPad = ChooserRowPad * _scale;
-		_chooserTitle!.Visible = _chooserTitleHeight > 0f;
-		_chooserTitle.Position = new Vector3(panel.Position.X + pad + rowPad, panel.End.Y - pad, 3f);
-		for (int i = 0; i < _chooserTexts.Count; ++i)
-		{
-			bool used = i < rows;
-			_chooserTexts[i].Visible = used;
-			if (used)
-			{
-				_chooserTexts[i].Position = new Vector3(
-					_chooserRects[i].Position.X + rowPad, _chooserRects[i].End.Y - rowPad, 3f);
-			}
-		}
-	}
-
 	private ShaderMaterial PanelMaterial(Color tint)
 	{
 		var material = new ShaderMaterial { Shader = MarkerShader.Value };
 		material.SetShaderParameter(Param_tex, _white!);
 		material.SetShaderParameter(Param_tint, tint);
 		return material;
-	}
-
-	/// <summary>Words every row and the title and sizes the rows to them.</summary>
-	private void MeasureChooser(Engine_UiMenuChooser.Snapshot chooser, string back, int rows, int size, Engine_UiTheme theme)
-	{
-		_chooserVersion = chooser.Version;
-		_chooserBackWord = back;
-		_chooserSize = size;
-		float height = 0f;
-		float rowPad = ChooserRowPad * _scale;
-		while (_chooserTexts.Count < rows)
-		{
-			_chooserTexts.Add(TextNode($"ChooserRow{_chooserTexts.Count}", size, CardInk));
-		}
-
-		for (int i = 0; i < rows; ++i)
-		{
-			string text = i < chooser.Count ? chooser.Labels[i] ?? string.Empty : back;
-			(_, _, float h) = theme.Measure(text, size, 0f, 0);
-			height = Mathf.Max(height, h);
-			MeshInstance3D label = _chooserTexts[i];
-			label.SetMeta("text_size", size);
-			label.SetMeta("text_colour", chooser.IsEnabled(i) ? CardInk : FadedInk);
-			theme.SetMeshText(label, text);
-		}
-
-		_chooserTitleHeight = 0f;
-		if (!string.IsNullOrEmpty(chooser.Title))
-		{
-			(_, _, float h) = theme.Measure(chooser.Title, size, 0f, 0);
-			_chooserTitleHeight = h + rowPad;
-			_chooserTitle!.SetMeta("text_size", size);
-			theme.SetMeshText(_chooserTitle, chooser.Title);
-		}
-
-		_chooserRowHeight = height + (2f * rowPad);
-	}
-
-	/// <summary>Takes the chooser down (its nodes stay, hidden).</summary>
-	private void HideChooser()
-	{
-		if (!_chooserShown)
-		{
-			return;
-		}
-
-		_chooserShown = false;
-		_chooserRows = 0;
-		_chooserLight?.Hide();
-		_chooserTitle?.Hide();
-		foreach (MeshInstance3D text in _chooserTexts)
-		{
-			text.Hide();
-		}
 	}
 
 	private void EnsureParts()
@@ -794,15 +537,35 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 		if (_backdrop is null)
 		{
 			_backdrop = Quad("Backdrop", PanelMaterial(BackdropColour));
-			_listBack = Quad("ListBack", PanelMaterial(CardColour));
-			_panelBack = Quad("PanelBack", PanelMaterial(CardColour));
-			_bar = Quad("RowBar", PanelMaterial(HighlightTint));
-			_rule = Quad("GroupRule", PanelMaterial(FadedInk));
-			_track = Quad("ScrollTrack", PanelMaterial(TrackInk));
-			_thumb = Quad("ScrollThumb", PanelMaterial(FadedInk));
-			_panelTitle = new TextSlot(TextNode("PanelTitle", PointSize(PanelTitlePoints, _scale), CardInk));
-			_panelBody = new TextSlot(TextNode("PanelBody", PointSize(PanelBodyPoints, _scale), CardInk));
+			_panelRule = Quad("PanelRule", PanelMaterial(PanelInk));
+			_panelTitle = new TextSlot(TextNode("PanelTitle", PointSize(PanelTitlePoints, _scale), PanelInk));
+			_panelBody = new TextSlot(TextNode("PanelBody", PointSize(PanelBodyPoints, _scale), PanelInk));
 			_prompt = new TextSlot(TextNode("Prompt", PointSize(PromptPoints, _scale), PromptInk));
+		}
+	}
+
+	/// <summary>
+	/// Loads the optional backdrop picture the first time the full map is drawn (never for the preview, which has no
+	/// backdrop, so the closed row's page does not hold a large texture in memory).
+	/// </summary>
+	private void EnsureBackdropPicture()
+	{
+		if (!_backdropTried)
+		{
+			_backdropTried = true;
+			string path = Engine_UiWorldMapPicture.BackdropAsset;
+			if (ResourceLoader.Exists(path) || Godot.FileAccess.FileExists(path))
+			{
+				_backdropTexture = LoadTexture(path);
+			}
+
+			if (_backdropTexture is not null)
+			{
+				var material = new ShaderMaterial { Shader = MarkerShader.Value };
+				material.SetShaderParameter(Param_tex, _backdropTexture);
+				material.SetShaderParameter(Param_tint, new Color(BackdropDim, BackdropDim, BackdropDim, 1f));
+				_backdropArt = Quad("BackdropArt", material);
+			}
 		}
 	}
 
@@ -1021,41 +784,46 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 		}
 	}
 
+	/// <summary>
+	/// One medallion: its icon inside a drawn rim ring, the selected ring and the "you are here" ring, all in one
+	/// shader quad (<see cref="MedallionShader"/>) whose bands stay sharp however far the medallion has grown. A
+	/// region whose icon did not load draws the fallback seal (or the faded ring) as a picture, with the same
+	/// shader quad carrying only the selected and "here" rings over it.
+	/// </summary>
 	private void DrawPin(in Pin pin, int order)
 	{
 		float grow = _grow[order];
 		float radius = _radius[order];
 		float z = 2f + (order * 0.02f) + Engine_UiWorldMapPicture.Lift(grow);
 
-		// The rings stand outside the medallion's own rim: the pick's inside the here ring.
-		if (pin.Selected)
-		{
-			Glyph(Engine_UiWorldMapGlyphs.Glyph.Selected, pin.At, radius * 1.10f / 22f, z + 0.005f);
-		}
-
-		if (pin.Here)
-		{
-			Glyph(Engine_UiWorldMapGlyphs.Glyph.Here, pin.At, radius * 1.24f / 27f, z + 0.003f);
-		}
-
 		IconArt? art = pin.Icon.Length != 0 ? IconFor(pin.Icon) : null;
 		Texture2D? medallion = art is null ? null : pin.Visited ? art.Normal : art.Faded;
-		if (medallion is not null)
+		Color rimInk = Engine_UiWorldMapGlyphs.InkColour;
+		float half = QuadHalfRadii;
+		if (medallion is null)
 		{
-			Sprite(medallion, pin.Visited ? Colors.White : FadedTint, pin.At, 2f * radius, z);
-		}
-		else if (pin.Visited)
-		{
-			Glyph(Engine_UiWorldMapGlyphs.Glyph.Seal, pin.At, radius / 17f, z);
-		}
-		else
-		{
-			Glyph(Engine_UiWorldMapGlyphs.Glyph.Faded, pin.At, radius / 14f, z);
+			Glyph(
+				pin.Visited ? Engine_UiWorldMapGlyphs.Glyph.Seal : Engine_UiWorldMapGlyphs.Glyph.Faded, pin.At,
+				radius / (pin.Visited ? 17f : 14f), z);
+			if (!pin.Selected && !pin.Here)
+			{
+				DrawBadges(pin, radius, z);
+				return;
+			}
 		}
 
-		// Small round badges at the medallion's top-right, a step apart along the rim.
+		var look = new Look(
+			medallion, pin.Visited ? Colors.White : FadedTint, new Color(0f, 0f, 0f, 0f),
+			RimInnerRadii / half, 1f / half, medallion is null ? 0f : (RimOuterRadii - RimInnerRadii) / half,
+			pin.Visited ? rimInk : new Color(rimInk.R, rimInk.G, rimInk.B, 0.7f), pin.Selected, pin.Here);
+		Medallion(look, pin.At, radius * half, z + 0.01f);
+		DrawBadges(pin, radius, z);
+	}
+
+	/// <summary>Small round badges at the medallion's top-right, a step apart along the rim.</summary>
+	private void DrawBadges(in Pin pin, float radius, float z)
+	{
 		int slot = 0;
-		float badgeScale = radius * 0.34f / 9f;
 		foreach ((Badge badge, Engine_UiWorldMapGlyphs.Glyph glyph) in BadgeArt)
 		{
 			if ((pin.Badges & badge) == 0)
@@ -1064,7 +832,22 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 			}
 
 			Vector2 at = pin.At + (new Vector2(0.72f, 0.72f) * radius) + new Vector2(slot * radius * 0.72f, 0f);
-			Glyph(glyph, at, badgeScale, z + 0.01f);
+			float half = radius * BadgeQuadRadii;
+			if (BadgePicture(badge) is { } picture)
+			{
+				// The player's own badge art, when shipped: drawn as it is, mipmapped like the other icons.
+				Sprite(picture, Colors.White, at, 2f * half, z + 0.02f);
+			}
+			else
+			{
+				// A crisp disc, its rim, and the mark (a small picture) over it, in the medallion shader.
+				float disc = 9f / 12f;
+				var look = new Look(
+					MarkTexture(glyph), Colors.White, Engine_UiWorldMapGlyphs.BadgeDiscColour(glyph),
+					0.70f, 1f, disc - 0.70f + 0.05f, Engine_UiWorldMapGlyphs.InkColour, false, false);
+				Medallion(look, at, half, z + 0.02f);
+			}
+
 			++slot;
 		}
 	}
@@ -1076,6 +859,30 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 		(Badge.Family, Engine_UiWorldMapGlyphs.Glyph.BadgeFamily),
 		(Badge.Key, Engine_UiWorldMapGlyphs.Glyph.BadgeKey),
 	};
+
+	/// <summary>The file a badge's optional art is shipped in, by its name: `badges/quest.png`.</summary>
+	public static string BadgeFile(Badge badge) => Engine_UiWorldMapPicture.BadgeFolder + badge switch
+	{
+		Badge.Quest => "quest",
+		Badge.Repair => "repair",
+		Badge.Family => "family",
+		_ => "key",
+	} + ".png";
+
+	private static readonly Dictionary<Badge, Texture2D?> SharedBadgeArt = new();
+
+	/// <summary>A badge's own art when the player shipped it (looked for once), else null.</summary>
+	private static Texture2D? BadgePicture(Badge badge)
+	{
+		if (!SharedBadgeArt.TryGetValue(badge, out Texture2D? art))
+		{
+			string path = BadgeFile(badge);
+			art = ResourceLoader.Exists(path) || Godot.FileAccess.FileExists(path) ? LoadTexture(path) : null;
+			SharedBadgeArt[badge] = art;
+		}
+
+		return art;
+	}
 
 	/// <summary>A drawn glyph at <paramref name="scale"/> page units per design unit of its own art.</summary>
 	private void Glyph(Engine_UiWorldMapGlyphs.Glyph glyph, Vector2 at, float scale, float z) =>
@@ -1117,6 +924,72 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 		++_spritesUsed;
 	}
 
+	private static readonly StringName P_use_tex = "use_tex";
+	private static readonly StringName P_disc = "disc_colour";
+	private static readonly StringName P_inner = "inner";
+	private static readonly StringName P_extent = "tex_extent";
+	private static readonly StringName P_rim_width = "ring_width";
+	private static readonly StringName P_rim = "ring_colour";
+	private static readonly StringName P_sel_radius = "outer_ring_radius";
+	private static readonly StringName P_sel_width = "outer_ring_width";
+	private static readonly StringName P_sel_colour = "outer_ring_colour";
+	private static readonly StringName P_core_radius = "core_ring_radius";
+	private static readonly StringName P_core_width = "core_ring_width";
+	private static readonly StringName P_core_colour = "core_ring_colour";
+	private static readonly StringName P_here_radius = "here_ring_radius";
+	private static readonly StringName P_here_width = "here_ring_width";
+	private static readonly StringName P_here_colour = "here_ring_colour";
+
+	/// <summary>
+	/// A square quad of the medallion shader, <paramref name="half"/> page units from its centre to the middle of an
+	/// edge. The ring radii and widths are fractions of that half-size, fixed for every size (a growing medallion
+	/// only scales the quad), so a slot's parameters are rewritten only when its <paramref name="look"/> changes.
+	/// </summary>
+	private void Medallion(in Look look, Vector2 at, float half, float z)
+	{
+		while (_medallions.Count <= _medallionsUsed)
+		{
+			var material = new ShaderMaterial { Shader = MedallionShader.Value };
+			_medallions.Add(Quad($"Medallion{_medallions.Count}", material));
+			_medallionMaterials.Add(material);
+			_medallionLooks.Add(null);
+		}
+
+		MeshInstance3D quad = _medallions[_medallionsUsed];
+		quad.Position = new Vector3(at.X, at.Y, z);
+		quad.Scale = new Vector3(2f * half, 2f * half, 1f);
+		quad.Visible = true;
+		if (_medallionLooks[_medallionsUsed] != look)
+		{
+			_medallionLooks[_medallionsUsed] = look;
+			ShaderMaterial material = _medallionMaterials[_medallionsUsed];
+			material.SetShaderParameter(Param_tex, look.Picture ?? _white!);
+			material.SetShaderParameter(Param_tint, look.Tint);
+			material.SetShaderParameter(P_use_tex, look.Picture is not null);
+			material.SetShaderParameter(P_disc, look.Disc);
+			material.SetShaderParameter(P_inner, look.Inner);
+			material.SetShaderParameter(P_extent, look.TexExtent);
+			material.SetShaderParameter(P_rim_width, look.RimWidth);
+			material.SetShaderParameter(P_rim, look.Rim);
+
+			// The selected ring and its cream core, and the gold "here" ring: where the old glyphs stood, in radii of
+			// the medallion (1.10 and 0.975, 1.24) over the quad's half-size.
+			float unit = 1f / QuadHalfRadii;
+			Color ink = Engine_UiWorldMapGlyphs.InkColour;
+			material.SetShaderParameter(P_sel_radius, look.Selected ? 1.10f * unit : 0f);
+			material.SetShaderParameter(P_sel_width, look.Selected ? 0.15f * unit : 0f);
+			material.SetShaderParameter(P_sel_colour, ink);
+			material.SetShaderParameter(P_core_radius, look.Selected ? 0.975f * unit : 0f);
+			material.SetShaderParameter(P_core_width, look.Selected ? 0.08f * unit : 0f);
+			material.SetShaderParameter(P_core_colour, Engine_UiWorldMapGlyphs.CreamColour);
+			material.SetShaderParameter(P_here_radius, look.Here ? 1.24f * unit : 0f);
+			material.SetShaderParameter(P_here_width, look.Here ? 0.138f * unit : 0f);
+			material.SetShaderParameter(P_here_colour, Engine_UiWorldMapGlyphs.GoldColour);
+		}
+
+		++_medallionsUsed;
+	}
+
 	private ImageTexture GlyphTexture(Engine_UiWorldMapGlyphs.Glyph glyph)
 	{
 		if (!_glyphs.TryGetValue(glyph, out ImageTexture? texture))
@@ -1126,6 +999,22 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 				Engine_UiWorldMapGlyphs.Render(glyph));
 			texture = Refii.Textures.Engine_TextureUpload.CreateFromImageSafe(image);
 			_glyphs[glyph] = texture;
+		}
+
+		return texture;
+	}
+
+	/// <summary>A badge's mark (cream on clear) as a mipmapped texture, so it stays smooth when the map is large.</summary>
+	private ImageTexture MarkTexture(Engine_UiWorldMapGlyphs.Glyph glyph)
+	{
+		if (!_marks.TryGetValue(glyph, out ImageTexture? texture))
+		{
+			var image = Image.CreateFromData(
+				Engine_UiWorldMapGlyphs.MarkSize, Engine_UiWorldMapGlyphs.MarkSize, false, Image.Format.Rgba8,
+				Engine_UiWorldMapGlyphs.RenderMark(glyph));
+			image.GenerateMipmaps();
+			texture = Refii.Textures.Engine_TextureUpload.CreateFromImageSafe(image);
+			_marks[glyph] = texture;
 		}
 
 		return texture;

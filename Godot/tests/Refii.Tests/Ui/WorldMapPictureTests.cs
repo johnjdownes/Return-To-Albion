@@ -370,6 +370,9 @@ public sealed class WorldMapPictureTests
 		a.Position.X < b.End.X - 0.01f && b.Position.X < a.End.X - 0.01f &&
 		a.Position.Y < b.End.Y - 0.01f && b.Position.Y < a.End.Y - 0.01f;
 
+	/// <summary>The list column's width the layout tests ask for: the pause row's art, the bow and the stops' indent.</summary>
+	private const float ColumnWidth = 510f;
+
 	[TestCase]
 	public void TheFullLayoutPutsTheColumnLeftAndTheMapRightOfItAtEveryShape()
 	{
@@ -377,7 +380,7 @@ public sealed class WorldMapPictureTests
 		foreach ((float width, float height) in new[] { (1280f, 720f), (960f, 720f), (1680f, 720f), (1920f, 1080f) })
 		{
 			Rect2 canvas = Canvas(width, height);
-			Engine_UiWorldMapPicture.FullLayout layout = Engine_UiWorldMapPicture.Full(canvas, design, 200f);
+			Engine_UiWorldMapPicture.FullLayout layout = Engine_UiWorldMapPicture.Full(canvas, design, 200f, ColumnWidth);
 			string shape = $"{width}x{height}";
 			AssertThat(Mathf.IsEqualApprox(layout.Scale, height / 720f)).OverrideFailureMessage(shape).IsTrue();
 			AssertThat(layout.Canvas).IsEqual(canvas);
@@ -401,19 +404,19 @@ public sealed class WorldMapPictureTests
 			AssertThat(Mathf.IsEqualApprox(layout.Map.Size.X / layout.Map.Size.Y, design.X / design.Y)).OverrideFailureMessage(shape).IsTrue();
 			AssertThat(Mathf.IsEqualApprox(layout.Map.GetCenter().Y, layout.Column.GetCenter().Y)).OverrideFailureMessage(shape).IsTrue();
 
-			// The column is a quarter of the canvas, held between 260 and 420 design units.
-			float scale = layout.Scale;
-			AssertThat(layout.Column.Size.X >= (260f * scale) - 0.01f && layout.Column.Size.X <= (420f * scale) + 0.01f).OverrideFailureMessage(shape).IsTrue();
+			// The column is as wide as the list asked for, unless the canvas is too narrow for it (55% at most).
+			float wanted = Mathf.Min(ColumnWidth, 0.55f * width);
+			AssertThat(Mathf.IsEqualApprox(layout.Column.Size.X, wanted)).OverrideFailureMessage(shape).IsTrue();
 		}
 	}
 
 	[TestCase]
 	public void TheMapTakesMostOfTheScreenAtSixteenByNine()
 	{
-		Engine_UiWorldMapPicture.FullLayout layout = Engine_UiWorldMapPicture.Full(Canvas(1280f, 720f), Shipped().Size, 200f);
+		Engine_UiWorldMapPicture.FullLayout layout = Engine_UiWorldMapPicture.Full(Canvas(1280f, 720f), Shipped().Size, 200f, ColumnWidth);
 		AssertThat(layout.Map.Size.Y >= 0.8f * layout.Column.Size.Y).IsTrue();
 		AssertThat(layout.Map.Size.X * layout.Map.Size.Y >= 0.5f * layout.Canvas.Size.X * layout.Canvas.Size.Y * 0.8f).IsTrue();
-		AssertThat(layout.Map.Size.X > layout.Column.Size.X * 2f).IsTrue();
+		AssertThat(layout.Map.Size.X > layout.Column.Size.X).IsTrue();
 	}
 
 	[TestCase]
@@ -421,9 +424,9 @@ public sealed class WorldMapPictureTests
 	{
 		Vector2 design = Shipped().Size;
 		Rect2 canvas = Canvas(1280f, 720f);
-		Engine_UiWorldMapPicture.FullLayout tiny = Engine_UiWorldMapPicture.Full(canvas, design, 1f);
-		Engine_UiWorldMapPicture.FullLayout wanted = Engine_UiWorldMapPicture.Full(canvas, design, 200f);
-		Engine_UiWorldMapPicture.FullLayout huge = Engine_UiWorldMapPicture.Full(canvas, design, 5000f);
+		Engine_UiWorldMapPicture.FullLayout tiny = Engine_UiWorldMapPicture.Full(canvas, design, 1f, ColumnWidth);
+		Engine_UiWorldMapPicture.FullLayout wanted = Engine_UiWorldMapPicture.Full(canvas, design, 200f, ColumnWidth);
+		Engine_UiWorldMapPicture.FullLayout huge = Engine_UiWorldMapPicture.Full(canvas, design, 5000f, ColumnWidth);
 		foreach (Engine_UiWorldMapPicture.FullLayout layout in new[] { tiny, wanted, huge })
 		{
 			AssertThat(layout.Panel.Position.Y).IsEqual(layout.Column.Position.Y);
@@ -443,8 +446,8 @@ public sealed class WorldMapPictureTests
 	public void TheLayoutScalesWithTheCanvasHeight()
 	{
 		Vector2 design = Shipped().Size;
-		Engine_UiWorldMapPicture.FullLayout small = Engine_UiWorldMapPicture.Full(Canvas(1280f, 720f), design, 0f);
-		Engine_UiWorldMapPicture.FullLayout big = Engine_UiWorldMapPicture.Full(Canvas(2560f, 1440f), design, 0f);
+		Engine_UiWorldMapPicture.FullLayout small = Engine_UiWorldMapPicture.Full(Canvas(1280f, 720f), design, 0f, ColumnWidth);
+		Engine_UiWorldMapPicture.FullLayout big = Engine_UiWorldMapPicture.Full(Canvas(2560f, 1440f), design, 0f, 2f * ColumnWidth);
 		AssertThat(Mathf.IsEqualApprox(big.Scale, 2f * small.Scale)).IsTrue();
 		AssertThat(Mathf.IsEqualApprox(big.Map.Size.Y, 2f * small.Map.Size.Y)).IsTrue();
 		AssertThat(Mathf.IsEqualApprox(big.Prompt.Size.Y, 2f * small.Prompt.Size.Y)).IsTrue();
@@ -552,66 +555,6 @@ public sealed class WorldMapPictureTests
 		AssertThat(Engine_UiWorldMapPicture.FitSize(12, 14, 10f, Height)).IsEqual(12);
 	}
 
-	[TestCase]
-	public void TheCursorStepsOneRowAndStopsAtTheEnds()
-	{
-		AssertThat(Engine_UiWorldMapPicture.StepIndex(3, 1, 10)).IsEqual(4);
-		AssertThat(Engine_UiWorldMapPicture.StepIndex(3, -1, 10)).IsEqual(2);
-		AssertThat(Engine_UiWorldMapPicture.StepIndex(9, 1, 10)).IsEqual(9);
-		AssertThat(Engine_UiWorldMapPicture.StepIndex(0, -1, 10)).IsEqual(0);
-		AssertThat(Engine_UiWorldMapPicture.StepIndex(-1, 1, 10)).IsEqual(0);
-		AssertThat(Engine_UiWorldMapPicture.StepIndex(-1, -1, 10)).IsEqual(0);
-		AssertThat(Engine_UiWorldMapPicture.StepIndex(5, 0, 10)).IsEqual(5);
-		AssertThat(Engine_UiWorldMapPicture.StepIndex(0, 1, 0)).IsEqual(-1);
-		AssertThat(Engine_UiWorldMapPicture.StepIndex(0, 1, 1)).IsEqual(0);
-	}
-
-	[TestCase]
-	public void TheListScrollsByTheSmallestChangeThatKeepsTheCursorInSight()
-	{
-		// In sight already: no change.
-		AssertThat(Engine_UiWorldMapPicture.ScrollTop(5, 3, 6, 20)).IsEqual(3);
-		AssertThat(Engine_UiWorldMapPicture.ScrollTop(3, 3, 6, 20)).IsEqual(3);
-		AssertThat(Engine_UiWorldMapPicture.ScrollTop(8, 3, 6, 20)).IsEqual(3);
-
-		// Past an end: only so far as it takes.
-		AssertThat(Engine_UiWorldMapPicture.ScrollTop(9, 3, 6, 20)).IsEqual(4);
-		AssertThat(Engine_UiWorldMapPicture.ScrollTop(2, 3, 6, 20)).IsEqual(2);
-		AssertThat(Engine_UiWorldMapPicture.ScrollTop(19, 0, 6, 20)).IsEqual(14);
-		AssertThat(Engine_UiWorldMapPicture.ScrollTop(0, 14, 6, 20)).IsEqual(0);
-
-		// Held inside the list: a list that fits scrolls not at all, and a stale top is pulled back.
-		AssertThat(Engine_UiWorldMapPicture.ScrollTop(3, 2, 10, 5)).IsEqual(0);
-		AssertThat(Engine_UiWorldMapPicture.ScrollTop(-1, 40, 6, 20)).IsEqual(14);
-		AssertThat(Engine_UiWorldMapPicture.ScrollTop(0, 0, 6, 0)).IsEqual(0);
-		AssertThat(Engine_UiWorldMapPicture.ScrollTop(4, 0, 0, 20)).IsEqual(0);
-	}
-
-	[TestCase]
-	public void AClickOnTheListFindsTheRowUnderIt()
-	{
-		var list = new Rect2(10f, 100f, 200f, 305f);
-		const float Row = 30f;
-
-		// Ten whole rows fit (the last 5 units are not a row); the first shown is display row 4.
-		AssertThat(Engine_UiWorldMapPicture.ListRowAt(list, Row, 4, 10, 30, new Vector2(50f, 404f))).IsEqual(4);
-		AssertThat(Engine_UiWorldMapPicture.ListRowAt(list, Row, 4, 10, 30, new Vector2(50f, 374f))).IsEqual(5);
-		AssertThat(Engine_UiWorldMapPicture.ListRowAt(list, Row, 4, 10, 30, new Vector2(50f, 106f))).IsEqual(13);
-		AssertThat(Engine_UiWorldMapPicture.ListRowAt(list, Row, 4, 10, 30, new Vector2(50f, 102f))).IsEqual(-1);
-
-		// Outside the list.
-		AssertThat(Engine_UiWorldMapPicture.ListRowAt(list, Row, 0, 10, 30, new Vector2(5f, 300f))).IsEqual(-1);
-		AssertThat(Engine_UiWorldMapPicture.ListRowAt(list, Row, 0, 10, 30, new Vector2(215f, 300f))).IsEqual(-1);
-		AssertThat(Engine_UiWorldMapPicture.ListRowAt(list, Row, 0, 10, 30, new Vector2(50f, 410f))).IsEqual(-1);
-		AssertThat(Engine_UiWorldMapPicture.ListRowAt(list, Row, 0, 10, 30, new Vector2(50f, 90f))).IsEqual(-1);
-
-		// A short list: the space past its last row is nothing; an empty one is nothing at all.
-		AssertThat(Engine_UiWorldMapPicture.ListRowAt(list, Row, 0, 10, 3, new Vector2(50f, 404f))).IsEqual(0);
-		AssertThat(Engine_UiWorldMapPicture.ListRowAt(list, Row, 0, 10, 3, new Vector2(50f, 300f))).IsEqual(-1);
-		AssertThat(Engine_UiWorldMapPicture.ListRowAt(list, Row, 0, 10, 0, new Vector2(50f, 404f))).IsEqual(-1);
-		AssertThat(Engine_UiWorldMapPicture.ListRowAt(list, 0f, 0, 10, 3, new Vector2(50f, 404f))).IsEqual(-1);
-	}
-
 	// ---- the map's state ----------------------------------------------------------------------
 
 	[TestCase]
@@ -673,27 +616,6 @@ public sealed class WorldMapPictureTests
 		{
 			Engine_UiWorldMapPicture.Reset();
 		}
-	}
-
-	[TestCase]
-	public void TheChooserRowsLieInsideThePanel()
-	{
-		Rect2 panel = Engine_UiWorldMapPicture.Full(Canvas(1280f, 720f), Shipped().Size, 220f).Panel;
-		var rects = new Rect2[Engine_UiMenuBox.MaxOptions + 1];
-		const int Rows = 4;
-		Engine_UiWorldMapPicture.ChooserRows(panel, 12f, 28f, 30f, Rows, rects);
-		for (int i = 0; i < Rows; ++i)
-		{
-			AssertThat(Inside(panel, rects[i])).OverrideFailureMessage($"row {i}: {rects[i]} in {panel}").IsTrue();
-			if (i > 0)
-			{
-				AssertThat(Mathf.IsEqualApprox(rects[i].End.Y, rects[i - 1].Position.Y)).IsTrue();
-			}
-
-			AssertThat(Engine_UiWorldMapPicture.ChooserRowAt(rects, Rows, rects[i].GetCenter())).IsEqual(i);
-		}
-
-		AssertThat(Engine_UiWorldMapPicture.ChooserRowAt(rects, Rows, new Vector2(panel.Position.X - 5f, panel.GetCenter().Y))).IsEqual(-1);
 	}
 
 	// ---- the pad ------------------------------------------------------------------------------
@@ -1226,19 +1148,20 @@ public sealed class WorldMapPictureTests
 			true);
 		List<string> lines = Engine_UiWorldMapCard.Lines("row name", statement, true, false, "REASON", Said);
 		AssertThat(string.Join("|", lines)).IsEqual(
-			"Oakfield|REFII_WORLDMAP_ECONOMY:3|REFII_WORLDMAP_BUILDINGS:4|REFII_WORLDMAP_SILVER_KEYS:5,12|REFII_WORLDMAP_TRAVEL");
+			"Oakfield|REFII_WORLDMAP_ECONOMY:3|REFII_WORLDMAP_BUILDINGS:4|REFII_WORLDMAP_SILVER_KEYS:5,12");
+		AssertThat(lines.Contains("REFII_WORLDMAP_TRAVEL")).IsFalse();
 
 		// Where the hero stands.
 		lines = Engine_UiWorldMapCard.Lines("row name", statement, true, true, "REASON", Said);
 		AssertThat(lines[1]).IsEqual("REFII_WORLDMAP_HERE");
 
-		// No statement yet: the row's own name and the travel line.
+		// No statement yet: the row's own name alone (the prompt bar says A travels, so the card has no travel line).
 		lines = Engine_UiWorldMapCard.Lines("row name", null, true, false, "REASON", Said);
-		AssertThat(string.Join("|", lines)).IsEqual("row name|REFII_WORLDMAP_TRAVEL");
+		AssertThat(string.Join("|", lines)).IsEqual("row name");
 	}
 
 	[TestCase]
-	public void TheTravelLineIsTheGamesOwnReasonWhenTheGuestWillNotTravel()
+	public void TheCardKeepsTheGamesOwnReasonWhenTheGuestWillNotTravel()
 	{
 		var refused = new Engine_UiWorldMapCard.Statement(
 			"Oakfield", 0, null, new List<Engine_UiWorldMapCard.Count>(), false);
@@ -1437,5 +1360,247 @@ public sealed class WorldMapPictureTests
 		}
 
 		AssertThat(desktop).IsGreater(0);
+	}
+
+	// ---- the second pass ----------------------------------------------------------------------
+
+	[TestCase]
+	public void TheColumnIsAtLeastAsWideAsAskedWhenTheCanvasAllowsAndTheMapKeepsItsAspect()
+	{
+		Vector2 design = Shipped().Size;
+		foreach (float asked in new[] { 300f, 510f, 640f })
+		{
+			Engine_UiWorldMapPicture.FullLayout layout = Engine_UiWorldMapPicture.Full(Canvas(1280f, 720f), design, 200f, asked);
+			AssertThat(layout.Column.Size.X >= asked - 0.01f).OverrideFailureMessage($"asked {asked}").IsTrue();
+			AssertThat(Inside(layout.Canvas, layout.Map)).IsTrue();
+			AssertThat(Mathf.IsEqualApprox(layout.Map.Size.X / layout.Map.Size.Y, design.X / design.Y)).IsTrue();
+			AssertThat(layout.Column.End.X <= layout.Map.Position.X).IsTrue();
+		}
+
+		// A canvas too narrow for the ask gives the column no more than 55% of it, and the map is still inside.
+		Engine_UiWorldMapPicture.FullLayout narrow = Engine_UiWorldMapPicture.Full(Canvas(600f, 720f), design, 200f, 900f);
+		AssertThat(Mathf.IsEqualApprox(narrow.Column.Size.X, 330f)).IsTrue();
+		AssertThat(Inside(narrow.Canvas, narrow.Map)).IsTrue();
+	}
+
+	[TestCase]
+	public void TheListColumnIsTheRowTheBowAndTheIndentTimesTheScale()
+	{
+		AssertThat(Engine_UiWorldMapPicture.ListColumnWidth(434f, 56f, 20f, 1f)).IsEqual(510f);
+		AssertThat(Engine_UiWorldMapPicture.ListColumnWidth(434f, 56f, 20f, 2f)).IsEqual(1020f);
+	}
+
+	[TestCase]
+	public void TheWorldListScaleMakesTheMapAsTallAsTheColumnAndBiggerThanAtFullSize()
+	{
+		Vector2 design = Shipped().Size;
+		float authored = 424f * Engine_FrontEndMenuView.HeaderScale;
+		float full = Engine_UiWorldMapPicture.ListColumnWidth(authored, 56f, 20f, 1f);
+		float scaled = Engine_UiWorldMapPicture.ListColumnWidth(authored, 56f, 20f, GameUi.WorldListScale);
+		Engine_UiWorldMapPicture.FullLayout before = Engine_UiWorldMapPicture.Full(Canvas(1280f, 720f), design, 200f, full);
+		Engine_UiWorldMapPicture.FullLayout after = Engine_UiWorldMapPicture.Full(Canvas(1280f, 720f), design, 200f, scaled);
+		AssertThat(Mathf.IsEqualApprox(after.Map.Size.Y, after.Column.Size.Y)).OverrideFailureMessage("height-limited").IsTrue();
+		AssertThat(after.Map.Size.X > before.Map.Size.X).IsTrue();
+		AssertThat(after.Map.Size.Y > before.Map.Size.Y).IsTrue();
+	}
+
+	[TestCase]
+	public void TheBackdropIsCoverFittedFillingTheCanvasAndKeepingItsAspect()
+	{
+		Rect2 canvas = Canvas(1280f, 720f);
+
+		// The same aspect: exactly the canvas.
+		Rect2 same = Engine_UiWorldMapPicture.CoverRect(canvas, new Vector2(2000f, 1125f));
+		AssertThat(Mathf.IsEqualApprox(same.Size.X, 1280f)).IsTrue();
+		AssertThat(Mathf.IsEqualApprox(same.Size.Y, 720f)).IsTrue();
+
+		// A wider picture overflows left and right, centred; a taller one overflows up and down.
+		Rect2 wide = Engine_UiWorldMapPicture.CoverRect(canvas, new Vector2(4000f, 1000f));
+		AssertThat(Mathf.IsEqualApprox(wide.Size.Y, 720f)).IsTrue();
+		AssertThat(wide.Size.X > 1280f).IsTrue();
+		AssertThat(Mathf.IsEqualApprox(wide.GetCenter().X, canvas.GetCenter().X)).IsTrue();
+		Rect2 tall = Engine_UiWorldMapPicture.CoverRect(canvas, new Vector2(1000f, 4000f));
+		AssertThat(Mathf.IsEqualApprox(tall.Size.X, 1280f)).IsTrue();
+		AssertThat(tall.Size.Y > 720f).IsTrue();
+
+		// Always covers the canvas, aspect kept.
+		foreach (Rect2 fit in new[] { same, wide, tall })
+		{
+			AssertThat(fit.Position.X <= canvas.Position.X + 0.01f && fit.End.X >= canvas.End.X - 0.01f).IsTrue();
+			AssertThat(fit.Position.Y <= canvas.Position.Y + 0.01f && fit.End.Y >= canvas.End.Y - 0.01f).IsTrue();
+		}
+
+		AssertThat(Mathf.IsEqualApprox(wide.Size.X / wide.Size.Y, 4f)).IsTrue();
+
+		// An empty picture leaves the canvas.
+		AssertThat(Engine_UiWorldMapPicture.CoverRect(canvas, Vector2.Zero)).IsEqual(canvas);
+		AssertThat(Engine_UiWorldMapPicture.BackdropAsset).IsEqual("res://assets/ui/worldmap/backdrop.webp");
+	}
+
+	[TestCase]
+	public void ThePromptWordsStartWithTheirButtonsIconTagInEveryLanguage()
+	{
+		foreach ((string key, string tag) in new[]
+		{
+			("REFII_WORLDMAP_TRAVEL", "<a_img>"), ("REFII_WORLDMAP_OPEN", "<a_img>"), ("REFII_WORLDMAP_CHOOSE", "<a_img>"),
+			("REFII_WORLDMAP_CLOSE", "<b_img>"), ("REFII_WORLDMAP_BACK", "<b_img>"),
+		})
+		{
+			foreach (string culture in Engine_OwnWords.Cultures)
+			{
+				string line = Engine_OwnWords.Shared.Get(key, culture)!;
+				AssertThat(line.StartsWith(tag + " ", System.StringComparison.Ordinal)).OverrideFailureMessage($"{key} {culture}: {line}").IsTrue();
+				AssertThat(line.Length > tag.Length + 1).OverrideFailureMessage($"{key} {culture}").IsTrue();
+				AssertThat(line.StartsWith("A ", System.StringComparison.Ordinal) || line.StartsWith("B ", System.StringComparison.Ordinal))
+					.OverrideFailureMessage($"{key} {culture} keeps a bare letter").IsFalse();
+			}
+		}
+	}
+
+	[TestCase]
+	public void TheBadgeWordsAreSaidInEveryLanguageAndTheLinesAreOnlyWhereTheCardIsSilent()
+	{
+		AssertCulture("REFII_WORLDMAP_BADGE_QUEST");
+		AssertCulture("REFII_WORLDMAP_BADGE_QUESTS", "{0}");
+		AssertCulture("REFII_WORLDMAP_BADGE_REPAIR");
+		AssertCulture("REFII_WORLDMAP_BADGE_FAMILY");
+
+		var lines = new List<string>();
+		Engine_UiWorldMapCard.BadgeLines(true, 0, true, false, true, Said, lines);
+		AssertThat(string.Join("|", lines)).IsEqual("REFII_WORLDMAP_BADGE_QUEST|REFII_WORLDMAP_BADGE_REPAIR|REFII_WORLDMAP_BADGE_FAMILY");
+
+		// A count says how many; the repair is not said again when the property lines state it.
+		lines.Clear();
+		Engine_UiWorldMapCard.BadgeLines(true, 3, true, true, false, Said, lines);
+		AssertThat(string.Join("|", lines)).IsEqual("REFII_WORLDMAP_BADGE_QUESTS:3");
+
+		// No badge, no line.
+		lines.Clear();
+		Engine_UiWorldMapCard.BadgeLines(false, 0, false, false, false, Said, lines);
+		AssertThat(lines.Count).IsEqual(0);
+	}
+
+	[TestCase]
+	public void TheStopsAreBuiltFromTheStatementAndRebuildingReplacesTheOldOnes()
+	{
+		var region = new Engine_UiExpandableMenu.Item("oakfield", "oakfield");
+		var first = new string?[] { "Inn", "Gate", "Bridge", null, null, null };
+		AssertThat(Engine_UiWorldMapPicture.SetStops(region, first, 3)).IsEqual(3);
+		AssertThat(region.Children.Count).IsEqual(3);
+		AssertThat(region.Children[1].StatedLabel).IsEqual("Gate");
+		foreach (Engine_UiExpandableMenu.Item stop in region.Children)
+		{
+			AssertThat(ReferenceEquals(stop.Parent, region)).IsTrue();
+			AssertThat(stop.Depth).IsEqual(1);
+		}
+
+		Engine_UiExpandableMenu.Item old = region.Children[0];
+		var second = new string?[] { "Well", "Mill", null, null, null, null };
+		AssertThat(Engine_UiWorldMapPicture.SetStops(region, second, 2)).IsEqual(2);
+		AssertThat(region.Children.Count).IsEqual(2);
+		AssertThat(region.Children.Contains(old)).IsFalse();
+		AssertThat(region.Children[0].StatedLabel).IsEqual("Well");
+		AssertThat(Engine_UiWorldMapPicture.StopIndex(region, region.Children[1])).IsEqual(1);
+		AssertThat(Engine_UiWorldMapPicture.StopIndex(region, old)).IsEqual(-1);
+		AssertThat(Engine_UiWorldMapPicture.StopIndex(region, null)).IsEqual(-1);
+
+		// A count past the labels is held to them; none leaves the region bare.
+		AssertThat(Engine_UiWorldMapPicture.SetStops(region, second, 99)).IsEqual(6);
+		AssertThat(Engine_UiWorldMapPicture.SetStops(region, second, 0)).IsEqual(0);
+		AssertThat(region.Children.Count).IsEqual(0);
+	}
+
+	[TestCase]
+	public void AStopTheGuestHasNotEnabledIsGhosted()
+	{
+		var region = new Engine_UiExpandableMenu.Item("oakfield", "oakfield");
+		Engine_UiWorldMapPicture.SetStops(region, new string?[] { "Inn", "Gate", "Bridge" }, 3, 0b101u);
+		AssertThat(region.Children[0].Ghosted).IsFalse();
+		AssertThat(region.Children[1].Ghosted).IsTrue();
+		AssertThat(region.Children[2].Ghosted).IsFalse();
+		Engine_UiWorldMapPicture.SetStops(region, new string?[] { "Inn" }, 1);
+		AssertThat(region.Children[0].Ghosted).IsFalse();
+	}
+
+	[TestCase]
+	public void CollapsingTheStopsClearsThemShutsTheRegionAndLightsIt()
+	{
+		var menu = new Engine_FrontEndMenu();
+		var a = new Engine_UiExpandableMenu.Item("a", "a") { StatedLabel = "Alpha" };
+		var b = new Engine_UiExpandableMenu.Item("b", "b") { StatedLabel = "Beta" };
+		menu.Add(a);
+		menu.Add(b);
+		Engine_UiWorldMapPicture.SetStops(b, new string?[] { "One", "Two" }, 2);
+		menu.Model.DirtyLayout();
+		menu.Model.Highlight(2);
+		menu.Activate();
+		AssertThat(b.IsOpen).IsTrue();
+		AssertThat(menu.Visible.Count).IsEqual(4);
+
+		Engine_UiWorldMapPicture.CollapseStops(menu.Model, b);
+		AssertThat(b.IsOpen).IsFalse();
+		AssertThat(b.Children.Count).IsEqual(0);
+		AssertThat(menu.Visible.Count).IsEqual(2);
+		AssertThat(menu.Highlighted).IsEqual(b);
+
+		// A region whose stops were written but never opened is cleaned the same way.
+		Engine_UiWorldMapPicture.SetStops(a, new string?[] { "x" }, 1);
+		Engine_UiWorldMapPicture.CollapseStops(menu.Model, a);
+		AssertThat(a.Children.Count).IsEqual(0);
+		AssertThat(menu.Highlighted).IsEqual(a);
+	}
+
+	[TestCase]
+	public void TheStopsOpenThroughTheModelAndPutTheHighlightOnTheFirstAndBackShutsThem()
+	{
+		var menu = new Engine_FrontEndMenu();
+		var a = new Engine_UiExpandableMenu.Item("a", "a") { StatedLabel = "Alpha" };
+		var b = new Engine_UiExpandableMenu.Item("b", "b") { StatedLabel = "Beta" };
+		menu.Add(a);
+		menu.Add(b);
+		AssertThat(menu.Visible.Count).IsEqual(2);
+
+		Engine_UiWorldMapPicture.SetStops(a, new string?[] { "One", "Two" }, 2);
+		AssertThat(menu.Visible.Count).IsEqual(2);
+		menu.Model.DirtyLayout();
+		AssertThat(menu.Activate()).IsNull();
+		AssertThat(a.IsOpen).IsTrue();
+		AssertThat(menu.Visible.Count).IsEqual(4);
+		AssertThat(menu.Highlighted).IsEqual(a.Children[0]);
+
+		// B on a stop shuts the region and puts the highlight back on it.
+		AssertThat(menu.Back()).IsTrue();
+		AssertThat(a.IsOpen).IsFalse();
+		AssertThat(menu.Highlighted).IsEqual(a);
+		AssertThat(menu.Visible.Count).IsEqual(2);
+	}
+
+	[TestCase]
+	public void ABadgesMarkIsCreamOnClearAtALargerSizeAndOtherGlyphsHaveNone()
+	{
+		foreach (Engine_UiWorldMapGlyphs.Glyph glyph in new[]
+		{
+			Engine_UiWorldMapGlyphs.Glyph.BadgeQuest, Engine_UiWorldMapGlyphs.Glyph.BadgeRepair,
+			Engine_UiWorldMapGlyphs.Glyph.BadgeFamily, Engine_UiWorldMapGlyphs.Glyph.BadgeKey,
+		})
+		{
+			byte[] mark = Engine_UiWorldMapGlyphs.RenderMark(glyph);
+			AssertThat(mark.Length).IsEqual(Engine_UiWorldMapGlyphs.MarkSize * Engine_UiWorldMapGlyphs.MarkSize * 4);
+			int drawn = 0;
+			for (int i = 3; i < mark.Length; i += 4)
+			{
+				drawn += mark[i] > 200 ? 1 : 0;
+			}
+
+			AssertThat(drawn).OverrideFailureMessage(glyph.ToString()).IsGreater(30);
+
+			// The corners are clear: the disc and rim belong to the shader.
+			AssertThat(mark[3]).IsEqual((byte)0);
+		}
+
+		foreach (byte b in Engine_UiWorldMapGlyphs.RenderMark(Engine_UiWorldMapGlyphs.Glyph.Seal, 8))
+		{
+			AssertThat(b).IsEqual((byte)0);
+		}
 	}
 }

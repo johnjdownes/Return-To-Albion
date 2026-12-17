@@ -51,6 +51,10 @@ jobs:
 
       - name: Install Clang 20 and build dependencies
         run: |
+          # The runner image lists Microsoft's package feed, which the build does not use (setup-dotnet below
+          # brings the SDKs). When that feed is down `apt-get update` fails the whole build, so drop it first.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
+          sudo grep -rlE 'packages\.microsoft\.com' /etc/apt/sources.list.d/ 2>/dev/null | xargs -r sudo rm -f
           wget -qO llvm.sh https://apt.llvm.org/llvm.sh
           sudo bash llvm.sh 20
           rm llvm.sh
