@@ -217,7 +217,7 @@ public partial class GameUi
 		{
 			if (ModWheel.CoreAt(player, sector) is { } fixedEntry)
 			{
-				_modWheelTexts[items[sector].Title] = ModText.Game(fixedEntry.Label);
+				_modWheelTexts[items[sector].Title] = ModText.Game(fixedEntry.LabelOf(player));
 				continue;
 			}
 
@@ -253,7 +253,7 @@ public partial class GameUi
 				.Append(items[sector].Icons.Length).Append(" quad(s), slide ").Append(stated).Append(" drawn ").Append(slide).Append(") ");
 			if (ModWheel.CoreAt(player, sector) is { } fixedEntry)
 			{
-				line.Append("core '").Append(fixedEntry.Label).Append('\'');
+				line.Append("core '").Append(fixedEntry.LabelOf(player)).Append('\'');
 				continue;
 			}
 

@@ -583,6 +583,7 @@ public static partial class SettingMetadata
             "interact" => ("Camera & Interaction", "Interact / Confirm", 210),
             "expression_wheel" => ("Camera & Interaction", "Expression Wheel (Hold)", 220),
             "first_person" => ("Camera & Interaction", "First-Person View (Hold)", 230),
+            "toggle_first_person" => ("Camera & Interaction", "First / Third Person", 231),
             "camera_mode" => ("Camera & Interaction", "Toggle Camera Distance", 240),
             "photo_mode" => ("Camera & Interaction", "Photo Mode", 250),
             "screenshot" => ("Camera & Interaction", "Screenshot", 251),
@@ -1610,6 +1611,15 @@ public static partial class SettingMetadata
             ["camera_invert_y"] = new(
                 SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "Invert Camera Vertical (Y-Axis)",
                 Order: 40),
+            ["first_person_view"] = new(
+                SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "First-Person View",
+                "Play in first person. Switched in play from the controller's Back wheel (First Person wedge) or the keyboard's H key, "
+                + "and the choice is kept for next time. Not available on a co-op shared screen.",
+                Order: 60),
+            ["first_person_fov"] = new(
+                SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "First-Person Field of View",
+                "How wide the view is in first person, in degrees (the game's own first-person look is 75).",
+                new NumericRange(50, 120, 5, "°"), Order: 61),
             ["camera_invert_x"] = new(
                 SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "Invert Camera Horizontal (X-Axis)",
                 Order: 50),

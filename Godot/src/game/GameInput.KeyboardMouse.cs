@@ -237,6 +237,8 @@ public partial class GameInput
 		TexCompareAction,
 		new("go_to_partner", "P", "Co-op: go to your partner (on a controller: the Back wheel's Go to Partner wedge).")
 			{ Press = KeyPress.None, When = KeyContext.Play },
+		new("toggle_first_person", "H", "Switch between first and third person (on a controller: the Back wheel's First Person wedge).")
+			{ Press = KeyPress.None, When = KeyContext.Play },
 		new("pause", "Escape,Tab", "Pause and open the book (Start). Escape is back in menus.") { Press = KeyPress.Pause },
 		new("back", "Escape,Backspace", "Back out of a menu (B). Only in menus.") { Press = KeyPress.BackOut },
 		new("item_up", "F1,Up", "Item slot up / menu up (D-pad up).") { Press = KeyPress.DpadUp },

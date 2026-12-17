@@ -153,7 +153,7 @@ public partial class Fable3Boxes
 			}
 			else if (ModWheel.CoreAt(player, sector) is { } fixedEntry)
 			{
-				label = ModText.Game(fixedEntry.Label);
+				label = ModText.Game(fixedEntry.LabelOf(player));
 				icon = fixedEntry.Icon;
 			}
 			else

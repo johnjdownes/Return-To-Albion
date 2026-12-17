@@ -168,6 +168,13 @@ public static partial class RuntimeCVarsGodot
             new("camera_invert_x", ControlsCategory, RuntimeCVarType.Bool, "false",
                 "Invert the camera's left and right, on the stick and the mouse. The game has no " +
                 "setting of its own for this."),
+            new("first_person_view", ControlsCategory, RuntimeCVarType.Bool, "false",
+                "Play in first person. Also switched in play from the controller's Back wheel or the keyboard's H; "
+                + "the choice is kept for next time.",
+                OwnerTitle: Refii.Core.Engine_Title.Fable2.Folder),
+            new("first_person_fov", ControlsCategory, RuntimeCVarType.Int, "80",
+                "Field of view in first person, 50-120 degrees (the game's own first-person look is 75).",
+                OwnerTitle: Refii.Core.Engine_Title.Fable2.Folder),
             new(Refii.Camera.Engine_CameraComfort.FovKey, AccessibilityCategory, RuntimeCVarType.Double, "0",
                 "Widens (up to +20) or narrows (down to -10) the view in play, in degrees. Scripted shots and "
                 + "cutscenes keep their own framing. Moves the picture only: the game's camera is unchanged."),
