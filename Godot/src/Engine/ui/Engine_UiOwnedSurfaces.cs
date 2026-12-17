@@ -44,6 +44,12 @@ public sealed class Engine_UiMenuBoxSurface : Engine_UiModalSurface<Engine_UiMen
 	/// </summary>
 	public Func<bool>? DrawsChooser { get; set; }
 
+	/// <summary>
+	/// True when the title can no longer draw the chooser at all (its view or list was freed: a pattern-book remount
+	/// or teardown), as opposed to the transient "cannot draw" on Back. It drops the latch so the box is not left concealed.
+	/// </summary>
+	public Func<bool>? ChooserGone { get; set; }
+
 	/// <summary>True while the box is up and is being drawn as the title's pop-up this frame.</summary>
 	public bool ChooserUp => _chooser;
 
@@ -105,6 +111,7 @@ public sealed class Engine_UiMenuBoxSurface : Engine_UiModalSurface<Engine_UiMen
 		if (Engine_UiSource.Current.GetMenuBox() is not { } box)
 		{
 			_open = false;
+			_chooser = false;
 			return false;
 		}
 
@@ -115,7 +122,7 @@ public sealed class Engine_UiMenuBoxSurface : Engine_UiModalSurface<Engine_UiMen
 		}
 
 		_box = box;
-		bool chooser = DrawsChooser?.Invoke() == true;
+		bool chooser = KeepsChooser(_chooser, DrawsChooser?.Invoke() == true, ChooserGone?.Invoke() == true);
 		if (chooser != _chooser)
 		{
 			_chooser = chooser;
@@ -125,6 +132,19 @@ public sealed class Engine_UiMenuBoxSurface : Engine_UiModalSurface<Engine_UiMen
 
 		return true;
 	}
+
+	/// <summary>
+	/// Whether the box is the title's chooser this frame. Once a box has been taken as the chooser it
+	/// stays one until it closes: on Back the guest's box is still up closing while the title's
+	/// pop-up may already answer "cannot draw", and flipping to the box's own art for those frames
+	/// flashes it over the screen (and takes the world map down under a foreign modal). A box that
+	/// starts as not the chooser may still become one.
+	/// </summary>
+	/// <param name="wasChooser">Whether the box was the chooser last frame.</param>
+	/// <param name="drawsNow">Whether the title's pop-up can draw it this frame.</param>
+	/// <param name="gone">Whether the title's pop-up no longer exists at all (the latch is dropped).</param>
+	/// <returns>True when the box is the chooser this frame.</returns>
+	internal static bool KeepsChooser(bool wasChooser, bool drawsNow, bool gone) => (wasChooser && !gone) || drawsNow;
 
 	protected override void Released()
 	{

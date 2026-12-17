@@ -10,8 +10,10 @@ namespace Refii.Titles.Fable2;
 /// list is, so it is the same art (tab faces, the game's label font, the highlight cursor), standing on the menu
 /// layer a little in front of the map view's backdrop.
 ///
-/// ROOTS. One item per place, in the list's order; its label is the place's resolved name, and it is ghosted (the
-/// widget's own look) when the place cannot be travelled to. The highlighted root is the selected place.
+/// ROOTS. One item per VISITED place, in the list's order; its label is the place's resolved name. A place not yet
+/// visited is not offered at all: it has no root, and joins the list (a rebuild) when its first visit is stated. The
+/// highlighted root is the selected place. The faces follow locked, not depth (<see cref="Engine_FrontEndMenuView.LockedRowsSlate"/>):
+/// leather for every enabled row, slate only for a ghosted stop; the rating strip is hidden.
 ///
 /// THE DROP-DOWN. A on a place is the guest's own travel flow; when the guest's stop chooser opens (a concealed
 /// MenuBox), its stops are added as children of that place's item, the item is opened through the model, and the
@@ -52,6 +54,9 @@ public partial class GameUi
 	private readonly List<Engine_UiExpandableMenu.Item?> _worldListRoots = new();
 
 	private bool _worldListDirty = true;
+
+	/// <summary>The visited places in display order, refilled on each rebuild of the list.</summary>
+	private readonly List<int> _worldVisitedOrder = new();
 
 	/// <summary>A highlighted row's art as measured once drawn: its width and its left edge against the view's origin, in the view's own (unscaled) units.</summary>
 	private float _worldListRowWidth = WorldListAuthoredWidth;
@@ -108,6 +113,12 @@ public partial class GameUi
 
 			// Every row full size on the keyboard and mouse; the pad keeps the console carousel, as the pause list.
 			view.StillRowsOnKeyboardMouse = true;
+
+			// The face follows LOCKED, not depth: every enabled row, place or stop, wears the places' leather and only a
+			// ghosted stop the slate. The map has no ratings, so the row art's star strip (a dash at a stop's right end)
+			// goes.
+			view.LockedRowsSlate = true;
+			view.HideRatingStrip = true;
 			view.RowsScale = WorldListScale;
 			view.StatedEndFades = () => StatedMenuEndFades(_pauseAddress);
 
@@ -189,7 +200,7 @@ public partial class GameUi
 
 	/// <summary>
 	/// Keeps the list standing for this frame: makes the view, rebuilds the roots when the places or their names
-	/// changed (the highlight goes to the selected place at once, with no slide), follows each place's ghosting, shows
+	/// changed or a place was first visited (the highlight goes to the selected place at once, with no slide), shows
 	/// it and measures the real row once it is drawn. False when no presentation can stand it.
 	/// </summary>
 	private bool SyncWorldList()
@@ -212,13 +223,14 @@ public partial class GameUi
 				_worldListRoots.Add(null);
 			}
 
-			foreach (int index in _worldOrder)
+			// A place not yet visited is not offered: it has no root until its first visit rebuilds the list.
+			Engine_UiWorldMapPicture.VisitedOrder(_worldOrder, _worldVisited, _worldVisitedOrder);
+			foreach (int index in _worldVisitedOrder)
 			{
 				WorldItem place = _worldItems[index];
 				var root = new Engine_UiExpandableMenu.Item(place.Id, place.Id)
 				{
 					StatedLabel = place.Name,
-					Ghosted = place.Row is not { Ghosted: false },
 				};
 				menu.Add(root);
 				_worldListRoots[index] = root;
@@ -230,23 +242,6 @@ public partial class GameUi
 			}
 
 			view.Refresh();
-		}
-		else
-		{
-			bool changed = false;
-			for (int i = 0; i < _worldListRoots.Count && i < _worldItems.Count; ++i)
-			{
-				if (_worldListRoots[i] is { } root && root.Ghosted != (_worldItems[i].Row is not { Ghosted: false }))
-				{
-					root.Ghosted = !root.Ghosted;
-					changed = true;
-				}
-			}
-
-			if (changed)
-			{
-				view.Refresh();
-			}
 		}
 
 		if (!_worldListShown)
