@@ -206,8 +206,8 @@ public class ModTextTests
 			named += 2;
 		}
 
-		// Fourteen bundled mods (gameplay_modifiers joined in 9B-6a), two keys each.
-		AssertThat(named).IsEqual(28);
+		// Thirteen bundled mods (first_person retired), two keys each.
+		AssertThat(named).IsEqual(26);
 	}
 
 	/// <summary>

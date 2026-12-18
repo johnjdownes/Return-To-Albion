@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -29,6 +30,15 @@ namespace Refii.Mods;
 public static class ModBundled
 {
 	private const string MarkerFolder = ".bundled";
+
+	/// <summary>
+	/// Bundled mods the app no longer ships. An earlier release packed each into the mods folder; the next
+	/// <see cref="Install"/> removes that copy while it is still the one the app packed (an edited copy, or a
+	/// package the player installed themselves, stays). Each name is dropped from this list when a source tree
+	/// of that name is shipped again. <c>first_person</c>: Fable II's own first-person view (hold, toggle key,
+	/// wheel wedge, settings) replaced it.
+	/// </summary>
+	public static readonly IReadOnlyList<string> Retired = new[] { "first_person" };
 
 	/// <summary>
 	/// Packs every bundled mod under <paramref name="sourceRoot"/> into <paramref name="modsRoot"/> as
@@ -62,7 +72,87 @@ public static class ModBundled
 			}
 		}
 
+		foreach (string name in Retired)
+		{
+			if (Directory.Exists(Path.Combine(sourceRoot, name)))
+			{
+				continue;   // shipped again: the loop above installed it
+			}
+
+			try
+			{
+				string? line = RetireOne(name, modsRoot, extension);
+				if (line is not null)
+				{
+					report.Add(line);
+				}
+			}
+			catch (Exception exception)
+			{
+				report.Add($"{name}: could not be retired — {exception.Message}");
+			}
+		}
+
 		return report;
+	}
+
+	/// <summary>
+	/// Removes the app's own copy of a retired mod, with its marker, and takes the name out of the enabled
+	/// list (a name left there would keep answering "enabled" for a package that is gone). Null when there
+	/// was nothing of the app's to do.
+	/// </summary>
+	private static string? RetireOne(string name, string modsRoot, string extension)
+	{
+		string package = Path.Combine(modsRoot, name + extension);
+		string marker = Path.Combine(modsRoot, MarkerFolder, name + ".sha256");
+		(_, string packedAs) = ReadMarker(marker);
+
+		if (!File.Exists(package))
+		{
+			if (File.Exists(marker))
+			{
+				File.Delete(marker);
+			}
+
+			return null;
+		}
+
+		if (packedAs.Length == 0 || !string.Equals(HashFile(package), packedAs, StringComparison.OrdinalIgnoreCase))
+		{
+			return $"{name}: no longer shipped; edited since it was installed — left alone";
+		}
+
+		File.Delete(package);
+		if (File.Exists(marker))
+		{
+			File.Delete(marker);
+		}
+
+		DropFromLoadOrder(name, modsRoot);
+		return $"{name}: no longer shipped — removed (now built in)";
+	}
+
+	private static void DropFromLoadOrder(string name, string modsRoot)
+	{
+		ModLoadOrder order = ModLoadOrder.Read(modsRoot);
+		bool listed = order.Enabled.Exists(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase)) ||
+			order.Order.Exists(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
+		bool pinned = order.Pins.Values.Any(owner => string.Equals(owner, name, StringComparison.OrdinalIgnoreCase));
+		if (!listed && !pinned)
+		{
+			return;
+		}
+
+		order.UnregisterMod(name);
+		foreach (string file in order.Pins.Where(pin => string.Equals(pin.Value, name, StringComparison.OrdinalIgnoreCase)).Select(pin => pin.Key).ToList())
+		{
+			order.Pins.Remove(file);
+		}
+
+		if (!order.Write(modsRoot, out string error))
+		{
+			throw new IOException("the load order could not be written: " + error);
+		}
 	}
 
 	/// <summary>The release's list of bundled files (<c>mod/relative/path</c>), or null in a dev tree.</summary>

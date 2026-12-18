@@ -5,9 +5,9 @@ hero's eyes with the body in view. Holding LB (the game's own stand-still look) 
 
 Step 1 is built: the controller's hold-Back wheel has a First Person / Third Person wedge, H does the same on the
 keyboard, the choice is kept for next time, and the field of view is a setting (Options › Controls › Mouse &
-Camera). The view itself is still the bundled First Person mod's (eye 12 cm in front of the head, head hidden, gun
-aim over the shoulder). That mod stays in the Mods list as an example; while it is switched on, the built-in view
-steps aside for it. Step 2 is built in part (see its table); steps 3 and 4 are proposals to check before they are built.
+Camera). The view is built in (eye 12 cm in front of the head, head hidden, gun aim over the shoulder). The old bundled
+First Person mod is removed: an installed, unedited copy is deleted on the next start; a copy the player edited
+is left alone and, while it is switched on, the built-in view steps aside for it. Step 2 is built in part (see its table); steps 3 and 4 are proposals to check before they are built.
 
 ## Step 2: no clipping, and the camera stays with the body
 

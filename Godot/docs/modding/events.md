@@ -189,7 +189,7 @@ Godot renders everything, so this is where a visual, audio or UI mod lives.
 - A script has no resource path, so a relative `preload` does not resolve.
 - A script reaches the game's own state through the host — signals, verdicts, helper calls and
   queries (`ask`) — with the same access a Lua mod has ([Lua and Godot alike](#lua-and-godot-alike)).
-  The bundled Health Bars, Toggle Sprint and Hotbar are Godot scripts, First Person's switch too.
+  The bundled Health Bars, Toggle Sprint and Hotbar are Godot scripts.
 
 Scripts talk to the game through the `RefiiHost` singleton:
 

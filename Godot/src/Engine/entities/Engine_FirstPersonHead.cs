@@ -15,8 +15,8 @@ namespace Refii.Entities;
 /// FirstPersonCamera:FrameUpdate calls FadeEntityBasedOnPositionIfNeeded(self.Player, 1.5, 0, 3),
 /// which sets camera alpha max(0, (d - 0.75) / 0.75) = 0 with the camera at the head, and a
 /// SimpleCamera's SourceEntityToHide and the occlusion pull-ins take the same path. A first-person
-/// hold that keeps the body in view leaves that fade out (the First Person mod, mod/camera.lua:
-/// "No fade: the body stays in view"), so the hero is drawn opaque and nothing the game states
+/// hold that keeps the body in view leaves that fade out (the built-in first person, which states
+/// "no fade: the body stays in view"), so the hero is drawn opaque and nothing the game states
 /// takes the head away from around the eye; this does, keyed on the stated mode, not the opacity,
 /// so the game's own look (faded to 0 at once) is unchanged by it.
 ///

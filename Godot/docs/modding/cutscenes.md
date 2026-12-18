@@ -199,7 +199,7 @@ end
 ```
 
 ```gdscript
-# The same from a Godot script (mods-src/first_person/godot/first_person.gd states its view this way).
+# The same from a Godot script (a Godot script states its held view this way; the built-in first person, Fable2FirstPerson.cs, does the same).
 host.camera_tune(1, { "fp_view": 1, "fp_fov": 80.0, "fp_pitch_limit": 75.0 }, "first_person")
 ```
 

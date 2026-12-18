@@ -1,3 +1,0 @@
-{
-	"toggle": { "label": "{FIRST_PERSON_INPUT_TOGGLE}", "keys": ["H"], "buttons": ["R3"], "touch": "{FIRST_PERSON_TOUCH_TOGGLE}" }
-}

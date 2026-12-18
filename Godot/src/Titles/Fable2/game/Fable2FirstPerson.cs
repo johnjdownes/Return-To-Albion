@@ -13,8 +13,7 @@ namespace Refii.Titles.Fable2;
 
 /// <summary>
 /// FIRST PERSON'S RULES, pure: when a player holds the first-person view, what the hold is called so an
-/// unchanged one is not stated again, and the wheel entry's words. The same rules as the bundled
-/// <c>first_person</c> mod's script.
+/// unchanged one is not stated again, and the wheel entry's words.
 /// </summary>
 public static class FirstPersonRule
 {
@@ -34,7 +33,8 @@ public static class FirstPersonRule
 	/// <summary>Its picture: our own art (tools/mod_wheel_icons.py), nothing of the game's.</summary>
 	public const string WheelIcon = "res://assets/ui/wheel/first_person.png";
 
-	/// <summary>The bundled mod this stands down for.</summary>
+	/// <summary>A mod of this name this stands down for. The app no longer ships one (see <see cref="ModBundled.Retired"/>); the name
+	/// guards a copy the player kept and edited, or a mod of their own with that name.</summary>
 	public const string ModName = "first_person";
 
 	/// <summary>The owner the view's statements are made under.</summary>
@@ -201,13 +201,13 @@ public sealed class FirstPersonChoice
 }
 
 /// <summary>
-/// FABLE II'S BUILT-IN FIRST PERSON: the free-look view of the bundled <c>first_person</c> mod, held per player
+/// FABLE II'S BUILT-IN FIRST PERSON: the free-look view, held per player
 /// through the game's <c>camera_override</c> and tuned through <c>camera_tune</c>. Chosen from the controller's
 /// Back wheel (a wedge per seat) or the keyboard's H for this machine's first seat; that seat's choice is kept in
 /// <see cref="FirstPersonRule.ViewKey"/> (<see cref="FirstPersonChoice"/>), the field of view is <see cref="FirstPersonRule.FovKey"/>.
 /// </summary>
 /// <remarks>
-/// While the mod is enabled this stands down (no wedge, no key, nothing posted to the camera): the mod answers, and both
+/// While a mod named <c>first_person</c> is enabled (the bundled one is retired; this is a kept or own copy) this stands down (no wedge, no key, nothing posted to the camera): that mod answers, and both
 /// would hold one camera. The set is checked at every <c>lua_ready</c>, which is when a session's mods are remounted. The
 /// hold and the view's tune are cleared when the mods' Lua loads, so they are stated again then.
 /// Main thread only, except <see cref="OnConfigChanged"/>, which only stores the value for <c>_Process</c>.
@@ -395,7 +395,7 @@ public sealed partial class Fable2FirstPerson : Node
 			// The reload cleared every hold and the mod states its own: nothing is posted from here.
 			if (!_standsDown)
 			{
-				GD.Print("[first-person] the first_person mod is enabled: it answers, not the built-in view");
+				GD.Print("[first-person] a mod named first_person is enabled: it answers, not the built-in view");
 			}
 
 			_standsDown = true;

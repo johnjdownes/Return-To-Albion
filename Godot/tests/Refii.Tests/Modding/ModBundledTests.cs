@@ -98,6 +98,128 @@ public class ModBundledTests
         }
     }
 
+    private static string InstallRetiredCopy(string root, out string source, out string mods)
+    {
+        source = Path.Combine(root, "src");
+        mods = Path.Combine(root, "mods");
+        string tree = Path.Combine(source, "first_person");
+        Directory.CreateDirectory(Path.Combine(tree, "mod"));
+        File.WriteAllText(Path.Combine(tree, "mod.toml"), "name = \"First Person\"\nversion = \"0.1.0\"\n");
+        File.WriteAllText(Path.Combine(tree, "mod", "init.lua"), "Fp = 1\n");
+        AssertThat(ModBundled.Install(source, mods, ".f2mod")[0]).Contains("installed");
+        return tree;
+    }
+
+    [TestCase]
+    public void ARetiredModTheAppPackedIsRemovedWithItsMarkerAndItsEnabledName()
+    {
+        string root = Path.Combine(Refii.Tests.TestTemp.Root, "refii_bundled_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string tree = InstallRetiredCopy(root, out string source, out string mods);
+            File.WriteAllText(Path.Combine(mods, ModLoadOrder.Filename), "enabled = [\"quicksave\", \"first_person\"]\norder = [\"first_person\", \"quicksave\"]\n");
+            Directory.Delete(tree, recursive: true);
+
+            var report = ModBundled.Install(source, mods, ".f2mod");
+            AssertThat(report.Count).IsEqual(1);
+            AssertThat(report[0]).Contains("first_person").Contains("removed");
+            AssertThat(File.Exists(Path.Combine(mods, "first_person.f2mod"))).IsFalse();
+            AssertThat(File.Exists(Path.Combine(mods, ".bundled", "first_person.sha256"))).IsFalse();
+
+            // The name stops answering "enabled" for a package that is gone; other mods keep theirs.
+            AssertThat(ModSession.IsEnabledInModsRoot(mods, "first_person")).IsFalse();
+            AssertThat(ModSession.IsEnabledInModsRoot(mods, "quicksave")).IsTrue();
+
+            // A second start has nothing left to do.
+            AssertThat(ModBundled.Install(source, mods, ".f2mod").Count).IsEqual(0);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [TestCase]
+    public void ARetiredModEditedSinceItWasInstalledIsLeftAlone()
+    {
+        string root = Path.Combine(Refii.Tests.TestTemp.Root, "refii_bundled_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string tree = InstallRetiredCopy(root, out string source, out string mods);
+            string package = Path.Combine(mods, "first_person.f2mod");
+            File.WriteAllText(Path.Combine(mods, ModLoadOrder.Filename), "enabled = [\"first_person\"]\n");
+            F2ModPackage.IncrementalSync(package, new[] { ("mod/extra.lua", new byte[] { 1 }) });
+            Directory.Delete(tree, recursive: true);
+
+            var report = ModBundled.Install(source, mods, ".f2mod");
+            AssertThat(report[0]).Contains("left alone");
+            AssertThat(File.Exists(package)).IsTrue();
+            AssertThat(ModSession.IsEnabledInModsRoot(mods, "first_person")).IsTrue();
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [TestCase]
+    public void ARetiredNameWithNoMarkerIsAPlayersOwnPackageAndIsLeftAlone()
+    {
+        string root = Path.Combine(Refii.Tests.TestTemp.Root, "refii_bundled_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string tree = InstallRetiredCopy(root, out string source, out string mods);
+            File.Delete(Path.Combine(mods, ".bundled", "first_person.sha256"));
+            Directory.Delete(tree, recursive: true);
+
+            var report = ModBundled.Install(source, mods, ".f2mod");
+            AssertThat(report[0]).Contains("left alone");
+            AssertThat(File.Exists(Path.Combine(mods, "first_person.f2mod"))).IsTrue();
+
+            // A Fable 3 folder (another extension) never matches the Fable 2 package.
+            AssertThat(ModBundled.Install(source, mods, ".f3mod").Count).IsEqual(0);
+            AssertThat(File.Exists(Path.Combine(mods, "first_person.f2mod"))).IsTrue();
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [TestCase]
+    public void ARetiredNameThatStillHasASourceTreeIsInstalledNotRemoved()
+    {
+        string root = Path.Combine(Refii.Tests.TestTemp.Root, "refii_bundled_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            InstallRetiredCopy(root, out string source, out string mods);
+            var report = ModBundled.Install(source, mods, ".f2mod");
+            AssertThat(report.Count).IsEqual(1);
+            AssertThat(report[0]).Contains("current");
+            AssertThat(File.Exists(Path.Combine(mods, "first_person.f2mod"))).IsTrue();
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [TestCase]
+    public void TheRetiredListNamesFirstPersonAndNoShippedMod()
+    {
+        AssertThat(ModBundled.Retired).Contains("first_person");
+        string? repo = GodotModScripts.RepoRoot();
+        if (repo == null)
+        {
+            return;
+        }
+
+        foreach (string retired in ModBundled.Retired)
+        {
+            AssertThat(Directory.Exists(Path.Combine(repo, "Fable2", "mods-src", retired))).OverrideFailureMessage(retired + " is retired yet shipped").IsFalse();
+        }
+    }
+
     /// <summary>
     /// EVERY SHIPPED MOD PACKS, by the path the launcher takes (<see cref="ModBundled.Install"/>):
     /// one installed package per tree under <c>Fable2/mods-src</c>, each opening with its metadata
