@@ -16,7 +16,7 @@ public partial class GameWorld
 		_camera = new Camera3D
 		{
 			Name = "GuestCamera",
-			Near = 0.05f,
+			Near = Refii.Camera.Engine_FirstPersonEye.DefaultNear,
 			Far = 20_000f,
 
 			// The guest auto-exposes; a constant cannot follow a scene it was not measured on.

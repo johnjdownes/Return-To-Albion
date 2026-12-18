@@ -28,6 +28,7 @@ public partial class GameWorld
 
 	private ulong _cameraOffsetOneGuestFrame = ulong.MaxValue;
 	private float[]? _cameraOffsetOneCached;
+	private float _lastNear;
 
 	private void ApplyCameraToGodot(Transform3D transform, float fov)
 	{
@@ -41,6 +42,17 @@ public partial class GameWorld
 		}
 
 		float[]? offset = _cameraOffsetOneCached;
+		// First person: the eye goes with the hero's animated head (before the mod's offset and the comfort).
+		transform = Refii.Camera.Engine_FirstPersonEye.Apply(1, transform);
+		float near = Refii.Camera.Engine_FirstPersonEye.UsesNearPlane(1)
+			? Refii.Camera.Engine_FirstPersonEye.FirstPersonNear
+			: Refii.Camera.Engine_FirstPersonEye.DefaultNear;
+		if (_lastNear != near)
+		{
+			_camera.Near = near;
+			_lastNear = near;
+		}
+
 		transform = Refii.Camera.Engine_CameraViews.Offset(transform, offset);
 		fov = Refii.Camera.Engine_CameraViews.OffsetFov(fov, offset);
 		// The player's camera comfort (view, distance): the picture only, like the offset above.

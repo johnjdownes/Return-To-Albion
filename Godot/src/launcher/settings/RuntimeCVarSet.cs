@@ -175,6 +175,9 @@ public static partial class RuntimeCVarsGodot
             new("first_person_fov", ControlsCategory, RuntimeCVarType.Int, "80",
                 "Field of view in first person, 50-120 degrees (the game's own first-person look is 75).",
                 OwnerTitle: Refii.Core.Engine_Title.Fable2.Folder),
+            new(Refii.Camera.Engine_FirstPersonEye.FollowKey, ControlsCategory, RuntimeCVarType.Int, "100",
+                "How much the first-person view follows the hero's body when it ducks, rolls, kneels or falls, "
+                + "0 to 100 percent. 0 keeps the eye where the game puts it."),
             new(Refii.Camera.Engine_CameraComfort.FovKey, AccessibilityCategory, RuntimeCVarType.Double, "0",
                 "Widens (up to +20) or narrows (down to -10) the view in play, in degrees. Scripted shots and "
                 + "cutscenes keep their own framing. Moves the picture only: the game's camera is unchanged."),

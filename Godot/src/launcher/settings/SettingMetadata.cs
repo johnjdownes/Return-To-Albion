@@ -1620,6 +1620,11 @@ public static partial class SettingMetadata
                 SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "First-Person Field of View",
                 "How wide the view is in first person, in degrees (the game's own first-person look is 75).",
                 new NumericRange(50, 120, 5, "°"), Order: 61),
+            [Refii.Camera.Engine_FirstPersonEye.FollowKey] = new(
+                SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "First-Person Body Follow",
+                "How much the first-person view follows the hero's body when it ducks, rolls, kneels or falls, "
+                + "0 to 100 percent. 0 keeps the eye where the game puts it.",
+                new NumericRange(0, 100, 10, "%"), Order: 62),
             ["camera_invert_x"] = new(
                 SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "Invert Camera Horizontal (X-Axis)",
                 Order: 50),

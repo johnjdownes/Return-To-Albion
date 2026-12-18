@@ -222,6 +222,7 @@ public partial class GameSplitView : CanvasLayer
 		// between its part of the window's picture and its own.
 		if (_cameras[0] is { } one)
 		{
+			SetNear(one, 1);
 			one.GlobalTransform = first.GlobalTransform;
 			float horizontal = HorizontalFromVertical(first.Fov);
 			if (weight >= 1f)
@@ -242,6 +243,7 @@ public partial class GameSplitView : CanvasLayer
 		// its other part) and their own.
 		if (_cameras[1] is { } two)
 		{
+			SetNear(two, 2);
 			two.GlobalTransform = Refii.Camera.Engine_CameraSwap.Pose(first.GlobalTransform, twoPose, weight);
 			if (weight >= 1f)
 			{
@@ -272,6 +274,23 @@ public partial class GameSplitView : CanvasLayer
 				$"{half.X}x{half.Y} per player, {(narrow ? "horizontal" : "vertical")} angle kept");
 		}
 	}
+
+	/// <summary>The player's view camera's near plane: nearer while the first-person eye is active; set on change only.</summary>
+	private void SetNear(Camera3D camera, int player)
+	{
+		float near = Refii.Camera.Engine_FirstPersonEye.UsesNearPlane(player)
+			? Refii.Camera.Engine_FirstPersonEye.FirstPersonNear
+			: Refii.Camera.Engine_FirstPersonEye.DefaultNear;
+		if (_lastNear[player - 1] != near || camera.GetInstanceId() != _nearCameraId[player - 1])
+		{
+			camera.Near = near;
+			_lastNear[player - 1] = near;
+			_nearCameraId[player - 1] = camera.GetInstanceId();
+		}
+	}
+
+	private readonly float[] _lastNear = new float[2];
+	private readonly ulong[] _nearCameraId = new ulong[2];
 
 	/// <summary>
 	/// Player two's drawn pose and horizontal angle this frame: their stated camera on its timeline, with
@@ -324,6 +343,8 @@ public partial class GameSplitView : CanvasLayer
 			_offsetTwoCached = HostBridge.GetCameraOffset(2);
 		}
 		float[]? offset = _offsetTwoCached;
+		// First person: the eye goes with the hero's animated head (before the mod's offset and the comfort).
+		drawn = Refii.Camera.Engine_FirstPersonEye.Apply(2, drawn);
 		pose = Refii.Camera.Engine_CameraViews.Offset(drawn, offset);
 		horizontalDegrees = Refii.Camera.Engine_CameraViews.OffsetFov(drawnFov, offset);
 		(pose, horizontalDegrees) = Refii.Camera.Engine_CameraComfort.ForPlayer(2, pose, horizontalDegrees,
@@ -647,7 +668,7 @@ public partial class GameSplitView : CanvasLayer
 			var camera = new Camera3D
 			{
 				Name = player == 0 ? "PlayerOneCamera" : "PlayerTwoCamera",
-				Near = 0.05f,
+				Near = Refii.Camera.Engine_FirstPersonEye.DefaultNear,
 				Far = 20_000f,
 				KeepAspect = Camera3D.KeepAspectEnum.Width,
 				Attributes = Refii.Lighting.Engine_LevelLighting.BuildCameraAttributes(),

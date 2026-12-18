@@ -7,17 +7,20 @@ Step 1 is built: the controller's hold-Back wheel has a First Person / Third Per
 keyboard, the choice is kept for next time, and the field of view is a setting (Options › Controls › Mouse &
 Camera). The view itself is still the bundled First Person mod's (eye 12 cm in front of the head, head hidden, gun
 aim over the shoulder). That mod stays in the Mods list as an example; while it is switched on, the built-in view
-steps aside for it. Steps 2 to 4 below are proposals to check before they are built.
+steps aside for it. Step 2 is built in part (see its table); steps 3 and 4 are proposals to check before they are built.
 
 ## Step 2: no clipping, and the camera stays with the body
 
+Built: the first three rows (marked Done). The neck and weapon rows need a look in the game before anything is changed.
+The eye's follow is a setting, Options › Controls › Mouse & Camera › First-Person Body Follow (0 to 100 percent).
+
 | Problem | What players would see | Proposed fix |
 |---|---|---|
-| The eye follows the game's collision capsule, not the animated head | Rolling, ducking, kneeling, sitting, being knocked down: the body moves and the camera does not, so you look out from inside your chest or float above your body | Put the drawn camera on the hero's animated head bone each frame (the host already poses the skeleton at display rate), smoothed so walking does not bob, with a limit on how far it may drift from the game's eye |
-| The eye pokes through walls | Pressed against a wall or a door you see through it | Pull the eye back towards the head when the game's camera collision finds something closer than the eye; draw with a nearer clip plane (about 2 cm instead of 5 cm) in first person |
-| The hero's own body is treated like any other object | Looking down, the body may flicker, drop to low detail or vanish, because the camera is inside its bounds | Keep the player's own hero at full detail and never culled while their camera is in first person |
-| Hiding the head leaves an open neck | Looking down you see inside the collar, a hood, the back of long hair, a beard or a cape | Hide or shrink those parts too (collars, hoods, beards, hair below the neck) for that player's view only; the shadow keeps them |
-| Weapons pass close to the eye | Sword and hammer swings and gun barrels cut through the camera | Hold drawn weapons slightly lower and further out in first person, and keep them in front of the near plane |
+| The eye follows the game's collision capsule, not the animated head | Rolling, ducking, kneeling, sitting, being knocked down: the body moves and the camera does not, so you look out from inside your chest or float above your body | Done: the drawn camera follows the hero's animated head each frame, smoothed, eased in and out over a quarter second, never above the game's eye, held to 5 cm sideways of it; walking does not bob (soft dead zones of 6 cm vertically and 3 cm sideways) and the eye never drops below 0.6 m above the feet |
+| The eye pokes through walls | Pressed against a wall or a door you see through it | Done: the 5 cm sideways limit keeps the eye inside the space the game's own capsule keeps clear of walls (the shell has no collision of its own), and first person draws with a 2 cm near plane instead of 5 cm |
+| The hero's own body is treated like any other object | Looking down, the body may flicker, drop to low detail or vanish, because the camera is inside its bounds | Done (checked): the culling test treats a near-plane corner inside the hero's bounds as visible, so the own body stays drawn; no change was needed |
+| Hiding the head leaves an open neck | Looking down you see inside the collar, a hood, the back of long hair, a beard or a cape | To check in play, then hide or shrink those parts too (collars, hoods, beards, hair below the neck) for that player's view only; the shadow keeps them |
+| Weapons pass close to the eye | Sword and hammer swings and gun barrels cut through the camera | To check in play (the nearer 2 cm plane helps), then hold drawn weapons slightly lower and further out in first person |
 
 ## Step 3: combat that matches what you see
 
