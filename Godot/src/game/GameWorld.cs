@@ -43,6 +43,12 @@ public partial class GameWorld : Node3D
 	public static bool MouseLookFreeCamera { get; private set; }
 
 	/// <summary>
+	/// The first-person camera is live during a gun aim, as last read whole
+	/// (<see cref="HostBridge.MouseLookState.FirstPersonAim"/>): where player one's pad turns the view.
+	/// </summary>
+	public static bool FirstPersonAimActive { get; private set; }
+
+	/// <summary>
 	/// The free camera's RotateSpeed as the guest last stated it (degrees a second at full push), 0
 	/// before any: the rate player one's pad turn is posted at (Engine_PadHostCamera).
 	/// </summary>

@@ -113,7 +113,7 @@ options are what the game's cameras read from an override:
 | `fov` | degrees (the horizontal angle the game's cameras state); absent, the camera's own (first person 75) |
 | `pitch_limit` | degrees above and below level the view may turn; absent, the camera's own (first person 55) |
 | `blend` | seconds to blend in and out; absent, the camera's own |
-| `aim` | true: while the player aims a gun, the game's aim camera takes over |
+| `aim` | true: while the player aims a gun, the game's aim camera takes over; false keeps the first-person view while a gun aims (Refii's built-in first person passes false only for this machine's own player and only while Options › Controls › Mouse & Camera › First-Person Gun Aim is on, with the aim cursor pinned at the centre of the view) |
 
 The eye is the game's — first person sits at the head's collision point — and no option moves it.
 While a player's mode is `CAMERA_FIRST_PERSON` Refii draws that player's hero without its head,

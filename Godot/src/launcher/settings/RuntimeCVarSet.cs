@@ -175,6 +175,16 @@ public static partial class RuntimeCVarsGodot
             new("first_person_fov", ControlsCategory, RuntimeCVarType.Int, "80",
                 "Field of view in first person, 50-120 degrees (the game's own first-person look is 75).",
                 OwnerTitle: Refii.Core.Engine_Title.Fable2.Folder),
+            new("first_person_aim_in_view", ControlsCategory, RuntimeCVarType.Bool, "true",
+                "In first person, aim a gun from the eyes with a centre crosshair instead of switching to the "
+                + "over-the-shoulder camera. Applies to the player this machine's mouse and first pad drive.",
+                OwnerTitle: Refii.Core.Engine_Title.Fable2.Folder),
+            new(Refii.Ui.Engine_FirstPersonCrosshair.Key, ControlsCategory, RuntimeCVarType.Bool, "true",
+                "Show a small dot at the centre of the view while in first person and not aiming.",
+                OwnerTitle: Refii.Core.Engine_Title.Fable2.Folder),
+            new(Refii.Ui.Engine_FirstPersonHitMarker.Key, ControlsCategory, RuntimeCVarType.Bool, "true",
+                "Show a short arc at the edge of the view, pointing towards whoever hit you, while in first person.",
+                OwnerTitle: Refii.Core.Engine_Title.Fable2.Folder),
             new(Refii.Camera.Engine_FirstPersonEye.FollowKey, ControlsCategory, RuntimeCVarType.Int, "100",
                 "How much the first-person view follows the hero's body when it ducks, rolls, kneels or falls, "
                 + "0 to 100 percent. 0 keeps the eye where the game puts it."),

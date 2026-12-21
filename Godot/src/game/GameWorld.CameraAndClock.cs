@@ -163,6 +163,7 @@ public partial class GameWorld
 
 		MouseLookMode = _mouseLook.Mode;
 		MouseLookFreeCamera = look.FreeCamera;
+		FirstPersonAimActive = look.FirstPersonAim;
 		MouseLookRotateSpeed = look.RotateSpeed;
 		MouseLookPivot = _mouseLook.PivotOffsets;
 		MouseLookAbsorbed = _mouseLook.Absorbed;

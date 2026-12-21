@@ -544,7 +544,7 @@ public static partial class HostBridge
 	/// <param name="PitchLimit">For the aim mode: the camera's elevation bound, degrees.</param>
 	/// <param name="Aim">For the aim mode: the ranged aim object whose reticule turns with the view.</param>
 	/// <param name="HeadGuest">For the aim mode: hero head pivot in guest world space.</param>
-	/// <param name="Flags">Flag bits: bit 0 LookInverted, bit 1 HostAimApplied, bit 2 HasHead, bit 3 FreeCamera.</param>
+	/// <param name="Flags">Flag bits: bit 0 LookInverted, bit 1 HostAimApplied, bit 2 HasHead, bit 3 FreeCamera, bit 4 FirstPersonAim.</param>
 	public readonly record struct MouseLookState(
 		uint Sequence, uint Tick, double Posted, double Taken, double Absorbed,
 		double PostedPitch, double TakenPitch, double AbsorbedPitch, float Factor,
@@ -564,6 +564,12 @@ public static partial class HostBridge
 		/// none because the last one was refused.
 		/// </summary>
 		public bool FreeCamera => (Flags & 8u) != 0u;
+
+		/// <summary>
+		/// The first-person camera is live during a gun aim (kFlagFirstPersonAim, mouse_look_common.h):
+		/// the cursor is pinned at the centre and the view takes the look.
+		/// </summary>
+		public bool FirstPersonAim => (Flags & 16u) != 0u;
 	}
 
 	private const int MouseLookValues = 20;

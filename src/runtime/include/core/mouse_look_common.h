@@ -33,6 +33,9 @@ constexpr uint32_t kFlagHasHead = 1u << 2;
 /// handed to it now would turn it. Stated whether or not the last handed turn was refused, so a
 /// host turning it for a stick can tell a lock (hands off) from a camera waiting for its next turn.
 constexpr uint32_t kFlagFreeCamera = 1u << 3;
+/// The first-person camera is live during a gun aim: the aim's cursor is pinned at the centre, the
+/// view takes the look, and the host routes the pad's right stick to the view.
+constexpr uint32_t kFlagFirstPersonAim = 1u << 4;
 
 /// A target lock's flick accumulator: collects turns in one direction inside a time window and
 /// emits at most one switch (-1 / +1) per deliberate flick.

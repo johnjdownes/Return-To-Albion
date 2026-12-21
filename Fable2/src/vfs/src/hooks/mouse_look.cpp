@@ -170,6 +170,17 @@
 // reticule with it. The pitch stops at the camera's own AngleLimit. Snapped to a target, the
 // mouse joins the stick as before, and the cursor's search and snap stay the stick's.
 //
+// FIRST-PERSON AIM. With the first-person camera live during a gun aim (the built-in first person
+// stays in the view for this machine's own player), the aim still runs: its cursor would take the
+// mouse and wander over the screen while the view stayed put. Here the cursor is pinned at the
+// centre instead (rex_lhRangedAim_MoveCursor: stick zeroed, +0x20/+0x24 stored 0, the mouse never
+// added), the mouse's turn takes the ordinary first-person path (the view turns in place), and after
+// the update the aim's points (+0x70, +0x80, +0x90 and targeting's two) are aligned along the live
+// camera's ray, as the host-applied ranged aim does. The aim's own unproject-and-cast from the
+// centre then states the point under the crosshair, and the shot goes from the gun to it. The
+// ranged-aim (over-the-shoulder) camera is untouched. kFlagFirstPersonAim tells the host, which
+// routes the pad's right stick to the view.
+//
 // A camera update states the turn it made, the head as a point in the camera's level frame and the
 // elevation bound (core/mouse_look_state.cpp, AIM); the host turns the drawn camera and the
 // reticule anchor about it by the turn posted and not yet taken.
@@ -180,6 +191,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 
 #include "core/guest_build.h"
 #include "core/guest_state.h"
@@ -207,6 +219,7 @@ using refii::mouselook::TargetLockFlickTracker;
 using refii::mouselook::WheelSwitchQueue;
 using refii::mouselook::kFlagHasHead;
 using refii::mouselook::kFlagHostAimApplied;
+using refii::mouselook::kFlagFirstPersonAim;
 using refii::mouselook::kFlagFreeCamera;
 using refii::mouselook::kFlagLookInverted;
 using refii::mouselook::kHeightDeadZone;
@@ -603,6 +616,8 @@ struct Update {
   bool inverted = false;
   /// The free third-person camera, taking input, with no target lock (kFlagFreeCamera).
   bool free_camera = false;
+  /// The first-person camera is live during a gun aim (kFlagFirstPersonAim); `aim` and `hero` are set.
+  bool fp_aim = false;
   bool host_aim = false;
   float host_fwd[3] = {0.0f, 0.0f, 0.0f};
   double smooth_added = 0.0;
@@ -639,6 +654,14 @@ std::array<AimSeen, 4> g_aims{};
 /// update; and that hero when its active camera is the ranged-aim camera taking the mouse whole.
 uint32_t g_mouse_hero = 0u;
 uint32_t g_rigid_hero = 0u;
+
+/// The hero whose gun aim runs under the first-person camera (cursor pinned at the centre), set
+/// each camera update the way g_rigid_hero is.
+uint32_t g_fp_aim_hero = 0u;
+
+/// The hero whose active camera is the first-person camera, as of the last update that read the camera's
+/// kind (an aim or not): the first tick of an aim has not been noted yet, and its cursor is pinned too.
+uint32_t g_fp_camera_hero = 0u;
 
 TargetLockFlickTracker g_flick;
 
@@ -763,17 +786,37 @@ void AlignGuestPoint(uint8_t* base, uint32_t address, const float cam_pos[3], co
   }
 }
 
+/// Aligns the aim's points (+0x70, +0x80, +0x90) and targeting's two along the live camera's ray.
+void AlignAimAlongCamera(uint8_t* base, uint32_t aim, uint32_t hero, uint32_t live) {
+  const float cam_pos[3] = {
+      refii::mods::LoadF32(base, live + 0u),
+      refii::mods::LoadF32(base, live + 4u),
+      refii::mods::LoadF32(base, live + 8u),
+  };
+  const float cam_fwd[3] = {
+      refii::mods::LoadF32(base, live + 0x20u),
+      refii::mods::LoadF32(base, live + 0x24u),
+      refii::mods::LoadF32(base, live + 0x28u),
+  };
+  for (const uint32_t at : {0x70u, 0x80u, 0x90u}) {
+    AlignGuestPoint(base, aim + at, cam_pos, cam_fwd);
+  }
+  const uint32_t targeting = refii_mod_component(base, hero, kTargetingComponent);
+  const uint32_t stated = Plausible(targeting) ? LoadGuestU32(base, targeting + 0xCu) : 0u;
+  if (Plausible(stated)) {
+    AlignGuestPoint(base, stated + 0x20u, cam_pos, cam_fwd);
+    AlignGuestPoint(base, stated + 0x30u, cam_pos, cam_fwd);
+  }
+}
+
 /// THE MOUSE'S AIM TURN, before the update of the ranged-aim camera of a hero whose aim runs:
 /// hands the camera the host's authoritative aim ray (or the whole delta on the entry tick) when
 /// the device is the mouse, the cursor is free and no target is snapped. Otherwise the turn stays
 /// pending for the aim's own cursor move (rex_lhRangedAim_MoveCursor below).
-void HandToTheAim(PPCContext& ctx, uint8_t* base, uint32_t wrapper, uint32_t hero, uint32_t aim,
+void HandToTheAim(uint8_t* base, uint32_t wrapper, uint32_t hero, uint32_t aim, CameraScript& script,
                   Update& update) {
+  // `script` is the ranged-aim camera's, opened once by the caller, which has read its kind.
   if (refii_bridge_mouse_look_device() == 0 || !Plausible(wrapper)) {
-    return;
-  }
-  CameraScript script(ctx, base, wrapper);
-  if (!script.open() || KindOf(script) != Kind::kRangedAim) {
     return;
   }
   g_rigid_hero = hero;
@@ -857,25 +900,7 @@ void StateTheAim(PPCContext& ctx, uint8_t* base, uint32_t manager, Update& updat
 
   const uint32_t live = Plausible(manager) ? RefreshLiveCamera(ctx, base, manager) : 0u;
   if (host_applied && current && live != 0u) {
-    const float cam_pos[3] = {
-        refii::mods::LoadF32(base, live + 0u),
-        refii::mods::LoadF32(base, live + 4u),
-        refii::mods::LoadF32(base, live + 8u),
-    };
-    const float cam_fwd[3] = {
-        refii::mods::LoadF32(base, live + 0x20u),
-        refii::mods::LoadF32(base, live + 0x24u),
-        refii::mods::LoadF32(base, live + 0x28u),
-    };
-    for (const uint32_t at : {0x70u, 0x80u, 0x90u}) {
-      AlignGuestPoint(base, update.aim + at, cam_pos, cam_fwd);
-    }
-    const uint32_t targeting = refii_mod_component(base, update.hero, kTargetingComponent);
-    const uint32_t stated = Plausible(targeting) ? LoadGuestU32(base, targeting + 0xCu) : 0u;
-    if (Plausible(stated)) {
-      AlignGuestPoint(base, stated + 0x20u, cam_pos, cam_fwd);
-      AlignGuestPoint(base, stated + 0x30u, cam_pos, cam_fwd);
-    }
+    AlignAimAlongCamera(base, update.aim, update.hero, live);
   } else if (turned) {
     const AimTurn turn(head, yaw, tilt, rx, ry);
     for (const uint32_t at : {0x70u, 0x80u, 0x90u}) {
@@ -1053,9 +1078,30 @@ extern "C" void RefiiMouseLookBeforeCameraUpdate(PPCContext& ctx, uint8_t* base,
   const uint32_t hero = HeroOf(base, wrapper);
   g_mouse_hero = hero;
   g_rigid_hero = 0u;
+  g_fp_aim_hero = 0u;
+  g_fp_camera_hero = 0u;
+  // The camera's script, opened once when an aim runs: its kind decides which path takes the mouse.
+  std::optional<CameraScript> aim_script;
+  Kind aim_kind = Kind::kOther;
   if (const uint32_t aim = AimOf(base, hero); aim != 0u) {
-    HandToTheAim(ctx, base, wrapper, hero, aim, g_update);
-    return;
+    if (Plausible(wrapper)) {
+      aim_script.emplace(ctx, base, wrapper);
+      if (aim_script->open()) {
+        aim_kind = KindOf(*aim_script);
+      }
+    }
+    if (aim_kind != Kind::kFirstPerson) {
+      // The ranged-aim camera takes the mouse whole; any other camera leaves the aim to its cursor.
+      if (aim_kind == Kind::kRangedAim) {
+        HandToTheAim(base, wrapper, hero, aim, *aim_script, g_update);
+      }
+      return;
+    }
+    // The first-person camera keeps the view (see the header).
+    g_fp_aim_hero = hero;
+    g_update.aim = aim;
+    g_update.hero = hero;
+    g_update.fp_aim = true;
   }
 
   float yaw = 0.0f;
@@ -1072,12 +1118,19 @@ extern "C" void RefiiMouseLookBeforeCameraUpdate(PPCContext& ctx, uint8_t* base,
     return;
   }
 
-  CameraScript script(ctx, base, wrapper);
+  std::optional<CameraScript> opened;
+  if (!aim_script.has_value()) {
+    opened.emplace(ctx, base, wrapper);
+  }
+  CameraScript& script = aim_script.has_value() ? *aim_script : *opened;
   if (!script.open()) {
     return;
   }
   g_update.wrapper = wrapper;
-  g_update.kind = KindOf(script);
+  g_update.kind = g_update.fp_aim ? aim_kind : KindOf(script);
+  if (g_update.kind == Kind::kFirstPerson) {
+    g_fp_camera_hero = hero;
+  }
   if (g_refused != 0u && g_refused != wrapper) {
     g_refused = 0u;
   }
@@ -1141,6 +1194,9 @@ extern "C" void RefiiMouseLookAfterCameraUpdate(PPCContext& ctx, uint8_t* base, 
     }
 
     const uint32_t live = Plausible(manager) ? RefreshLiveCamera(ctx, base, manager) : 0u;
+    if (update.fp_aim && current && live != 0u) {
+      AlignAimAlongCamera(base, update.aim, update.hero, live);
+    }
     if (update.mode == kModeOrbit) {
       // The camera looks at RollingFocalPos from where it was placed: the turn's vertical axis
       // lies on the level line of sight, this far out.
@@ -1162,7 +1218,8 @@ extern "C" void RefiiMouseLookAfterCameraUpdate(PPCContext& ctx, uint8_t* base, 
   }
 
   const uint32_t flags = (update.inverted ? kFlagLookInverted : 0u) |
-                         (update.free_camera ? kFlagFreeCamera : 0u);
+                         (update.free_camera ? kFlagFreeCamera : 0u) |
+                         (update.fp_aim && current ? kFlagFirstPersonAim : 0u);
   refii_bridge_mouse_look_state_ex(GameTick(base), update.taken, update.taken_pitch, update.held,
                                    update.absorbed, 0.0f, update.factor, pivot, 0.0f, 0.0f, 0.0f,
                                    update.mode, 0u, 0.0f, 0.0f, 0.0f, flags);
@@ -1195,6 +1252,9 @@ extern "C" void refii_mod_wheel_switches_target(uint8_t* base, uint32_t hero) {
 // everything the mouse turned since the last move joins the stick at the cursor's own gain, the
 // aim's clamps and target search apply to it as to the stick, and nothing is drawn ahead of it.
 // Only the mouse's own hero's aim takes it: a split-screen partner's aim runs here too.
+// Under the first-person camera (the hero of the current or last camera update, g_fp_aim_hero /
+// g_fp_camera_hero) none of this applies: the cursor is pinned at the centre, the stick zeroed and the
+// mouse left pending for the view's turn (FIRST-PERSON AIM in the header).
 REX_EXTERN(rex_lhRangedAim_MoveCursor) {
   REX_FUNC_PROLOGUE();
   const uint32_t tick = GameTick(base);
@@ -1202,6 +1262,17 @@ REX_EXTERN(rex_lhRangedAim_MoveCursor) {
   const uint32_t hero = AimOwner(base, aim);
   if (Plausible(hero)) {
     NoteAim(aim, hero, tick);
+  }
+  if (Plausible(hero) && (hero == g_fp_aim_hero || hero == g_fp_camera_hero)) {
+    // The first-person camera is live during this gun aim (or was the hero's camera at its last update, which
+    // covers the aim's first tick): the cursor stays at the screen centre, so the aim's own cast is the point
+    // under the crosshair. The stick and the mouse turn the view, not the cursor (the mouse's turn stays
+    // pending for the camera update; the host routes the stick).
+    ctx.r4.u64 = 0u;
+    refii::mods::StoreF32(base, aim + 0x20u, 0.0f);
+    refii::mods::StoreF32(base, aim + 0x24u, 0.0f);
+    __imp__rex_lhRangedAim_MoveCursor(ctx, base);
+    return;
   }
   const bool mine = Plausible(hero) && hero == g_mouse_hero;
   const bool camera_takes = hero == g_rigid_hero && AimFree(base, aim) && !AimSnapped(base, aim);

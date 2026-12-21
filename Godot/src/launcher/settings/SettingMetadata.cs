@@ -1625,6 +1625,19 @@ public static partial class SettingMetadata
                 "How much the first-person view follows the hero's body when it ducks, rolls, kneels or falls, "
                 + "0 to 100 percent. 0 keeps the eye where the game puts it.",
                 new NumericRange(0, 100, 10, "%"), Order: 62),
+            ["first_person_aim_in_view"] = new(
+                SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "First-Person Gun Aim",
+                "On: aiming a gun in first person stays in the view, aimed from the eyes with a centre crosshair. "
+                + "Off: aiming switches to the over-the-shoulder camera. Local split-screen player two always aims over the shoulder.",
+                Order: 63),
+            [Refii.Ui.Engine_FirstPersonCrosshair.Key] = new(
+                SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "First-Person Crosshair",
+                "Shows a small dot at the centre of the view while in first person and not aiming.",
+                Order: 64),
+            [Refii.Ui.Engine_FirstPersonHitMarker.Key] = new(
+                SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "First-Person Hit Direction",
+                "Shows a short arc at the edge of the view, pointing towards whoever hit you, while in first person.",
+                Order: 65),
             ["camera_invert_x"] = new(
                 SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "Invert Camera Horizontal (X-Axis)",
                 Order: 50),

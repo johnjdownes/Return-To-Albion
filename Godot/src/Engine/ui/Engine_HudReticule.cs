@@ -296,8 +296,9 @@ public sealed partial class Engine_HudReticule : Node3D
 			{
 				placed = stated * UnitsPerGuestPixel;
 			}
-			else if (hostAiming)
+			else if (hostAiming || (player == 0 && Refii.Game.GameWorld.FirstPersonAimActive))
 			{
+				// The host aim, and the first-person aim, hold the cursor at the view's centre.
 				placed = Vector2.Zero;
 			}
 			else

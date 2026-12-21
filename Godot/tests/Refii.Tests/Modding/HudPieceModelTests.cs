@@ -132,7 +132,7 @@ public class HudPieceModelTests
     public void EveryWidgetHasAnIdAndPlayerTwosCopyIsTheTwo()
     {
         AssertThat(Engine_HudWidgets.All.Select(w => w.Id).Distinct().Count()).IsEqual(Engine_HudWidgets.All.Count);
-        foreach (string name in new[] { "WorldIcons", "WorldSprites", "Reticule", "SlowTimeDial" })
+        foreach (string name in new[] { "WorldIcons", "WorldSprites", "Reticule", "SlowTimeDial", "FirstPersonCrosshair", "FirstPersonHitMarker" })
         {
             AssertThat(Engine_HudWidgets.Find("widget." + name)!.Player).IsEqual(1);
             AssertThat(Engine_HudWidgets.Find("widget." + name + "2")!.Player).IsEqual(2);

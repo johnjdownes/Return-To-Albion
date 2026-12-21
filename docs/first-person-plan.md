@@ -24,14 +24,21 @@ The eye's follow is a setting, Options › Controls › Mouse & Camera › First
 
 ## Step 3: combat that matches what you see
 
-| Problem | What players would see | Proposed fix |
+Built (to check in play): gun aim, shot direction, the centre dot and the hit marker. Settings, all in Options › Controls ›
+Mouse & Camera: First-Person Gun Aim (on: aim from the eyes with a centre crosshair; off: over the shoulder),
+First-Person Crosshair (the dot) and First-Person Hit Direction (the arcs). All three default to on.
+
+| Problem | What players would see | Fix |
 |---|---|---|
-| Aimed shots use a cursor that wanders over the screen | The crosshair drifts away from the centre; turning feels wrong | Stay in first person while aiming (your choice), crosshair fixed at the centre, the stick or mouse turns the view; shots go along the view. The mouse already aims this way in third person (the host aim), so the same path is extended to first person and the controller |
-| Shots leave from the gun, not the eye | A post right in front of the gun is hit although the crosshair is past it | The shot aims from the gun to the point under the crosshair, found along the view |
-| Melee and quick shots pick the nearest enemy, even off screen | You swing or fire at someone you cannot see | In first person, the target choice favours enemies in front of the view and near the centre |
-| Aimed spells | Same cursor problem as guns | Same fix as aimed shots |
-| No crosshair when not aiming | Hard to judge what you are facing | A small centre dot, on by default, with a setting |
-| Attacks from behind | No way to tell you are being hit from behind | A short-lived marker at the screen edge pointing to the hit |
+| Aimed shots use a cursor that wanders over the screen | The crosshair drifts away from the centre; turning feels wrong | Done (built; to check in play): aiming a gun stays in first person for the player this machine's mouse and first pad drive. The guest's aim cursor is pinned at the centre, the mouse and the right stick (both axes) turn the view, and the game's own reticule sits at the centre. Over the shoulder is kept for split-screen player two, and when First-Person Gun Aim is off |
+| Shots leave from the gun, not the eye | A post right in front of the gun is hit although the crosshair is past it | Done (built; to check in play): the aim's points are aligned along the view's ray each update, so the game's own cast from the centre states the point under the crosshair and the shot goes from the gun to it |
+| Melee and quick shots pick the nearest enemy, even off screen | You swing or fire at someone you cannot see | To check in play first: the game's ability probes already search a 45 degree cone either side of the camera's forward, which in first person is the view. Bias only if play shows off-view picks |
+| Aimed spells | Same cursor problem as guns | Stay in first person already (magic aim never released the hold); check in play |
+| No crosshair when not aiming | Hard to judge what you are facing | Done (built; to check in play): a small centre dot in first person when no aim reticule is up, in each player's own view; the HUD file can hide or scale it (widget FirstPersonCrosshair) |
+| Attacks from behind | No way to tell you are being hit from behind | Done (built; to check in play): a red-orange arc on a ring round the centre of the view, towards the attacker, fading over 1.2 seconds (up to four; widget FirstPersonHitMarker). It keeps pointing at where the attacker stood as you turn |
+
+Split screen: player two keeps the over-the-shoulder gun aim for now (the native first-person aim acts only on this
+machine's own camera manager); their dot and arcs do work in their half.
 
 ## Step 4: transitions and comfort
 

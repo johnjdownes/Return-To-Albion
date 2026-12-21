@@ -23,6 +23,9 @@ public static class FirstPersonRule
 	/// <summary>The saved setting: the first-person field of view, in degrees.</summary>
 	public const string FovKey = "first_person_fov";
 
+	/// <summary>The saved setting: aiming a gun in first person stays in the view (a centre crosshair) rather than going over the shoulder.</summary>
+	public const string AimInViewKey = "first_person_aim_in_view";
+
 	public const int MinFov = 50;
 	public const int MaxFov = 120;
 	public const int DefaultFov = 80;
@@ -70,6 +73,14 @@ public static class FirstPersonRule
 
 		return scenes || !inInteractiveScene;
 	}
+
+	/// <summary>
+	/// The hold's <c>aim</c> flag: true releases the hold to the over-the-shoulder camera while a gun aims, false keeps
+	/// the first-person view. The view stays only for the player this machine's own camera manager, mouse and first
+	/// pad drive (<paramref name="ownSeat"/>), where the native first-person aim acts (mouse_look.cpp), and only while the
+	/// setting is on; every other player keeps the over-the-shoulder aim.
+	/// </summary>
+	public static bool AimFlag(bool settingOn, bool ownSeat) => !(settingOn && ownSeat);
 
 	/// <summary>Only a player this machine plays is held: another machine holds its own.</summary>
 	public static bool Held(bool wanted, bool here) => wanted && here;
@@ -230,10 +241,12 @@ public sealed partial class Fable2FirstPerson : Node
 	private bool _loaded;
 	private bool _keyWasDown;
 	private int _fov = FirstPersonRule.DefaultFov;
+	private bool _aimInView = true;
 
 	// Config values that arrived (any thread): 0 none, else the value (view: 1 off, 2 on).
 	private int _arrivedView;
 	private int _arrivedFov;
+	private int _arrivedAim;
 
 	public override void _Ready() => Engine_RefiiConfig.OnConfigChanged += OnConfigChanged;
 
@@ -285,6 +298,13 @@ public sealed partial class Fable2FirstPerson : Node
 		if (fov != 0 && FirstPersonRule.ClampFov(fov) != _fov)
 		{
 			_fov = FirstPersonRule.ClampFov(fov);
+			ApplyBoth();
+		}
+
+		int aimArrived = Interlocked.Exchange(ref _arrivedAim, 0);
+		if (aimArrived != 0 && (aimArrived == 2) != _aimInView)
+		{
+			_aimInView = aimArrived == 2;
 			ApplyBoth();
 		}
 
@@ -363,6 +383,10 @@ public sealed partial class Fable2FirstPerson : Node
 		{
 			Interlocked.Exchange(ref _arrivedView, FirstPersonRule.ParseBool(value) ? 2 : 1);
 		}
+		else if (key == FirstPersonRule.AimInViewKey)
+		{
+			Interlocked.Exchange(ref _arrivedAim, FirstPersonRule.ParseBool(value) ? 2 : 1);
+		}
 		else if (key == FirstPersonRule.FovKey && int.TryParse(value.Trim().Trim('"'), NumberStyles.Integer, CultureInfo.InvariantCulture, out int fov))
 		{
 			Interlocked.Exchange(ref _arrivedFov, fov);
@@ -379,6 +403,7 @@ public sealed partial class Fable2FirstPerson : Node
 		{
 			IReadOnlyDictionary<string, string> values = Engine_RefiiConfig.Read(out _);
 			_fov = FirstPersonRule.ClampFov(Engine_RefiiConfig.Int(values, FirstPersonRule.FovKey, FirstPersonRule.DefaultFov));
+			_aimInView = Engine_RefiiConfig.Bool(values, FirstPersonRule.AimInViewKey, true);
 			_choice.Initialize(Engine_RefiiConfig.Bool(values, FirstPersonRule.ViewKey, false));
 			_choice.MoveSeat(ModInput.PadPlayer(1));
 			_loaded = true;
@@ -497,8 +522,9 @@ public sealed partial class Fable2FirstPerson : Node
 		bool wanted = FirstPersonRule.Wanted(IsOn(player), own, host.in_cutscene(player, ModApi.CutsceneInteractive), scenes: true);
 		bool held = FirstPersonRule.Held(wanted, here);
 
-		// The game's over-the-shoulder camera keeps the gun's aim for now; a centred crosshair replaces it later.
-		const bool aim = true;
+		// A gun's aim stays in the first-person view for the player this machine's own camera manager and mouse drive
+		// (the centre crosshair); everyone else's gun aim goes over the shoulder as the game does it.
+		bool aim = FirstPersonRule.AimFlag(_aimInView, player == ModInput.PadPlayer(1));
 		string now = FirstPersonRule.Statement(held, _fov, aim, here);
 		if (_stated[player] == now)
 		{

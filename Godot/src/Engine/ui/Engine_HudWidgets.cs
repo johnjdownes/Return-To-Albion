@@ -44,6 +44,8 @@ public static partial class Engine_HudWidgets
 	public const string Reticule = "Reticule";
 	public const string SlowTimeDial = "SlowTimeDial";
 	public const string AchievementToast = "AchievementToast";
+	public const string FirstPersonCrosshair = "FirstPersonCrosshair";
+	public const string FirstPersonHitMarker = "FirstPersonHitMarker";
 
 	/// <summary>Every widget, player one's before player two's.</summary>
 	public static IReadOnlyList<Widget> All => Table;
@@ -68,6 +70,14 @@ public static partial class Engine_HudWidgets
 			"time control's dial"),
 		new Widget(Prefix + SlowTimeDial + "2", SlowTimeDial, 2, Engine_HudLayout.Anchor.Centre, new Vector2(160f, 160f),
 			"player two's time control dial"),
+		new Widget(Prefix + FirstPersonCrosshair, FirstPersonCrosshair, 1, Engine_HudLayout.Anchor.Centre, new Vector2(16f, 16f),
+			"the first-person centre dot"),
+		new Widget(Prefix + FirstPersonCrosshair + "2", FirstPersonCrosshair, 2, Engine_HudLayout.Anchor.Centre, new Vector2(16f, 16f),
+			"player two's first-person centre dot"),
+		new Widget(Prefix + FirstPersonHitMarker, FirstPersonHitMarker, 1, Engine_HudLayout.Anchor.Centre, new Vector2(300f, 300f),
+			"the first-person hit-direction arcs"),
+		new Widget(Prefix + FirstPersonHitMarker + "2", FirstPersonHitMarker, 2, Engine_HudLayout.Anchor.Centre, new Vector2(300f, 300f),
+			"player two's first-person hit-direction arcs"),
 		new Widget(Prefix + AchievementToast, AchievementToast, 0, Engine_HudLayout.Anchor.BottomCentre, new Vector2(420f, 72f),
 			"the achievement toast"),
 	};
