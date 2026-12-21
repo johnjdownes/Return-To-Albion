@@ -41,6 +41,9 @@ public static class Engine_FirstPersonEye
 
 	private static readonly EyeFollow[] States = { new(), new(), new() };
 	private static readonly bool[] InFirstPersonNow = new bool[3];
+	private static readonly int[] ModeNow = new int[] { -1, -1, -1 };
+	private static readonly Vector3[] HeadWorld = new Vector3[3];
+	private static readonly bool[] HasHeadWorld = new bool[3];
 
 	static Engine_FirstPersonEye()
 	{
@@ -75,12 +78,16 @@ public static class Engine_FirstPersonEye
 	private static int Slot(int player) => player is 1 or 2 ? player : 0;
 
 	/// <summary>Records player <paramref name="player"/>'s head (skeleton space) as posed this frame.</summary>
-	public static void Record(int player, Vector3 head, Basis skeletonBasis, ulong skeletonId)
+	public static void Record(int player, Vector3 head, Basis skeletonBasis, ulong skeletonId, Vector3 skeletonOrigin = default)
 	{
 		if (player is not (1 or 2))
 		{
 			return;
 		}
+
+		// The head in world space, for the transition's head rule (no native call: the skeleton's transform is already read).
+		HeadWorld[player] = skeletonOrigin + skeletonBasis * head;
+		HasHeadWorld[player] = float.IsFinite(HeadWorld[player].X) && float.IsFinite(HeadWorld[player].Y) && float.IsFinite(HeadWorld[player].Z);
 
 		States[player].Record(head, skeletonBasis, skeletonId, Refii.Entities.Engine_DrawnFrame.NowUsec);
 	}
@@ -90,6 +97,16 @@ public static class Engine_FirstPersonEye
 
 	/// <summary>Whether the player's camera was in first person when <see cref="Apply"/> last ran.</summary>
 	public static bool InFirstPerson(int player) => player is 1 or 2 && InFirstPersonNow[player];
+
+	/// <summary>The camera mode the player had when <see cref="Apply"/> last ran, -1 before any.</summary>
+	public static int LastMode(int player) => player is 1 or 2 ? ModeNow[player] : -1;
+
+	/// <summary>
+	/// Whether <paramref name="origin"/> is within <paramref name="metres"/> of the player's last recorded head (world
+	/// space); true when no head is known, so the head is hidden as the mode alone says. Pure apart from the record.
+	/// </summary>
+	public static bool NearHead(int player, Vector3 origin, float metres) =>
+		player is not (1 or 2) || !HasHeadWorld[player] || origin.DistanceSquaredTo(HeadWorld[player]) <= metres * metres;
 
 	/// <summary>Whether the near plane is pulled in: first person, or the eye still easing out. Pure.</summary>
 	public static bool NearPlane(bool inFirstPerson, float weight) => inFirstPerson || weight > 0f;
@@ -116,6 +133,7 @@ public static class Engine_FirstPersonEye
 		int mode = Refii.Mods.ModGodot.Host?.camera_mode(player) ?? -1;
 		bool inFirstPerson = mode == Refii.Entities.Engine_FirstPersonView.FirstPersonMode;
 		InFirstPersonNow[player] = inFirstPerson;
+		ModeNow[player] = mode;
 		if (!inFirstPerson && state.Weight <= 0f)
 		{
 			state.Idle();
@@ -136,6 +154,8 @@ public static class Engine_FirstPersonEye
 		}
 
 		Array.Clear(InFirstPersonNow);
+		Array.Clear(HasHeadWorld);
+		Array.Fill(ModeNow, -1);
 	}
 
 	/// <summary>One player's follow state; pure (plain values in, an offset out), so tests can drive it.</summary>

@@ -132,7 +132,8 @@ public partial class Engine_FirstPersonHead : SkeletonModifier3D
 		}
 
 		int mode = _player is 1 or 2 && Refii.Mods.ModGodot.Host is { } host ? host.camera_mode(_player) : -1;
-		bool hidden = !Refii.Game.GameWorld.WorldBuildHeld && Engine_FirstPersonView.HeadHidden(_player, mode);
+		bool hidden = !Refii.Game.GameWorld.WorldBuildHeld &&
+			Refii.Camera.Engine_CameraTransition.HidesHead(_player, Engine_FirstPersonView.HeadHidden(_player, mode));
 		parts.StateHead(hidden ? _player : 0, _bone);
 
 		// The animated head's place, as posed so far (the hidden-part modifier is kept the last child, so
@@ -142,8 +143,9 @@ public partial class Engine_FirstPersonHead : SkeletonModifier3D
 		if (_head >= 0 && _player is 1 or 2 && ReferenceEquals(CurrentFor[_player], this) &&
 			(mode == Engine_FirstPersonView.FirstPersonMode || Refii.Camera.Engine_FirstPersonEye.Active(_player)))
 		{
+			Transform3D skeletonTransform = skeleton.GlobalTransform;
 			Refii.Camera.Engine_FirstPersonEye.Record(_player, skeleton.GetBoneGlobalPose(_head).Origin,
-				skeleton.GlobalTransform.Basis, _skeletonId);
+				skeletonTransform.Basis, _skeletonId, skeletonTransform.Origin);
 		}
 	}
 

@@ -301,7 +301,8 @@ public partial class GameSplitView : CanvasLayer
 		pose = Transform3D.Identity;
 		horizontalDegrees = 0f;
 		HostBridge.GuestCamera? second =
-			Refii.Camera.Engine_CameraFeed.AsGuestCamera(Refii.Camera.Engine_CameraFeed.ForPlayer(2)?.Live);
+			Refii.Camera.Engine_CameraFeed.AsGuestCamera(Refii.Camera.Engine_CameraFeed.ForPlayer(2)?.Live,
+				Refii.Camera.Engine_CameraComfort.ShakeFor(2));
 		if (second is not { IsDefault: false } stated ||
 			!GameWorld.TryStatedCamera(stated, out Transform3D secondStated, out _))
 		{
@@ -345,6 +346,8 @@ public partial class GameSplitView : CanvasLayer
 		float[]? offset = _offsetTwoCached;
 		// First person: the eye goes with the hero's animated head (before the mod's offset and the comfort).
 		drawn = Refii.Camera.Engine_FirstPersonEye.Apply(2, drawn);
+		// A cut into or out of first person (a ladder, a guild door, a finisher) is blended, not jumped.
+		(drawn, drawnFov) = Refii.Camera.Engine_CameraTransition.ApplyDrawn(2, drawn, drawnFov, GameWorld.TransitionSituationAllows(2));
 		pose = Refii.Camera.Engine_CameraViews.Offset(drawn, offset);
 		horizontalDegrees = Refii.Camera.Engine_CameraViews.OffsetFov(drawnFov, offset);
 		(pose, horizontalDegrees) = Refii.Camera.Engine_CameraComfort.ForPlayer(2, pose, horizontalDegrees,

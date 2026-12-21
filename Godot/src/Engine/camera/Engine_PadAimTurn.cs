@@ -19,6 +19,43 @@ namespace Refii.Camera;
 /// </remarks>
 public static class Engine_PadAimTurn
 {
+	/// <summary>The setting: how fast the stick turns the first-person view, 50 to 200 percent.</summary>
+	public const string TurnSpeedKey = "first_person_turn_speed";
+
+	/// <summary>Range of <see cref="Scale"/>.</summary>
+	public const double MinScale = 0.5;
+	public const double MaxScale = 2.0;
+
+	/// <summary>The setting as last read, as a factor (1 = the rates below).</summary>
+	public static double Scale { get; private set; } = Read();
+
+	static Engine_PadAimTurn()
+	{
+		Engine_RefiiConfig.OnConfigChanged += (name, _) =>
+		{
+			if (name.Equals(TurnSpeedKey, StringComparison.OrdinalIgnoreCase))
+			{
+				Scale = Read();
+			}
+		};
+	}
+
+	/// <summary>The factor from a config's values, held to <see cref="MinScale"/>..<see cref="MaxScale"/>.</summary>
+	public static double From(System.Collections.Generic.IReadOnlyDictionary<string, string> values) =>
+		Math.Clamp(Engine_RefiiConfig.Int(values, TurnSpeedKey, 100) / 100.0, MinScale, MaxScale);
+
+	private static double Read()
+	{
+		try
+		{
+			return From(Engine_RefiiConfig.Read(out _));
+		}
+		catch (Exception)
+		{
+			return 1.0;
+		}
+	}
+
 	/// <summary>Degrees a second of yaw at full deflection.</summary>
 	public const double YawDegreesPerSecond = 180.0;
 
@@ -30,15 +67,17 @@ public static class Engine_PadAimTurn
 
 	/// <summary>
 	/// One frame of the stick (±32767 each, right and up positive) as degrees to post: yaw rightward
-	/// positive, pitch upward positive. Zero inside the guest's deadzone or for a frame of no length.
+	/// positive, pitch upward positive. Zero inside the guest's deadzone or for a frame of no length. Both rates
+	/// are multiplied by <paramref name="scale"/> (the turn-speed setting, held to its range; a bad value is 1).
 	/// </summary>
-	public static (double Yaw, double Pitch) Degrees(int rightX, int rightY, double deltaSeconds)
+	public static (double Yaw, double Pitch) Degrees(int rightX, int rightY, double deltaSeconds, double scale = 1.0)
 	{
+		scale = double.IsFinite(scale) ? Math.Clamp(scale, MinScale, MaxScale) : 1.0;
 		double seconds = double.IsFinite(deltaSeconds) && deltaSeconds > 0.0
 			? Math.Min(deltaSeconds, MaxFrameSeconds)
 			: 0.0;
 		double x = Engine_StickShaping.PastGuestDeadzone(rightX, Engine_StickShaping.GuestRightDeadzone);
 		double y = Engine_StickShaping.PastGuestDeadzone(rightY, Engine_StickShaping.GuestRightDeadzone);
-		return (x * YawDegreesPerSecond * seconds, y * PitchDegreesPerSecond * seconds);
+		return (x * YawDegreesPerSecond * scale * seconds, y * PitchDegreesPerSecond * scale * seconds);
 	}
 }

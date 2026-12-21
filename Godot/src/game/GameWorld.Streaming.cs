@@ -134,7 +134,7 @@ public partial class GameWorld
 
 		HostBridge.MouseLookState? lookBefore = _cameraLookBefore;
 		Refii.Camera.Engine_CameraRig.Manager? drawnManager = Refii.Camera.Engine_CameraFeed.Drawn;
-		if (Refii.Camera.Engine_CameraFeed.AsGuestCamera(drawnManager?.Live) is not { } camera)
+		if (Refii.Camera.Engine_CameraFeed.AsGuestCamera(drawnManager?.Live, Refii.Camera.Engine_CameraComfort.ShakeFor(1)) is not { } camera)
 		{
 			return;
 		}

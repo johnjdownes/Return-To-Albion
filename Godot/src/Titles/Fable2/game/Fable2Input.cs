@@ -112,7 +112,7 @@ public sealed class Fable2Input : GameTitleInput
 		}
 
 		GameControllerPacket packet = published.Packet;
-		(double yaw, double pitch) = Engine_PadAimTurn.Degrees(packet.RightX, packet.RightY, FrameDelta);
+		(double yaw, double pitch) = Engine_PadAimTurn.Degrees(packet.RightX, packet.RightY, FrameDelta, Engine_PadAimTurn.Scale);
 		if (yaw != 0.0 || pitch != 0.0)
 		{
 			HostBridge.PostMouseLook((float)yaw, (float)pitch);

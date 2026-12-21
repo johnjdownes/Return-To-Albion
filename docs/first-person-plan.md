@@ -42,14 +42,14 @@ machine's own camera manager); their dot and arcs do work in their half.
 
 ## Step 4: transitions and comfort
 
-| Problem | What players would see | Proposed fix |
+| Problem | What players would see | Status |
 |---|---|---|
-| Doors, chests, ladders, finishers, sitting, expressions switch to third person and back | A hard cut out of your eyes and back again | Blend smoothly out and in (the hold's blend time); keep first person through the simple ones (doors, chests, picking things up) |
-| Camera shake was tuned for a camera behind the hero | Hits, explosions and landings shake much harder at the eye | Scale shake down in first person, with a comfort setting |
-| Head bob and turning speed | Motion sickness for some players | Comfort settings: head-bob strength, field of view (already a setting) |
-| "Press A" picks the nearest thing | You open the chest beside you, not the door you look at | In first person, prefer what is near the centre of the view |
-| Conversations | Kept in first person, facing the speaker (from the mod); check it reads well | Review in play |
-| Split screen | The partner should still see your head | Already per view; check in play |
+| Doors, chests, ladders, finishers, sitting, expressions switch to third person and back | A hard cut out of your eyes and back again | Done (to check in play). Simple actions (chest, pick-up, door knock, switch, read) stay in first person: Options > Controls > Mouse & Camera > Stay in First Person for Simple Actions. Ladders, guild and tomb doors, digging and finishers keep the game's camera: the hold blends (0.35 s) when it returns, and the host blends the picture across a cut into or out of first person (0.4 s): Options > Controls > Mouse & Camera > Smooth First-Person Transitions. While one of the hero's own uses runs the hero is no longer turned to the view (melee is not affected). The keep holds through the use script's own camera on and off, and lets go after 8 s so a use that waits on its own camera still finishes. The hero's head stays hidden while the view glides out of first person (first half of the blend), and stays shown while the camera flies in from far away. Aim flips are not blended. |
+| Camera shake was tuned for a camera behind the hero | Hits, explosions and landings shake much harder at the eye | Done (to check in play). Options > Controls > Mouse & Camera > First-Person Camera Shake (default 40 percent of the Camera Shake setting). |
+| Turning speed | Motion sickness for some players | Done (to check in play). Options > Controls > Mouse & Camera > First-Person Stick Turn Speed (50 to 200 percent; the right stick, and the gun-aim stick turn; the mouse is unaffected). Head bob: walking does not bob since step 2, and Body Follow 0 percent turns the follow off; field of view is already a setting. |
+| "Press A" picks the nearest thing | You open the chest beside you, not the door you look at | Not built: the ability probes already search a 45 degree cone about the camera's forward, which in first person is the view, and the target search has a first-person branch. Bias only if play shows the wrong thing picked. |
+| Conversations, expressions, sitting | Kept in first person, facing the speaker (from the mod); check it reads well | Review in play |
+| Split screen | The partner should still see your head | Already per view; check in play. `CannedActionCamera.Active` is class-wide, so one player's ladder may drop both players' holds for its length; check in play (Fable 3 uses IsValid(hero); Fable 2's equivalent is unconfirmed). |
 
 ## How each step is checked
 

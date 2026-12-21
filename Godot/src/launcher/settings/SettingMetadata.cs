@@ -1638,6 +1638,27 @@ public static partial class SettingMetadata
                 SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "First-Person Hit Direction",
                 "Shows a short arc at the edge of the view, pointing towards whoever hit you, while in first person.",
                 Order: 65),
+            ["first_person_keep_actions"] = new(
+                SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "Stay in First Person for Simple Actions",
+                "On: opening a chest, picking something up, knocking on a door, pulling a switch or reading stays in the "
+                + "first-person view. Off: the game's own camera shows them. Ladders, guild and tomb doors, digging and "
+                + "finishers always use the game's camera.",
+                Order: 66),
+            [Refii.Camera.Engine_CameraTransition.SmoothKey] = new(
+                SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "Smooth First-Person Transitions",
+                "On: when the game cuts the camera into or out of first person (a ladder, a guild door, a finisher), the "
+                + "picture blends across about 0.4 seconds instead of jumping. Off: the game's cut is shown as it is.",
+                Order: 67),
+            [Refii.Camera.Engine_CameraComfort.FirstPersonShakeKey] = new(
+                SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "First-Person Camera Shake",
+                "How much of the game's camera shake is shown while in first person, as a share of the Camera Shake "
+                + "setting (0 to 100 percent). Shake is gentler by default because the whole view moves with it.",
+                new NumericRange(0, 100, 10, "%"), Order: 68),
+            [Refii.Camera.Engine_PadAimTurn.TurnSpeedKey] = new(
+                SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "First-Person Stick Turn Speed",
+                "How fast the controller's right stick turns the first-person view, in percent of the game's own speed "
+                + "(also while aiming a gun). The mouse is unaffected.",
+                new NumericRange(50, 200, 10, "%"), Order: 69),
             ["camera_invert_x"] = new(
                 SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "Invert Camera Horizontal (X-Axis)",
                 Order: 50),

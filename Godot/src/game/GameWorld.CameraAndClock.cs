@@ -12,6 +12,9 @@ public partial class GameWorld
 		EndHostAim(forwardResidualDelta: false);
 		_cameraDirty = true;
 		_cachedRootViewport = null;
+		// A session's end: the first-person eye and the transition blend start fresh next time.
+		Refii.Camera.Engine_FirstPersonEye.Reset();
+		Refii.Camera.Engine_CameraTransition.Reset();
 		if (_preDrawDetailProvider is not null &&
 		    ReferenceEquals(Refii.Core.Engine_FramePhases.PreDrawDetailProvider, _preDrawDetailProvider))
 		{
@@ -44,6 +47,8 @@ public partial class GameWorld
 		float[]? offset = _cameraOffsetOneCached;
 		// First person: the eye goes with the hero's animated head (before the mod's offset and the comfort).
 		transform = Refii.Camera.Engine_FirstPersonEye.Apply(1, transform);
+		// A cut into or out of first person (a ladder, a guild door, a finisher) is blended, not jumped.
+		(transform, fov) = Refii.Camera.Engine_CameraTransition.ApplyDrawn(1, transform, fov, TransitionSituationAllows(1));
 		float near = Refii.Camera.Engine_FirstPersonEye.UsesNearPlane(1)
 			? Refii.Camera.Engine_FirstPersonEye.FirstPersonNear
 			: Refii.Camera.Engine_FirstPersonEye.DefaultNear;
@@ -79,6 +84,16 @@ public partial class GameWorld
 
 		_cameraDirty = false;
 	}
+
+	/// <summary>
+	/// Whether the frame is one a first-person transition blend may run in for <paramref name="player"/>: not a full
+	/// cutscene (its cuts are the author's), not a level load or the loading cover (a teleport), and not while the
+	/// host's own gun aim draws player one. Photo mode is kept as a guard: its own free camera has no drawn calls
+	/// here, and a gap of more than a quarter second in the drawn calls reseeds the blend anyway.
+	/// </summary>
+	internal static bool TransitionSituationAllows(int player) =>
+		!CoverHeld && !GamePhotoMode.Active && (player != 1 || !HostAimActive) &&
+		!(Refii.Mods.ModGodot.Host?.in_cutscene(player, Refii.Mods.ModApi.CutsceneFull) ?? false);
 
 	/// <summary>Where player <paramref name="player"/>'s camera is, for the comfort offsets.</summary>
 	internal static Refii.Camera.Engine_CameraComfort.Situation ComfortSituation(int player, bool aiming) => new(
@@ -333,10 +348,11 @@ public partial class GameWorld
 			return drawn;
 		}
 
+		float shake = Refii.Camera.Engine_CameraComfort.ShakeFor(1);
 		if (Refii.Camera.Engine_CameraFeed.AsGuestCamera(
-				Refii.Camera.Engine_CameraDisplay.Evaluate(_displayFrom, _displayTo, phase)) is not { } law ||
+				Refii.Camera.Engine_CameraDisplay.Evaluate(_displayFrom, _displayTo, phase), shake) is not { } law ||
 			Refii.Camera.Engine_CameraFeed.AsGuestCamera(
-				Refii.Camera.Engine_CameraDisplay.Blend(_displayFrom.Block, _displayTo.Block, phase)) is not { } straight ||
+				Refii.Camera.Engine_CameraDisplay.Blend(_displayFrom.Block, _displayTo.Block, phase), shake) is not { } straight ||
 			!TryStatedCamera(law, out Transform3D lawDrawn, out float lawFov) ||
 			!TryStatedCamera(straight, out Transform3D straightDrawn, out float straightFov))
 		{

@@ -129,7 +129,9 @@ The hold holds in combat. It yields to the game:
 - a scene or quest that states its own camera override replaces it; the hold comes back once theirs
   is released, and after a level or save load;
 - a full cutscene and the canned-action cameras (opening a chest, digging, a ladder, a door, a
-  finishing move) suspend it;
+  finishing move) suspend it; on Fable 2 `camera_tune(p, {fp_keep_actions = 1})` keeps the held
+  view through a chest, a pick-up, a door knock, a switch and a read (the hero's own action runs
+  as it does; only the camera stays);
 - it is never saved: the save's camera record is written without it, so a save made in first person
   loads in the game's own camera with or without the mod;
 - a held look-at half is the mod's, not a cutscene: `in_cutscene` leaves it out.
@@ -157,7 +159,7 @@ keys (`host.camera_tune(p, {...})`); a native mod makes them through `refii_mod_
 
 | Call | What it states |
 |---|---|
-| `Refii.camera_tune(p, {key = number})` | tunables by name. The orbit: `pitch_speed`, `pitch_min`, `pitch_max`, `move_damping`, `lock_strength`, `lock_turn_speed`. The gun aim: `ranged_tightness`, `ranged_offset`, `ranged_pitch_limit`. The held first-person view: `fp_view`, `fp_fov`, `fp_pitch_limit`, `fp_eye_forward`, `fp_eye_height`, `fp_face`, `fp_scenes` |
+| `Refii.camera_tune(p, {key = number})` | tunables by name. The orbit: `pitch_speed`, `pitch_min`, `pitch_max`, `move_damping`, `lock_strength`, `lock_turn_speed`. The gun aim: `ranged_tightness`, `ranged_offset`, `ranged_pitch_limit`. The held first-person view: `fp_view`, `fp_fov`, `fp_pitch_limit`, `fp_eye_forward`, `fp_eye_height`, `fp_face`, `fp_scenes`; Fable 2 also `fp_keep_actions` (1: simple actions keep the view) and `fp_turn_speed` (0.5 to 2, a factor on the look input's turn speed) |
 | `Refii.camera_frame(p, {distance, interior_scale, height, focus_height, slot, track, levels})` | the exploring camera's framing: one orbit distance, the focus pinned (`slot = 0`) and not carried (`track = 0`), the camera's and the focus's heights; `levels = "all"` for every explore zoom level, the first of each otherwise |
 | `Refii.camera_focus(p, {right, up, ease})` | the focus slid over the shoulder, eased in and out |
 | `Refii.camera_combat_blend(p, weight)` | the weight toward the game's combat camera; 0 is none |
