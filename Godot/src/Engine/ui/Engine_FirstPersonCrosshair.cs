@@ -24,6 +24,22 @@ public sealed partial class Engine_FirstPersonCrosshair : Node3D
 	/// <summary>The dot's alpha.</summary>
 	public const float Alpha = 0.85f;
 
+	/// <summary>The spell cue's ring, at 1080 lines tall: the outer radius round the dot (a targeted cast) and round the hero (an area cast), the ring's width, the outline's extra width.</summary>
+	public const float RingOuterPixels = 15f;
+	public const float WideRingOuterPixels = 32f;
+	public const float RingWidthPixels = 3f;
+
+	/// <summary>The ring on the target: its outer radius and width.</summary>
+	public const float TargetOuterPixels = 20f;
+
+	/// <summary>The gap between two charge segments, in degrees, and the alpha of one not yet charged.</summary>
+	public const float GapDegrees = 10f;
+	public const float FaintAlpha = 0.3f;
+
+	/// <summary>How deep the full charge's pulse dims the bright segments, and its rate in cycles per second.</summary>
+	public const float PulseDepth = 0.3f;
+	public const float PulseRate = 1.2f;
+
 	private const float DesignHeight = 1080f;
 	private const int Segments = 24;
 
@@ -46,6 +62,63 @@ public sealed partial class Engine_FirstPersonCrosshair : Node3D
 	/// </summary>
 	public static bool IsShown(bool settingOn, bool inFirstPerson, bool hudShown, bool reticuleActive) =>
 		settingOn && inFirstPerson && hudShown && !reticuleActive;
+
+	/// <summary>
+	/// The triangles of segments <paramref name="from"/> up to (not including) <paramref name="to"/> of a ring of
+	/// <paramref name="count"/> equal arcs (the first centred at the top, clockwise), each narrowed by
+	/// <see cref="GapDegrees"/>, between <paramref name="inner"/> and <paramref name="outer"/> radius. Pure.
+	/// </summary>
+	internal static Vector3[] SegmentVertices(int count, int from, int to, float inner, float outer)
+	{
+		count = Math.Clamp(count, 1, 64);
+		from = Math.Clamp(from, 0, count);
+		to = Math.Clamp(to, from, count);
+		float span = MathF.Tau / count;
+		float gap = count > 1 ? Mathf.DegToRad(GapDegrees) : 0f;
+		int steps = StepsFor(count);
+		var vertices = new Vector3[(to - from) * steps * 6];
+		int at = 0;
+		for (int segment = from; segment < to; ++segment)
+		{
+			float start = (segment * span) - (span * 0.5f) + (gap * 0.5f);
+			float width = span - gap;
+			for (int i = 0; i < steps; ++i)
+			{
+				float a = start + (width * i / steps);
+				float b = start + (width * (i + 1) / steps);
+				// Clockwise from the top: the canvas's +Y is up.
+				Vector3 ia = new(inner * MathF.Sin(a), inner * MathF.Cos(a), 0f);
+				Vector3 oa = new(outer * MathF.Sin(a), outer * MathF.Cos(a), 0f);
+				Vector3 ib = new(inner * MathF.Sin(b), inner * MathF.Cos(b), 0f);
+				Vector3 ob = new(outer * MathF.Sin(b), outer * MathF.Cos(b), 0f);
+				vertices[at++] = ia;
+				vertices[at++] = oa;
+				vertices[at++] = ob;
+				vertices[at++] = ia;
+				vertices[at++] = ob;
+				vertices[at++] = ib;
+			}
+		}
+
+		return vertices;
+	}
+
+	/// <summary>The straight pieces one arc is cut into: at least 6, and about 48 to the whole circle, so a lone ring is round.</summary>
+	internal static int StepsFor(int count) => Math.Max(6, (int)MathF.Ceiling(48f / Math.Clamp(count, 1, 64)));
+
+	/// <summary>An array mesh of those segments (no surface when there are none).</summary>
+	internal static ArrayMesh SegmentMesh(int count, int from, int to, float inner, float outer)
+	{
+		Vector3[] vertices = SegmentVertices(count, from, to, inner, outer);
+		if (vertices.Length == 0)
+		{
+			return new ArrayMesh();
+		}
+
+		var uvs = new Vector2[vertices.Length];
+		Array.Fill(uvs, new Vector2(0.5f, 0.5f));
+		return Mesh(vertices, uvs);
+	}
 
 	/// <summary>A solid unit disc (radius 1) as a triangle fan, its UVs on the white texture's middle.</summary>
 	internal static ArrayMesh UnitDisc()
@@ -124,6 +197,12 @@ public sealed partial class Engine_FirstPersonCrosshair : Node3D
 	/// <summary>Whether the dot is wanted this frame (<see cref="IsShown"/>).</summary>
 	public bool Wanted { get; set; }
 
+	/// <summary>The spell cue while a spell charges (<see cref="FirstPersonSpellCue.Read"/>); None draws no ring.</summary>
+	public FirstPersonSpellCue.Reading Spell { get; set; } = FirstPersonSpellCue.Reading.None;
+
+	/// <summary>Where the release's target is, in the seat's canvas units; null (off screen or behind) hides the ring on it.</summary>
+	public Vector2? TargetPoint { get; set; }
+
 	/// <summary>Moves whenever the dot's visibility or size changes (the HUD's redraw gate).</summary>
 	public ulong VisualGeneration { get; private set; }
 
@@ -132,6 +211,16 @@ public sealed partial class Engine_FirstPersonCrosshair : Node3D
 	private float _lastUnit = -1f;
 	private float _lastScale = -1f;
 	private bool _lastShown;
+	private MeshInstance3D? _segmentOutline;
+	private MeshInstance3D? _segmentBright;
+	private MeshInstance3D? _segmentFaint;
+	private MeshInstance3D? _targetRing;
+	private ShaderMaterial? _brightMaterial;
+	private FirstPersonSpellCue.Reading _lastSpell = FirstPersonSpellCue.Reading.None;
+	private float _lastSpellUnit = -1f;
+	private int _lastPulse = -1;
+	private Vector2? _lastTarget;
+	private bool _targetShown;
 
 	public override void _Ready()
 	{
@@ -149,6 +238,32 @@ public sealed partial class Engine_FirstPersonCrosshair : Node3D
 		};
 		AddChild(_outline);
 		AddChild(_dot);
+
+		_brightMaterial = Material(new Color(1f, 1f, 1f, Alpha));
+		_segmentOutline = new MeshInstance3D
+		{
+			Name = "SegmentOutline", MaterialOverride = Material(new Color(0f, 0f, 0f, Alpha)),
+			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false,
+		};
+		_segmentFaint = new MeshInstance3D
+		{
+			Name = "SegmentFaint", MaterialOverride = Material(new Color(1f, 1f, 1f, FaintAlpha)),
+			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false, Position = new Vector3(0f, 0f, 0.005f),
+		};
+		_segmentBright = new MeshInstance3D
+		{
+			Name = "SegmentBright", MaterialOverride = _brightMaterial,
+			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false, Position = new Vector3(0f, 0f, 0.01f),
+		};
+		_targetRing = new MeshInstance3D
+		{
+			Name = "TargetRing", MaterialOverride = Material(new Color(1f, 1f, 1f, Alpha)),
+			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false,
+		};
+		AddChild(_segmentOutline);
+		AddChild(_segmentFaint);
+		AddChild(_segmentBright);
+		AddChild(_targetRing);
 	}
 
 	/// <summary>Applies <see cref="Wanted"/>, <see cref="ViewExtent"/> and <see cref="PieceScale"/>; touches the scene only on change.</summary>
@@ -172,12 +287,94 @@ public sealed partial class Engine_FirstPersonCrosshair : Node3D
 			++VisualGeneration;
 		}
 
-		if (shown != _lastShown)
+		// An area cue turns the dot into the wide segmented ring; the dot stays for a targeted cast and with no spell.
+		FirstPersonSpellCue.Reading spell = shown ? Spell : FirstPersonSpellCue.Reading.None;
+		bool dotShown = shown && spell.Kind != FirstPersonSpellCueKind.Area;
+		if (dotShown != _lastShown)
 		{
-			_lastShown = shown;
-			_outline.Visible = shown;
-			_dot.Visible = shown;
+			_lastShown = dotShown;
+			_outline.Visible = dotShown;
+			_dot.Visible = dotShown;
+			++VisualGeneration;
+		}
+
+		PlaceSpell(spell, unit * PieceScale);
+	}
+
+	/// <summary>The spell cue: the segmented charge ring, its pulse while full, and the ring on the target. Touches the scene only on change.</summary>
+	private void PlaceSpell(FirstPersonSpellCue.Reading spell, float unit)
+	{
+		if (_segmentOutline is null || _segmentBright is null || _segmentFaint is null || _targetRing is null || _brightMaterial is null)
+		{
+			return;
+		}
+
+		bool charging = spell.Kind != FirstPersonSpellCueKind.None;
+		if (spell.Kind != _lastSpell.Kind || spell.Level != _lastSpell.Level || spell.Segments != _lastSpell.Segments || unit != _lastSpellUnit)
+		{
+			_lastSpell = spell with { Target = 0u };
+			_lastSpellUnit = unit;
+			if (charging)
+			{
+				float outer = (spell.Kind == FirstPersonSpellCueKind.Area ? WideRingOuterPixels : RingOuterPixels) * unit;
+				float inner = outer - (RingWidthPixels * unit);
+				float edge = OutlinePixels * unit;
+				_segmentBright.Mesh = SegmentMesh(spell.Segments, 0, spell.Level, inner, outer);
+				_segmentFaint.Mesh = SegmentMesh(spell.Segments, spell.Level, spell.Segments, inner, outer);
+				_segmentOutline.Mesh = SegmentMesh(spell.Segments, 0, spell.Segments, Math.Max(inner - edge, 0f), outer + edge);
+			}
+
+			_segmentOutline.Visible = charging;
+			_segmentBright.Visible = charging;
+			_segmentFaint.Visible = charging;
+			++VisualGeneration;
+		}
+
+		// The full charge pulses: a brightness change on the bright segments, four brightness steps, so the HUD redraws a few times a second.
+		int pulse = 0;
+		if (charging && spell.Full)
+		{
+			float wave = 0.5f + (0.5f * MathF.Sin((float)(Time.GetTicksMsec() / 1000.0 * PulseRate * MathF.Tau)));
+			pulse = 1 + (int)MathF.Round(wave * 3f);
+		}
+
+		if (pulse != _lastPulse)
+		{
+			_lastPulse = pulse;
+			float dim = pulse == 0 ? 0f : PulseDepth * (1f - ((pulse - 1) / 3f));
+			_brightMaterial.SetShaderParameter(ParamTint, new Color(1f, 1f, 1f, Alpha * (1f - dim)));
+			++VisualGeneration;
+		}
+
+		// The ring on the target (a targeted cast whose target is on this view); the dot stays either way. The mesh is
+		// built once per size; a moving target only moves the node.
+		Vector2? point = spell.Kind == FirstPersonSpellCueKind.Target ? TargetPoint : null;
+		bool ringShown = point is not null;
+		if (ringShown)
+		{
+			if (unit != _targetUnit)
+			{
+				_targetUnit = unit;
+				float outer = TargetOuterPixels * unit;
+				_targetRing.Mesh = SegmentMesh(1, 0, 1, outer - (RingWidthPixels * unit), outer);
+				++VisualGeneration;
+			}
+
+			if (point != _lastTarget)
+			{
+				_lastTarget = point;
+				_targetRing.Position = new Vector3(point!.Value.X, point.Value.Y, 0.02f);
+				++VisualGeneration;
+			}
+		}
+
+		if (ringShown != _targetShown)
+		{
+			_targetShown = ringShown;
+			_targetRing.Visible = ringShown;
 			++VisualGeneration;
 		}
 	}
+
+	private float _targetUnit = -1f;
 }

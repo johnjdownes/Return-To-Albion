@@ -137,11 +137,13 @@ public static class Engine_FirstPersonEye
 		if (!inFirstPerson && state.Weight <= 0f)
 		{
 			state.Idle();
+			Engine_FirstPersonEffectFade.Follow();
 			return drawn;
 		}
 
 		Vector3 offset = state.Step(Refii.Entities.Engine_DrawnFrame.NowUsec, inFirstPerson, Strength,
 			state.SkeletonId != 0 && GodotObject.IsInstanceIdValid(state.SkeletonId));
+		Engine_FirstPersonEffectFade.Follow();
 		return offset == Vector3.Zero ? drawn : new Transform3D(drawn.Basis, drawn.Origin + offset);
 	}
 
@@ -156,6 +158,7 @@ public static class Engine_FirstPersonEye
 		Array.Clear(InFirstPersonNow);
 		Array.Clear(HasHeadWorld);
 		Array.Fill(ModeNow, -1);
+		Engine_FirstPersonEffectFade.Release();
 	}
 
 	/// <summary>One player's follow state; pure (plain values in, an offset out), so tests can drive it.</summary>

@@ -26,6 +26,9 @@ public static class FirstPersonRule
 	/// <summary>The saved setting: aiming a gun in first person stays in the view (a centre crosshair) rather than going over the shoulder.</summary>
 	public const string AimInViewKey = "first_person_aim_in_view";
 
+	/// <summary>The saved setting: a spell charged in first person is aimed at the enemy nearest the centre of the view (fp_spell_aim.cpp).</summary>
+	public const string SpellAimKey = "first_person_spell_aim";
+
 	/// <summary>The saved setting: simple actions (a chest, a pick-up, a knock, a switch, a read) keep the first-person view.</summary>
 	public const string KeepActionsKey = "first_person_keep_actions";
 
@@ -100,13 +103,19 @@ public static class FirstPersonRule
 	/// </summary>
 	public static bool AimFlag(bool settingOn, bool ownSeat) => !(settingOn && ownSeat);
 
+	/// <summary>
+	/// The hold's <c>spell_aim</c> flag: the native spell aim acts on this player's charged spell. It follows the setting,
+	/// for a player this machine plays (the native side also needs the first-person camera to be the active one).
+	/// </summary>
+	public static bool SpellAimFlag(bool settingOn, bool here) => settingOn && here;
+
 	/// <summary>Only a player this machine plays is held: another machine holds its own.</summary>
 	public static bool Held(bool wanted, bool here) => wanted && here;
 
 	/// <summary>What a hold was last stated as, so an unchanged one is not posted again.</summary>
-	public static string Statement(bool held, int fov, bool aim, bool here, bool keepActions = true, double turnSpeed = 1.0) =>
+	public static string Statement(bool held, int fov, bool aim, bool here, bool keepActions = true, double turnSpeed = 1.0, bool spellAim = false) =>
 		held
-			? string.Create(CultureInfo.InvariantCulture, $"{fov}/{PitchLimit}/{EyeForward}/{EyeHeight}/{Face}/{Scenes}/{aim}/{here}/{HoldBlendSeconds}/{keepActions}/{turnSpeed}")
+			? string.Create(CultureInfo.InvariantCulture, $"{fov}/{PitchLimit}/{EyeForward}/{EyeHeight}/{Face}/{Scenes}/{aim}/{here}/{HoldBlendSeconds}/{keepActions}/{turnSpeed}/{spellAim}")
 			: string.Create(CultureInfo.InvariantCulture, $"off/{here}");
 
 	public static int ClampFov(int fov) => Math.Clamp(fov, MinFov, MaxFov);
@@ -262,6 +271,7 @@ public sealed partial class Fable2FirstPerson : Node
 	private int _fov = FirstPersonRule.DefaultFov;
 	private bool _aimInView = true;
 	private bool _keepActions = true;
+	private bool _spellAim = true;
 	private int _turnPercent = 100;
 
 	// Config values that arrived (any thread): 0 none, else the value (view: 1 off, 2 on).
@@ -269,6 +279,7 @@ public sealed partial class Fable2FirstPerson : Node
 	private int _arrivedFov;
 	private int _arrivedAim;
 	private int _arrivedKeep;
+	private int _arrivedSpell;
 	private int _arrivedTurn;
 
 	public override void _Ready() => Engine_RefiiConfig.OnConfigChanged += OnConfigChanged;
@@ -335,6 +346,13 @@ public sealed partial class Fable2FirstPerson : Node
 		if (keepArrived != 0 && (keepArrived == 2) != _keepActions)
 		{
 			_keepActions = keepArrived == 2;
+			ApplyBoth();
+		}
+
+		int spellArrived = Interlocked.Exchange(ref _arrivedSpell, 0);
+		if (spellArrived != 0 && (spellArrived == 2) != _spellAim)
+		{
+			_spellAim = spellArrived == 2;
 			ApplyBoth();
 		}
 
@@ -428,6 +446,10 @@ public sealed partial class Fable2FirstPerson : Node
 		{
 			Interlocked.Exchange(ref _arrivedKeep, FirstPersonRule.ParseBool(value) ? 2 : 1);
 		}
+		else if (key == FirstPersonRule.SpellAimKey)
+		{
+			Interlocked.Exchange(ref _arrivedSpell, FirstPersonRule.ParseBool(value) ? 2 : 1);
+		}
 		else if (key == FirstPersonRule.TurnSpeedKey && int.TryParse(value.Trim().Trim('"'), NumberStyles.Integer, CultureInfo.InvariantCulture, out int turn))
 		{
 			// Held to its range here so 0 (nothing arrived) can never be a value.
@@ -451,6 +473,7 @@ public sealed partial class Fable2FirstPerson : Node
 			_fov = FirstPersonRule.ClampFov(Engine_RefiiConfig.Int(values, FirstPersonRule.FovKey, FirstPersonRule.DefaultFov));
 			_aimInView = Engine_RefiiConfig.Bool(values, FirstPersonRule.AimInViewKey, true);
 			_keepActions = Engine_RefiiConfig.Bool(values, FirstPersonRule.KeepActionsKey, true);
+			_spellAim = Engine_RefiiConfig.Bool(values, FirstPersonRule.SpellAimKey, true);
 			_turnPercent = Math.Clamp(Engine_RefiiConfig.Int(values, FirstPersonRule.TurnSpeedKey, 100), FirstPersonRule.MinTurnPercent, FirstPersonRule.MaxTurnPercent);
 			_choice.Initialize(Engine_RefiiConfig.Bool(values, FirstPersonRule.ViewKey, false));
 			_choice.MoveSeat(ModInput.PadPlayer(1));
@@ -573,7 +596,8 @@ public sealed partial class Fable2FirstPerson : Node
 		// A gun's aim stays in the first-person view for the player this machine's own camera manager and mouse drive
 		// (the centre crosshair); everyone else's gun aim goes over the shoulder as the game does it.
 		bool aim = FirstPersonRule.AimFlag(_aimInView, player == ModInput.PadPlayer(1));
-		string now = FirstPersonRule.Statement(held, _fov, aim, here, _keepActions, FirstPersonRule.TurnFactor(_turnPercent));
+		bool spellAim = FirstPersonRule.SpellAimFlag(_spellAim, here);
+		string now = FirstPersonRule.Statement(held, _fov, aim, here, _keepActions, FirstPersonRule.TurnFactor(_turnPercent), spellAim);
 		if (_stated[player] == now)
 		{
 			return;
@@ -592,7 +616,7 @@ public sealed partial class Fable2FirstPerson : Node
 			host.camera_tune(player, view, FirstPersonRule.TuneOwner);
 			host.camera_override(player, Engine_FirstPersonView.FirstPersonMode, new Godot.Collections.Dictionary
 			{
-				["fov"] = (double)_fov, ["pitch_limit"] = FirstPersonRule.PitchLimit, ["aim"] = aim,
+				["fov"] = (double)_fov, ["pitch_limit"] = FirstPersonRule.PitchLimit, ["aim"] = aim, ["spell_aim"] = spellAim,
 				["blend"] = FirstPersonRule.HoldBlendSeconds,
 			});
 		}

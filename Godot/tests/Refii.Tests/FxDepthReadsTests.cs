@@ -135,7 +135,7 @@ public sealed class FxDepthReadsTests
 
         static string FirstStatement(List<string> lines)
         {
-            int at = lines.FindIndex(l => l.StartsWith("float fx_soft_fade_by(", StringComparison.Ordinal));
+            int at = lines.FindIndex(l => l.StartsWith("float fx_soft_fade_depth(", StringComparison.Ordinal));
             return string.Join("\n", lines.Skip(at + 1).Take(3).Select(l => l.Trim()));
         }
 

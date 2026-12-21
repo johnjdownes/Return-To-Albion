@@ -135,7 +135,15 @@ public partial class GameUi
 			if (dot is not null && GodotObject.IsInstanceValid(dot))
 			{
 				dot.ViewExtent = extent;
-				dot.Wanted = Engine_FirstPersonCrosshair.IsShown(crosshairOn, inFirstPerson, hudShown && !standDown, _cachedReticuleActive[view]);
+				bool dotWanted = Engine_FirstPersonCrosshair.IsShown(crosshairOn, inFirstPerson, hudShown && !standDown, _cachedReticuleActive[view]);
+				dot.Wanted = dotWanted;
+				// A charging spell's cue (fp_spell_aim.cpp's stated words): the charge ring, and the ring on the enemy the
+				// release will hit, projected through this player's view.
+				uint spellBits = HostBridge.Stated(PlayerSpellKey(player, false));
+				uint spellTarget = HostBridge.Stated(PlayerSpellKey(player, true));
+				FirstPersonSpellCue.Reading reading = FirstPersonSpellCue.Read(crosshairOn, inFirstPerson, hudShown && !standDown, spellBits, spellTarget);
+				dot.Spell = reading;
+				dot.TargetPoint = reading.Kind == FirstPersonSpellCueKind.Target ? SpellTargetPoint(view, spellTarget, extent) : null;
 				dot.PlaceNow();
 			}
 
@@ -189,6 +197,42 @@ public partial class GameUi
 		{
 			_hitMarkerTwo.PlaceNow(delta);
 		}
+	}
+
+	/// <summary>The stated word of a player's spell cue (bits) or the entity its release will use.</summary>
+	private static HostBridge.StatedValue PlayerSpellKey(int player, bool target) => player == 2
+		? (target ? HostBridge.StatedValue.FirstPersonSpellTargetTwo : HostBridge.StatedValue.FirstPersonSpellTwo)
+		: (target ? HostBridge.StatedValue.FirstPersonSpellTargetOne : HostBridge.StatedValue.FirstPersonSpellOne);
+
+	/// <summary>
+	/// Where the enemy a spell will hit is in view <paramref name="view"/>'s seat canvas, its chest (the guest's Z is up);
+	/// null when it is off the view, behind it or not drawn.
+	/// </summary>
+	private Vector2? SpellTargetPoint(int view, uint entity, Vector2 extent)
+	{
+		const float ChestHeight = 1f;
+		if (entity == 0u || !GameEntities.TryGuestPosition(entity, out Vector3 guest))
+		{
+			return null;
+		}
+
+		Vector3 world = AnchorOf(guest + new Vector3(0f, 0f, ChestHeight), entity);
+		Vector2? point = ProjectWorldSpriteInWorld(_spriteViews[view], world);
+		if (point is not { } p || System.MathF.Abs(p.X) > extent.X * 0.5f || System.MathF.Abs(p.Y) > extent.Y * 0.5f)
+		{
+			return null;
+		}
+
+		// The dot's widget sits in a mount the HUD layout may have shifted; the ring is a child of it, so the point is
+		// given in the mount's own space (the shift taken out, in the seat's canvas units).
+		Node3D? dot = view == 0 ? _crosshair : _crosshairTwo;
+		if (dot?.GetParent() is Node3D mount && GodotObject.IsInstanceValid(mount))
+		{
+			Vector3 shift = _spriteViews[view].Frame.Transform(0f).Basis.Inverse() * mount.Position;
+			p -= new Vector2(shift.X, shift.Y);
+		}
+
+		return p;
 	}
 
 	/// <summary>The dot's and the arcs' redraw generations, for the HUD viewport's change gate.</summary>

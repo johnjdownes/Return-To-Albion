@@ -73,6 +73,15 @@ editor's file), keyed by the shipped piece's id (`RefiiModApi.ListShippedHudPiec
 - **Precedence:** the shipped arrangement, then every mod's `layout` in load order, then the
   player's own file — a piece the player placed stays where they put it.
 
+### The first-person centre dot (Fable 2)
+
+`FirstPersonCrosshair` (and `FirstPersonCrosshair2` for player two's half) is the small dot at the centre of the view in
+first person, with the `first_person_crosshair` setting. While a spell charges in first person with
+`first_person_spell_aim` on, it also draws the spell cue: a segmented ring, one arc per spell slot in use, the first
+arcs bright for the charge level (a gentle pulse once fully charged) and the rest faint. A targeted cast keeps the dot,
+draws the ring at the normal radius and puts a ring on the enemy the release will hit (hidden while that enemy is off the
+view); an area cast replaces the dot with the same ring at a wider radius. The widget's `scale` sizes all of it.
+
 ### Copies of the game's own pieces: clones
 
 A copy is the game's own widget built again beside the original — it moves, fades and hides with

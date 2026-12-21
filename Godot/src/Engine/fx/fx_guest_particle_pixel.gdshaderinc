@@ -83,9 +83,14 @@ void fragment() {
 	// Lit depth_draw_never blended particles never emit mid-PSMain `discard`: ALBEDO/EMISSION/ALPHA = 0
 	// is a hardware blend no-op and lets light() skip cleanly without fragment/IBL helper-lane hazards.
 	if (!should_discard) {
-		float soft = fx_soft_fade_by(ps_g_DepthFadeScale.x, alpha, VERTEX, SCREEN_UV, INV_PROJECTION_MATRIX, INV_VIEW_MATRIX);
+		// The depth fade decides the alpha test; the eye fade (first person) is applied after it, so it thins a particle
+		// that passed and never makes one vanish.
+		float soft = fx_soft_fade_depth(ps_g_DepthFadeScale.x, alpha, VERTEX, SCREEN_UV, INV_PROJECTION_MATRIX, INV_VIEW_MATRIX);
 		alpha *= soft;
 		if (alpha >= xr_alpha_threshold) {
+			float eye = fx_eye_fade(VERTEX);
+			soft *= eye;
+			alpha *= eye;
 			// Colour premultiplied by the vertex's alpha, as the game writes it; the blend does the rest.
 			vec3 base = texel.rgb * texel.rgb * v_alpha * soft;
 			vec3 lit = base * (1.0 - v_self_illum);

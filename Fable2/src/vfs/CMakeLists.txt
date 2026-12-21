@@ -233,6 +233,8 @@ set(REFII_VFS_PPC_HOOK_SOURCES
     ${REFII_VFS_ROOT}/src/hooks/decals.cpp
     # The mouse's turn handed to the active camera's own ProcessGameAction before each update.
     ${REFII_VFS_ROOT}/src/hooks/mouse_look.cpp
+    # A charged spell aimed at the enemy nearest the centre of the first-person view.
+    ${REFII_VFS_ROOT}/src/hooks/fp_spell_aim.cpp
     ${REFII_VFS_ROOT}/src/hooks/fx_meshes.cpp
     ${REFII_VFS_ROOT}/src/hooks/attached_particle_restore.cpp
     ${REFII_VFS_ROOT}/src/hooks/native_misc.cpp

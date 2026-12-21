@@ -51,8 +51,29 @@ machine's own camera manager); their dot and arcs do work in their half.
 | Conversations, expressions, sitting | Kept in first person, facing the speaker (from the mod); check it reads well | Review in play |
 | Split screen | The partner should still see your head | Already per view; check in play. `CannedActionCamera.Active` is class-wide, so one player's ladder may drop both players' holds for its length; check in play (Fable 3 uses IsValid(hero); Fable 2's equivalent is unconfirmed). |
 
+## Step 5: spells
+
+Built (to check in play):
+
+- A spell charged in first person while the game holds a target (a targeted cast) is aimed at the enemy nearest the centre of the view (within 10 degrees, kept to 15 for steadiness, in sight, nearer the centre by 3 degrees to switch). The game's own target is replaced only when it is within 45 degrees of the centre and no lock is held. A charge with no target (an area cast) is left alone. Options > Controls > Mouse & Camera > First-Person Spell Aim (`first_person_spell_aim`, on). Native side: `Fable2/src/vfs/src/hooks/fp_spell_aim.cpp`, the hold's flag 2 (`REFII_CAMERA_HOLD_SPELL_AIM`).
+- The centre dot shows what the release will do: a segmented ring round the dot with a ring on the enemy (targeted), or the segmented ring at a wider radius with the dot hidden (area). One segment per spell slot in use, the first ones bright for the charge level, the rest faint, a gentle pulse once fully charged.
+- Particle effects within about a metre of the eye are thinned, never removed (`first_person_effect_fade`, 0 to 1, default 0.65). Thinned: ordinary, additive, subtractive and darkening particles (`fx_particle*`), the ONE/ONE additive layer (`fx_particle_addone`, where most spell glow lives), the game's spell particles (applied after their alpha test, so none vanish) and spell circles. Distortion (`fx_particle_disp`, `fx_mesh_disp`) is left alone. On a split screen it applies only while both halves are in first person, because one shader global serves both.
+- The settings have no in-game settings page rows (like the other first-person settings); they are in the launcher.
+
+To check in play:
+
+- whether the release takes the targeting component's target (the spell hits the ringed enemy);
+- whether the game's own target circle follows the pick;
+- how the 45 degree rule feels (a stick pushed hard toward an enemy off screen stays the player's choice);
+- whether the fade dims the hands' glow too much;
+- whether the charge segments match the HUD's spell column;
+- online, as a joiner: the aim acts on the joiner's own spell and the ring and release match what the host sees (the hold and the stated words are per player here);
+- whether an area cast really reports no target while charging (the ring then shows wide), and that the sight test is not blocked by the enemy's own body.
+
 ## How each step is checked
 
 The game cannot run in the cloud build machine, so every step needs a play test on a PC with the game: walk,
 roll, sit, climb a ladder, open a door and a chest, fight with sword, gun and spells, talk to someone, and play a
 split-screen session. Each step lists what was checked in its notes.
+
+Spells (step 5): charge a targeted spell with an enemy off to one side and release (it hits the ringed enemy), charge an area spell (wide ring, no target ring), hold the lock button on one enemy and charge at another (the lock is kept), push the stick hard toward an off-screen enemy (the game's target is kept), watch the segments fill and pulse when full, cast an area spell and see through its glow at the eye, and repeat on split screen and online. The Manual Test Log rows T-169 to T-182 list these.

@@ -1432,6 +1432,7 @@ public partial class GameWindow : Node
 
 	public override void _ExitTree()
 	{
+		Refii.Camera.Engine_FirstPersonEffectFade.Release();
 		RenderingServer.SetDefaultClearColor(
 			ProjectSettings.GetSetting("rendering/environment/defaults/default_clear_color").AsColor());
 		if (_onConfigChanged is not null)

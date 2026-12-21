@@ -9,7 +9,8 @@ uniform sampler2D fx_depth_tex : hint_depth_texture, filter_nearest;
 #endif
 
 /// The ease over squared distance to the scene behind, scaled by `inv` (1 / the soft distance); 0 = off.
-float fx_soft_fade_by(float inv, float out_alpha, vec3 view_pos, vec2 screen_uv, mat4 inv_proj, mat4 inv_view) {
+/// The depth half of the fade: fx_soft_fade_by multiplies the eye fade into every path of it.
+float fx_soft_fade_depth(float inv, float out_alpha, vec3 view_pos, vec2 screen_uv, mat4 inv_proj, mat4 inv_view) {
 #ifdef FX_HARD
 	return 1.0;
 #else
@@ -24,6 +25,11 @@ float fx_soft_fade_by(float inv, float out_alpha, vec3 view_pos, vec2 screen_uv,
 	float depth = textureLod(fx_depth_tex, screen_uv, 0.0).x;
 	return fx_soft_fade_from_depth(inv, out_alpha, view_pos, screen_uv, depth, inv_proj, inv_view);
 #endif
+}
+
+/// The fade an effect takes: the depth ease times the eye fade, in the FX_HARD build and the early return alike.
+float fx_soft_fade_by(float inv, float out_alpha, vec3 view_pos, vec2 screen_uv, mat4 inv_proj, mat4 inv_view) {
+	return fx_eye_fade(view_pos) * fx_soft_fade_depth(inv, out_alpha, view_pos, screen_uv, inv_proj, inv_view);
 }
 
 float fx_soft_fade(float out_alpha, vec3 view_pos, vec2 screen_uv, mat4 inv_proj, mat4 inv_view) {
