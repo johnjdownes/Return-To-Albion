@@ -102,7 +102,7 @@ public sealed partial class Engine_FirstPersonCrosshair : Node3D
 		arrays[(int)Godot.Mesh.ArrayType.Vertex] = vertices;
 		arrays[(int)Godot.Mesh.ArrayType.TexUV] = uvs;
 		var mesh = new ArrayMesh();
-		mesh.AddSurfaceFromArrays(Godot.Mesh.PrimitiveType.Triangles, arrays);
+		Refii.Core.Engine_ArrayMeshes.AddSurface(mesh, Godot.Mesh.PrimitiveType.Triangles, arrays);
 		return mesh;
 	}
 
