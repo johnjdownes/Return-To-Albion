@@ -117,31 +117,7 @@ public sealed partial class Fable2QuickSave : Node, IQuickSaveHost
 		_machine?.LevelLoaded(Engine_QuickSave.Clock);
 	}
 
-	private static bool BundledModEnabled()
-	{
-		try
-		{
-			string root = Refii.Assets.Engine_GameAssets.ModsRoot;
-			if (string.IsNullOrEmpty(root) || !System.IO.Directory.Exists(root))
-			{
-				return false;
-			}
-
-			foreach (string name in ModSession.Resolve(root).Order.Enabled)
-			{
-				if (string.Equals(name, BundledModName, StringComparison.OrdinalIgnoreCase))
-				{
-					return true;
-				}
-			}
-		}
-		catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or FormatException)
-		{
-			GD.PushWarning($"[quicksave] could not read the mod order: {ex.Message}");
-		}
-
-		return false;
-	}
+	private static bool BundledModEnabled() => ModSession.IsEnabled(BundledModName);
 
 	// ---- IQuickSaveHost: the mod host's surface ----
 

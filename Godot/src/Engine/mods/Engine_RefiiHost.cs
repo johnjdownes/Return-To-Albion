@@ -320,6 +320,9 @@ public partial class RefiiHost : Node
 	/// <summary>The camera_changed event's kind: the host hears it while any script is loaded, for <see cref="camera_mode"/>.</summary>
 	private const int CameraChangedKind = 112;
 
+	/// <summary>The hit_landed event's kind: the core hears it (no script needed) while the first-person hit marker listens.</summary>
+	private const int HitLandedKind = 13;
+
 	/// <summary>The camera_zoom_changed event's kind: the host hears it while any script is loaded, for <see cref="camera_zoom"/>.</summary>
 	private const int CameraZoomChangedKind = 167;
 
@@ -1121,6 +1124,20 @@ public partial class RefiiHost : Node
 		}
 	}
 
+	/// <summary>The engine's own kinds: what the host hears with no script loaded.</summary>
+	internal static ModEventMask OwnMask(bool wantsSaveLoaded, bool snapshotStaged, bool hitMarkerListening)
+	{
+		ModEventMask own = wantsSaveLoaded ? new ModEventMask().With(ModSaveGate.SaveLoadedKind) : new ModEventMask();
+		own = own.With(CameraChangedKind);
+		own = own.With(CutsceneKind);
+		if (snapshotStaged)
+		{
+			own = own.With(LevelLoadedKind);
+		}
+
+		return hitMarkerListening ? own.With(HitLandedKind) : own;
+	}
+
 	/// <summary>
 	/// Bit k set when some script is connected to kind k's signal; every bit when one is
 	/// connected to mod_event; the hero kinds whenever a script is loaded at all; the engine's own
@@ -1133,13 +1150,8 @@ public partial class RefiiHost : Node
 		// A quickload in flight waits for level_loaded to put the save folder back (load_snapshot).
 		// camera_changed feeds camera_mode, which the core's head hider reads (Engine_FirstPersonHead).
 		// cutscene feeds in_cutscene, which the HUD reads to stand mods' pieces down (Engine_HudCutscene).
-		ModEventMask own = ModSaveGate.WantsSaveLoaded ? new ModEventMask().With(ModSaveGate.SaveLoadedKind) : new ModEventMask();
-		own = own.With(CameraChangedKind);
-		own = own.With(CutsceneKind);
-		if (_staged is not null)
-		{
-			own = own.With(LevelLoadedKind);
-		}
+		// hit_landed feeds the first-person hit marker while it listens (Engine_FirstPersonHitMarker.Listening).
+		ModEventMask own = OwnMask(ModSaveGate.WantsSaveLoaded, _staged is not null, Refii.Ui.Engine_FirstPersonHitMarker.Listening);
 
 		if (ScriptsRoot is null || !IsInstanceValid(ScriptsRoot) || ScriptsRoot.GetChildCount() == 0)
 		{
@@ -1147,6 +1159,11 @@ public partial class RefiiHost : Node
 		}
 
 		ModEventMask mask = ModSaveGate.WantsSaveLoaded ? HeroKinds.With(ModSaveGate.SaveLoadedKind) : HeroKinds;
+		if (Refii.Ui.Engine_FirstPersonHitMarker.Listening)
+		{
+			mask = mask.With(HitLandedKind);
+		}
+
 		if (_staged is not null)
 		{
 			mask = mask.With(LevelLoadedKind);

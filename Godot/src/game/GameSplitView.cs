@@ -222,6 +222,7 @@ public partial class GameSplitView : CanvasLayer
 		// between its part of the window's picture and its own.
 		if (_cameras[0] is { } one)
 		{
+			SetNear(one, 1);
 			one.GlobalTransform = first.GlobalTransform;
 			float horizontal = HorizontalFromVertical(first.Fov);
 			if (weight >= 1f)
@@ -242,6 +243,7 @@ public partial class GameSplitView : CanvasLayer
 		// its other part) and their own.
 		if (_cameras[1] is { } two)
 		{
+			SetNear(two, 2);
 			two.GlobalTransform = Refii.Camera.Engine_CameraSwap.Pose(first.GlobalTransform, twoPose, weight);
 			if (weight >= 1f)
 			{
@@ -273,6 +275,23 @@ public partial class GameSplitView : CanvasLayer
 		}
 	}
 
+	/// <summary>The player's view camera's near plane: nearer while the first-person eye is active; set on change only.</summary>
+	private void SetNear(Camera3D camera, int player)
+	{
+		float near = Refii.Camera.Engine_FirstPersonEye.UsesNearPlane(player)
+			? Refii.Camera.Engine_FirstPersonEye.FirstPersonNear
+			: Refii.Camera.Engine_FirstPersonEye.DefaultNear;
+		if (_lastNear[player - 1] != near || camera.GetInstanceId() != _nearCameraId[player - 1])
+		{
+			camera.Near = near;
+			_lastNear[player - 1] = near;
+			_nearCameraId[player - 1] = camera.GetInstanceId();
+		}
+	}
+
+	private readonly float[] _lastNear = new float[2];
+	private readonly ulong[] _nearCameraId = new ulong[2];
+
 	/// <summary>
 	/// Player two's drawn pose and horizontal angle this frame: their stated camera on its timeline, with
 	/// any display offset a mod stated. False while player two has no stated camera.
@@ -282,7 +301,8 @@ public partial class GameSplitView : CanvasLayer
 		pose = Transform3D.Identity;
 		horizontalDegrees = 0f;
 		HostBridge.GuestCamera? second =
-			Refii.Camera.Engine_CameraFeed.AsGuestCamera(Refii.Camera.Engine_CameraFeed.ForPlayer(2)?.Live);
+			Refii.Camera.Engine_CameraFeed.AsGuestCamera(Refii.Camera.Engine_CameraFeed.ForPlayer(2)?.Live,
+				Refii.Camera.Engine_CameraComfort.ShakeFor(2));
 		if (second is not { IsDefault: false } stated ||
 			!GameWorld.TryStatedCamera(stated, out Transform3D secondStated, out _))
 		{
@@ -324,6 +344,10 @@ public partial class GameSplitView : CanvasLayer
 			_offsetTwoCached = HostBridge.GetCameraOffset(2);
 		}
 		float[]? offset = _offsetTwoCached;
+		// First person: the eye goes with the hero's animated head (before the mod's offset and the comfort).
+		drawn = Refii.Camera.Engine_FirstPersonEye.Apply(2, drawn);
+		// A cut into or out of first person (a ladder, a guild door, a finisher) is blended, not jumped.
+		(drawn, drawnFov) = Refii.Camera.Engine_CameraTransition.ApplyDrawn(2, drawn, drawnFov, GameWorld.TransitionSituationAllows(2));
 		pose = Refii.Camera.Engine_CameraViews.Offset(drawn, offset);
 		horizontalDegrees = Refii.Camera.Engine_CameraViews.OffsetFov(drawnFov, offset);
 		(pose, horizontalDegrees) = Refii.Camera.Engine_CameraComfort.ForPlayer(2, pose, horizontalDegrees,
@@ -647,7 +671,7 @@ public partial class GameSplitView : CanvasLayer
 			var camera = new Camera3D
 			{
 				Name = player == 0 ? "PlayerOneCamera" : "PlayerTwoCamera",
-				Near = 0.05f,
+				Near = Refii.Camera.Engine_FirstPersonEye.DefaultNear,
 				Far = 20_000f,
 				KeepAspect = Camera3D.KeepAspectEnum.Width,
 				Attributes = Refii.Lighting.Engine_LevelLighting.BuildCameraAttributes(),

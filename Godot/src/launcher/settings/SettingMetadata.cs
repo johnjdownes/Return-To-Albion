@@ -583,6 +583,7 @@ public static partial class SettingMetadata
             "interact" => ("Camera & Interaction", "Interact / Confirm", 210),
             "expression_wheel" => ("Camera & Interaction", "Expression Wheel (Hold)", 220),
             "first_person" => ("Camera & Interaction", "First-Person View (Hold)", 230),
+            "toggle_first_person" => ("Camera & Interaction", "First / Third Person", 231),
             "camera_mode" => ("Camera & Interaction", "Toggle Camera Distance", 240),
             "photo_mode" => ("Camera & Interaction", "Photo Mode", 250),
             "screenshot" => ("Camera & Interaction", "Screenshot", 251),
@@ -1610,6 +1611,54 @@ public static partial class SettingMetadata
             ["camera_invert_y"] = new(
                 SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "Invert Camera Vertical (Y-Axis)",
                 Order: 40),
+            ["first_person_view"] = new(
+                SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "First-Person View",
+                "Play in first person. Switched in play from the controller's Back wheel (First Person wedge) or the keyboard's H key, "
+                + "and the choice is kept for next time. Not available on a co-op shared screen.",
+                Order: 60),
+            ["first_person_fov"] = new(
+                SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "First-Person Field of View",
+                "How wide the view is in first person, in degrees (the game's own first-person look is 75).",
+                new NumericRange(50, 120, 5, "°"), Order: 61),
+            [Refii.Camera.Engine_FirstPersonEye.FollowKey] = new(
+                SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "First-Person Body Follow",
+                "How much the first-person view follows the hero's body when it ducks, rolls, kneels or falls, "
+                + "0 to 100 percent. 0 keeps the eye where the game puts it.",
+                new NumericRange(0, 100, 10, "%"), Order: 62),
+            ["first_person_aim_in_view"] = new(
+                SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "First-Person Gun Aim",
+                "On: aiming a gun in first person stays in the view, aimed from the eyes with a centre crosshair. "
+                + "Off: aiming switches to the over-the-shoulder camera. Local split-screen player two always aims over the shoulder.",
+                Order: 63),
+            [Refii.Ui.Engine_FirstPersonCrosshair.Key] = new(
+                SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "First-Person Crosshair",
+                "Shows a small dot at the centre of the view while in first person and not aiming.",
+                Order: 64),
+            [Refii.Ui.Engine_FirstPersonHitMarker.Key] = new(
+                SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "First-Person Hit Direction",
+                "Shows a short arc at the edge of the view, pointing towards whoever hit you, while in first person.",
+                Order: 65),
+            ["first_person_keep_actions"] = new(
+                SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "Stay in First Person for Simple Actions",
+                "On: opening a chest, picking something up, knocking on a door, pulling a switch or reading stays in the "
+                + "first-person view. Off: the game's own camera shows them. Ladders, guild and tomb doors, digging and "
+                + "finishers always use the game's camera.",
+                Order: 66),
+            [Refii.Camera.Engine_CameraTransition.SmoothKey] = new(
+                SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "Smooth First-Person Transitions",
+                "On: when the game cuts the camera into or out of first person (a ladder, a guild door, a finisher), the "
+                + "picture blends across about 0.4 seconds instead of jumping. Off: the game's cut is shown as it is.",
+                Order: 67),
+            [Refii.Camera.Engine_CameraComfort.FirstPersonShakeKey] = new(
+                SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "First-Person Camera Shake",
+                "How much of the game's camera shake is shown while in first person, as a share of the Camera Shake "
+                + "setting (0 to 100 percent). Shake is gentler by default because the whole view moves with it.",
+                new NumericRange(0, 100, 10, "%"), Order: 68),
+            [Refii.Camera.Engine_PadAimTurn.TurnSpeedKey] = new(
+                SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "First-Person Stick Turn Speed",
+                "How fast the controller's right stick turns the first-person view, in percent of the game's own speed "
+                + "(also while aiming a gun). The mouse is unaffected.",
+                new NumericRange(50, 200, 10, "%"), Order: 69),
             ["camera_invert_x"] = new(
                 SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "Invert Camera Horizontal (X-Axis)",
                 Order: 50),

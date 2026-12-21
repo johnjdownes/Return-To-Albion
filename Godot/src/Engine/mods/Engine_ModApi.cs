@@ -2712,7 +2712,8 @@ public static class ModApi
 		"ranged_offset (degrees the aim sits off to the side), ranged_pitch_limit (degrees of elevation; 30); the held first-person view (a camera_override hold of CAMERA_FIRST_PERSON): " +
 		"fp_view 1 makes it the free-look view — only the look input turns it, the hero is turned to it by fp_face (0 never, 1 while standing, 2 always), the body is not faded, " +
 		"a scene's framed point is faced until the player looks away — with fp_fov, fp_pitch_limit (degrees), fp_eye_forward and fp_eye_height (metres from the head) and " +
-		"fp_scenes 1 (a scene's own SIMPLE or GAME camera is shown through the held view, never in a full cutscene). The orbit keys are the camera class's own fields, written for the player whose camera updates next.";
+		"fp_scenes 1 (a scene's own SIMPLE or GAME camera is shown through the held view, never in a full cutscene); on Fable 2 also fp_keep_actions 1 (a chest, a pick-up, a door knock, a switch and a read keep the held view instead of the game's canned action camera) and " +
+		"fp_turn_speed (0.5 to 2: the look input's turn speed as a factor, 1 the game's own). The orbit keys are the camera class's own fields, written for the player whose camera updates next.";
 
 	/// <summary>The explore framing, the same on every surface.</summary>
 	public const string CameraFrameMeaning =

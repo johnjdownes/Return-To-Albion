@@ -132,6 +132,7 @@ public partial class GameUi
                 ((_reticuleTwo is { Visible: true } ? _reticuleTwo.VisualGeneration : 0ul) * 4099ul) +
                 ((_slowTimeDial?.VisualGeneration ?? 0ul) * 8209ul) +
                 ((_slowTimeDialTwo is { Visible: true } ? _slowTimeDialTwo.VisualGeneration : 0ul) * 16411ul) +
+                FirstPersonHudGeneration() +
                 ((_hud?.VisualGeneration ?? 0ul) * 32771ul) +
                 ((_hudTwo is { Visible: true } ? _hudTwo.VisualGeneration : 0ul) * 65537ul));
             Camera3D? twoCam = Refii.Core.Engine_Views.Split

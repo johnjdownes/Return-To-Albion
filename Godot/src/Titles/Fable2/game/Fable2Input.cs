@@ -1,4 +1,5 @@
 using Godot;
+using Refii.Camera;
 using Refii.Core;
 using Refii.Game;
 using Refii.Host;
@@ -40,6 +41,7 @@ public sealed class Fable2Input : GameTitleInput
 		{
 			PublishHolds(seen.Buttons);
 			published = TurnCameraWithPad(published);
+			published = TurnAimedViewWithPad(published);
 		}
 
 		// Player two's save picker on the co-op screen, off player two's own pad.
@@ -90,6 +92,35 @@ public sealed class Fable2Input : GameTitleInput
 		}
 
 		return rightX == packet.RightX ? published : published with { Packet = packet with { RightX = rightX } };
+	}
+
+	/// <summary>
+	/// The right stick as the first-person view's turn during a gun aim (<see cref="Engine_PadAimTurn"/>):
+	/// while the guest states the first-person camera live under the aim, the pad is the device in use
+	/// and the world has the input, both axes are posted as the mouse's turn is and leave the packet
+	/// (the aim's cursor is pinned at the centre, so the stick must not move it). Never the free camera:
+	/// <see cref="TurnCameraWithPad"/> acts only while that camera is, and this only while it is not.
+	/// </summary>
+	private Published TurnAimedViewWithPad(Published published)
+	{
+		bool eligible = GameWorld.FirstPersonAimActive && !GameWorld.MouseLookFreeCamera &&
+			!Engine_UiInputMode.KeyboardMouse && WorldHasInput && !Engine_UiPlatformKeyboard.IsOpen &&
+			!GameDevMenu.BlocksInput && !Engine_StatedPause.Latched && !GameWorld.CoverHeld;
+		if (!eligible)
+		{
+			return published;
+		}
+
+		GameControllerPacket packet = published.Packet;
+		(double yaw, double pitch) = Engine_PadAimTurn.Degrees(packet.RightX, packet.RightY, FrameDelta, Engine_PadAimTurn.Scale);
+		if (yaw != 0.0 || pitch != 0.0)
+		{
+			HostBridge.PostMouseLook((float)yaw, (float)pitch);
+		}
+
+		return packet.RightX == 0 && packet.RightY == 0
+			? published
+			: published with { Packet = packet with { RightX = 0, RightY = 0 } };
 	}
 
 	public override object? Describe() => new

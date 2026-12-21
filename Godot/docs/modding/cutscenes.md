@@ -113,7 +113,7 @@ options are what the game's cameras read from an override:
 | `fov` | degrees (the horizontal angle the game's cameras state); absent, the camera's own (first person 75) |
 | `pitch_limit` | degrees above and below level the view may turn; absent, the camera's own (first person 55) |
 | `blend` | seconds to blend in and out; absent, the camera's own |
-| `aim` | true: while the player aims a gun, the game's aim camera takes over |
+| `aim` | true: while the player aims a gun, the game's aim camera takes over; false keeps the first-person view while a gun aims (Refii's built-in first person passes false only for this machine's own player and only while Options › Controls › Mouse & Camera › First-Person Gun Aim is on, with the aim cursor pinned at the centre of the view) |
 
 The eye is the game's — first person sits at the head's collision point — and no option moves it.
 While a player's mode is `CAMERA_FIRST_PERSON` Refii draws that player's hero without its head,
@@ -129,7 +129,9 @@ The hold holds in combat. It yields to the game:
 - a scene or quest that states its own camera override replaces it; the hold comes back once theirs
   is released, and after a level or save load;
 - a full cutscene and the canned-action cameras (opening a chest, digging, a ladder, a door, a
-  finishing move) suspend it;
+  finishing move) suspend it; on Fable 2 `camera_tune(p, {fp_keep_actions = 1})` keeps the held
+  view through a chest, a pick-up, a door knock, a switch and a read (the hero's own action runs
+  as it does; only the camera stays);
 - it is never saved: the save's camera record is written without it, so a save made in first person
   loads in the game's own camera with or without the mod;
 - a held look-at half is the mod's, not a cutscene: `in_cutscene` leaves it out.
@@ -157,7 +159,7 @@ keys (`host.camera_tune(p, {...})`); a native mod makes them through `refii_mod_
 
 | Call | What it states |
 |---|---|
-| `Refii.camera_tune(p, {key = number})` | tunables by name. The orbit: `pitch_speed`, `pitch_min`, `pitch_max`, `move_damping`, `lock_strength`, `lock_turn_speed`. The gun aim: `ranged_tightness`, `ranged_offset`, `ranged_pitch_limit`. The held first-person view: `fp_view`, `fp_fov`, `fp_pitch_limit`, `fp_eye_forward`, `fp_eye_height`, `fp_face`, `fp_scenes` |
+| `Refii.camera_tune(p, {key = number})` | tunables by name. The orbit: `pitch_speed`, `pitch_min`, `pitch_max`, `move_damping`, `lock_strength`, `lock_turn_speed`. The gun aim: `ranged_tightness`, `ranged_offset`, `ranged_pitch_limit`. The held first-person view: `fp_view`, `fp_fov`, `fp_pitch_limit`, `fp_eye_forward`, `fp_eye_height`, `fp_face`, `fp_scenes`; Fable 2 also `fp_keep_actions` (1: simple actions keep the view) and `fp_turn_speed` (0.5 to 2, a factor on the look input's turn speed) |
 | `Refii.camera_frame(p, {distance, interior_scale, height, focus_height, slot, track, levels})` | the exploring camera's framing: one orbit distance, the focus pinned (`slot = 0`) and not carried (`track = 0`), the camera's and the focus's heights; `levels = "all"` for every explore zoom level, the first of each otherwise |
 | `Refii.camera_focus(p, {right, up, ease})` | the focus slid over the shoulder, eased in and out |
 | `Refii.camera_combat_blend(p, weight)` | the weight toward the game's combat camera; 0 is none |
@@ -199,7 +201,7 @@ end
 ```
 
 ```gdscript
-# The same from a Godot script (mods-src/first_person/godot/first_person.gd states its view this way).
+# The same from a Godot script (a Godot script states its held view this way; the built-in first person, Fable2FirstPerson.cs, does the same).
 host.camera_tune(1, { "fp_view": 1, "fp_fov": 80.0, "fp_pitch_limit": 75.0 }, "first_person")
 ```
 

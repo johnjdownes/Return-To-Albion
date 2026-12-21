@@ -2871,6 +2871,7 @@ public partial class GameUi : Node, IGameTitleUi
 		};
 		MountHudWidget(Engine_HudWidgets.SlowTimeDial, true, _slowTimeDialTwo);
 
+		MountFirstPersonHud();
 		BuildAchievementToast();
 	}
 
@@ -4050,6 +4051,10 @@ public partial class GameUi : Node, IGameTitleUi
 			Seat(_worldSpritesTwo, theirs.Frame, 52f);
 			Seat(_reticuleTwo, theirs.Frame, 54f);
 			Seat(_slowTimeDialTwo, theirs.Frame, 50f);
+			Seat(_crosshair, mine.Frame, 55f);
+			Seat(_crosshairTwo, theirs.Frame, 55f);
+			Seat(_hitMarker, mine.Frame, 56f);
+			Seat(_hitMarkerTwo, theirs.Frame, 56f);
 			if (_reticule is not null && GodotObject.IsInstanceValid(_reticule))
 			{
 				_reticule.OnlyPlayer = split ? 0 : -1;
@@ -4061,6 +4066,8 @@ public partial class GameUi : Node, IGameTitleUi
 		ShowLayer(_worldIconsTwo, (split || _holdPromptTwo is not null) && !_fullCutscene);
 		ShowLayer(_reticuleTwo, theirsShown);
 		ShowLayer(_slowTimeDialTwo, theirsShown);
+		ShowLayer(_crosshairTwo, theirsShown);
+		ShowLayer(_hitMarkerTwo, theirsShown);
 		return split;
 
 		static void Seat(Node3D? layer, Engine_UiSeats.Frame frame, float z)
@@ -4652,6 +4659,7 @@ public partial class GameUi : Node, IGameTitleUi
 			DriveFullCutscene();
 			DriveCreditsRoll();
 		}
+		DriveFirstPersonHud(delta);
 		if (_slowTimeDial is not null && GodotObject.IsInstanceValid(_slowTimeDial))
 		{
 			_slowTimeDial.PlaceNow(delta);

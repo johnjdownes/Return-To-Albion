@@ -109,7 +109,15 @@ public static class Engine_CameraFeed
 
 	/// <summary>A rebuilt block in the shell's camera shape.</summary>
 	public static HostBridge.GuestCamera? AsGuestCamera(Engine_CameraRig.Block? block) =>
-		block is { Known: true } known && Engine_CameraComfort.Calmed(known, Engine_CameraComfort.Current.ShakeScale) is var b
+		AsGuestCamera(block, Engine_CameraComfort.Current.ShakeScale);
+
+	/// <summary>
+	/// A rebuilt block in the shell's camera shape with <paramref name="shakeScale"/> of its shake kept. The drawn
+	/// picture passes <see cref="Engine_CameraComfort.ShakeFor"/> for its player; what the guest and the mod API read
+	/// uses the overload above, the player's Camera Shake setting alone.
+	/// </summary>
+	public static HostBridge.GuestCamera? AsGuestCamera(Engine_CameraRig.Block? block, float shakeScale) =>
+		block is { Known: true } known && Engine_CameraComfort.Calmed(known, shakeScale) is var b
 			? new HostBridge.GuestCamera(b.Position, b.Up, b.Forward, b.HorizontalFov, b.Cut)
 			: null;
 

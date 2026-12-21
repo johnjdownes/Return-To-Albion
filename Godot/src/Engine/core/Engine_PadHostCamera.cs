@@ -21,7 +21,7 @@ namespace Refii.Core;
 /// the camera's (no menu, card or front-end mask), and the guest reports its free third-person
 /// camera with no target lock (<c>kFlagFreeCamera</c>, <see cref="Refii.Host.HostBridge"/>'s mouse-look
 /// state). Under a target lock the stick reaches the guest unchanged and its flick switches
-/// targets as shipped; aiming and first person keep the stick too. The vertical stays on the stick: on this camera it is the
+/// targets as shipped; a gun aim in first person routes the stick (both axes) to the view instead, through Fable2Input.TurnAimedViewWithPad. The vertical stays on the stick: on this camera it is the
 /// height offset, not a pitch.</para>
 /// <para>ENGAGED ONLY AT REST, released at once. Taking over mid-push would cut a turn in half;
 /// letting go when the conditions fail hands the stick straight back to the guest.</para>

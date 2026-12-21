@@ -178,11 +178,12 @@ with its own page. Choosing a wedge sends the action's `input_action` press and 
 player who chose it, as their own button would, so a handler needs nothing new. An action may have `wheel` and nothing else bound. An entry
 your mod acts on for one player only states `wheel_players` (`1` or `2`): the other player's wheel leaves it out, so no
 wedge there chooses nothing. Close and the Dog wedge stay the game's, and
-the top wedge is Photo Mode on every page, so alone a page holds five mod entries around it. In co-op
-the core's Go to Partner stands beside it (north-west) on each player's wheel, so a page holds four, and
-the mod entries run on past every core wedge: an entry after the north-west one sits one wedge further
-round (and may move to the next page) in co-op than alone. Fable III's wheel has no core wedge: six a page. On the keyboard or a touchscreen Back holds the
-expression wheel as usual: there Photo Mode is its own key (F11) and Go to Partner its own (P, in play). A
+the top wedge is Photo Mode on every page, and the core's First Person wedge (north-east) stands beside it
+wherever a player has a camera of their own (alone, in split screen and online; not on a shared co-op screen), so alone a page
+holds four mod entries around them. In co-op the core's Go to Partner stands beside them (north-west) on each player's wheel, so a
+page holds three, and the mod entries run on past every core wedge: an entry after a core wedge sits one wedge further
+round (and may move to the next page) when that wedge is offered. Fable III's wheel has no core wedge: six a page. On the keyboard or a touchscreen Back holds the
+expression wheel as usual: there Photo Mode is its own key (F11), First Person its own (H, in play) and Go to Partner its own (P, in play). A
 mods' wheel opened from a pad stays open when the keyboard or mouse is picked up — the mouse points, the
 interact key (E) or a left click chooses.
 

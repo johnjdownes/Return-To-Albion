@@ -26,6 +26,12 @@ public static class Engine_CameraComfort
 	public const string DistanceKey = "camera_distance_offset";
 	public const string ShakeKey = "camera_shake_scale";
 
+	/// <summary>The setting: the share of <see cref="ShakeKey"/>'s shake kept while a player is in first person, 0 to 100 percent.</summary>
+	public const string FirstPersonShakeKey = "first_person_shake_scale";
+
+	/// <summary>The first-person share when nothing is configured.</summary>
+	public const float DefaultFirstPersonShake = 0.4f;
+
 	public const float MinFov = -10f;
 	public const float MaxFov = 20f;
 	public const float MinDistance = -1f;
@@ -36,7 +42,7 @@ public static class Engine_CameraComfort
 	public const float DistanceRate = 6f;
 
 	/// <summary>The three settings as read.</summary>
-	public readonly record struct Settings(float FovOffset, float DistanceOffset, float ShakeScale)
+	public readonly record struct Settings(float FovOffset, float DistanceOffset, float ShakeScale, float FirstPersonShake = DefaultFirstPersonShake)
 	{
 		public static readonly Settings Default = new(0f, 0f, 1f);
 
@@ -57,7 +63,8 @@ public static class Engine_CameraComfort
 		{
 			if (name.Equals(FovKey, StringComparison.OrdinalIgnoreCase) ||
 				name.Equals(DistanceKey, StringComparison.OrdinalIgnoreCase) ||
-				name.Equals(ShakeKey, StringComparison.OrdinalIgnoreCase))
+				name.Equals(ShakeKey, StringComparison.OrdinalIgnoreCase) ||
+				name.Equals(FirstPersonShakeKey, StringComparison.OrdinalIgnoreCase))
 			{
 				Current = Read();
 			}
@@ -71,7 +78,8 @@ public static class Engine_CameraComfort
 	public static Settings From(System.Collections.Generic.IReadOnlyDictionary<string, string> values) => new(
 		Clamp(Engine_RefiiConfig.Float(values, FovKey, 0f), MinFov, MaxFov),
 		Clamp(Engine_RefiiConfig.Float(values, DistanceKey, 0f), MinDistance, MaxDistance),
-		Clamp(Engine_RefiiConfig.Int(values, ShakeKey, 100), 0, 100) / 100f);
+		Clamp(Engine_RefiiConfig.Int(values, ShakeKey, 100), 0, 100) / 100f,
+		Clamp(Engine_RefiiConfig.Int(values, FirstPersonShakeKey, 40), 0, 100) / 100f);
 
 	private static float Clamp(float value, float min, float max) =>
 		float.IsFinite(value) ? Math.Clamp(value, min, max) : 0f;
@@ -87,6 +95,20 @@ public static class Engine_CameraComfort
 			return Settings.Default;
 		}
 	}
+
+	/// <summary>
+	/// The shake share to draw with: <paramref name="scale"/> (camera_shake_scale), times
+	/// <paramref name="firstPersonShake"/> while the player is in first person. Each is held to 0..1 (a bad one is 1). Pure.
+	/// </summary>
+	public static float EffectiveShake(float scale, float firstPersonShake, bool inFirstPerson)
+	{
+		float baseScale = float.IsFinite(scale) ? Math.Clamp(scale, 0f, 1f) : 1f;
+		return inFirstPerson ? baseScale * (float.IsFinite(firstPersonShake) ? Math.Clamp(firstPersonShake, 0f, 1f) : 1f) : baseScale;
+	}
+
+	/// <summary>The shake share for player <paramref name="player"/>'s drawn picture now (first person is last frame's mode).</summary>
+	public static float ShakeFor(int player) =>
+		EffectiveShake(Current.ShakeScale, Current.FirstPersonShake, Engine_FirstPersonEye.InFirstPerson(player));
 
 	/// <summary>The view and distance offsets the situation allows. Pure.</summary>
 	public static (float Fov, float Distance) Target(Settings settings, Situation situation)

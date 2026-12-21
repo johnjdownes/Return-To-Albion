@@ -254,6 +254,12 @@ public partial class GameUi
 			case Engine_HudSlowTimeDial dial:
 				dial.PieceScale = scale;
 				break;
+			case Engine_FirstPersonCrosshair dot:
+				dot.PieceScale = scale;
+				break;
+			case Engine_FirstPersonHitMarker arcs:
+				arcs.PieceScale = scale;
+				break;
 			case Engine_HudWorldIcons icons:
 				icons.PieceScale = scale;
 				break;

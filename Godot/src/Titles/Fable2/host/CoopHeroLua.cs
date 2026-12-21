@@ -1961,6 +1961,24 @@ public static class CoopHeroLua
 		C.JoinerSigns = C.JoinerSigns or {}
 		C.SignWaitFrames = 90
 		C.JoinerRunsHere = {}
+
+		-- THE SIMPLE USES first person keeps its view through (tune fp_keep_actions): a chest, a pick-up, a
+		-- door knock, a switch, a read. Keyed by the use class (as C.JoinerRunsHere is). Ladders, guild and tomb
+		-- doors, digging and the rest keep the game's own canned camera. LastUse[hero id] is whether that hero's
+		-- latest use script was one of these; it is never saved (booleans only).
+		C.SimpleUse = {}
+		for _, name in ipairs({ "OnActionUseTakeItems", "OnActionUsePickUp", "OnActionUseKnockDoor",
+			"OnActionUseSwitch", "OnActionUseRead" }) do
+			if type(_G[name]) == "table" then
+				C.SimpleUse[_G[name]] = true
+			end
+		end
+		C.LastUse = C.LastUse or {}
+		C.LastUseTick = C.LastUseTick or {}
+		-- The world frame (the game's tick, 15 a second) a use was noted on; 0 without the timer.
+		function C.Tick()
+			return Timing ~= nil and Timing.GetWorldFrame ~= nil and Timing.GetWorldFrame() or 0
+		end
 		for _, name in ipairs({ "OnActionUseSaleSign", "OnCarriedActionUseLantern", "OnCarriedActionUseLute",
 			"OnCarriedActionUseTrophy", "OnCarriedActionUseDogBall", "OnCarriedActionUseDye", "OnCarriedActionUseFishingRod",
 			"OnCarriedActionUseGuildSeal" }) do
@@ -2061,6 +2079,16 @@ public static class CoopHeroLua
 			and GeneralScriptManager.AddScript ~= C.AddScript then
 			local shipped = GeneralScriptManager.AddScript
 			C.AddScript = C.Permanent(function(script, ...)
+				-- First person keeps the view through a simple use (C.SimpleUse): note, per hero, whether the
+				-- use just started is one (read by C.KeepsThroughAction). Only a hero's use is noted.
+				if type(script) == "table" and script.EntityUsingItem ~= nil and C.IsHero(script.EntityUsingItem) then
+					local used_key = GetIDFromEntity(script.EntityUsingItem)
+					if used_key ~= nil then
+						local used = C.UseClass(script)
+						C.LastUse[used_key] = (used and C.SimpleUse[used] == true) or false
+						C.LastUseTick[used_key] = C.Tick()
+					end
+				end
 				local two = C.HeroTwo()
 				if two == nil or type(script) ~= "table" or script.EntityUsingItem ~= two then
 					if two ~= nil and C.IsSignScript(script) then
@@ -6099,6 +6127,56 @@ public static class CoopHeroLua
 			Player.GetOverrideCameraMode = C.GetOverrideCameraMode
 		end
 
+		-- Whether first person keeps its hold while the game's canned action camera is up. The use scripts
+		-- switch CannedActionCamera on and off themselves, in a window narrower than the action, so
+		-- IsPerformingAnyAction alone would let the hold go at the edges (a cut out and back). The keep
+		-- therefore holds while the player states fp_keep_actions, the hero's latest use is a simple one
+		-- (C.SimpleUse) and: the hero is performing an action, or the use was noted at most 30 ticks ago, or
+		-- the keep already stands in this canned period (hold.KeptCanned, cleared in C.CameraHold when the
+		-- canned camera ends, together with a note older than 30 ticks, so a stale note never keeps a later
+		-- camera). A kept period over 120 ticks (8 s at 15 a second) is dropped for the rest of that canned
+		-- period, so a use script that waits on its own camera still finishes.
+		C.KeepTicks = 30
+		C.KeepLimitTicks = 120
+		function C.KeepsThroughAction(hero, key, hold)
+			if C.LastUse == nil or C.LastUse[key] ~= true then
+				return false
+			end
+			local state = C.CamState ~= nil and C.CamState(hero) or nil
+			local tune = state ~= nil and state.tune or nil
+			if tune == nil or tune.fp_keep_actions == nil or tune.fp_keep_actions == 0 then
+				return false
+			end
+			local tick = C.Tick()
+			if hold.KeptSince ~= nil and tick - hold.KeptSince > C.KeepLimitTicks then
+				return false
+			end
+			local fresh = tick - (C.LastUseTick[key] or -C.KeepTicks - 1) <= C.KeepTicks
+			if not (hold.KeptCanned or fresh or (Action ~= nil and Action.IsPerformingAnyAction ~= nil
+					and Action.IsPerformingAnyAction(hero))) then
+				return false
+			end
+			hold.KeptCanned = true
+			if hold.KeptSince == nil then
+				hold.KeptSince = tick
+			end
+			return true
+		end
+
+		-- Whether a use of this hero's is running (any class): noted at AddScript, still fresh or under a
+		-- canned camera, and the hero is performing an action. Melee never matches: it makes no use note.
+		function C.UseRunning(hero)
+			local key = GetIDFromEntity(hero)
+			if key == nil or C.LastUse == nil or C.LastUse[key] == nil then
+				return false
+			end
+			local fresh = C.Tick() - (C.LastUseTick[key] or -C.KeepTicks - 1) <= C.KeepTicks
+			if not (fresh or (CannedActionCamera ~= nil and CannedActionCamera.Active)) then
+				return false
+			end
+			return Action ~= nil and Action.IsPerformingAnyAction ~= nil and Action.IsPerformingAnyAction(hero) and true or false
+		end
+
 		function C.CameraHold(hero)
 			if Refii == nil or Refii._camera_hold == nil then
 				return
@@ -6117,8 +6195,20 @@ public static class CoopHeroLua
 				C.Holds[key] = hold
 			end
 			local wanted = mode ~= nil
-			if wanted and ((CannedActionCamera ~= nil and CannedActionCamera.Active) or
-					(CombatCannedActionCamera ~= nil and CombatCannedActionCamera.Active)) then
+			if not (CannedActionCamera ~= nil and CannedActionCamera.Active) then
+				-- No canned camera: the keep's period is over, and a use note older than the window is stale.
+				hold.KeptCanned = nil
+				hold.KeptSince = nil
+				local noted = C.LastUseTick[key]
+				if noted ~= nil and C.Tick() - noted > C.KeepTicks then
+					C.LastUse[key] = nil
+					C.LastUseTick[key] = nil
+				end
+			end
+			if wanted and CombatCannedActionCamera ~= nil and CombatCannedActionCamera.Active then
+				wanted = false
+			end
+			if wanted and CannedActionCamera ~= nil and CannedActionCamera.Active and not C.KeepsThroughAction(hero, key, hold) then
 				wanted = false
 			end
 			if wanted and flags % 2 == 1 and RangedCombatCamera ~= nil and RangedCombatCamera.IsValid(hero) then
@@ -7065,6 +7155,15 @@ public static class CoopHeroLua
 
 			local activate = FirstPersonCamera.Activate
 			C.CamFirstPersonActivate = C.Permanent(function(self, hero, camera, previous_camera, ...)
+				-- The class default turn speed, kept the first time a first-person camera activates (before any
+				-- scale is applied) and put back on every activation, so a scaled view never leaks into the
+				-- game's own look mode.
+				if C.FpBaseRotateSpeed == nil and type(self.RotateSpeed) == "number" then
+					C.FpBaseRotateSpeed = self.RotateSpeed
+				end
+				if C.FpBaseRotateSpeed ~= nil and self.RotateSpeed ~= C.FpBaseRotateSpeed then
+					self.RotateSpeed = C.FpBaseRotateSpeed
+				end
 				local a, b, c = activate(self, hero, camera, previous_camera, ...)
 				local tune = C.CamFirstPersonTune(hero)
 				self.RefiiView = (tune ~= nil and not CameraFunctions.IsInFirstPerson(hero)) or nil
@@ -7096,6 +7195,21 @@ public static class CoopHeroLua
 				local tune = C.CamFirstPersonTune(self.Player) or self.RefiiTune or C.CamEmpty
 				self.RefiiTune = tune
 
+				-- The stick's turn speed (fp_turn_speed, 0.5..2): the camera's RotateSpeed from the class default
+				-- kept once (never compounded frame on frame), or the default itself when no scale is stated.
+				-- The mouse is unaffected: the native mouse path (mouse_look.cpp HandToFirstPerson) divides the
+				-- turn it posts by RotateSpeed and UpdateRotations multiplies it back.
+				local base_speed = C.FpBaseRotateSpeed
+				if base_speed ~= nil then
+					local want_speed = base_speed
+					if type(tune.fp_turn_speed) == "number" and tune.fp_turn_speed > 0 then
+						want_speed = base_speed * math.max(0.5, math.min(2, tune.fp_turn_speed))
+					end
+					if self.RotateSpeed ~= want_speed then
+						self.RotateSpeed = want_speed
+					end
+				end
+
 				local bound = FirstPersonCamera.VerticalAngularBound
 				FirstPersonCamera.VerticalAngularBound = tune.fp_pitch_limit or 75
 				self:UpdateRotations()
@@ -7124,9 +7238,13 @@ public static class CoopHeroLua
 					end
 				end
 
+				-- The hero is turned to the view, but not while one of its own uses runs (a chest, a door, a
+				-- ladder): the use aligns the hero itself and the view would fight it. Melee is not a use.
 				local face = tune.fp_face or 1
 				if face >= 2 or (face == 1 and Physics.GetVelocity(self.Player):GetLengthXY() < 0.5) then
-					Physics.SetFacingVector(self.Player, forward)
+					if not C.UseRunning(self.Player) then
+						Physics.SetFacingVector(self.Player, forward)
+					end
 				end
 
 				self:SetDesiredDOF(CameraFunctions.AssembleDOFData(50, 50, 50, 50, 0, 0.6))

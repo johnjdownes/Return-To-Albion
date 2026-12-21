@@ -168,6 +168,40 @@ public static partial class RuntimeCVarsGodot
             new("camera_invert_x", ControlsCategory, RuntimeCVarType.Bool, "false",
                 "Invert the camera's left and right, on the stick and the mouse. The game has no " +
                 "setting of its own for this."),
+            new("first_person_view", ControlsCategory, RuntimeCVarType.Bool, "false",
+                "Play in first person. Also switched in play from the controller's Back wheel or the keyboard's H; "
+                + "the choice is kept for next time.",
+                OwnerTitle: Refii.Core.Engine_Title.Fable2.Folder),
+            new("first_person_fov", ControlsCategory, RuntimeCVarType.Int, "80",
+                "Field of view in first person, 50-120 degrees (the game's own first-person look is 75).",
+                OwnerTitle: Refii.Core.Engine_Title.Fable2.Folder),
+            new("first_person_aim_in_view", ControlsCategory, RuntimeCVarType.Bool, "true",
+                "In first person, aim a gun from the eyes with a centre crosshair instead of switching to the "
+                + "over-the-shoulder camera. Applies to the player this machine's mouse and first pad drive.",
+                OwnerTitle: Refii.Core.Engine_Title.Fable2.Folder),
+            new(Refii.Ui.Engine_FirstPersonCrosshair.Key, ControlsCategory, RuntimeCVarType.Bool, "true",
+                "Show a small dot at the centre of the view while in first person and not aiming.",
+                OwnerTitle: Refii.Core.Engine_Title.Fable2.Folder),
+            new(Refii.Ui.Engine_FirstPersonHitMarker.Key, ControlsCategory, RuntimeCVarType.Bool, "true",
+                "Show a short arc at the edge of the view, pointing towards whoever hit you, while in first person.",
+                OwnerTitle: Refii.Core.Engine_Title.Fable2.Folder),
+            new(Refii.Camera.Engine_FirstPersonEye.FollowKey, ControlsCategory, RuntimeCVarType.Int, "100",
+                "How much the first-person view follows the hero's body when it ducks, rolls, kneels or falls, "
+                + "0 to 100 percent. 0 keeps the eye where the game puts it."),
+            new("first_person_keep_actions", ControlsCategory, RuntimeCVarType.Bool, "true",
+                "In first person, opening a chest, picking something up, knocking on a door, pulling a switch or "
+                + "reading stays in the first-person view instead of cutting to the game's own camera and back.",
+                OwnerTitle: Refii.Core.Engine_Title.Fable2.Folder),
+            new(Refii.Camera.Engine_CameraTransition.SmoothKey, ControlsCategory, RuntimeCVarType.Bool, "true",
+                "Blend the picture when the game cuts the camera into or out of first person (a ladder, a guild "
+                + "door, a finisher) instead of jumping."),
+            new(Refii.Camera.Engine_CameraComfort.FirstPersonShakeKey, ControlsCategory, RuntimeCVarType.Int, "40",
+                "How much of the game's camera shake is shown in first person, 0 to 100 percent of the Camera "
+                + "Shake setting."),
+            new(Refii.Camera.Engine_PadAimTurn.TurnSpeedKey, ControlsCategory, RuntimeCVarType.Int, "100",
+                "How fast the controller's right stick turns the first-person view, 50 to 200 percent of the game's "
+                + "own speed. The mouse is unaffected.",
+                OwnerTitle: Refii.Core.Engine_Title.Fable2.Folder),
             new(Refii.Camera.Engine_CameraComfort.FovKey, AccessibilityCategory, RuntimeCVarType.Double, "0",
                 "Widens (up to +20) or narrows (down to -10) the view in play, in degrees. Scripted shots and "
                 + "cutscenes keep their own framing. Moves the picture only: the game's camera is unchanged."),

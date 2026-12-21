@@ -18,9 +18,10 @@ namespace Refii.Mods;
 /// chose it (<see cref="ModInput.Fire"/>). The
 /// south wedge stays the wheel's own Close, and the first wedge stays empty: it is the Dog's, which the
 /// game hides with no dog, so an entry there could not be seen. The top wedge is the core's
-/// (<see cref="Top"/>: photo mode), on every page, and the mods' entries fill the five around it.
+/// (<see cref="Top"/>: photo mode), on every page, and the mods' entries fill the wedges around it and the other core wedges.
 /// The core may hold other wedges too (<see cref="SetCore"/>), each for the players it
-/// <see cref="Fixed.Shown"/> it to (Fable 2's Go to Partner, in co-op); the mods' entries run on past
+/// <see cref="Fixed.Shown"/> it to (Fable 2's First Person, wherever a player has a camera of their own, and its Go to
+/// Partner, in co-op); the mods' entries run on past
 /// every wedge the core holds for the player whose wheel it is.
 /// </remarks>
 public static class ModWheel
@@ -48,6 +49,15 @@ public static class ModWheel
 
 		/// <summary>What choosing it does for the player (1 or 2) who chose it; null runs <see cref="Choose"/>.</summary>
 		public System.Action<int>? ChooseFor { get; init; }
+
+		/// <summary>
+		/// The wedge title for the seat (1 or 2) whose wheel it is, when it differs by seat; null keeps
+		/// <see cref="Label"/>. Read while the wheel is open, so it must not allocate: answer constant strings.
+		/// </summary>
+		public System.Func<int, string>? LabelFor { get; init; }
+
+		/// <summary>The wedge title on seat <paramref name="seat"/>'s wheel: <see cref="LabelFor"/>'s, else <see cref="Label"/>.</summary>
+		public string LabelOf(int seat) => LabelFor?.Invoke(seat == 2 ? 2 : 1) ?? Label;
 	}
 
 	private static readonly Fixed?[] _core = new Fixed?[CloseSector];

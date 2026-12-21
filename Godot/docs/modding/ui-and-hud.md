@@ -442,7 +442,7 @@ one's, never player two's. So place everything per player, from that player's ow
 - **Never hold a button under a menu.** A claim (`claim_input` / `Refii.input_claim`) stands only while its player
   is `in_play` (no pause book, menu, box or full cutscene) and their wheel is closed — release it on `paused`,
   `menu_opened`, `cutscene` and `expression_wheel`, take it again after; a claim held there keeps a box from its
-  player (the skate and first_person mods do this).
+  player (the skate mod does this).
 - **A shared, world-level piece belongs on the window's centre line** (the one objective box is at the top
   centre; the minimap's couch map at the bottom centre), drawn once for both players; per-player pieces
   mirror by side, below.

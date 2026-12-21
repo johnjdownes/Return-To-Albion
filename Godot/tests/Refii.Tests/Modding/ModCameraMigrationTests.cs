@@ -7,7 +7,7 @@ using GdUnit4;
 using static GdUnit4.Assertions;
 
 /// <summary>
-/// The bundled mods that shape the camera (Souls Combat on both titles, Portal Gun, First Person) state
+/// The bundled mods that shape the camera (Souls Combat on both titles, Portal Gun) state
 /// it through the camera mod API and wrap none of the game's camera scripts. Reads the mods' sources.
 /// </summary>
 [TestSuite]
@@ -72,9 +72,7 @@ public class ModCameraMigrationTests
             }
         }
 
-        AssertThat(File.Exists(Path.Combine(root, "Fable2", "mods-src", "first_person", "mod", "camera.lua"))).IsFalse();
-        string script = Read(root, "Fable2", "mods-src", "first_person", "godot", "first_person.gd");
-        AssertThat(script.Contains("host.camera_tune(p, view, MOD)", StringComparison.Ordinal)).IsTrue();
+        AssertThat(Directory.Exists(Path.Combine(root, "Fable2", "mods-src", "first_person"))).IsFalse();
     }
 
     /// <summary>portal_gun's Godot script aims and places its portal views from its player's own drawn view

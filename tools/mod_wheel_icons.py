@@ -184,10 +184,31 @@ def partner():
     return finished([(figure(30), BLUE), (figure(98), GOLD), (arrow, ORANGE)])
 
 
+def eye():
+    """An eye: first person, the core's entry on the wheel's north-east wedge."""
+    cx, cy = 64, 64
+    almond = blank()
+    draw = ImageDraw.Draw(almond)
+    top = [(px(cx + 52 * t), px(cy - 30 * (1 - t * t) ** 0.9)) for t in [i / 40 - 1 for i in range(81)]]
+    bottom = [(px(cx + 52 * t), px(cy + 30 * (1 - t * t) ** 0.9)) for t in [1 - i / 40 for i in range(81)]]
+    draw.polygon(top + bottom, fill=255)
+    iris = blank()
+    draw = ImageDraw.Draw(iris)
+    draw.ellipse((px(cx - 22), px(cy - 22), px(cx + 22), px(cy + 22)), fill=255)
+    pupil = blank()
+    draw = ImageDraw.Draw(pupil)
+    draw.ellipse((px(cx - 10), px(cy - 10), px(cx + 10), px(cy + 10)), fill=255)
+    glint = blank()
+    draw = ImageDraw.Draw(glint)
+    draw.ellipse((px(cx - 8), px(cy - 15), px(cx), px(cy - 7)), fill=255)
+    return finished([(almond, GOLD), (iris, BLUE), (pupil, ((40, 40, 60), (10, 10, 24))), (glint, ((255, 255, 255), (230, 240, 255)))])
+
+
 # The core's entries, written into the Godot project (res://assets/ui/wheel/).
 CORE_ICONS = [
     ("photo_mode", camera),
     ("go_to_partner", partner),
+    ("first_person", eye),
 ]
 
 ICONS = [

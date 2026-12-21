@@ -137,4 +137,37 @@ public static class ModSession
 
 		return ModRemount.Start(lua: true, done, out error);
 	}
+
+	/// <summary>
+	/// Whether the mod <paramref name="name"/> is enabled under <paramref name="modsRoot"/> (the session's set
+	/// while one is active): false for a missing or empty root or an unreadable order. A built-in feature that a
+	/// bundled mod also provides asks this to stand down for the mod.
+	/// </summary>
+	public static bool IsEnabledInModsRoot(string? modsRoot, string name)
+	{
+		try
+		{
+			if (string.IsNullOrEmpty(modsRoot) || !Directory.Exists(modsRoot))
+			{
+				return false;
+			}
+
+			foreach (string enabled in Resolve(modsRoot).Order.Enabled)
+			{
+				if (string.Equals(enabled, name, StringComparison.OrdinalIgnoreCase))
+				{
+					return true;
+				}
+			}
+		}
+		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException)
+		{
+			Godot.GD.PushWarning($"[mods] could not read the mod order: {ex.Message}");
+		}
+
+		return false;
+	}
+
+	/// <summary>Whether the mod <paramref name="name"/> is enabled in the game's mods folder.</summary>
+	public static bool IsEnabled(string name) => IsEnabledInModsRoot(Refii.Assets.Engine_GameAssets.ModsRoot, name);
 }
