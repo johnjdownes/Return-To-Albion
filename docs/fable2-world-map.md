@@ -133,7 +133,7 @@ No art from other games is used either way.
 
 1. **Map art:** our own drawn map of Albion in the game's paper-and-ink style, kept in the
    repository with the marker data.
-2. **Where it opens:** the first page of Quests/Maps.
+2. **Where it opens:** the first page of Quests/Maps. (Changed 21 Dec 2026: the map opens only from its `Map` row; see "Map row only" at the end.)
 3. **Travel rules:** Fable 2's own (time passes, only visited regions, only player one travels
    in co-op).
 4. **Stops:** a pop-up to choose the stop in a region, with a Back option.
@@ -151,7 +151,7 @@ Built:
 - The card: region name, economy, buildings, collectibles still to find, the travel line, and (when a property's
   name states its region) what is owned, its value and rent, and what needs repair. Key badge for silver keys
   left; Repair badge when an owned property there needs it.
-- `world_map_picture_first` (Gameplay page): off, regions open on the readout and the screen opens on Quests.
+- ~~`world_map_picture_first` (Gameplay page)~~: removed 21 Dec 2026, see "Map row only".
 - Mod overlay: an enabled mod's `ui/worldmap/albion.json` adds or replaces regions by id, with icons under
   `ui/worldmap/` in its package.
 
@@ -180,8 +180,8 @@ The user's first play of the page version found:
 
 ### What the player gets
 
-- **Quests/Maps opens straight onto a full-screen map** (with `world_map_picture_first` on, the default). With it
-  off, the screen opens on Quests and the `Map` row (A or a click) opens the map.
+- ~~**Quests/Maps opens straight onto a full-screen map.**~~ Superseded 21 Dec 2026: the screen opens on Quests and
+  only the `Map` row (A or a click) opens the map. See "Map row only".
 - **The map fills most of the screen.** Our own opaque backdrop covers the whole book, so the game's list, the
   pages and the compass ring are out of sight.
 - **Every visited place is listed down the left**, in one column: the Albion places in alphabetical order, a thin rule,
@@ -193,9 +193,7 @@ The user's first play of the page version found:
 - **A on a visited place opens its stops in that panel**, as rows with a Back row (the guest's own chooser,
   drawn by us). B or Back closes them.
 - **A prompt line under the map:** `A  Travel     B  Close`, or `A  Choose     B  Back` while the stops are up.
-- **B closes the map.** When the map was the screen's opening (choosing Quests/Maps in the pause menu), B goes
-  back to the pause menu it came from. When it was opened from the `Map` row (A or a click on the preview), B
-  returns to that row on the Quests/Maps list.
+- **B closes the map** and returns to the `Map` row on the Quests/Maps list.
 - **Pad:** up/down walks the list. Left/right jumps to the nearest place on the map that way.
 - **Mouse:** pointing at a list row or a medallion selects it, a click opens its stops, and the wheel over the
   list steps through it. A right click is B.
@@ -271,3 +269,14 @@ Feedback on the full-screen map, built as:
   exists, else a shader disc with a 128 px mark. Medallion icons may be any size (nothing assumes 256).
 - **The backdrop.** `assets/ui/worldmap/backdrop.webp` (`Engine_UiWorldMapPicture.BackdropAsset`) is drawn
   full-canvas with the cover fit (`CoverRect`) and darkened to 85%; the flat colour is the fallback.
+
+## Map row only (user, 21 Dec 2026)
+
+Opening Quests/Maps went straight to the full-screen map, so quests, properties and the other lists could not be
+reached. The map is now only a row of the Quests/Maps list:
+
+- The screen always opens on its lists, with the highlight on Quests (the row under `Map`).
+- The full-screen map opens only from the `Map` row: its A, a click on it, or a click on its preview.
+- B on the map closes it and returns to the `Map` row.
+- The `world_map_picture_first` setting is gone (its cvar, metadata, Gameplay page row and text), and so is the
+  "B on the opening map goes back to the pause menu" leave, which only that opening used.

@@ -8,7 +8,7 @@ namespace Refii.Titles.Fable2;
 
 /// <summary>
 /// The picture world map's drive (<see cref="Engine_UiWorldMapPicture"/>): the frame of the full-screen map
-/// that the `WorldMap` row opens (and the screen's opening, with `world_map_picture_first`), and of the preview
+/// that the `WorldMap` row opens (its A or a click, or a click on the preview; never the screen's opening), and of the preview
 /// the closed row's page shows. It binds the guest's region rows to the drawn places, lists every place down the
 /// left as the pause menu's own list widget (<see cref="Engine_FrontEndMenuView"/>, see `GameUi.WorldMapList`; the ones
 /// on the map by name, then the ones listed only), takes the pad, the mouse and the buttons itself
@@ -298,8 +298,7 @@ public partial class GameUi
 	/// Opens the full-screen map: selects where the hero stands, else the first visited place on the map, else the
 	/// first visited place (none when nothing is visited), and aims the guest's highlight at it.
 	/// </summary>
-	/// <param name="asOpening">The screen's own opening (nothing came before it), so B goes back to the pause menu rather than to the `Map` row.</param>
-	private void OpenWorldMapFull(bool asOpening)
+	private void OpenWorldMapFull()
 	{
 		if (Engine_UiWorldMapPicture.Data is not { } data)
 		{
@@ -307,8 +306,6 @@ public partial class GameUi
 		}
 
 		Engine_UiWorldMapPicture.OpenMap();
-		_worldOpenedAsOpening = asOpening;
-		ClearWorldLeave();
 		_worldOpenedFrame = Godot.Engine.GetProcessFrames();
 		_worldSelected = -1;
 		_worldWant = -1;
@@ -382,13 +379,6 @@ public partial class GameUi
 	/// </summary>
 	private void CloseWorldMapFull(bool backToMapRow)
 	{
-		if (!backToMapRow)
-		{
-			// The screen is left or the map dropped: no leave may outlive it.
-			_worldOpenedAsOpening = false;
-			ClearWorldLeave();
-		}
-
 		bool wasOpen = Engine_UiWorldMapPicture.Open;
 		HideWorldList();
 		CloseWorldDrop();
@@ -421,77 +411,6 @@ public partial class GameUi
 		}
 
 		_worldUnfolded = false;
-	}
-
-	/// <summary>The map was opened as the screen's opening, so B goes back to the pause menu it came from.</summary>
-	private bool _worldOpenedAsOpening;
-
-	/// <summary>B closed a map that was the opening: the screen is to be left to the pause menu through the list's own B once the list is back at its root.</summary>
-	private bool _worldLeavePending;
-
-	private ulong _worldLeaveFrame;
-
-	private ulong _worldLeaveAt;
-
-	private void ClearWorldLeave() => _worldLeavePending = false;
-
-	/// <summary>
-	/// B on the open map. Shuts it as ever (the Regions folder it unfolded, the highlight back on the `Map` row);
-	/// when the map was the screen's opening it also asks for the leave to the pause menu, fired by
-	/// <see cref="TakeWorldMapLeave"/> on a later frame.
-	/// </summary>
-	private void CloseWorldMapFullByBack()
-	{
-		bool opening = _worldOpenedAsOpening;
-		CloseWorldMapFull(true);
-		if (opening)
-		{
-			_worldLeavePending = true;
-			_worldLeaveFrame = Godot.Engine.GetProcessFrames();
-			_worldLeaveAt = Time.GetTicksMsec();
-		}
-	}
-
-	/// <summary>
-	/// Whether the leave B asked for is to fire now: the map is shut, a later frame than the close (the collapse and
-	/// the fold depth, stated at the top of each list frame, are then in), and the `Map` row is highlighted with the
-	/// stated fold at the root. Never on a timeout: a B forwarded below the root would collapse whatever folder the
-	/// player has opened since (see <see cref="WorldLeaveExpired"/>).
-	/// </summary>
-	internal static bool WorldLeaveDue(bool pending, bool mapOpen, ulong frame, ulong closedFrame, bool atRoot) =>
-		pending && !mapOpen && frame > closedFrame && atRoot;
-
-	/// <summary>Whether a pending leave that never found the list at its root is dropped: the player is left on the list, as before this existed.</summary>
-	internal static bool WorldLeaveExpired(ulong msSinceClose) => msSinceClose > WorldAcceptWaitMs;
-
-	/// <summary>True once when the pending leave is due, for the list's B path to act as a B at the root. It never fires on another screen.</summary>
-	private bool TakeWorldMapLeave(uint screenId)
-	{
-		if (!_worldLeavePending)
-		{
-			return false;
-		}
-
-		if (screenId != WorldMapScreenId)
-		{
-			ClearWorldLeave();
-			return false;
-		}
-
-		bool atRoot = _worldMapRow is { } mapRow && ReferenceEquals(_screenMenu?.Script.Highlighted, mapRow) &&
-			_statedFold.Screen == WorldMapScreenId && _statedFold.Depth == 0;
-		if (!WorldLeaveDue(true, Engine_UiWorldMapPicture.Open, Godot.Engine.GetProcessFrames(), _worldLeaveFrame, atRoot))
-		{
-			if (WorldLeaveExpired(Time.GetTicksMsec() - _worldLeaveAt))
-			{
-				ClearWorldLeave();
-			}
-
-			return false;
-		}
-
-		ClearWorldLeave();
-		return true;
 	}
 
 	/// <summary>Forgets the selection's pending asks: the screen is left, so a reopened one starts afresh.</summary>
@@ -559,7 +478,7 @@ public partial class GameUi
 		if (Engine_UiPointer.LeftPressed && Engine_UiPointer.Canvas is { } at && page.HasPoint(at))
 		{
 			Engine_UiPointer.TakeLeft();
-			OpenWorldMapFull(false);
+			OpenWorldMapFull();
 		}
 
 		return true;
@@ -767,7 +686,7 @@ public partial class GameUi
 		// B shuts the map even on a frame the rest of the drive cannot run.
 		if (!justOpened && Fable2Input.MenuBackPressed)
 		{
-			CloseWorldMapFullByBack();
+			CloseWorldMapFull(true);
 			return;
 		}
 

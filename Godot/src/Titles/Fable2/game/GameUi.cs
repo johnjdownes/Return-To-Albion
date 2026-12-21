@@ -1540,8 +1540,8 @@ public partial class GameUi : Node, IGameTitleUi
 			return;
 		}
 
-		// THE OPENING. With `world_map_picture_first` on the screen opens on the full-screen map (the `Map` row is
-		// the list's first row, so it is what the highlight starts on); off, it opens on Quests, the row under it.
+		// THE OPENING. The screen always opens on its lists, on Quests: the `Map` row is the list's first row, so the
+		// highlight starts on it and is moved to the row under it. The full-screen map opens only from the `Map` row.
 		Engine_UiWorldMapPicture.Tick((float)delta);
 		if (row is not null && Engine_UiWorldMapPicture.OpeningPending)
 		{
@@ -1555,11 +1555,6 @@ public partial class GameUi : Node, IGameTitleUi
 			}
 			else
 			{
-				if (Engine_UiWorldMapPicture.PictureFirst && Engine_UiWorldMapPicture.IsMapRow(row))
-				{
-					OpenWorldMapFull(true);
-				}
-
 				Engine_UiWorldMapPicture.SettleOpening();
 			}
 		}
@@ -2110,7 +2105,7 @@ public partial class GameUi : Node, IGameTitleUi
 			// map, so the player is never left on a screen that answers nothing.
 			if (Engine_UiWorldMapPicture.Open && !_worldFullFrame && Fable2Input.MenuBackPressed)
 			{
-				CloseWorldMapFullByBack();
+				CloseWorldMapFull(true);
 			}
 
 			return true;
@@ -2217,7 +2212,7 @@ public partial class GameUi : Node, IGameTitleUi
 			if (state.ScreenId == WorldMapScreenId && Engine_UiWorldMapPicture.PreviewStanding(_screenMenu.Script.Highlighted) &&
 				Engine_UiWorldMapPicture.Data is not null)
 			{
-				OpenWorldMapFull(false);
+				OpenWorldMapFull();
 				return true;
 			}
 
@@ -2237,12 +2232,8 @@ public partial class GameUi : Node, IGameTitleUi
 			return true;
 		}
 
-		if (Fable2Input.MenuBackPressed || TakeWorldMapLeave(state.ScreenId))
+		if (Fable2Input.MenuBackPressed)
 		{
-			// A real B while the map's leave is still pending is the leave: it must not also fire later, or a second
-			// Back reaches the pause root (whose B closes the pause menu) once the guest has changed screen.
-			ClearWorldLeave();
-
 			// B collapses one level; at the root it goes back to the pause menu. One guest
 			// decision, `sub_826D5AF0`, branching on `IsHighlightedItemAtRoot()`:
 			//
