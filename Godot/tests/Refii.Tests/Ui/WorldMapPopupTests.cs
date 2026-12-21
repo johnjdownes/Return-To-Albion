@@ -1,6 +1,8 @@
 namespace Refii.Tests.Ui;
 
+using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Godot;
 using GdUnit4;
@@ -11,7 +13,7 @@ using static GdUnit4.Assertions;
 
 /// <summary>
 /// The world map's stop pop-up with its Back row (Engine_UiMenuChooser), the richer card and badges, the
-/// `world_map_picture_first` preference, and a mod's overlay of the map's regions. Pure rules only: no Godot
+/// screen's opening (on Quests, never on the map), and a mod's overlay of the map's regions. Pure rules only: no Godot
 /// object is made.
 /// </summary>
 [TestSuite]
@@ -390,21 +392,6 @@ public sealed class WorldMapPopupTests
 		AssertThat(GameUi.KeepMapUp(true, false, true, GameUi.WorldChooserLingerMs + 1)).IsFalse();
 	}
 
-	/// <summary>B on a map that was the screen's opening leaves for the pause menu, but only on a later frame, with the map shut and the `Map` row at the root (or once the wait has run out).</summary>
-	[TestCase]
-	public void TheLeaveAfterBFiresOnALaterFrameOnceTheMapRowIsHome()
-	{
-		AssertThat(GameUi.WorldLeaveDue(true, false, 11, 10, true)).IsTrue();
-		AssertThat(GameUi.WorldLeaveDue(false, false, 11, 10, true)).IsFalse();
-		AssertThat(GameUi.WorldLeaveDue(true, true, 11, 10, true)).IsFalse();
-		AssertThat(GameUi.WorldLeaveDue(true, false, 10, 10, true)).IsFalse();
-		AssertThat(GameUi.WorldLeaveDue(true, false, 11, 10, false)).IsFalse();
-
-		// A leave that never finds the list at its root is dropped, never fired below it.
-		AssertThat(GameUi.WorldLeaveExpired(GameUi.WorldAcceptWaitMs)).IsFalse();
-		AssertThat(GameUi.WorldLeaveExpired(GameUi.WorldAcceptWaitMs + 1)).IsTrue();
-	}
-
 	[TestCase]
 	public void ARowsRatingStripIsShownOnlyWhenItIsDriven()
 	{
@@ -420,7 +407,6 @@ public sealed class WorldMapPopupTests
 		foreach (string key in new[]
 		{
 			"REFII_WORLDMAP_PROPERTY", "REFII_WORLDMAP_PROPERTY_RENT", "REFII_WORLDMAP_PROPERTY_REPAIR",
-			"REFII_SET_WORLD_MAP_PICTURE_FIRST", "REFII_SET_WORLD_MAP_PICTURE_FIRST_DESC",
 			"REFII_WORLDMAP_OPEN", "REFII_WORLDMAP_CLOSE", "REFII_WORLDMAP_CHOOSE", "REFII_WORLDMAP_BACK",
 		})
 		{
@@ -432,57 +418,60 @@ public sealed class WorldMapPopupTests
 		}
 	}
 
-	// THE PREFERENCE ---------------------------------------------------------------------------
+	// THE OPENING ------------------------------------------------------------------------------
 
 	[TestCase]
-	public void PictureNotFirstOpensOnQuestsButKeepsTheMapRow()
+	public void TheScreenOpensOnQuestsAndTheMapRowOnlyOpensTheMap()
 	{
 		try
 		{
 			var map = new Engine_UiExpandableMenu.Item(Engine_UiWorldMapPicture.RowName, "x") { HostOnly = true };
 			var other = new Engine_UiExpandableMenu.Item("Quests", "x");
-			Engine_UiWorldMapPicture.SetPictureFirst(true);
 			Engine_UiWorldMapPicture.Reset();
-			AssertThat(Engine_UiWorldMapPicture.MustLeaveMapRow(map)).IsFalse();
 
-			Engine_UiWorldMapPicture.SetPictureFirst(false);
-			Engine_UiWorldMapPicture.Reset();
+			// The opening never opens the map: the highlight is moved off the `Map` row onto Quests.
+			AssertThat(Engine_UiWorldMapPicture.Open).IsFalse();
 			AssertThat(Engine_UiWorldMapPicture.MustLeaveMapRow(map)).IsTrue();
 			AssertThat(Engine_UiWorldMapPicture.MustLeaveMapRow(other)).IsFalse();
 
-			// The row is still the map's own row, whatever the preference: it stands the preview and opens the map.
+			// The row is still the map's own row: it stands the preview and opens the map.
 			AssertThat(Engine_UiWorldMapPicture.PreviewStanding(map)).IsTrue();
 			Engine_UiWorldMapPicture.SettleOpening();
 			AssertThat(Engine_UiWorldMapPicture.MustLeaveMapRow(map)).IsFalse();
 		}
 		finally
 		{
-			Engine_UiWorldMapPicture.SetPictureFirst(true);
 			Engine_UiWorldMapPicture.Reset();
 		}
 	}
 
+	/// <summary>The opening's own code never opens the full-screen map; only the `Map` row (A, a click, or a click on its preview) does.</summary>
 	[TestCase]
-	public void RegionRowsAreTheGamesOwnPagesWhateverThePreference()
+	public void NothingButTheMapRowOpensTheMap()
+	{
+		string root = Path.Combine(RepoSourceHelper.RepoRoot, "Godot/src/Titles/Fable2/game");
+		string ui = File.ReadAllText(Path.Combine(root, "GameUi.cs"));
+		string opening = ui[ui.IndexOf("// THE OPENING.", StringComparison.Ordinal)..ui.IndexOf("if (Engine_UiWorldMapPicture.Open)", StringComparison.Ordinal)];
+		AssertThat(opening).NotContains("OpenWorldMapFull");
+		AssertThat(opening).NotContains("OpenMap");
+	}
+
+	[TestCase]
+	public void RegionRowsAreTheGamesOwnPages()
 	{
 		try
 		{
 			var folder = new Engine_UiExpandableMenu.Item("Regions", "x") { EventType = 301 };
 			var region = new Engine_UiExpandableMenu.Item("a", "x") { EventType = 41, IdLow = 999, Parent = folder };
 			folder.Children.Add(region);
-			foreach (bool first in new[] { true, false })
-			{
-				Engine_UiWorldMapPicture.SetPictureFirst(first);
-				Engine_UiWorldMapPicture.Reset();
-				AssertThat(Engine_UiWorldMapPicture.PreviewStanding(region)).IsFalse();
-				AssertThat(Engine_UiWorldMapPicture.PreviewStanding(folder)).IsFalse();
-				AssertThat(Engine_UiWorldMapPicture.Active(region).Count).IsEqual(0);
-				AssertThat(Engine_UiWorldMapPicture.Active(folder).Count).IsEqual(0);
-			}
+			Engine_UiWorldMapPicture.Reset();
+			AssertThat(Engine_UiWorldMapPicture.PreviewStanding(region)).IsFalse();
+			AssertThat(Engine_UiWorldMapPicture.PreviewStanding(folder)).IsFalse();
+			AssertThat(Engine_UiWorldMapPicture.Active(region).Count).IsEqual(0);
+			AssertThat(Engine_UiWorldMapPicture.Active(folder).Count).IsEqual(0);
 		}
 		finally
 		{
-			Engine_UiWorldMapPicture.SetPictureFirst(true);
 			Engine_UiWorldMapPicture.Reset();
 		}
 	}
@@ -574,13 +563,9 @@ public sealed class WorldMapPopupTests
 	}
 
 	[TestCase]
-	public void TheSettingIsDefinedForFableTwoWithMetadata()
+	public void TheOpeningSettingIsGone()
 	{
-		AssertThat(Refii.Launcher.Core.RuntimeCVarSet.TryGet(Engine_UiGameplayOptions.WorldMapPictureFirstKey, out var definition)).IsTrue();
-		AssertThat(definition!.DefaultValue).IsEqual("true");
-		AssertThat(definition.OwnerTitle).IsEqual(Refii.Core.Engine_Title.Fable2.Folder);
-		AssertThat(Refii.Launcher.Core.SettingMetadata.Label(Engine_UiGameplayOptions.WorldMapPictureFirstKey)).IsNotNull();
-		AssertThat(Refii.Launcher.Core.SettingMetadata.About(Engine_UiGameplayOptions.WorldMapPictureFirstKey)).IsNotNull();
-		AssertThat(Engine_UiGameplayOptions.PageRows().Any(row => row.Key == Engine_UiGameplayOptions.WorldMapPictureFirstKey)).IsTrue();
+		AssertThat(Refii.Launcher.Core.RuntimeCVarSet.TryGet("world_map_picture_first", out _)).IsFalse();
+		AssertThat(Engine_UiGameplayOptions.PageRows().Any(row => row.Key == "world_map_picture_first")).IsFalse();
 	}
 }

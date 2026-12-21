@@ -11,7 +11,7 @@ using Refii.Ui;
 /// <summary>
 /// THE PICTURE WORLD MAP — the drawn map of Albion that opens full screen over the world map screen (23):
 /// the host-only `WorldMap` row at the top of the list (<see cref="RowName"/>) opens it (A or a click on the
-/// row, or the screen's opening when `world_map_picture_first` is on). The art and the marker data are assets
+/// row, or a click on its preview; the screen itself always opens on its lists). The art and the marker data are assets
 /// (`assets/ui/worldmap/albion.webp` and `albion.json`: the size the medallions are authored against, the
 /// medallion's diameter, and each region's id, label, icon and place in those design units, y down; the
 /// regions marked `dock` are not on the map art at all and are only listed). Everything the player is told is
@@ -1182,51 +1182,20 @@ public static class Engine_UiWorldMapPicture
 	/// <summary>A turn the minimap's own flip made: rests the next turn.</summary>
 	public static void NoteOtherTurn() => _turnCooldown = 0.5f;
 
-	private static bool? _pictureFirst;
-
 	/// <summary>
-	/// Whether Quests/Maps opens on the picture (`world_map_picture_first`, default on). Read once, then kept
-	/// current by the config's change event, so asking each frame costs nothing.
-	/// </summary>
-	public static bool PictureFirst
-	{
-		get
-		{
-			if (_pictureFirst is null)
-			{
-				_pictureFirst = Refii.Core.Engine_RefiiConfig.Bool(
-					Refii.Core.Engine_RefiiConfig.Read(out _), Engine_UiGameplayOptions.WorldMapPictureFirstKey, true);
-				Refii.Core.Engine_RefiiConfig.OnConfigChanged += (name, value) =>
-				{
-					if (name == Engine_UiGameplayOptions.WorldMapPictureFirstKey)
-					{
-						_pictureFirst = Refii.Core.Engine_RefiiConfig.Bool(
-							new Dictionary<string, string> { [name] = value }, name, true);
-					}
-				};
-			}
-
-			return _pictureFirst.Value;
-		}
-	}
-
-	/// <summary>Sets the preference directly (what the config's change event does), for a test or a caller that has read it.</summary>
-	public static void SetPictureFirst(bool value) => _pictureFirst = value;
-
-	/// <summary>
-	/// Set when the screen has been left, until its next opening has put the highlight right: with the picture not
-	/// first, the screen opens on Quests, not on the host `Map` row that stands above it.
+	/// Set when the screen has been left, until its next opening has put the highlight right: the screen opens on
+	/// Quests, not on the host `Map` row that stands above it.
 	/// </summary>
 	public static bool OpeningPending { get; private set; } = true;
 
-	/// <summary>Whether the opening must still move the highlight off the Map row (the picture is not first).</summary>
+	/// <summary>Whether the opening must still move the highlight off the Map row.</summary>
 	public static bool MustLeaveMapRow(Engine_UiExpandableMenu.Item? highlighted) =>
-		OpeningPending && !PictureFirst && IsMapRow(highlighted);
+		OpeningPending && IsMapRow(highlighted);
 
-	/// <summary>The opening is settled: the highlight is where the preference puts it, or the player moved it.</summary>
+	/// <summary>The opening is settled: the highlight is on Quests, or the player moved it.</summary>
 	public static void SettleOpening() => OpeningPending = false;
 
-	/// <summary>The screen is left: the map is shut, the next visit opens on the picture again, and what was stated is forgotten.</summary>
+	/// <summary>The screen is left: the map is shut, the next visit opens on Quests again, and what was stated is forgotten.</summary>
 	public static void Reset()
 	{
 		Open = false;
@@ -1235,7 +1204,7 @@ public static class Engine_UiWorldMapPicture
 		Engine_UiWorldMapCard.Forget();
 	}
 
-	/// <summary>Whether the full-screen map is open (the drive's own state: it is opened by the screen's opening, the `Map` row's A or click, or a click on the preview).</summary>
+	/// <summary>Whether the full-screen map is open (the drive's own state: it is opened only by the `Map` row's A or click, or a click on the preview).</summary>
 	public static bool Open { get; private set; }
 
 	/// <summary>Opens the full-screen map.</summary>

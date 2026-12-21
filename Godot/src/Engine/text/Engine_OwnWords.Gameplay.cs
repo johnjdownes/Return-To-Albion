@@ -84,23 +84,6 @@ public static partial class Engine_OwnWords
 			"傷んだ建物を安い順に、ゴールドが続く限り修理します。地図の「すべて修理」と同じです。",
 			"낡은 건물을 저렴한 순서로 골드가 허락하는 만큼 수리합니다. 지도의 모두 수리와 같습니다.",
 			"依照費用由低到高，在金幣足夠時修繕破損的建築，與地圖的全部修繕相同。")
-		.Add("REFII_SET_WORLD_MAP_PICTURE_FIRST", "World Map Opens on the Picture", "La carte s'ouvre sur l'illustration",
-			"Weltkarte öffnet mit dem Bild", "La mappa si apre sull'immagine", "El mapa se abre en la ilustración",
-			"Карта открывается с рисунка", "Mapa otwiera się na rysunku", "Mapa se otevře na obrázku",
-			"A térkép a képpel nyílik", "地図を絵で開く", "지도를 그림으로 열기", "世界地圖以圖畫開啟")
-		.Add("REFII_SET_WORLD_MAP_PICTURE_FIRST_DESC",
-			"Opens Quests/Maps straight onto the full-screen map of Albion. Off, it opens on the plain lists; the Map row still opens the map.",
-			"Ouvre Quêtes/Cartes directement sur la carte d'Albion en plein écran. Désactivé, elle s'ouvre sur les listes ; la ligne Carte ouvre toujours la carte.",
-			"Öffnet Aufträge/Karten direkt mit der Vollbildkarte von Albion. Ausgeschaltet öffnen sich die Listen; die Zeile „Karte“ öffnet die Karte weiterhin.",
-			"Apre Missioni/Mappe direttamente sulla mappa di Albion a schermo intero. Se disattivato, apre gli elenchi; la riga Mappa apre comunque la mappa.",
-			"Abre Misiones/Mapas directamente en el mapa de Albion a pantalla completa. Desactivado, abre las listas; la fila Mapa sigue abriendo el mapa.",
-			"Открывает «Задания и карты» сразу на полноэкранной карте Альбиона. Выкл.: открываются списки; строка «Карта» по-прежнему открывает карту.",
-			"Otwiera Zadania/Mapy od razu na pełnoekranowej mapie Albionu. Wyłączone: otwiera listy; wiersz Mapa nadal otwiera mapę.",
-			"Otevře Úkoly/Mapy rovnou na celoobrazovkové mapě Albionu. Vypnuto: otevře seznamy; řádek Mapa mapu stále otevře.",
-			"A Küldetések/Térképek közvetlenül az Albion teljes képernyős térképére nyílik. Kikapcsolva a listákkal; a Térkép sor továbbra is megnyitja a térképet.",
-			"クエスト/地図を、アルビオンの全画面地図でそのまま開きます。オフならリストで開き、「地図」の行からは引き続き地図を開けます。",
-			"퀘스트/지도를 알비온 전체 화면 지도로 바로 엽니다. 끄면 목록으로 열리며, 지도 행으로 지도를 열 수 있습니다.",
-			"直接以全螢幕亞比恩地圖開啟任務/地圖。關閉時開啟一般清單，「地圖」列仍可開啟地圖。")
 		.Add("REFII_CONTROLS_KEY_SCREENSHOT", "Screenshot", "Capture d'écran", "Screenshot", "Screenshot", "Captura de pantalla",
 			"Снимок экрана", "Zrzut ekranu", "Snímek obrazovky", "Képernyőkép", "スクリーンショット", "스크린샷", "螢幕截圖")
 		// The achievements page's filter, order and spoiler rows.
