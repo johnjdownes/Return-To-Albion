@@ -89,6 +89,7 @@ public class ModCameraTests
         AssertThat(header.Contains("extern \"C\" int32_t refii_mod_camera_mode(int32_t player);", StringComparison.Ordinal)).IsTrue();
         AssertThat(header.Contains("#define REFII_CAMERA_FIRST_PERSON 8", StringComparison.Ordinal)).IsTrue();
         AssertThat(header.Contains("#define REFII_CAMERA_HOLD_AIM 1", StringComparison.Ordinal)).IsTrue();
+        AssertThat(header.Contains("#define REFII_CAMERA_HOLD_SPELL_AIM 2", StringComparison.Ordinal)).IsTrue();
         AssertThat(header.Contains("extern \"C\" float refii_mod_camera_fov(uint8_t* base, int32_t player);", StringComparison.Ordinal)).IsTrue();
         AssertThat(header.Contains("extern \"C\" int32_t refii_mod_hide_part(uint32_t entity, const char* part, int32_t on);", StringComparison.Ordinal)).IsTrue();
         AssertThat(header.Contains("extern \"C\" int32_t refii_mod_hide_part_for(uint32_t entity, const char* part, int32_t on, int32_t player);", StringComparison.Ordinal)).IsTrue();

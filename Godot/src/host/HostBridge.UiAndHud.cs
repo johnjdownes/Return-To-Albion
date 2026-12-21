@@ -144,6 +144,10 @@ public static partial class HostBridge
 		CoopLocalPartner = 24,
 		PartnerPlayerIcons = 25,
 		JobWorker = 26,
+		FirstPersonSpellOne = 27,
+		FirstPersonSpellTwo = 28,
+		FirstPersonSpellTargetOne = 29,
+		FirstPersonSpellTargetTwo = 30,
 		InGame = 56,
 		CurrentCulture = 57,
 	}

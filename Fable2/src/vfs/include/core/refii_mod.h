@@ -1595,6 +1595,13 @@ extern "C" int32_t refii_mod_camera_mode(int32_t player);
 /// each session's start (the startup scripts), so state it from init.lua or on lua_ready. Returns 1
 /// when stated. Guest thread.
 #define REFII_CAMERA_HOLD_AIM 1
+/// `flags` bit 2 (Fable 2 only; Fable 3's refii_mod_camera_override masks it away): a spell charged while
+/// this player's first-person hold is the active camera is aimed at the enemy nearest the view's centre
+/// (a targeted cast; an area cast is left alone). Read back through refii_mod_camera_hold_spell_aim.
+#define REFII_CAMERA_HOLD_SPELL_AIM 2
+/// 1 when `player`'s hold is first person with REFII_CAMERA_HOLD_SPELL_AIM and the first-person camera is the
+/// active one (refii_mod_camera_mode 8); else 0. Guest thread.
+extern "C" int32_t refii_mod_camera_hold_spell_aim(int32_t player);
 extern "C" int32_t refii_mod_camera_override(int32_t player, int32_t mode, float fov, float pitch_limit, float blend,
                                              int32_t flags);
 

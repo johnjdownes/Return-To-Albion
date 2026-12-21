@@ -638,11 +638,11 @@ public static class ModLua
 			"end\n" +
 			// camera_override(p, mode [, o]): player p's camera hold through the game's own
 			// CameraManager.SetCameraOverride (refii_mod_camera_override): mode Refii.CAMERA_FIRST_PERSON or
-			// CAMERA_GAME, nil or 0 lets it go; o = {fov, pitch_limit, blend, aim}.
+			// CAMERA_GAME, nil or 0 lets it go; o = {fov, pitch_limit, blend, aim, spell_aim}.
 			"function Refii.camera_override(p, mode, o)\n" +
 			"\tif Refii._camera_override == nil then return false end\n" +
 			"\to = type(o) == 'table' and o or {}\n" +
-			"\treturn Refii._camera_override(p or 0, mode or 0, o.fov or 0, o.pitch_limit or 0, o.blend or -1, o.aim and 1 or 0)\n" +
+			"\treturn Refii._camera_override(p or 0, mode or 0, o.fov or 0, o.pitch_limit or 0, o.blend or -1, (o.aim and 1 or 0) + (o.spell_aim and 2 or 0))\n" +
 			"end\n" +
 			// mark(target, icon, text [, p [, o]]): a HUD world marker over an entity handle or at a point
 			// {x, y, z} for player p (nil: every player played here); o.meter = {value, max, style}

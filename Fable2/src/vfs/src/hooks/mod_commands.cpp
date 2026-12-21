@@ -66,7 +66,7 @@
 //                                   for the player it plays: 1 melee, 2 ranged, 3 magic; refii_mod_attack_mode)
 //   camera_override P MODE [FOV [PITCH [BLEND [FLAGS]]]] -> refii_mod_camera_override: player P's hold
 //                                   (MODE 8 first person, 2 the third-person camera, 0 lets go; 0 FOV or
-//                                   PITCH the camera's own, BLEND below 0 its own; FLAGS 1 yields to the gun aim)
+//                                   PITCH the camera's own, BLEND below 0 its own; FLAGS 1 yields to the gun aim, 2 aims a charged spell at the view's centre)
 //   query ID health E            -> id,ok,current,max
 //   query ID position E          -> id,ok,x,y,z
 //   query ID facing E            -> id,ok,x,y,z   (refii_mod_facing: Physics.GetFacingVector)
@@ -235,6 +235,8 @@ bool RunFrontEndLua(PPCContext& ctx, uint8_t* base, const std::string& chunk);
 // mod_abilities.cpp
 bool RunModAbilityCommand(PPCContext& ctx, uint8_t* base, const std::vector<std::string>& words);
 void PumpModAbilities(PPCContext& ctx, uint8_t* base);
+// fp_spell_aim.cpp
+void PumpFirstPersonSpellAim(PPCContext& ctx, uint8_t* base);
 // mod_api.cpp
 void AppearanceState(int32_t player, bool automatic, const refii_mod_appearance_t& look);
 }  // namespace refii::vfs
@@ -1729,6 +1731,8 @@ void RunModCommands(PPCContext& ctx, uint8_t* base) {
   refii::vfs::PumpParticleBank(work, base);
   work = ctx;
   refii::vfs::PumpModAbilities(work, base);
+  work = ctx;
+  refii::vfs::PumpFirstPersonSpellAim(work, base);
 }
 
 /// RefiiHost.read inside a Godot verdict: `line` is "VERB ARGS..." (a query's words without its id),
@@ -1789,10 +1793,10 @@ std::atomic<int32_t> g_camera_mode[2] = {-1, -1};
 /// LookAt), as the chunk states them.
 std::atomic<int32_t> g_camera_held[2] = {0, 0};
 
-/// The camera manager of the player keyed `player` (1 or 2) in the guest's player map: game+0x9C
+/// The camera holder of the player keyed `player` (1 or 2) in the guest's player map: game+0x9C
 /// ({key, Player, _} from container+8 to +0xC), Player+4 the holder, holder+4 the manager — the
-/// hops the split-screen tick takes. 0 when there is none.
-uint32_t CameraManagerOf(uint8_t* base, int32_t player) {
+/// hops the split-screen tick takes. 0 when there is none. CameraManagerOf is the manager of it.
+uint32_t CameraHolderOf(uint8_t* base, int32_t player) {
   const auto plausible = [](uint32_t at) { return at >= 0x10000u && at < 0xC0000000u; };
   const uint32_t root = refii::mods::LoadU32(base, refii::guest::Address(0x83496AB8u));
   const uint32_t game = plausible(root) ? refii::mods::LoadU32(base, root + 0xCu) : 0u;
@@ -1811,10 +1815,15 @@ uint32_t CameraManagerOf(uint8_t* base, int32_t player) {
     }
     const uint32_t record = refii::mods::LoadU32(base, entry + 4u);
     const uint32_t holder = plausible(record) ? refii::mods::LoadU32(base, record + 4u) : 0u;
-    const uint32_t manager = plausible(holder) ? refii::mods::LoadU32(base, holder + 4u) : 0u;
-    return plausible(manager) ? manager : 0u;
+    return plausible(holder) ? holder : 0u;
   }
   return 0u;
+}
+
+uint32_t CameraManagerOf(uint8_t* base, int32_t player) {
+  const uint32_t holder = CameraHolderOf(base, player);
+  const uint32_t manager = holder != 0u ? refii::mods::LoadU32(base, holder + 4u) : 0u;
+  return manager >= 0x10000u && manager < 0xC0000000u ? manager : 0u;
 }
 
 }  // namespace
@@ -1834,9 +1843,20 @@ extern "C" int32_t refii_mod_camera_override(int32_t player, int32_t mode, float
   hold.fov = fov > 0.0f ? (fov < 179.0f ? fov : 179.0f) : 0.0f;
   hold.pitch = pitch_limit > 0.0f ? (pitch_limit < 90.0f ? pitch_limit : 90.0f) : 0.0f;
   hold.blend = blend >= 0.0f ? blend : -1.0f;
-  hold.flags = flags & REFII_CAMERA_HOLD_AIM;
+  hold.flags = flags & (REFII_CAMERA_HOLD_AIM | REFII_CAMERA_HOLD_SPELL_AIM);
   hold.revision = ++g_camera_revision;
   return 1;
+}
+
+extern "C" int32_t refii_mod_camera_hold_spell_aim(int32_t player) {
+  if (player < 1 || player > 2) {
+    return 0;
+  }
+  const CameraHold& hold = g_camera_hold[player - 1];
+  return hold.mode == REFII_CAMERA_FIRST_PERSON && (hold.flags & REFII_CAMERA_HOLD_SPELL_AIM) != 0 &&
+                 g_camera_mode[player - 1].load() == REFII_CAMERA_FIRST_PERSON
+             ? 1
+             : 0;
 }
 
 extern "C" float refii_mod_camera_fov(uint8_t* base, int32_t player) {
@@ -1849,6 +1869,11 @@ extern "C" float refii_mod_camera_fov(uint8_t* base, int32_t player) {
 }
 
 namespace refii::vfs {
+
+/// The camera holder of player `player` (1 or 2), what lhCamera_ScreenBlock is given; 0 for none (fp_spell_aim.cpp).
+uint32_t PlayerCameraHolder(uint8_t* base, int32_t player) {
+  return player == 1 || player == 2 ? CameraHolderOf(base, player) : 0u;
+}
 
 /// Refii._camera_stated(hero, mode): the core chunk's statement of the mode hero's manager has
 /// active; raises CameraChanged where it differs from the last.

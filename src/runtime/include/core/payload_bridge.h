@@ -475,6 +475,11 @@ uint32_t refii_bridge_stated_pause(uint32_t* modal_mode, uint32_t* modal_id, uin
 // Player two's half's GUI.SetShouldDrawPlayerIcons (both titles, Refii._partner_player_icons): 25 — 1 off, 2 on,
 // 0 before one was stated; stated by player two's camera and, in local co-op, by every statement that is no
 // camera's (a quest's). The hero marker's record update takes it while split (each title's coop_player_icons.cpp).
+// The first-person spell aim (Fable 2, hooks/fp_spell_aim.cpp): 27 and 28 per player (one, two) — bit 0 a spell is
+// charging in first person with the aim on, bit 1 it is a targeted cast, bits 2-4 the charge level 1..5 (the slots
+// charged so far), bits 5-7 the segments to draw 1..5 (the highest slot holding a spell in either row, plus one),
+// bit 8 fully charged (every tier reached); 29 and 30 per player — the entity the release
+// will use (the pick once it replaced the game's target, else the game's), 0 for an area cast.
 // In game (Fable 2): 56 — 1 after the in-game state's Init returned, 0 after its Shutdown
 // (Fable2/src/vfs/src/hooks/in_game_state_stated.cpp). The current language (Fable 2): 57 — the
 // installed-language table's current index + 1, 0 for none (hooks/language_current_stated.cpp).

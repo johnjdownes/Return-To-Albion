@@ -65,7 +65,8 @@ void fragment() {
 		}
 
 		vec3 tex_rgb = is_pbr ? texel.rgb : (texel.rgb * texel.rgb * mix(1.0, max(fable_emission_boost, 1.0), dist_fade));
-		ALBEDO = max(COLOR.a * COLOR.rgb * tex_rgb * (fade * dist_fade), vec3(0.0));
+		// First person: thinned near the eye (fx_eye_fade), never to zero.
+		ALBEDO = max(COLOR.a * COLOR.rgb * tex_rgb * (fade * dist_fade * fx_eye_fade(VERTEX)), vec3(0.0));
 		ALPHA = 1.0;
 	}
 }

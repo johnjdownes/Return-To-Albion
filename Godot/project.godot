@@ -269,6 +269,10 @@ fable_emission_boost={
 "type": "float",
 "value": 1.0
 }
+fable_fx_eye_fade={
+"type": "float",
+"value": 0.0
+}
 fable_parallax_quality={
 "type": "int",
 "value": 1

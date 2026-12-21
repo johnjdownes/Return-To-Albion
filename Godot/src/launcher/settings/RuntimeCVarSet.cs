@@ -179,6 +179,10 @@ public static partial class RuntimeCVarsGodot
                 "In first person, aim a gun from the eyes with a centre crosshair instead of switching to the "
                 + "over-the-shoulder camera. Applies to the player this machine's mouse and first pad drive.",
                 OwnerTitle: Refii.Core.Engine_Title.Fable2.Folder),
+            new("first_person_spell_aim", ControlsCategory, RuntimeCVarType.Bool, "true",
+                "In first person, a spell charged while the game holds a target is aimed at the enemy nearest the "
+                + "centre of the view instead of the one the game picked. Spells cast around you are left as they are.",
+                OwnerTitle: Refii.Core.Engine_Title.Fable2.Folder),
             new(Refii.Ui.Engine_FirstPersonCrosshair.Key, ControlsCategory, RuntimeCVarType.Bool, "true",
                 "Show a small dot at the centre of the view while in first person and not aiming.",
                 OwnerTitle: Refii.Core.Engine_Title.Fable2.Folder),
@@ -198,6 +202,10 @@ public static partial class RuntimeCVarsGodot
             new(Refii.Camera.Engine_CameraComfort.FirstPersonShakeKey, ControlsCategory, RuntimeCVarType.Int, "40",
                 "How much of the game's camera shake is shown in first person, 0 to 100 percent of the Camera "
                 + "Shake setting."),
+            new(Refii.Camera.Engine_FirstPersonEffectFade.Key, ControlsCategory, RuntimeCVarType.Double, "0.65",
+                "How much particle effects within about a metre of the eye are thinned out in first person (ordinary, additive, "
+                + "subtractive and darkening particles, the additive glow layer, spell particles and spell circles; not distortion "
+                + "effects), so a spell cast around you can be seen through. 0 leaves them as the game draws them; effects are never removed."),
             new(Refii.Camera.Engine_PadAimTurn.TurnSpeedKey, ControlsCategory, RuntimeCVarType.Int, "100",
                 "How fast the controller's right stick turns the first-person view, 50 to 200 percent of the game's "
                 + "own speed. The mouse is unaffected.",

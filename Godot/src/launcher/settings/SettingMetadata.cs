@@ -1630,6 +1630,12 @@ public static partial class SettingMetadata
                 "On: aiming a gun in first person stays in the view, aimed from the eyes with a centre crosshair. "
                 + "Off: aiming switches to the over-the-shoulder camera. Local split-screen player two always aims over the shoulder.",
                 Order: 63),
+            ["first_person_spell_aim"] = new(
+                SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "First-Person Spell Aim",
+                "On: a spell charged in first person while the game holds a target is aimed at the enemy nearest the centre "
+                + "of the view, and the centre dot shows what the release will do (a ring on the enemy, or a wide ring for a "
+                + "spell cast around you). A target you hold with the lock button is never replaced. Off: the game picks.",
+                Order: 70),
             [Refii.Ui.Engine_FirstPersonCrosshair.Key] = new(
                 SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "First-Person Crosshair",
                 "Shows a small dot at the centre of the view while in first person and not aiming.",
@@ -1654,6 +1660,13 @@ public static partial class SettingMetadata
                 "How much of the game's camera shake is shown while in first person, as a share of the Camera Shake "
                 + "setting (0 to 100 percent). Shake is gentler by default because the whole view moves with it.",
                 new NumericRange(0, 100, 10, "%"), Order: 68),
+            [Refii.Camera.Engine_FirstPersonEffectFade.Key] = new(
+                SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "First-Person Effect Fade",
+                "How much particle effects within about a metre of the eye are thinned out while in first person, so a spell "
+                + "cast around you can be seen through (0 to 1). Thinned: ordinary, additive, subtractive and darkening particles, the "
+                + "additive glow layer where most spell glow lives, spell particles and spell circles. Distortion effects are not "
+                + "touched. 0 draws them as the game does; effects are never removed.",
+                new NumericRange(0.0, 1.0, 0.05), Order: 71),
             [Refii.Camera.Engine_PadAimTurn.TurnSpeedKey] = new(
                 SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "First-Person Stick Turn Speed",
                 "How fast the controller's right stick turns the first-person view, in percent of the game's own speed "

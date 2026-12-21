@@ -1,6 +1,19 @@
 #ifndef FX_SOFT_MATH_INCLUDED
 #define FX_SOFT_MATH_INCLUDED
 
+// First person (Engine_FirstPersonEffectFade, project.godot [shader_globals]): how much an effect within about a metre
+// of the eye is thinned, 0 = off. Declared here, behind this file's guard, so every includer has it exactly once.
+global uniform float fable_fx_eye_fade = 0.0;
+
+/// The thinning of an effect near the eye: 1 away from it, down to `1 - fable_fx_eye_fade` at the eye (view_pos is the
+/// fragment in view space); never 0, so an effect is thinned and not removed. 1 while the fade is off.
+float fx_eye_fade(vec3 view_pos) {
+	if (fable_fx_eye_fade <= 0.0) {
+		return 1.0;
+	}
+	return mix(1.0 - fable_fx_eye_fade, 1.0, smoothstep(0.15, 1.0, length(view_pos)));
+}
+
 float fx_soft_fade_ease(float inv, vec3 frag_world, vec3 scene_world) {
 	vec3 d = frag_world - scene_world;
 	float x = dot(d, d) * inv;

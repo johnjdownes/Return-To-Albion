@@ -422,6 +422,8 @@ void StatedScreenExiting(int32_t delta);
 // returns (display_box_hooks.cpp).
 bool StatedScreenKeptByBox();
 void NoteLuaCancelled() { g_lua_cancelled = true; }
+// fp_spell_aim.cpp: the first-person spell aim's pick, handed to the targeting component before a cast action is built.
+void FirstPersonSpellAimAtRelease(PPCContext& ctx, uint8_t* base, uint32_t entity);
 }  // namespace refii::vfs
 
 namespace {
@@ -4330,6 +4332,8 @@ thread_local uint32_t g_magic_release_entity = 0;
 // It builds the cast action and pushes it, which ends the charge. TU1 0x8298A870 / disc 0x829B9E30.
 REX_EXTERN(rex_CAbilityActionMagicCast_Start) {
   REX_FUNC_PROLOGUE();
+  // The first-person spell aim hands its last pick to the targeting component, which the cast action reads.
+  refii::vfs::FirstPersonSpellAimAtRelease(ctx, base, ctx.r4.u32);
   const uint32_t outer = g_magic_release_entity;
   g_magic_release_entity = ctx.r4.u32;
   __imp__rex_CAbilityActionMagicCast_Start(ctx, base);

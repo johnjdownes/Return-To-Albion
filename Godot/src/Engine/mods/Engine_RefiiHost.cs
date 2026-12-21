@@ -1268,7 +1268,7 @@ public partial class RefiiHost : Node
 	/// Holds a camera for <paramref name="player"/> (1 or 2) through the game's own per-player hold
 	/// (<see cref="ModApi.CameraOverrideMeaning"/>): <paramref name="mode"/> 8 first person or 2 the
 	/// third-person camera, 0 lets it go; <paramref name="options"/> <c>fov</c>, <c>pitch_limit</c>,
-	/// <c>blend</c> (seconds), <c>aim</c> (true: the gun aim's own camera takes over while aiming).
+	/// <c>blend</c> (seconds), <c>aim</c> (true: the gun aim's own camera takes over while aiming), <c>spell_aim</c> (true: a charged spell is aimed at the view's centre; Fable 2).
 	/// Stated on the guest's next tick.
 	/// </summary>
 	public void camera_override(int player, int mode, Godot.Collections.Dictionary options)
@@ -1276,8 +1276,12 @@ public partial class RefiiHost : Node
 		float Option(string key, float fallback) =>
 			options.TryGetValue(key, out Variant v) && v.VariantType is Variant.Type.Float or Variant.Type.Int ? (float)v.AsDouble() : fallback;
 		bool aim = options.TryGetValue("aim", out Variant a) && a.AsBool();
-		Post($"camera_override {player} {mode} {Num(Option("fov", 0f))} {Num(Option("pitch_limit", 0f))} {Num(Option("blend", -1f))} {(aim ? 1 : 0)}");
+		bool spellAim = options.TryGetValue("spell_aim", out Variant s) && s.AsBool();
+		Post($"camera_override {player} {mode} {Num(Option("fov", 0f))} {Num(Option("pitch_limit", 0f))} {Num(Option("blend", -1f))} {CameraHoldFlags(aim, spellAim)}");
 	}
+
+	/// <summary>The FLAGS of a camera hold: 1 yields to the gun aim (<c>aim</c>), 2 aims a charged spell at the view's centre (<c>spell_aim</c>, Fable 2 only).</summary>
+	public static int CameraHoldFlags(bool aim, bool spellAim) => (aim ? 1 : 0) | (spellAim ? 2 : 0);
 
 	/// <summary>The short form, the camera's own field of view, pitch and blend.</summary>
 	public void camera_override(int player, int mode) => camera_override(player, mode, new Godot.Collections.Dictionary());
