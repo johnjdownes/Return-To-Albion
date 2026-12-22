@@ -98,6 +98,22 @@ public class FrameLoopAllocationTests
 	}
 
 	[TestCase]
+	public void PlacingAMarkerClearOfTheHudAllocatesNothing()
+	{
+		var clear = new Refii.Ui.Engine_HudMarkerClear();
+		var pieces = new System.Collections.Generic.List<Rect2> { new(-520f, 220f, 200f, 100f), new(-420f, 180f, 200f, 100f) };
+		var bounds = new Rect2(-500f, -300f, 1000f, 600f);
+		var box = new Rect2(-13f, 8f, 26f, 34f);
+		Refii.Ui.Engine_UiSeats.Frame frame = Refii.Ui.Engine_UiSeats.Of(new Vector2(1920f, 1080f), Refii.Ui.Engine_UiSeats.Seat.Whole);
+		// The first placement starts over and never compares it with a last one: two before the count.
+		clear.PlaceInside(new Vector2(-900f, 900f), box, bounds, pieces, 0.0, frame);
+		clear.PlaceInside(new Vector2(-900f, 900f), box, bounds, pieces, 0.0, frame);
+		AssertNone("Engine_HudMarkerClear.PlaceInside",
+			i => clear.PlaceInside(new Vector2(-900f, 900f - i % 3), box, bounds, pieces, i / 60.0, frame));
+		AssertThat(clear.Key != 0).IsTrue();
+	}
+
+	[TestCase]
 	public void TheGcFrameRecorderAllocatesNothingBetweenCollections()
 	{
 		// The recorder allocates on the frame after any collection, so it cannot start from an emptied

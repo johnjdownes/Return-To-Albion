@@ -4186,11 +4186,96 @@ public partial class GameUi : Node, IGameTitleUi
 			canvas = canvas.Normalized() * 100000f;
 		}
 
-		Vector2 screen = view.Frame.IsWhole || view.Screen.X <= 0f || view.Screen.Y <= 0f
+		Vector2 screen = MarkerScreen(view);
+		Vector2 pinned = Engine_HudMarkerBounds.Clamp(canvas, view.Frame.Extent, screen);
+		Engine_HudMarkerClear clear = _markerClear[type == 52u ? 0 : 1];
+		if (_worldIcons is null || !GodotObject.IsInstanceValid(_worldIcons) ||
+			_worldIcons.DrawnBoxAbout(type == 52u ? 17 : 18) is not { } box)
+		{
+			clear.Forget();
+			return pinned;
+		}
+
+		return ClearOfHud(view, clear, box, split, pinned, Engine_HudMarkerBounds.Of(view.Frame.Extent, screen));
+	}
+
+	/// <summary>The canvas extent of the whole window <paramref name="view"/>'s seat is cut from.</summary>
+	private static Vector2 MarkerScreen(Engine_HudSpriteView view) =>
+		view.Frame.IsWhole || view.Screen.X <= 0f || view.Screen.Y <= 0f
 			? view.Frame.Extent
 			: Engine_HudLayout.CanvasExtent(view.Screen);
-		Vector2 pinned = Engine_HudMarkerBounds.Clamp(canvas, view.Frame.Extent, screen);
-		return ClearOfHud(view, type, split, pinned, Engine_HudMarkerBounds.Of(view.Frame.Extent, screen));
+
+	/// <summary>The world icons' pool slots below the partner badges: WorldIcon1..16 and FillWorldIcon.</summary>
+	private const int PinnedIconSlots = 17;
+
+	/// <summary>Each first-person world icon's placement clear of the HUD, by pool index: player one's, player two's.</summary>
+	private readonly Engine_HudMarkerClear[] _iconClear = NewIconClear();
+	private readonly Engine_HudMarkerClear[] _iconClearTwo = NewIconClear();
+	private bool _iconClearUsed;
+	private bool _iconClearUsedTwo;
+
+	/// <summary>The pooled canvas keys being moved, copied out so the dictionary is not written while enumerated.</summary>
+	private readonly int[] _iconKeys = new int[PinnedIconSlots];
+
+	private static Engine_HudMarkerClear[] NewIconClear()
+	{
+		var clear = new Engine_HudMarkerClear[PinnedIconSlots];
+		for (int i = 0; i < clear.Length; i++)
+		{
+			clear[i] = new Engine_HudMarkerClear();
+		}
+
+		return clear;
+	}
+
+	/// <summary>
+	/// In first person a nearby thing's use prompt can project past the screen's edge or onto the HUD: each world
+	/// icon below the partner badges is held with its drawn box inside the marker bounds, clear of the HUD pieces.
+	/// A point a half parked off the canvas (<see cref="Engine_HudSpriteView.Project"/>) is left there. Out of
+	/// first person the points are untouched.
+	/// </summary>
+	private void PinFirstPersonIcons(System.Collections.Generic.Dictionary<int, Vector2> pooled, Engine_HudSpriteView view,
+		Engine_HudWorldIcons icons, Engine_HudMarkerClear[] clears, ref bool used, bool firstPerson, bool split)
+	{
+		if (!firstPerson)
+		{
+			if (used)
+			{
+				foreach (Engine_HudMarkerClear clear in clears)
+				{
+					clear.Forget();
+				}
+
+				used = false;
+			}
+
+			return;
+		}
+
+		int count = Engine_HudMarkerClear.Pinnable(pooled, firstPerson, _iconKeys);
+		if (count == 0)
+		{
+			return;
+		}
+
+		used = true;
+		Rect2 bounds = Engine_HudMarkerBounds.Of(view.Frame.Extent, MarkerScreen(view));
+		GatherMarkerPieces(view, split);
+		double now = Godot.Time.GetTicksUsec() / 1000000.0;
+		for (int i = 0; i < count; i++)
+		{
+			int index = _iconKeys[i];
+			if (icons.DrawnBoxAbout(index) is { } box)
+			{
+				pooled[index] = clears[index].PlaceInside(pooled[index], box, bounds, _markerPieces, now, view.Frame);
+			}
+			else
+			{
+				// Not drawn yet: held in by the point alone.
+				clears[index].Forget();
+				pooled[index] = Engine_HudMarkerClear.KeepBoxInside(pooled[index], default, bounds);
+			}
+		}
 	}
 
 	/// <summary>Each partner badge's placement clear of the HUD (Engine_HudMarkerClear): [0] type 52, [1] type 53.</summary>
@@ -4208,22 +4293,24 @@ public partial class GameUi : Node, IGameTitleUi
 	private const ulong MarkerPiecesEvery = 4ul;
 
 	/// <summary>
-	/// The badge's point moved clear of the HUD pieces drawn in its view now: on split screen both
-	/// views' (player two's half shows the once-per-window objective box player one's view draws),
-	/// else the one view's. Its drawn box comes from the icon layer that draws it (player one's,
-	/// <see cref="_worldIcons"/>: both badges are its slots 17 / 18, placed in player one's seat,
-	/// whose canvas units a half shares). Until the slot has been drawn once the stated point stands.
+	/// A partner badge's point moved clear of the HUD pieces drawn in its view now. Its drawn
+	/// <paramref name="box"/> comes from the icon layer that draws it (both partner badges are player one's
+	/// layer's slots 17 / 18, placed in player one's seat, whose canvas units a half shares).
 	/// </summary>
-	private Vector2 ClearOfHud(Engine_HudSpriteView view, uint type, bool split, Vector2 pinned, Rect2 bounds)
+	private Vector2 ClearOfHud(Engine_HudSpriteView view, Engine_HudMarkerClear clear, Rect2 box, bool split,
+		Vector2 pinned, Rect2 bounds)
 	{
-		Engine_HudMarkerClear clear = _markerClear[type == 52u ? 0 : 1];
-		if (_worldIcons is null || !GodotObject.IsInstanceValid(_worldIcons) ||
-			_worldIcons.DrawnBoxAbout(type == 52u ? 17 : 18) is not { } box)
-		{
-			clear.Forget();
-			return pinned;
-		}
+		GatherMarkerPieces(view, split);
+		return clear.Place(pinned, bounds, box, _markerPieces, Godot.Time.GetTicksUsec() / 1000000.0, view.Frame);
+	}
 
+	/// <summary>
+	/// Fills <see cref="_markerPieces"/> with the HUD pieces drawn now, on <paramref name="view"/>'s seat canvas: on
+	/// split screen both views' (player two's half shows the once-per-window objective box player one's view draws),
+	/// else the one view's.
+	/// </summary>
+	private void GatherMarkerPieces(Engine_HudSpriteView view, bool split)
+	{
 		ulong frame = Godot.Engine.GetProcessFrames();
 		if (_markerPiecesFrame == ulong.MaxValue || frame < _markerPiecesFrame || frame - _markerPiecesFrame >= MarkerPiecesEvery)
 		{
@@ -4251,8 +4338,6 @@ public partial class GameUi : Node, IGameTitleUi
 				_markerPieces.Add(seat);
 			}
 		}
-
-		return clear.Place(pinned, bounds, box, _markerPieces, Godot.Time.GetTicksUsec() / 1000000.0, view.Frame);
 	}
 
 	/// <summary>The partner-icon switches last logged: [0] player one's camera's, [1] player two's (stated value 25).</summary>
@@ -5075,6 +5160,8 @@ public partial class GameUi : Node, IGameTitleUi
 			_worldIcons.Drive(GameInput.AHeld);
 			if (_pooledCanvas is { } pooled)
 			{
+				PinFirstPersonIcons(pooled, _spriteViews[0], _worldIcons, _iconClear, ref _iconClearUsed,
+					Refii.Camera.Engine_FirstPersonEye.InFirstPerson(1), splitIcons);
 				_worldIcons.TrackProjected(pooled, splitIcons);
 			}
 		}
@@ -5089,6 +5176,14 @@ public partial class GameUi : Node, IGameTitleUi
 			}
 			(float fraction, bool pressed) = _cachedTwoHold;
 			_worldIconsTwo.Drive(pressed, fraction * 100f);
+			if (_pooledCanvasTwo is { } pooledTwo)
+			{
+				// Split, this layer is player two's half. On a shared screen it holds player two's hold prompt
+				// (slot 16), projected through the one view, so that view's camera mode gates it.
+				PinFirstPersonIcons(pooledTwo, _spriteViews[splitIcons ? 1 : 0], _worldIconsTwo, _iconClearTwo,
+					ref _iconClearUsedTwo, Refii.Camera.Engine_FirstPersonEye.InFirstPerson(splitIcons ? 2 : 1), splitIcons);
+			}
+
 			_worldIconsTwo.TrackProjected(_pooledCanvasTwo ??
 				(System.Collections.Generic.IReadOnlyDictionary<int, Vector2>)new System.Collections.Generic.Dictionary<int, Vector2>(), true);
 		}

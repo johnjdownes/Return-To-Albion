@@ -86,6 +86,23 @@ public class FirstPersonViewTests
             AssertThat(core.Contains(applied, StringComparison.Ordinal)).OverrideFailureMessage("the core camera chunk lacks " + applied).IsTrue();
         }
 
+        // Both class fields are swapped in around the update and put back after it, an error or not.
+        int at = -1;
+        foreach (string step in new[]
+                 {
+                     "FirstPersonCamera.VerticalAngularBound = tune.fp_pitch_limit or 75",
+                     "FirstPersonCamera.RotateSpeed = self.RotateSpeed",
+                     "pcall(self.UpdateRotations, self)",
+                     "FirstPersonCamera.VerticalAngularBound = bound",
+                     "FirstPersonCamera.RotateSpeed = class_speed",
+                     "error(err, 0)",
+                 })
+        {
+            int next = core.IndexOf(step, at + 1, StringComparison.Ordinal);
+            AssertThat(next > at).OverrideFailureMessage("out of order or missing: " + step).IsTrue();
+            at = next;
+        }
+
         // The first-person functions never call the game's fade themselves; the one mention is player two's fade book.
         AssertThat(core.Contains(":FadeEntityBasedOnPositionIfNeeded(", StringComparison.Ordinal)).IsFalse();
         AssertThat(core.Contains(".FadeEntityBasedOnPositionIfNeeded(", StringComparison.Ordinal)).IsFalse();

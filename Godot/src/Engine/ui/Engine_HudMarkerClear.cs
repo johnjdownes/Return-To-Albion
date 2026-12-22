@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Godot;
 
@@ -51,6 +52,16 @@ public sealed class Engine_HudMarkerClear
 	/// <summary>One place the search chose: the point and a key naming its line and side (0: the stated point).</summary>
 	public readonly record struct Choice(Vector2 Point, int Key);
 
+	/// <summary>The search's working lists, kept so a placement allocates nothing.</summary>
+	private sealed class Scratch
+	{
+		public readonly List<(float A, float B)> Spans = new();
+		public readonly List<(float A, float B)> Merged = new();
+	}
+
+	private static readonly Comparison<(float A, float B)> ByStart = static (a, b) => a.A.CompareTo(b.A);
+
+	private readonly Scratch _scratch = new();
 	private Vector2 _offset;
 	private int _key;
 	private int _edges = -1;
@@ -68,7 +79,7 @@ public sealed class Engine_HudMarkerClear
 	public Vector2 Place(Vector2 pinned, Rect2 bounds, Rect2 box, IReadOnlyList<Rect2> pieces, double now,
 		Engine_UiSeats.Frame frame)
 	{
-		Choice choice = Clear(pinned, bounds, box, pieces, Gap, _key);
+		Choice choice = Search(pinned, bounds, box, pieces, Gap, _key, _scratch);
 		Vector2 target = choice.Point - pinned;
 		int edges = Edges(pinned, bounds);
 		double since = now - _seen;
@@ -85,6 +96,45 @@ public sealed class Engine_HudMarkerClear
 			Mathf.Clamp(at.Y, bounds.Position.Y, bounds.End.Y));
 	}
 
+	/// <summary>
+	/// A first-person world icon's point this frame: <paramref name="point"/> held in <paramref name="bounds"/> with
+	/// its drawn <paramref name="box"/> inside them, then <see cref="Place"/>d clear of the pieces among only the
+	/// places that keep the box inside, so neither rule undoes the other.
+	/// </summary>
+	public Vector2 PlaceInside(Vector2 point, Rect2 box, Rect2 bounds, IReadOnlyList<Rect2> pieces, double now,
+		Engine_UiSeats.Frame frame)
+	{
+		var held = new Vector2(
+			Mathf.Clamp(point.X, bounds.Position.X, bounds.End.X),
+			Mathf.Clamp(point.Y, bounds.Position.Y, bounds.End.Y));
+		return Place(KeepBoxInside(held, box, bounds), PointBounds(box, bounds), box, pieces, now, frame);
+	}
+
+	/// <summary>
+	/// Copies into <paramref name="keys"/> the icon slots below <c>keys.Length</c> to hold inside the screen and
+	/// returns how many: none out of first person, and never a point parked off the canvas
+	/// (<see cref="Engine_HudSpriteView.Parked"/>).
+	/// </summary>
+	public static int Pinnable(Dictionary<int, Vector2> points, bool firstPerson, int[] keys)
+	{
+		int count = 0;
+		if (!firstPerson)
+		{
+			return count;
+		}
+
+		foreach (KeyValuePair<int, Vector2> entry in points)
+		{
+			if (entry.Key >= 0 && entry.Key < keys.Length &&
+				Mathf.Abs(entry.Value.X) < Engine_HudSpriteView.Parked && Mathf.Abs(entry.Value.Y) < Engine_HudSpriteView.Parked)
+			{
+				keys[count++] = entry.Key;
+			}
+		}
+
+		return count;
+	}
+
 	/// <summary>The badge is not drawn: its next placement starts over at its chosen place.</summary>
 	public void Forget()
 	{
@@ -92,6 +142,41 @@ public sealed class Engine_HudMarkerClear
 		_key = 0;
 		_edges = -1;
 		_seen = double.NegativeInfinity;
+	}
+
+	/// <summary>
+	/// Where a point may stand so that <paramref name="boxAboutPoint"/> moved to it lies inside
+	/// <paramref name="bounds"/>. On an axis where the box is larger than the bounds it is the one centred place.
+	/// </summary>
+	public static Rect2 PointBounds(Rect2 boxAboutPoint, Rect2 bounds)
+	{
+		Vector2 position = bounds.Position - boxAboutPoint.Position;
+		Vector2 size = bounds.Size - boxAboutPoint.Size;
+		if (size.X < 0f)
+		{
+			position.X += size.X * 0.5f;
+			size.X = 0f;
+		}
+
+		if (size.Y < 0f)
+		{
+			position.Y += size.Y * 0.5f;
+			size.Y = 0f;
+		}
+
+		return new Rect2(position, size);
+	}
+
+	/// <summary>
+	/// <paramref name="point"/> moved by the least amount that puts <paramref name="boxAboutPoint"/>, moved to it,
+	/// inside <paramref name="bounds"/> (<see cref="PointBounds"/>).
+	/// </summary>
+	public static Vector2 KeepBoxInside(Vector2 point, Rect2 boxAboutPoint, Rect2 bounds)
+	{
+		Rect2 allowed = PointBounds(boxAboutPoint, bounds);
+		return new Vector2(
+			Mathf.Clamp(point.X, allowed.Position.X, allowed.End.X),
+			Mathf.Clamp(point.Y, allowed.Position.Y, allowed.End.Y));
 	}
 
 	/// <summary>Which bounds edges a point stands on: 1 left, 2 right, 4 bottom, 8 top.</summary>
@@ -106,7 +191,11 @@ public sealed class Engine_HudMarkerClear
 	/// point itself (key 0) when its box (grown by <paramref name="gap"/>) overlaps no piece or no clear place exists.
 	/// <paramref name="previous"/> is last frame's key.
 	/// </summary>
-	public static Choice Clear(Vector2 pinned, Rect2 bounds, Rect2 box, IReadOnlyList<Rect2> pieces, float gap, int previous)
+	public static Choice Clear(Vector2 pinned, Rect2 bounds, Rect2 box, IReadOnlyList<Rect2> pieces, float gap, int previous) =>
+		Search(pinned, bounds, box, pieces, gap, previous, new Scratch());
+
+	private static Choice Search(Vector2 pinned, Rect2 bounds, Rect2 box, IReadOnlyList<Rect2> pieces, float gap,
+		int previous, Scratch scratch)
 	{
 		Rect2 grown = box.Grow(gap);
 		if (!Overlaps(pinned, grown, pieces))
@@ -169,8 +258,32 @@ public sealed class Engine_HudMarkerClear
 				return;
 			}
 
-			List<(float A, float B)> blocked = Blocked(axis, fixedAt, grown, pieces);
-			foreach ((float place, int side) in Nearest(origin, from, to, blocked))
+			// The clear places nearest `origin`: itself (side 0), else the ends of the blocked interval
+			// holding it (side -1 below, +1 above) that lie in range.
+			foreach ((float a, float b) in Blocked(axis, fixedAt, grown, pieces, scratch))
+			{
+				if (origin > a && origin < b)
+				{
+					if (a >= from)
+					{
+						Take(a, -1);
+					}
+
+					if (b <= to)
+					{
+						Take(b, 1);
+					}
+
+					return;
+				}
+			}
+
+			if (origin >= from && origin <= to)
+			{
+				Take(origin, 0);
+			}
+
+			void Take(float place, int side)
 			{
 				int key = 1 + (axis * 100) + (step * 10) + (side + 1);
 				float cost = Mathf.Abs(place - origin) + inward;
@@ -212,11 +325,14 @@ public sealed class Engine_HudMarkerClear
 	/// The open intervals of the badge point's coordinate along a line where its grown box overlaps a piece, merged
 	/// and sorted (a point at an interval's end touches a piece and is clear).
 	/// </summary>
-	private static List<(float A, float B)> Blocked(int axis, float fixedAt, Rect2 grown, IReadOnlyList<Rect2> pieces)
+	private static List<(float A, float B)> Blocked(int axis, float fixedAt, Rect2 grown, IReadOnlyList<Rect2> pieces,
+		Scratch scratch)
 	{
-		var spans = new List<(float A, float B)>();
-		foreach (Rect2 piece in pieces)
+		List<(float A, float B)> spans = scratch.Spans;
+		spans.Clear();
+		for (int i = 0; i < pieces.Count; i++)
 		{
+			Rect2 piece = pieces[i];
 			// Across the line: the box's extent at the fixed coordinate against the piece's.
 			float boxLow = fixedAt + (axis == 0 ? grown.Position.Y : grown.Position.X);
 			float boxHigh = boxLow + (axis == 0 ? grown.Size.Y : grown.Size.X);
@@ -235,8 +351,9 @@ public sealed class Engine_HudMarkerClear
 			spans.Add((alongLow - (along + length), alongHigh - along));
 		}
 
-		spans.Sort((a, b) => a.A.CompareTo(b.A));
-		var merged = new List<(float A, float B)>();
+		spans.Sort(ByStart);
+		List<(float A, float B)> merged = scratch.Merged;
+		merged.Clear();
 		foreach ((float a, float b) in spans)
 		{
 			if (merged.Count > 0 && a < merged[^1].B)
@@ -250,36 +367,6 @@ public sealed class Engine_HudMarkerClear
 		}
 
 		return merged;
-	}
-
-	/// <summary>
-	/// The clear places nearest <paramref name="origin"/> within [from, to]: the origin itself (side 0) when it is
-	/// clear, else the two ends of the blocked interval holding it (side -1 below, +1 above) that lie in range.
-	/// </summary>
-	private static IEnumerable<(float Place, int Side)> Nearest(float origin, float from, float to, List<(float A, float B)> blocked)
-	{
-		foreach ((float a, float b) in blocked)
-		{
-			if (origin > a && origin < b)
-			{
-				if (a >= from)
-				{
-					yield return (a, -1);
-				}
-
-				if (b <= to)
-				{
-					yield return (b, 1);
-				}
-
-				yield break;
-			}
-		}
-
-		if (origin >= from && origin <= to)
-		{
-			yield return (origin, 0);
-		}
 	}
 
 	/// <summary>
