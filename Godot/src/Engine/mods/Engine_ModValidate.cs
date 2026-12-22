@@ -1514,7 +1514,7 @@ public static partial class ModValidate
 
 	private static readonly string[] RowActionKeys = { "button", "tag", "command" };
 
-	private static readonly string[] ModalKeys = { "kind", "confirm", "cancel", "alternate" };
+	private static readonly string[] ModalKeys = { "kind", "confirm", "cancel", "alternate", "confirm_button" };
 
 	private static readonly string[] MenuKeys = { "patch", "highlight", "title", "rowCommand", "source", "entries" };
 

@@ -1041,11 +1041,11 @@ public static partial class SettingMetadata
             ["max_fps"] = new(
                 SettingsTab.Display, "Frame Rate & Sync", SettingTier.Essential, "Frame Rate Limit",
                 "The most frames drawn each second. A lower limit saves power and heat; the game itself runs at the same speed.",
-                new NumericRange(0, 240, 5, " FPS", "Uncapped"), Order: 60),
+                new NumericRange(0, 240, 1, " FPS", "Uncapped"), Order: 60),
             ["unfocused_max_fps"] = new(
                 SettingsTab.Display, "Frame Rate & Sync", SettingTier.Essential, "Background Frame Rate Limit",
                 "Caps rendered FPS while the game window is unfocused (0 = Uncapped).",
-                new NumericRange(0, 120, 5, " FPS", "Uncapped"), Order: 61),
+                new NumericRange(0, 120, 1, " FPS", "Uncapped"), Order: 61),
             [Refii.Game.GameFpsCounter.Key] = new(
                 SettingsTab.Display, "Frame Rate & Sync", SettingTier.Essential, "FPS Counter",
                 "Shows the frame rate, small, in the top left corner of the screen.",

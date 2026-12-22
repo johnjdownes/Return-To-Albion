@@ -20,14 +20,15 @@ namespace Refii.Ui;
 /// screen record:</para>
 /// <code>
 /// "modals": {
-///   "13":   { "kind": "query", "confirm": 39, "cancel": 37 },
+///   "13":   { "kind": "query", "confirm": 39, "cancel": 37, "confirm_button": "y" },
 ///   "20":   { "kind": "query", "confirm": 36, "alternate": 75 },
 ///   "0@22": { "kind": "message", "confirm": 36 },
 ///   "42":   null }
 /// </code>
 /// <para><c>kind</c> is <c>query</c> (confirm and cancel) or <c>message</c> (one dismiss code);
 /// a query with no <c>cancel</c> leaves B doing nothing, and its <c>alternate</c> is the code X
-/// answers, if any. A <c>null</c> record removes the row, so
+/// answers, if any. A query's <c>confirm_button</c> is <c>a</c> (the default) or <c>y</c>: on <c>y</c>
+/// the confirm is the Y button and A does nothing. A <c>null</c> record removes the row, so
 /// the box keeps the guest's own input. <see cref="ToJson"/> writes every row in the same shape, so
 /// the snapshot round-trips.</para>
 /// <para>Pure .NET over <see cref="System.Text.Json"/>: the composition is held by tests without a
@@ -68,8 +69,9 @@ public sealed class Engine_UiModals
 		// The co-op screen's warnings and notices, player two's.
 		Query(39, 36, 37), Query(41, 36, 37), Dismiss(40, 36), Dismiss(43, 36),
 
-		// Fast travel confirms on the per-screen Y action.
-		Query(13, 39, 37),
+		// Fast travel's reload confirms on Y, as its art draws it; A does nothing, so the A that chose
+		// Travel cannot reload the save.
+		Query(13, 39, 37, confirmOnY: true),
 
 		// B does nothing here — see Engine_UiModalTemplate.Cancel. X equips what was bought
 		// (Engine_UiModalTemplate.Alternate).
@@ -84,8 +86,9 @@ public sealed class Engine_UiModals
 		Dismiss(38, 36),                // equipment / expression / augment notices
 	};
 
-	private static Engine_UiModalTemplate Query(uint id, uint confirm, uint? cancel, uint? alternate = null) =>
-		new() { ModalId = id, Confirm = confirm, Cancel = cancel, Alternate = alternate };
+	private static Engine_UiModalTemplate Query(uint id, uint confirm, uint? cancel, uint? alternate = null,
+		bool confirmOnY = false) =>
+		new() { ModalId = id, Confirm = confirm, Cancel = cancel, Alternate = alternate, ConfirmOnY = confirmOnY };
 
 	private static Engine_UiModalTemplate Dismiss(uint id, uint code, uint screenId = uint.MaxValue) =>
 		new() { ModalId = id, ScreenId = screenId, Confirm = code, Dismissal = true };
@@ -291,6 +294,25 @@ public sealed class Engine_UiModals
 			alternate = code;
 		}
 
+		bool confirmOnY = false;
+		if (record.TryGetProperty("confirm_button", out JsonElement b) && b.ValueKind != JsonValueKind.Null)
+		{
+			if (kind == "message")
+			{
+				error = "a message box has one dismiss code; \"confirm_button\" belongs to a query";
+				return null;
+			}
+
+			string button = b.ValueKind == JsonValueKind.String ? (b.GetString() ?? string.Empty).Trim().ToLowerInvariant() : string.Empty;
+			if (button is not ("a" or "y"))
+			{
+				error = "\"confirm_button\" must be \"a\" or \"y\"";
+				return null;
+			}
+
+			confirmOnY = button == "y";
+		}
+
 		return new Engine_UiModalTemplate
 		{
 			ModalId = modalId,
@@ -298,6 +320,7 @@ public sealed class Engine_UiModals
 			Confirm = confirm,
 			Cancel = cancel,
 			Alternate = alternate,
+			ConfirmOnY = confirmOnY,
 			Dismissal = kind == "message",
 		};
 	}
@@ -328,6 +351,11 @@ public sealed class Engine_UiModals
 				if (modal.Alternate is { } alternate)
 				{
 					writer.WriteNumber("alternate", alternate);
+				}
+
+				if (modal.ConfirmOnY)
+				{
+					writer.WriteString("confirm_button", "y");
 				}
 
 				writer.WriteEndObject();

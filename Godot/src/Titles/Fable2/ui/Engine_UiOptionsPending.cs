@@ -228,6 +228,7 @@ public static class Engine_UiOptionsPending
 		_rows = page.Count;
 		_count = new int[_index.Length];
 		for (int i = 0; i < _count.Length; i++) _count[i] = page.Choices(i);
+		_row = Engine_UiHostOptionsPage.FirstRow(page.Count, page.IsHeader);
 		Engine_UiHostOptionsPage.Current = page;
 	}
 
@@ -380,14 +381,14 @@ public static class Engine_UiOptionsPending
 		switch (code)
 		{
 			case Engine_UiScreenInput.Up:
-				_row = Math.Max(0, _row - 1);
+				_row = Engine_UiHostOptionsPage.NextRow(_row, -1, host.Count, host.IsHeader);
 				break;
 			case Engine_UiScreenInput.Down:
-				_row = Math.Min(host.Count - 1, _row + 1);
+				_row = Engine_UiHostOptionsPage.NextRow(_row, 1, host.Count, host.IsHeader);
 				break;
 			case Engine_UiScreenInput.Left:
 			case Engine_UiScreenInput.Right:
-				if (_row < _index.Length)
+				if (_row < _index.Length && !host.IsHeader(_row))
 				{
 					int next = HostStep(_index[_row], code == Engine_UiScreenInput.Right ? 1 : -1, _count[_row]);
 					if (next != _index[_row])

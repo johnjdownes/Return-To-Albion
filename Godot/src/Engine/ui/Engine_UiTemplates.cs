@@ -1037,6 +1037,11 @@ public sealed class Engine_UiModalTemplate
 	public uint? Alternate;
 
 	/// <summary>
+	/// The confirm is the Y button (the box draws its confirm on Y); A does nothing on such a box.
+	/// </summary>
+	public bool ConfirmOnY;
+
+	/// <summary>
 	/// True for a MessageBox (one dismiss code) rather than a QueryBox (confirm and cancel).
 	/// Explicit, not inferred from `Cancel == null`: "B does nothing" and "this box has only a
 	/// dismiss" are different statements.

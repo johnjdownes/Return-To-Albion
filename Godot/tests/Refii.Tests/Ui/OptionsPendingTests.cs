@@ -337,4 +337,70 @@ public class OptionsPendingTests
 			Engine_UiOptionsPending.Leave();
 		}
 	}
+
+	/// <summary>A page of switches with a title-only row at each of <paramref name="headers"/>.</summary>
+	private sealed class HeadedPage(int count, params int[] headers) : Engine_UiHostOptionsPage
+	{
+		public override string Name => "headed";
+		public override string Title => "Headed";
+		public override int Count => count;
+		public override string RowTitle(int row) => "row " + row;
+		public override int Choices(int row) => 2;
+		public override string Caption(int row, int index) => index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+		public override bool IsHeader(int row) => System.Array.IndexOf(headers, row) >= 0;
+		public override int[] Read() => new int[count];
+	}
+
+	[TestCase]
+	public void TheCursorPassesOverHeaderRows()
+	{
+		var page = new HeadedPage(6, 1, 4);
+		int Next(int row, int direction) => Engine_UiHostOptionsPage.NextRow(row, direction, page.Count, page.IsHeader);
+		AssertThat(Next(0, 1)).IsEqual(2);
+		AssertThat(Next(2, 1)).IsEqual(3);
+		AssertThat(Next(3, 1)).IsEqual(5);
+		AssertThat(Next(5, 1)).IsEqual(5);
+		AssertThat(Next(5, -1)).IsEqual(3);
+		AssertThat(Next(2, -1)).IsEqual(0);
+		AssertThat(Next(0, -1)).IsEqual(0);
+		AssertThat(Engine_UiHostOptionsPage.NextRow(1, 1, 3, _ => true)).IsEqual(1);
+		AssertThat(Engine_UiHostOptionsPage.NextRow(1, -1, 3, _ => true)).IsEqual(1);
+
+		AssertThat(Engine_UiHostOptionsPage.FirstRow(2, row => row == 0)).IsEqual(1);
+		AssertThat(Engine_UiHostOptionsPage.FirstRow(1, _ => false)).IsEqual(0);
+		AssertThat(Engine_UiHostOptionsPage.FirstRow(0, _ => false)).IsEqual(0);
+		AssertThat(Engine_UiHostOptionsPage.FirstRow(2, _ => true)).IsEqual(0);
+	}
+
+	[TestCase]
+	public void AHostPageWithHeadersEntersAndStepsPastThem()
+	{
+		var page = new HeadedPage(4, 0, 2);
+		try
+		{
+			Engine_UiOptionsPending.EnterHost(page);
+			AssertThat(Engine_UiOptionsPending.Row).IsEqual(1);
+			Engine_UiOptionsPending.Track(Engine_UiScreenInput.Down);
+			AssertThat(Engine_UiOptionsPending.Row).IsEqual(3);
+			Engine_UiOptionsPending.Track(Engine_UiScreenInput.Up);
+			Engine_UiOptionsPending.Track(Engine_UiScreenInput.Up);
+			AssertThat(Engine_UiOptionsPending.Row).IsEqual(1);
+		}
+		finally
+		{
+			Engine_UiOptionsPending.Leave();
+		}
+	}
+
+	[TestCase]
+	public void AHeaderRowIsModelledAsItsTitleAlone()
+	{
+		var page = new HeadedPage(2, 0);
+		Engine_UiOptionsPageModel model = page.Model(_ => 1, open: true, cursor: 1);
+		AssertThat(model.Row(0).Kind).IsEqual(Engine_UiOptionsRowKind.Header);
+		AssertThat(model.Row(0).Label).IsEqual("row 0");
+		AssertThat(model.Row(0).Caption).IsEqual(string.Empty);
+		AssertThat(model.Row(1).Kind).IsEqual(Engine_UiOptionsRowKind.Pick);
+		AssertThat(page.Preview().Row(0).Kind).IsEqual(Engine_UiOptionsRowKind.Header);
+	}
 }

@@ -254,6 +254,17 @@ public class ModValidateTests
     }
 
     [TestCase]
+    public void AQuerysConfirmButtonIsAOrY()
+    {
+        List<ModIssue> issues = Check("ui/templates.json",
+            "{ \"modals\": { \"13\": { \"kind\": \"query\", \"confirm\": 39, \"cancel\": 37, \"confirm_button\": \"y\" } } }");
+        AssertThat(issues.Count).OverrideFailureMessage("confirm_button:\n" + Lines(issues)).IsEqual(0);
+
+        HasError(Check("ui/templates.json", "{ \"modals\": { \"13\": { \"confirm\": 39, \"confirm_button\": \"x\" } } }"),
+            "modals.13", "confirm_button");
+    }
+
+    [TestCase]
     public void BrokenTemplates()
     {
         List<ModIssue> issues = Check("ui/templates.json",

@@ -45,13 +45,37 @@ public sealed class Engine_UiDisplayOptions : Engine_UiSettingsPage
 		(Refii.Core.Engine_LowLatency.Ultra, "REFII_DISPLAY_LATENCY_ULTRA"),
 	};
 
-	/// <summary>The launcher's frame-limit range: 0 (uncapped) to 240 by 5.</summary>
-	public const int FrameLimitTop = 240;
+	/// <summary>The frame limits the row steps through after Uncapped; the monitor's refresh rate joins them.</summary>
+	public static readonly IReadOnlyList<int> FrameLimitSteps = new[] { 30, 40, 45, 50, 60, 72, 75, 90, 100, 120, 144, 165, 240 };
 
-	public const int FrameLimitStep = 5;
+	/// <summary>The background frame limits after Uncapped: low ones too, where the point is to save power.</summary>
+	public static readonly IReadOnlyList<int> BackgroundFrameLimitSteps = new[] { 5, 10, 15, 20, 30, 40, 45, 50, 60, 90, 120 };
 
-	/// <summary>The launcher's background frame-limit range: 0 (uncapped) to 120 by 5.</summary>
-	public const int BackgroundFrameLimitTop = 120;
+	/// <summary>How long a read of the monitor's refresh rate is kept: the list level's preview rebuilds the rows every frame.</summary>
+	private const ulong RefreshRateKeptMs = 5000;
+
+	private static int _refreshRate;
+	private static bool _refreshRateRead;
+	private static ulong _refreshRateAt;
+
+	/// <summary>The refresh rate of the window's monitor in Hz, -1 where the system states none; 0 where it cannot ask (a test host).</summary>
+	public static Func<int> RefreshRate { get; set; } = () =>
+	{
+		if (Refii.Core.Engine_AppRoot.IsTestHost)
+		{
+			return 0;
+		}
+
+		ulong now = Godot.Time.GetTicksMsec();
+		if (!_refreshRateRead || now - _refreshRateAt > RefreshRateKeptMs)
+		{
+			_refreshRate = (int)Math.Round(Godot.DisplayServer.ScreenGetRefreshRate(Godot.DisplayServer.WindowGetCurrentScreen()));
+			_refreshRateAt = now;
+			_refreshRateRead = true;
+		}
+
+		return _refreshRate;
+	};
 
 	/// <summary>The key of a row's explanation (<see cref="Engine_UiHostOptionsPage.Description"/>), by the setting it stores.</summary>
 	public static string DescriptionKey(string settingKey) => settingKey switch
@@ -110,7 +134,7 @@ public sealed class Engine_UiDisplayOptions : Engine_UiSettingsPage
 		},
 		new RowSpec("max_fps", "REFII_DISPLAY_FRAME_LIMIT", DescriptionKey("max_fps"))
 		{
-			Choices = _ => FrameLimits(FrameLimitTop),
+			Choices = _ => FrameLimits(FrameLimitSteps, RefreshRate()),
 		},
 		new RowSpec(Refii.Core.Engine_LowLatency.Key, "REFII_DISPLAY_LOW_LATENCY", DescriptionKey(Refii.Core.Engine_LowLatency.Key))
 		{
@@ -123,7 +147,7 @@ public sealed class Engine_UiDisplayOptions : Engine_UiSettingsPage
 		},
 		new RowSpec("unfocused_max_fps", "REFII_SET_UNFOCUSED_MAX_FPS", DescriptionKey("unfocused_max_fps"))
 		{
-			Choices = _ => FrameLimits(BackgroundFrameLimitTop),
+			Choices = _ => FrameLimits(BackgroundFrameLimitSteps, 0),
 		},
 		new RowSpec("fps_counter", "REFII_SET_FPS_COUNTER", DescriptionKey("fps_counter")),
 		new RowSpec(Refii.Game.GamePerfOverlay.ModeKey, "REFII_SET_PERF_OVERLAY_MODE", DescriptionKey(Refii.Game.GamePerfOverlay.ModeKey)),
@@ -148,14 +172,24 @@ public sealed class Engine_UiDisplayOptions : Engine_UiSettingsPage
 		return choices;
 	}
 
-	/// <summary>0 (uncapped) to <paramref name="top"/> by 5.</summary>
-	public static List<Choice> FrameLimits(int top)
+	/// <summary>
+	/// Uncapped (stored 0), then <paramref name="steps"/> ascending, with <paramref name="refreshHz"/> put in
+	/// its place when it is a believable monitor rate (20..1000) the steps lack.
+	/// </summary>
+	public static List<Choice> FrameLimits(IReadOnlyList<int> steps, int refreshHz)
 	{
-		var limits = new List<Choice>();
-		for (int fps = 0; fps <= top; fps += FrameLimitStep)
+		var rates = new List<int>(steps);
+		if (refreshHz is >= 20 and <= 1000 && !rates.Contains(refreshHz))
+		{
+			rates.Add(refreshHz);
+			rates.Sort();
+		}
+
+		var limits = new List<Choice>(rates.Count + 1) { new("0", Engine_OwnWords.Say("REFII_DISPLAY_UNCAPPED")) };
+		foreach (int fps in rates)
 		{
 			string value = fps.ToString(CultureInfo.InvariantCulture);
-			limits.Add(new Choice(value, fps == 0 ? Engine_OwnWords.Say("REFII_DISPLAY_UNCAPPED") : value + " FPS"));
+			limits.Add(new Choice(value, value + " FPS"));
 		}
 
 		return limits;

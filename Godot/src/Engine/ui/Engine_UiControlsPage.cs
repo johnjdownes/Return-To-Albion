@@ -579,6 +579,8 @@ public sealed class Engine_UiControlsPage : Engine_UiHostOptionsPage
 
 	public override int Count => _lines.Count;
 	public override string RowTitle(int row) => row < _lines.Count ? _lines[row].Label : string.Empty;
+
+	public override bool IsHeader(int row) => row >= 0 && row < _lines.Count && _lines[row] is Header;
 	public override int Choices(int row) => row < _lines.Count ? _lines[row].Choices : 1;
 
 	public override string Description(int row) =>

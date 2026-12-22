@@ -35,6 +35,40 @@ public abstract class Engine_UiHostOptionsPage
 	/// <summary>A row's label.</summary>
 	public abstract string RowTitle(int row);
 
+	/// <summary>A title-only row: no value, no arrows, the cursor passes over it.</summary>
+	public virtual bool IsHeader(int row) => false;
+
+	/// <summary>
+	/// The nearest row that is not a header from <paramref name="row"/> in <paramref name="direction"/>
+	/// (-1 up, +1 down), within the page; <paramref name="row"/> when there is none that way.
+	/// </summary>
+	public static int NextRow(int row, int direction, int count, Func<int, bool> isHeader)
+	{
+		for (int next = row + direction; next >= 0 && next < count; next += direction)
+		{
+			if (!isHeader(next))
+			{
+				return next;
+			}
+		}
+
+		return row;
+	}
+
+	/// <summary>The first row that is not a header; 0 when there is none.</summary>
+	public static int FirstRow(int count, Func<int, bool> isHeader)
+	{
+		for (int row = 0; row < count; ++row)
+		{
+			if (!isHeader(row))
+			{
+				return row;
+			}
+		}
+
+		return 0;
+	}
+
 	/// <summary>How many positions a row's index can take.</summary>
 	public abstract int Choices(int row);
 
@@ -105,7 +139,9 @@ public abstract class Engine_UiHostOptionsPage
 		Page = Name,
 		Heading = Title,
 		Count = Count,
-		Row = row => Engine_UiOptionsRow.Pick(RowTitle(row), Caption(row, index(row))),
+		Row = row => IsHeader(row)
+			? Engine_UiOptionsRow.Header(RowTitle(row))
+			: Engine_UiOptionsRow.Pick(RowTitle(row), Caption(row, index(row))),
 		Cursor = open ? cursor : 0,
 		Open = open,
 		Description = open ? Description(cursor) : string.Empty,

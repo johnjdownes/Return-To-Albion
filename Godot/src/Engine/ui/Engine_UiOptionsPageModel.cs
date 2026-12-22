@@ -2,11 +2,12 @@ using System;
 
 namespace Refii.Ui;
 
-/// <summary>What one options row shows: a pickbox caption between two arrows, or a slider's level.</summary>
+/// <summary>What one options row shows: a pickbox caption between two arrows, a slider's level, or a title alone.</summary>
 public enum Engine_UiOptionsRowKind
 {
 	Pick,
 	Slider,
+	Header,
 }
 
 /// <summary>
@@ -21,6 +22,9 @@ public readonly record struct Engine_UiOptionsRow(
 
 	public static Engine_UiOptionsRow Slider(string label, float level) =>
 		new(label, Engine_UiOptionsRowKind.Slider, string.Empty, level);
+
+	public static Engine_UiOptionsRow Header(string label) =>
+		new(label, Engine_UiOptionsRowKind.Header, string.Empty, 0f);
 }
 
 /// <summary>

@@ -197,6 +197,61 @@ public class ModUiTests
     }
 
     [TestCase]
+    public void TheReloadBoxAloneConfirmsOnY()
+    {
+        foreach (Engine_UiModalTemplate modal in Engine_UiModals.Shipped())
+        {
+            AssertThat(modal.ConfirmOnY).IsEqual(modal.ModalId == 13);
+        }
+
+        Engine_UiModalTemplate reload = new Engine_UiModals().Find(13, uint.MaxValue, dismissal: false)!;
+        AssertThat(reload.Confirm).IsEqual(39u);
+        AssertThat(reload.Cancel).IsEqual(37u);
+    }
+
+    [TestCase]
+    public void TheConfirmButtonRoundTripsAndIsChecked()
+    {
+        var copy = new Engine_UiModals();
+        copy.ApplyText("{ \"modals\": { \"13\": null } }", _ => { }, _ => { });
+        copy.ApplyText("{ \"modals\": " + new Engine_UiModals().ToJson() + " }", _ => { }, _ => { });
+        AssertThat(copy.Find(13, uint.MaxValue, false)!.ConfirmOnY).IsTrue();
+        AssertThat(copy.Find(26, uint.MaxValue, false)!.ConfirmOnY).IsFalse();
+
+        var warnings = new List<string>();
+        var table = new Engine_UiModals();
+        table.ApplyText("{ \"modals\": { \"13\": { \"confirm\": 39, \"confirm_button\": \"A\" }," +
+            " \"26\": { \"confirm\": 36, \"confirm_button\": \"Y\" } } }", _ => { }, warnings.Add);
+        AssertThat(warnings.Count).IsEqual(0);
+        AssertThat(table.Find(13, uint.MaxValue, false)!.ConfirmOnY).IsFalse();
+        AssertThat(table.Find(26, uint.MaxValue, false)!.ConfirmOnY).IsTrue();
+
+        int taken = table.ApplyText("{ \"modals\": { \"27\": { \"confirm\": 36, \"confirm_button\": \"x\" }," +
+            " \"28\": { \"confirm\": 36, \"confirm_button\": 1 }," +
+            " \"40\": { \"kind\": \"message\", \"confirm\": 36, \"confirm_button\": \"y\" } } }", _ => { }, warnings.Add);
+        AssertThat(taken).IsEqual(0);
+        AssertThat(warnings.Count).IsEqual(3);
+    }
+
+    [TestCase]
+    public void AQueryBoxAnswersTheButtonItsRecordNames()
+    {
+        var table = new Engine_UiModals();
+        uint? Answer(uint id, bool a = false, bool b = false, bool y = false, bool x = false) =>
+            Engine_UiQuerySurface.QueryAnswer(table.Find(id, uint.MaxValue, false)!, a, b, y, x);
+
+        AssertThat(Answer(13, a: true)).IsNull();
+        AssertThat(Answer(13, y: true)).IsEqual(39u);
+        AssertThat(Answer(13, b: true)).IsEqual(37u);
+        AssertThat(Answer(13, x: true)).IsNull();
+        AssertThat(Answer(20, x: true)).IsEqual(75u);
+        AssertThat(Answer(20, a: true)).IsEqual(36u);
+        AssertThat(Answer(20, b: true)).IsNull();
+        AssertThat(Answer(26, a: true)).IsEqual(36u);
+        AssertThat(Answer(26, y: true)).IsNull();
+    }
+
+    [TestCase]
     public void ModalsRoundTripThroughTheirJson()
     {
         var table = new Engine_UiModals();

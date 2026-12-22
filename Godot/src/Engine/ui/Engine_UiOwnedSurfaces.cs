@@ -647,7 +647,26 @@ public sealed class Engine_UiQuerySurface : Engine_UiModalSurface<Engine_UiQuery
 		return true;
 	}
 
-	/// <summary>A click on the A choice confirms, on the second choice cancels — or answers the
+	/// <summary>
+	/// The code a press answers an owned query box with, or null when the box takes nothing from it. The
+	/// confirm is A, or Y on a box that draws it there (<see cref="Engine_UiModalTemplate.ConfirmOnY"/>).
+	/// </summary>
+	internal static uint? QueryAnswer(Engine_UiModalTemplate codes, bool accept, bool back, bool flip, bool equip)
+	{
+		if (codes.ConfirmOnY ? flip : accept)
+		{
+			return codes.Confirm;
+		}
+
+		if (back && codes.Cancel is { } cancel)
+		{
+			return cancel;
+		}
+
+		return equip ? codes.Alternate : null;
+	}
+
+	/// <summary>A click on the first choice confirms, on the second choice cancels — or answers the
 	/// alternate where the box's second choice is X (`XAChoices`) — on the scroll bar drags it;
 	/// elsewhere nothing.</summary>
 	protected override Engine_UiSurfaceInput Point(Engine_UiSurfaceInput input, Vector2 at) =>
@@ -655,6 +674,7 @@ public sealed class Engine_UiQuerySurface : Engine_UiModalSurface<Engine_UiQuery
 			? input
 			: View?.AnswerAt(at) switch
 			{
+				1 when _codes is { ConfirmOnY: true } => input with { Flip = true },
 				1 => input with { Accept = true },
 				-1 when _codes is { Cancel: null, Alternate: not null } => input with { Equip = true },
 				-1 => input with { Back = true },
@@ -703,20 +723,12 @@ public sealed class Engine_UiQuerySurface : Engine_UiModalSurface<Engine_UiQuery
 			return;
 		}
 
-		if (input.Accept)
+		if (QueryAnswer(codes, input.Accept, input.Back, input.Flip, input.Equip) is { } answer)
 		{
-			Engine_UiSource.Current.PostPlayerLever("QueryAnswer", $"{codes.Confirm}@{_modalId}");
-			GD.Print($"[game-ui] query box {_modalId} CONFIRMED (code {codes.Confirm})");
-		}
-		else if (input.Back && codes.Cancel is { } cancel)
-		{
-			Engine_UiSource.Current.PostPlayerLever("QueryAnswer", $"{cancel}@{_modalId}");
-			GD.Print($"[game-ui] query box {_modalId} cancelled (code {cancel})");
-		}
-		else if (input.Equip && codes.Alternate is { } alternate)
-		{
-			Engine_UiSource.Current.PostPlayerLever("QueryAnswer", $"{alternate}@{_modalId}");
-			GD.Print($"[game-ui] query box {_modalId} answered the alternate (code {alternate})");
+			Engine_UiSource.Current.PostPlayerLever("QueryAnswer", $"{answer}@{_modalId}");
+			GD.Print(answer == codes.Confirm ? $"[game-ui] query box {_modalId} CONFIRMED (code {answer})"
+				: answer == codes.Cancel ? $"[game-ui] query box {_modalId} cancelled (code {answer})"
+				: $"[game-ui] query box {_modalId} answered the alternate (code {answer})");
 		}
 	}
 }
