@@ -157,7 +157,13 @@ public static class Engine_CameraTransition
 		bool aimFlip = flip && (IsAimMode(mode) || IsAimMode(state.LastMode));
 		state.WasFirstPerson = inFirstPersonNow;
 		state.LastMode = mode;
-		if (flip && !aimFlip)
+		if (aimFlip)
+		{
+			Snap(state, drawn, fov);
+			return (drawn, fov);
+		}
+
+		if (flip)
 		{
 			state.SinceFlip = 0f;
 		}
@@ -186,7 +192,7 @@ public static class Engine_CameraTransition
 
 		bool started = false;
 		if ((jump && (state.Blending || state.SinceFlip <= FlipWindowSeconds)) ||
-			(flip && !aimFlip && state.SinceJump <= FlipWindowSeconds))
+			(flip && state.SinceJump <= FlipWindowSeconds))
 		{
 			started = true;
 			state.From = state.JumpFrom;
@@ -280,7 +286,8 @@ public static class Engine_CameraTransition
 		}
 
 		State state = States[player];
-		return HeadHidden(hiddenByMode, state.Blending && state.Leaving && state.Progress < 0.5f, state.NearHead);
+		bool enteringBlend = state.Blending && !state.Leaving;
+		return HeadHidden(hiddenByMode, state.Blending && state.Leaving && state.Progress < 0.5f, !enteringBlend || state.NearHead);
 	}
 
 	/// <summary>Whether the pose moved or turned further in one frame than a drawn camera does by itself. Pure.</summary>

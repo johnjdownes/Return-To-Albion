@@ -273,6 +273,8 @@ public sealed partial class Fable2FirstPerson : Node
 	private bool _keepActions = true;
 	private bool _spellAim = true;
 	private int _turnPercent = 100;
+	private int _lastCoopMode = -1;
+	private bool _lastSplitScreen;
 
 	// Config values that arrived (any thread): 0 none, else the value (view: 1 off, 2 on).
 	private int _arrivedView;
@@ -320,6 +322,15 @@ public sealed partial class Fable2FirstPerson : Node
 				_others[seatPlayer] = false;
 				ApplyBoth();
 			}
+		}
+
+		int coopMode = _host.coop_mode();
+		bool splitScreen = _host.split_screen();
+		if (coopMode != _lastCoopMode || splitScreen != _lastSplitScreen)
+		{
+			_lastCoopMode = coopMode;
+			_lastSplitScreen = splitScreen;
+			ApplyBoth();
 		}
 
 		int view = Interlocked.Exchange(ref _arrivedView, 0);
@@ -434,30 +445,32 @@ public sealed partial class Fable2FirstPerson : Node
 
 	private void OnConfigChanged(string key, string value)
 	{
-		if (key == FirstPersonRule.ViewKey)
+		if (key.Equals(FirstPersonRule.ViewKey, StringComparison.OrdinalIgnoreCase))
 		{
 			Interlocked.Exchange(ref _arrivedView, FirstPersonRule.ParseBool(value) ? 2 : 1);
 		}
-		else if (key == FirstPersonRule.AimInViewKey)
+		else if (key.Equals(FirstPersonRule.AimInViewKey, StringComparison.OrdinalIgnoreCase))
 		{
 			Interlocked.Exchange(ref _arrivedAim, FirstPersonRule.ParseBool(value) ? 2 : 1);
 		}
-		else if (key == FirstPersonRule.KeepActionsKey)
+		else if (key.Equals(FirstPersonRule.KeepActionsKey, StringComparison.OrdinalIgnoreCase))
 		{
 			Interlocked.Exchange(ref _arrivedKeep, FirstPersonRule.ParseBool(value) ? 2 : 1);
 		}
-		else if (key == FirstPersonRule.SpellAimKey)
+		else if (key.Equals(FirstPersonRule.SpellAimKey, StringComparison.OrdinalIgnoreCase))
 		{
 			Interlocked.Exchange(ref _arrivedSpell, FirstPersonRule.ParseBool(value) ? 2 : 1);
 		}
-		else if (key == FirstPersonRule.TurnSpeedKey && int.TryParse(value.Trim().Trim('"'), NumberStyles.Integer, CultureInfo.InvariantCulture, out int turn))
+		else if (key.Equals(FirstPersonRule.TurnSpeedKey, StringComparison.OrdinalIgnoreCase) &&
+			int.TryParse(value.Trim().Trim('"'), NumberStyles.Integer, CultureInfo.InvariantCulture, out int turn))
 		{
 			// Held to its range here so 0 (nothing arrived) can never be a value.
 			Interlocked.Exchange(ref _arrivedTurn, Math.Clamp(turn, FirstPersonRule.MinTurnPercent, FirstPersonRule.MaxTurnPercent));
 		}
-		else if (key == FirstPersonRule.FovKey && int.TryParse(value.Trim().Trim('"'), NumberStyles.Integer, CultureInfo.InvariantCulture, out int fov))
+		else if (key.Equals(FirstPersonRule.FovKey, StringComparison.OrdinalIgnoreCase) &&
+			int.TryParse(value.Trim().Trim('"'), NumberStyles.Integer, CultureInfo.InvariantCulture, out int fov))
 		{
-			Interlocked.Exchange(ref _arrivedFov, fov);
+			Interlocked.Exchange(ref _arrivedFov, FirstPersonRule.ClampFov(fov));
 		}
 	}
 

@@ -19,13 +19,13 @@ Legend: `[ ]` Pending · `[~]` In Progress · `[x]` Done (with commit hash) · `
 - [x] **M12** (`RemoteZip.cs`, `ManagedDownloadProgress.cs`): Check EOCD comment length, make `OpenEntryDataAsync` async (no sync `.Read()` ignoring `CancellationToken`), add per-range timeout on delta range fetches.
 
 ## Batch 2 — `Engine_RefiiHost`, First-Person, Co-op Joiners, Android Emotes & Mod Session
-- [ ] **C2** (`Engine_RefiiHost.cs`, `Fable2FirstPerson.cs`): Always check `HasConnections(signal)` in `ComputeMask()` even when `ScriptsRoot.GetChildCount() == 0`; include `HeroKinds`/`LuaReadyKind` for core C# consumers (`Fable2FirstPerson`, `Fable2QuickSave`); poll `QueryCoopState()` whenever `HostBridge.IsInGame`; react to `(coop_mode, split_screen)` changes in `Fable2FirstPerson._Process()`.
-- [ ] **C3** (`GameWorld.CameraAndClock.cs`, `GameWorld.Streaming.cs`, `GameEntities.cs`): Use `ModInput.PadPlayer(1)` (and `PlayerTwoPosition` when player 2) instead of hardcoded `1` for view 0 on online co-op joiners.
-- [ ] **H8** (`Engine_FirstPersonEffectFade.cs`): Decouple effect fade from `Engine_FirstPersonEye.Weight > 0.5f` so `first_person_body_follow <= 50` does not disable `first_person_effect_fade`.
-- [ ] **H9 + M3-PR31** (`Engine_CameraTransition.cs`, `Engine_FirstPersonEye.cs`, `GameWorld.Streaming.cs`): Only defer head hiding via `NearHead` during entering blends; clear `HasHeadWorld` when leaving first person; reset `Engine_FirstPersonEye` on world/save unload; validate `skeletonBasis` finiteness.
-- [ ] **H14** (`Fable2Input.cs`, `Fable2SpellWheelGame.cs`): Exclude touch input (`GameInput.Touch` / `Engine_UiInputMode.Touch`) from Spell Wheel Back interception so Android `"Emotes"` pill keeps opening Expression Wheel.
-- [ ] **M14** (`Engine_CameraTransition.cs`): Immediately `Snap` on `aimFlip` so aim cuts never blend.
-- [ ] **M15** (`Engine_ModSession.cs`, `Engine_ModBundled.cs`): Require mods in `Installs` as well as `Order.Enabled`; check `&& !IsActive` when `!Directory.Exists(modsRoot)`; drop missing bundled mods from `load_order.json` in `RetireOne`.
+- [x] **C2** (`Engine_RefiiHost.cs`, `Fable2FirstPerson.cs`): Always check `HasConnections(signal)` in `ComputeMask()` even when `ScriptsRoot.GetChildCount() == 0`; include `HeroKinds`/`LuaReadyKind` for core C# consumers (`Fable2FirstPerson`, `Fable2QuickSave`); poll `QueryCoopState()` whenever `HostBridge.IsInGame`; react to `(coop_mode, split_screen)` changes in `Fable2FirstPerson._Process()`.
+- [x] **C3** (`GameWorld.CameraAndClock.cs`, `GameWorld.Streaming.cs`, `GameEntities.cs`): Use `ModInput.PadPlayer(1)` (and `PlayerTwoPosition` when player 2) instead of hardcoded `1` for view 0 on online co-op joiners.
+- [x] **H8** (`Engine_FirstPersonEffectFade.cs`): Decouple effect fade from `Engine_FirstPersonEye.Weight > 0.5f` so `first_person_body_follow <= 50` does not disable `first_person_effect_fade`.
+- [x] **H9 + M3-PR31** (`Engine_CameraTransition.cs`, `Engine_FirstPersonEye.cs`, `GameWorld.Streaming.cs`): Only defer head hiding via `NearHead` during entering blends; clear `HasHeadWorld` when leaving first person; reset `Engine_FirstPersonEye` on world/save unload; validate `skeletonBasis` finiteness.
+- [x] **H14** (`Fable2Input.cs`, `Fable2SpellWheelGame.cs`): Exclude touch input (`GameInput.Touch` / `Engine_UiInputMode.Touch`) from Spell Wheel Back interception so Android `"Emotes"` pill keeps opening Expression Wheel.
+- [x] **M14** (`Engine_CameraTransition.cs`): Immediately `Snap` on `aimFlip` so aim cuts never blend.
+- [x] **M15** (`Engine_ModSession.cs`, `Engine_ModBundled.cs`): Require mods in `Installs` as well as `Order.Enabled`; check `&& !IsActive` when `!Directory.Exists(modsRoot)`; drop missing bundled mods from `load_order.json` in `RetireOne`.
 
 ## Batch 3 — Core, Graphics/Shaders/Stage Cache, Pub Games & Async Snapshots
 - [ ] **H1** (`Engine_BitmapFontTexture.cs`): Capture `isRg8` before `RetireTransientImage(ownedUpload)`.

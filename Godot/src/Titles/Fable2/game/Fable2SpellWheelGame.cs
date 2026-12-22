@@ -194,7 +194,8 @@ public static class Fable2SpellWheelGame
 
 	/// <summary>No expression wheel or spells menu is up, and the seat stands.</summary>
 	private static bool CanOpen(int seat) =>
-		(seat == 1 || CoopSession.LocalCoop) && !Fable2Input.QuickWheelHeld && !Fable2Input.SpellsMenuHeld &&
+		(seat == 1 || CoopSession.LocalCoop) && (seat == 2 || !Refii.Ui.Engine_UiInputMode.Touch) &&
+		!Fable2Input.QuickWheelHeld && !Fable2Input.SpellsMenuHeld &&
 		Fable2Bridge.GetExpressionWheelPlayer() == 0;
 
 	/// <summary>

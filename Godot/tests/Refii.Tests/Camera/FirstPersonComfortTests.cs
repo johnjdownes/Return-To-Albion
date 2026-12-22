@@ -445,4 +445,53 @@ public class FirstPersonComfortTests
 		AssertThat(init.Contains("C.LastUseTick[used_key] = C.Tick()", StringComparison.Ordinal)).IsTrue();
 		AssertThat(init.Contains("Timing.GetWorldFrame()", StringComparison.Ordinal)).IsTrue();
 	}
+
+	[TestCase]
+	public void AimFlipSnapsImmediatelyEvenDuringAnActiveBlend()
+	{
+		Fresh();
+		// Seed in FP, jump out to third person to start a blend, then flip to GunAimMode (3) mid-blend.
+		Engine_CameraTransition.Apply(1, At(0f), 70f, true, 8, true, 0.016);
+		(Transform3D blending, _) = Engine_CameraTransition.Apply(1, At(3f), 70f, false, 2, true, 0.016);
+		AssertThat(blending.Origin.DistanceTo(Vector3.Zero)).IsLess(1e-4f);
+		(Transform3D snapped, float fov) = Engine_CameraTransition.Apply(1, At(0.2f), 55f, true, 3, true, 0.016);
+		AssertThat(snapped.Origin.DistanceTo(new Vector3(0.2f, 0f, 0f))).IsLess(1e-4f);
+		AssertThat(fov).IsEqual(55f);
+	}
+
+	[TestCase]
+	public void SteadyStateFirstPersonKeepsHeadHiddenEvenWhenNearHeadIsFalse()
+	{
+		Fresh();
+		// Steady-state FP (not blending): HidesHead must remain true when hiddenByMode is true.
+		Engine_CameraTransition.Apply(1, At(0f), 70f, true, 8, true, 0.016);
+		AssertThat(Engine_CameraTransition.HidesHead(1, true)).IsTrue();
+	}
+
+	[TestCase]
+	public void PresenceWeightRampsToOneEvenWhenBodyFollowStrengthIsZero()
+	{
+		var follow = new Engine_FirstPersonEye.EyeFollow();
+		follow.Step(100_000, inFirstPerson: true, strength: 0f, sampleValid: false);
+		for (ulong t = 150_000; t <= 500_000; t += 50_000)
+		{
+			follow.Step(t, inFirstPerson: true, strength: 0f, sampleValid: false);
+		}
+
+		AssertThat(follow.Weight).IsEqual(0f);
+		AssertThat(follow.PresenceWeight).IsEqual(1f);
+		AssertThat(Engine_FirstPersonEffectFade.Value(0.65f, follow.PresenceWeight, false, false)).IsEqual(0.65f);
+	}
+
+	[TestCase]
+	public void OwnMaskIncludesHeroLuaAndPlayKindsWithoutScripts()
+	{
+		Refii.Mods.ModEventMask mask = Refii.Mods.RefiiHost.OwnMask(false, false, false);
+		AssertThat(mask.Has(1)).IsTrue();  // hero_ready
+		AssertThat(mask.Has(2)).IsTrue();  // hero_gone
+		AssertThat(mask.Has(3)).IsTrue();  // lua_ready
+		AssertThat(mask.Has(24)).IsTrue(); // level_loaded
+		AssertThat(mask.Has(25)).IsTrue(); // level_unloading
+		AssertThat(mask.Has(98)).IsTrue(); // paused
+	}
 }

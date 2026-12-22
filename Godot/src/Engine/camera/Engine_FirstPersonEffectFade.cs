@@ -91,8 +91,8 @@ public static class Engine_FirstPersonEffectFade
 			bool both = Engine_FirstPersonEye.InFirstPerson(1) && Engine_FirstPersonEye.InFirstPerson(2);
 			int window = Refii.Mods.ModInput.PadPlayer(1);
 			float weight = split
-				? Math.Min(Engine_FirstPersonEye.Last(1).Weight, Engine_FirstPersonEye.Last(2).Weight)
-				: Engine_FirstPersonEye.InFirstPerson(window) ? Engine_FirstPersonEye.Last(window).Weight : 0f;
+				? Math.Min(Engine_FirstPersonEye.PresenceWeight(1), Engine_FirstPersonEye.PresenceWeight(2))
+				: Engine_FirstPersonEye.InFirstPerson(window) ? Engine_FirstPersonEye.PresenceWeight(window) : 0f;
 			value = Value(Amount, weight, split, both);
 		}
 

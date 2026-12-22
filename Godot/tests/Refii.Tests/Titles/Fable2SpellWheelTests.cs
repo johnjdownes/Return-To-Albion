@@ -628,7 +628,8 @@ public class Fable2SpellWheelTests
 		string input = File.ReadAllText(Path.Combine(game, "Fable2Input.cs"));
 		int follow = input.IndexOf("Fable2SpellWheelGame.Follow(", System.StringComparison.Ordinal);
 		AssertThat(follow > 0 && follow < input.IndexOf("Published published = SetMasked(", System.StringComparison.Ordinal)).IsTrue();
-		AssertThat(input).Contains("PublishHolds(seen.Buttons & ~(seen.PhysicalButtons & Back));");
+		AssertThat(input).Contains("uint controllerBack = (seen.PhysicalButtons & ~GameInput.Touch.Buttons) & Back;");
+		AssertThat(input).Contains("PublishHolds(seen.Buttons & ~controllerBack);");
 		AssertThat(input).Contains("PadState raw = pad == 0 ? seen : GameInput.Seen(pad);");
 		AssertThat(input).Contains("Fable2SpellWheel.Triggers(spellOpen,");
 		// A button kept held is not among the masked ones, or the lift would hide it and read as let go.

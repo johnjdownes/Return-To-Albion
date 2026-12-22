@@ -23,10 +23,19 @@ public class ModSessionEnabledTests
         string root = TempRoot();
         try
         {
-            File.WriteAllText(Path.Combine(root, ModLoadOrder.Filename), "enabled = [\"quicksave\", \"first_person\"]\n");
-            AssertThat(ModSession.IsEnabledInModsRoot(root, "first_person")).IsTrue();
-            AssertThat(ModSession.IsEnabledInModsRoot(root, "FIRST_PERSON")).IsTrue();
-            AssertThat(ModSession.IsEnabledInModsRoot(root, "skate")).IsFalse();
+            string ext = Refii.Core.Engine_Title.Active.ModExtension;
+            string src = Path.Combine(root, "src");
+            string mods = Path.Combine(root, "mods");
+            Directory.CreateDirectory(Path.Combine(src, "first_person", "mod"));
+            File.WriteAllText(Path.Combine(src, "first_person", "mod.toml"), "name = \"First Person\"\nversion = \"0.1.0\"\n");
+            File.WriteAllText(Path.Combine(src, "first_person", "mod", "init.lua"), "Fp = 1\n");
+            ModBundled.Install(src, mods, ext);
+            File.WriteAllText(Path.Combine(mods, ModLoadOrder.Filename), "enabled = [\"quicksave\", \"first_person\"]\n");
+            AssertThat(ModSession.IsEnabledInModsRoot(mods, "first_person")).IsTrue();
+            AssertThat(ModSession.IsEnabledInModsRoot(mods, "FIRST_PERSON")).IsTrue();
+            // Listed in loadorder.toml without an installed package on disk must answer false.
+            AssertThat(ModSession.IsEnabledInModsRoot(mods, "quicksave")).IsFalse();
+            AssertThat(ModSession.IsEnabledInModsRoot(mods, "skate")).IsFalse();
         }
         finally
         {
