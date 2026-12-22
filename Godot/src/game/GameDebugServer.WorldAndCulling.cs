@@ -72,38 +72,49 @@ public partial class GameDebugServer
 				GD.Print($"[flight] main-thread part took {mainMs:0.0} ms");
 			}
 
+			// Everything that can throw comes before the gate or inside the try below: a gate taken and never
+			// given back stops the recorder for good.
+			string path = _flightLogPath ??= FlightLogPath;
 			if (!_flightGate.TryBegin())
 			{
 				return;
 			}
 
-			string path = _flightLogPath ??= FlightLogPath;
-			bool checkSize = ++_flightWritesSinceSizeCheck >= 60;
-			if (checkSize)
+			try
 			{
-				_flightWritesSinceSizeCheck = 0;
-			}
-
-			_flightTask = System.Threading.Tasks.Task.Run(() =>
-			{
-				try
+				bool checkSize = ++_flightWritesSinceSizeCheck >= 60;
+				if (checkSize)
 				{
-					if (_flightStopping)
+					_flightWritesSinceSizeCheck = 0;
+				}
+
+				_flightTask = System.Threading.Tasks.Task.Run(() =>
+				{
+					try
 					{
-						return;
-					}
+						if (_flightStopping)
+						{
+							return;
+						}
 
-					FlightRecorder.Write(path, line, checkSize, () => _flightStopping);
-				}
-				catch (System.Exception)
-				{
-					// The recorder must never take the game down; a missed beat is a missed beat.
-				}
-				finally
-				{
-					_flightGate.End();
-				}
-			});
+						FlightRecorder.Write(path, line, checkSize, () => _flightStopping);
+					}
+					catch (System.Exception)
+					{
+						// The recorder must never take the game down; a missed beat is a missed beat.
+					}
+					finally
+					{
+						_flightGate.End();
+					}
+				});
+			}
+			catch
+			{
+				// The task never started, so its own End never runs.
+				_flightGate.End();
+				throw;
+			}
 		}
 		catch (System.Exception)
 		{

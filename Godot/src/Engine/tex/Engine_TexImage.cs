@@ -419,14 +419,18 @@ public static class Engine_TexImage
 				if (hasGray1) Engine_TexMipGen.Downscale(gray1, w, h, 1, gray1);
 				w = nw;
 				h = nh;
-				if (hasGray0 && coverage.Active)
+				Span<byte> alphaToEncode = gray0;
+				if (hasGray0 && !hasGray1 && coverage.Active)
 				{
-					Engine_TexAlphaCoverage.Apply(gray0, 1, 0, w * h, coverage);
+					int count = w * h;
+					gray0[..count].CopyTo(gray1[..count]);
+					Engine_TexAlphaCoverage.Apply(gray1, 1, 0, count, coverage);
+					alphaToEncode = gray1;
 				}
 
 				Span<byte> level = result.AsSpan(cursor, BlockBytesFor(w, h, surface.Format));
-				if (hasGray0 && explicitAlpha) Engine_TexMipGen.EncodeExplicitAlphaInto(gray0, w, h, level, stride, 0);
-				else if (hasGray0) Engine_TexMipGen.EncodeBc4Into(gray0, w, h, level, stride, 0);
+				if (hasGray0 && explicitAlpha) Engine_TexMipGen.EncodeExplicitAlphaInto(alphaToEncode, w, h, level, stride, 0);
+				else if (hasGray0) Engine_TexMipGen.EncodeBc4Into(alphaToEncode, w, h, level, stride, 0);
 				if (hasGray1) Engine_TexMipGen.EncodeBc4Into(gray1, w, h, level, stride, 8);
 				if (hasColour) Engine_TexMipGen.EncodeBc1Into(colour, w, h, level, stride, stride - 8);
 				cursor += level.Length;

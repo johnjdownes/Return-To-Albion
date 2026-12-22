@@ -208,14 +208,21 @@ public static class Engine_VramPressure
 		}
 	}
 
+	/// <summary>Whether this reading of the card is over <see cref="PressureShare"/> of its budget.</summary>
+	public static bool UnderPressure(GpuMemoryInfo gpu)
+	{
+		long plan = gpu.PlanBytes;
+		return plan > 0 && gpu.UsageBytes > 0 && gpu.UsageBytes > plan * PressureShare;
+	}
+
 	/// <summary>
-	/// What the cache should be trimmed to, or null when there is no pressure: under pressure, the
-	/// cache's bytes less the usage over <see cref="TargetShare"/>, and never below 0.
+	/// What the cache should be trimmed to, or null when there is nothing to trim (no pressure, or an empty
+	/// cache): under pressure, the cache's bytes less the usage over <see cref="TargetShare"/>, and never below 0.
 	/// </summary>
 	public static long? TrimTarget(long cacheBytes, GpuMemoryInfo gpu)
 	{
 		long plan = gpu.PlanBytes;
-		if (plan <= 0 || gpu.UsageBytes <= 0 || cacheBytes <= 0 || gpu.UsageBytes <= plan * PressureShare)
+		if (!UnderPressure(gpu) || cacheBytes <= 0)
 		{
 			return null;
 		}
@@ -257,12 +264,24 @@ public static class Engine_VramPressure
 
 		Retune(gpu);
 
-		long cache = Refii.Textures.Engine_TexLibrary.LiveBytes();
-		if (TrimTarget(cache, gpu) is not { } target)
+		if (!UnderPressure(gpu))
 		{
 			return;
 		}
 
+		long cache = Refii.Textures.Engine_TexLibrary.LiveBytes();
+		if (TrimTarget(cache, gpu) is { } target)
+		{
+			TrimTextures(cache, target, gpu);
+		}
+
+		// These hold their own memory: trimmed even when the texture cache is empty.
+		Refii.Ui.Engine_UiPresentationHost.ActiveInstance?.TrimTextureCache();
+		Engine_LevelCaches.ReleaseIdleAuxiliaryCaches();
+	}
+
+	private static void TrimTextures(long cache, long target, GpuMemoryInfo gpu)
+	{
 		// Counted and said only when the trim frees something; a card that stays over budget with
 		// nothing left to drop would otherwise repeat "0 MB trimmed to 0 MB" every interval.
 		if (cache - target >= (1L << 20))
@@ -272,7 +291,5 @@ public static class Engine_VramPressure
 				$"texture cache {cache >> 20} MB trimmed to {target >> 20} MB; world texture tier {Engine_TexSemantic.WorldTier}");
 		}
 		Refii.Textures.Engine_TexLibrary.TrimToBudget(Math.Max(1L, target));
-		Refii.Ui.Engine_UiPresentationHost.ActiveInstance?.TrimTextureCache();
-		Engine_LevelCaches.ReleaseIdleAuxiliaryCaches();
 	}
 }

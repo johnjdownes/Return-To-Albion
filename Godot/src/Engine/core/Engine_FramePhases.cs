@@ -307,8 +307,14 @@ public static class Engine_FramePhases
 	{
 		try
 		{
-			int ms = Engine_RefiiConfig.Int(Engine_RefiiConfig.Read(out _), "hitch_log_ms", 200);
-			return ms > 0 ? ms : 200.0;
+			System.Collections.Generic.IReadOnlyDictionary<string, string> values = Engine_RefiiConfig.Read(out _);
+			if (!values.ContainsKey("hitch_log_ms"))
+			{
+				return 200.0;
+			}
+
+			int ms = Engine_RefiiConfig.Int(values, "hitch_log_ms", 200);
+			return ms > 0 ? ms : 0.0;
 		}
 		catch (System.Exception)
 		{
@@ -337,7 +343,7 @@ public static class Engine_FramePhases
 		}
 
 		FrameCounters now = FrameCounters.Sample();
-		if (_haveCounters && !intentionalCap && totalMs >= HitchLogThresholdMs)
+		if (_haveCounters && !intentionalCap && HitchLogThresholdMs > 0.0 && totalMs >= HitchLogThresholdMs)
 		{
 			FrameCounters was = _previousCounters;
 			(string phases, string gap) = ResolveHitchSummaryForLog(totalMs);

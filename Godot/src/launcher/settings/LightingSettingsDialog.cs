@@ -214,7 +214,7 @@ public partial class LightingSettingsDialog : Control
 		var shadowRangeCtrl = BuildSliderSpinRow(
 			"placed_shadow_range",
 			"Shadow Range (metres)",
-			"Maximum distance from the camera in metres beyond which placed light shadows fade and cull (Performance: 10m, Balanced: 30m, Quality: 70m).",
+			"Maximum distance from the camera in metres beyond which placed light shadows fade and cull (Performance: 30m, Balanced: 50m, Quality: 70m).",
 			2.0, 100.0, 5.0, currentShadowRange,
 			out _shadowRangeSlider, out _shadowRangeSpin,
 			v => v.ToString("0.0", CultureInfo.InvariantCulture),
@@ -685,27 +685,13 @@ public partial class LightingSettingsDialog : Control
 			_updating = true;
 			spRef.Value = val;
 			_updating = false;
-			string proposed = formatValue(val);
 			if (dragging)
 			{
-				if (SettingConflictRules.DetectConflicts(
-					_model.Values,
-					cvarName,
-					proposed,
-					OperatingSystem.IsWindows(),
-					SettingMetadata.IsMobileRenderer).Count == 0)
-				{
-					pendingConflict = false;
-					onCommit(val);
-				}
-				else
-				{
-					pendingConflict = true;
-				}
+				pendingConflict = true;
 			}
 			else
 			{
-				TryCommitSetting(cvarName, proposed, () => onCommit(val));
+				TryCommitSetting(cvarName, formatValue(val), () => onCommit(val));
 			}
 		};
 

@@ -293,4 +293,13 @@ public class EngineVramPressureTests
 			Engine_TexSemantic.WorldTier = saved;
 		}
 	}
+
+	[TestCase]
+	public void PressureIsTheCardsAloneWhateverTheCacheHolds()
+	{
+		AssertThat(Engine_VramPressure.UnderPressure(Card(8 * Gb, 8 * Gb))).IsTrue();
+		AssertThat(Engine_VramPressure.TrimTarget(0, Card(8 * Gb, 8 * Gb))).IsNull();
+		AssertThat(Engine_VramPressure.UnderPressure(Card(8 * Gb, 6 * Gb))).IsFalse();
+		AssertThat(Engine_VramPressure.UnderPressure(GpuMemoryInfo.Unknown)).IsFalse();
+	}
 }

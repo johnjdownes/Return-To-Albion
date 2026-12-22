@@ -134,7 +134,7 @@ public partial class GameWorld
 
 		HostBridge.MouseLookState? lookBefore = _cameraLookBefore;
 		Refii.Camera.Engine_CameraRig.Manager? drawnManager = Refii.Camera.Engine_CameraFeed.Drawn;
-		if (Refii.Camera.Engine_CameraFeed.AsGuestCamera(drawnManager?.Live, Refii.Camera.Engine_CameraComfort.ShakeFor(1)) is not { } camera)
+		if (Refii.Camera.Engine_CameraFeed.AsGuestCamera(drawnManager?.Live, Refii.Camera.Engine_CameraComfort.ShakeFor(Refii.Mods.ModInput.PadPlayer(1))) is not { } camera)
 		{
 			return;
 		}
@@ -463,6 +463,9 @@ public partial class GameWorld
 
 		if (pending)
 		{
+			// Something is pending again: a GPU wait already begun starts its time limit afresh later.
+			_gpuWaitSince = 0;
+
 			// A HOLD THAT NEVER RELEASES IS A HUNG GAME, so it reports itself and then gives up.
 			// A wait with neither is indistinguishable from a crash, and the counts are what say
 			// whether the streamer is progressing slowly or not progressing at all.
@@ -1461,6 +1464,7 @@ public partial class GameWorld
 		Refii.Level.Engine_ClassicRoofs.ClearStatic();
 		Refii.Lighting.Engine_LevelLights.ResetRuntimeLightIndex();
 		Refii.Level.Engine_WeatherShelter.Reset();
+		Refii.Camera.Engine_FirstPersonEye.Reset();
 
 		_entityWaitFrames = 0;
 		_build = null;

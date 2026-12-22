@@ -351,15 +351,16 @@ public partial class GameUi
 			return;
 		}
 
-		_worldDropPending = item;
-
 		if (_worldDrop != item || !region.IsOpen)
 		{
-			if (_worldDrop >= 0 && _worldDrop != item)
+			// Another place's stops go first, open or still waiting to open.
+			if ((_worldDrop >= 0 && _worldDrop != item) || (_worldDropPending >= 0 && _worldDropPending != item))
 			{
 				CloseWorldDrop();
 			}
 
+			// Noted after that close (which forgets it), so a chooser that shuts before the place opens still clears these.
+			_worldDropPending = item;
 			Engine_UiWorldMapPicture.SetStops(region, chooser.Labels, chooser.Count, chooser.EnabledMask);
 			menu.Model.DirtyLayout();
 			if (!ReferenceEquals(menu.Highlighted, region))
@@ -436,11 +437,11 @@ public partial class GameUi
 	/// <summary>
 	/// A click on another place while the chooser is up is that chooser's Back (the surface answers it through
 	/// <see cref="WorldChooserClickAt"/>); it is remembered here, before the surface takes the click, so the place is
-	/// selected once the chooser has closed ("B, then select").
+	/// selected once the chooser has closed ("B, then select"). A click the chooser will ignore is not remembered.
 	/// </summary>
 	private void NoteWorldChooserClick()
 	{
-		if (!_surfaces.MenuBox.ChooserUp || !Engine_UiPointer.LeftPressed || Engine_UiPointer.Canvas is not { } at ||
+		if (!_surfaces.MenuBox.ChooserTakesClick || !Engine_UiPointer.LeftPressed || Engine_UiPointer.Canvas is not { } at ||
 			!WorldListValid || _worldDrop < 0 || Engine_UiMenuChooser.Current is not { Cancelable: true })
 		{
 			return;

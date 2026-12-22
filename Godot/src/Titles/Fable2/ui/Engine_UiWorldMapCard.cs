@@ -551,4 +551,25 @@ public static class Engine_UiWorldMapCard
 			into.Add(say("REFII_WORLDMAP_BADGE_FAMILY"));
 		}
 	}
+
+	/// <summary>
+	/// The badge lines appended to the card <see cref="Lines"/> made, with their ranks. The repair counts as stated only
+	/// when the card holds a repair line (<see cref="RankRepair"/>): the property lines are left out when the guest's
+	/// building count differs from ours, and the badge must say it then.
+	/// </summary>
+	/// <param name="quest">The place has a quest.</param>
+	/// <param name="repair">The place has an owned property that needs repair.</param>
+	/// <param name="family">The player's family lives there.</param>
+	/// <param name="say">The words.</param>
+	/// <param name="lines">The card's lines, its title first (appended to).</param>
+	/// <param name="ranks">One rank per body line (appended to).</param>
+	public static void AddBadgeLines(
+		bool quest, bool repair, bool family, Words say, List<string> lines, List<int> ranks)
+	{
+		BadgeLines(quest, 0, repair, ranks.Contains(RankRepair), family, say, lines);
+		while (ranks.Count < lines.Count - 1)
+		{
+			ranks.Add(RankBadge);
+		}
+	}
 }

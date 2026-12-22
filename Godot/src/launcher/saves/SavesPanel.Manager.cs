@@ -163,6 +163,12 @@ public partial class SavesPanel
 
 	private void ExportSaves()
 	{
+		// Exporting while the game runs stays allowed; beside another save job it does not.
+		if (_working)
+		{
+			return;
+		}
+
 		string profile = Engine_AppRoot.SaveDirectory;
 		if (!Engine_SaveArchive.HasSaveFiles(profile))
 		{
@@ -171,12 +177,19 @@ public partial class SavesPanel
 		}
 
 		NativeFilePicker.OpenDirectory("Export saves to...", null, "saves_export", directory =>
+		{
+			if (_working)
+			{
+				return;
+			}
+
 			RunWork($"Exporting to {directory}...", () =>
 			{
 				string zip = Path.Combine(directory, ExportName(profile));
 				Engine_SaveArchive.Inspection what = Engine_SaveArchive.Export(profile, zip);
 				return $"Exported {what.Heroes} saved game(s), {what.Files} files, to {zip}.";
-			}));
+			});
+		});
 	}
 
 	private void ImportSaves()

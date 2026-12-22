@@ -28,7 +28,8 @@ public sealed class Fable2Input : GameTitleInput
 			// Every pad's wheel reads it as folded before the mods withhold: pads 1-3 are handed the withheld state
 			// as `seen`, so a mod's claim on Back or LB would otherwise take player two's wheel.
 			PadState raw = pad == 0 ? seen : GameInput.Seen(pad);
-			Fable2SpellWheelGame.Follow(spellSeat, pad, raw.PhysicalButtons, raw.LeftX, raw.LeftY, raw.RightX, raw.RightY,
+			uint touchBack = pad == 0 ? (GameInput.Touch.Buttons & Back) : 0u;
+			Fable2SpellWheelGame.Follow(spellSeat, pad, raw.PhysicalButtons & ~touchBack, raw.LeftX, raw.LeftY, raw.RightX, raw.RightY,
 				WorldHasInput && GameUi.WorldInteractionAllowed && !GameWorld.CoverHeld && !GamePhotoMode.Active &&
 				!Engine_UiPlatformKeyboard.IsOpen && !GameDevMenu.BlocksInput);
 		}
@@ -54,8 +55,9 @@ public sealed class Fable2Input : GameTitleInput
 
 		if (pad == 0)
 		{
-			// The keyboard's Back holds the expression wheel; the controller's is the spell wheel's.
-			PublishHolds(seen.Buttons & ~(seen.PhysicalButtons & Back));
+			// The keyboard's and touchscreen's Back hold the expression wheel; the controller's is the spell wheel's.
+			uint controllerBack = (seen.PhysicalButtons & ~GameInput.Touch.Buttons) & Back;
+			PublishHolds(seen.Buttons & ~controllerBack);
 			published = TurnCameraWithPad(published);
 			published = TurnAimedViewWithPad(published);
 		}

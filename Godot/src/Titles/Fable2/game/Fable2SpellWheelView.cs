@@ -17,8 +17,6 @@ internal sealed class Fable2SpellWheelView
 {
 	/// <summary>The wheel's slide 'open', and the wedges' own.</summary>
 	private const int WheelOpenSlide = 2;
-	/// <summary>The built wheel's node: the HUD piece's id with its dots made underscores.</summary>
-	private const string WheelNode = "group_ExpressionWheel_wheelmenu";
 	private const int WedgeEmptySlide = 1;
 	private const int WedgeShownSlide = 2;
 	private const int WedgeHighlightSlide = 3;
@@ -198,19 +196,28 @@ internal sealed class Fable2SpellWheelView
 		}
 	}
 
-	/// <summary>Where the built wheel stands, in the view's own canvas units; false before it is built.</summary>
+	/// <summary>
+	/// Where the built wheel stands, in the view's own canvas units; false before it is built. Read from the layout:
+	/// the view's walk moves the built node there only a frame or more after the build.
+	/// </summary>
 	public bool TryCentre(out Vector2 centre)
 	{
 		centre = Vector2.Zero;
-		if (_view is null || !GodotObject.IsInstanceValid(_view) ||
-			Engine_UiTheme.FindByName(_view, WheelNode) is not Node3D wheel)
+		if (_view is null || !GodotObject.IsInstanceValid(_view))
 		{
 			return false;
 		}
 
-		Vector3 local = _view.ToLocal(wheel.GlobalPosition);
-		centre = new Vector2(local.X, local.Y);
-		return true;
+		foreach (Engine_HudLayout.Piece piece in _view.Layout.Pieces)
+		{
+			if (piece.Art == Fable2HudLayout.ExpressionWheelName)
+			{
+				centre = Engine_HudLayout.Place(piece, Engine_UiSeats.Of(_view.Window, Engine_UiSeats.Seat.Whole).Extent);
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/// <summary>Builds the view beside the HUD, once per HUD: at the HUD's own build, so no press pays for it.</summary>

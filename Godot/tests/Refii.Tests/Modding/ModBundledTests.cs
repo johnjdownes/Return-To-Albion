@@ -117,6 +117,7 @@ public class ModBundledTests
         try
         {
             string tree = InstallRetiredCopy(root, out string source, out string mods);
+            File.Copy(Path.Combine(mods, "first_person.f2mod"), Path.Combine(mods, "quicksave.f2mod"));
             File.WriteAllText(Path.Combine(mods, ModLoadOrder.Filename), "enabled = [\"quicksave\", \"first_person\"]\norder = [\"first_person\", \"quicksave\"]\n");
             Directory.Delete(tree, recursive: true);
 

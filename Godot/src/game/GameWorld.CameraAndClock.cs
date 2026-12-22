@@ -35,21 +35,22 @@ public partial class GameWorld
 
 	private void ApplyCameraToGodot(Transform3D transform, float fov)
 	{
+		int windowPlayer = Refii.Mods.ModInput.PadPlayer(1);
 		// A mod's display offset (camera_offset) moves the picture only: everything above keeps the
 		// stated camera, and the guest is never told. Cached per guest frame.
 		ulong gf = Refii.Core.Engine_GuestFrame.Frame;
 		if (gf != _cameraOffsetOneGuestFrame || Refii.Core.Engine_GuestFrame.Changed)
 		{
 			_cameraOffsetOneGuestFrame = gf;
-			_cameraOffsetOneCached = HostBridge.GetCameraOffset(1);
+			_cameraOffsetOneCached = HostBridge.GetCameraOffset(windowPlayer);
 		}
 
 		float[]? offset = _cameraOffsetOneCached;
 		// First person: the eye goes with the hero's animated head (before the mod's offset and the comfort).
-		transform = Refii.Camera.Engine_FirstPersonEye.Apply(1, transform);
+		transform = Refii.Camera.Engine_FirstPersonEye.Apply(windowPlayer, transform);
 		// A cut into or out of first person (a ladder, a guild door, a finisher) is blended, not jumped.
-		(transform, fov) = Refii.Camera.Engine_CameraTransition.ApplyDrawn(1, transform, fov, TransitionSituationAllows(1));
-		float near = Refii.Camera.Engine_FirstPersonEye.UsesNearPlane(1)
+		(transform, fov) = Refii.Camera.Engine_CameraTransition.ApplyDrawn(windowPlayer, transform, fov, TransitionSituationAllows(windowPlayer));
+		float near = Refii.Camera.Engine_FirstPersonEye.UsesNearPlane(windowPlayer)
 			? Refii.Camera.Engine_FirstPersonEye.FirstPersonNear
 			: Refii.Camera.Engine_FirstPersonEye.DefaultNear;
 		if (_lastNear != near)
@@ -61,8 +62,8 @@ public partial class GameWorld
 		transform = Refii.Camera.Engine_CameraViews.Offset(transform, offset);
 		fov = Refii.Camera.Engine_CameraViews.OffsetFov(fov, offset);
 		// The player's camera comfort (view, distance): the picture only, like the offset above.
-		(transform, fov) = Refii.Camera.Engine_CameraComfort.ForPlayer(1, transform, fov,
-			ComfortSituation(1, HostAimActive));
+		(transform, fov) = Refii.Camera.Engine_CameraComfort.ForPlayer(windowPlayer, transform, fov,
+			ComfortSituation(windowPlayer, HostAimActive));
 		if (_cameraDirty || !_lastCameraTransform.IsEqualApprox(transform))
 		{
 			_camera.GlobalTransform = transform;
@@ -92,7 +93,7 @@ public partial class GameWorld
 	/// here, and a gap of more than a quarter second in the drawn calls reseeds the blend anyway.
 	/// </summary>
 	internal static bool TransitionSituationAllows(int player) =>
-		!CoverHeld && !GamePhotoMode.Active && (player != 1 || !HostAimActive) &&
+		!CoverHeld && !GamePhotoMode.Active && (player != Refii.Mods.ModInput.PadPlayer(1) || !HostAimActive) &&
 		!(Refii.Mods.ModGodot.Host?.in_cutscene(player, Refii.Mods.ModApi.CutsceneFull) ?? false);
 
 	/// <summary>Where player <paramref name="player"/>'s camera is, for the comfort offsets.</summary>
@@ -348,7 +349,7 @@ public partial class GameWorld
 			return drawn;
 		}
 
-		float shake = Refii.Camera.Engine_CameraComfort.ShakeFor(1);
+		float shake = Refii.Camera.Engine_CameraComfort.ShakeFor(Refii.Mods.ModInput.PadPlayer(1));
 		if (Refii.Camera.Engine_CameraFeed.AsGuestCamera(
 				Refii.Camera.Engine_CameraDisplay.Evaluate(_displayFrom, _displayTo, phase), shake) is not { } law ||
 			Refii.Camera.Engine_CameraFeed.AsGuestCamera(

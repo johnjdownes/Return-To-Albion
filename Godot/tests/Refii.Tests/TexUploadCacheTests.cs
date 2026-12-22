@@ -622,6 +622,50 @@ public sealed class TexUploadCacheTests
 		AssertThat(scene.Files.Length).IsEqual(0);
 	}
 
+	/// <summary>Counts the releases Tracy is told of, and how many came with the cache's lock held.</summary>
+	private sealed class GateSink(object gate) : Refii.Core.Engine_TracedMemory.ISink
+	{
+		public int Freed, FreedUnderGate;
+
+		public void Alloc(string pool, ulong id, ulong size)
+		{
+		}
+
+		public void Free(string pool, ulong id)
+		{
+			++Freed;
+			FreedUnderGate += Monitor.IsEntered(gate) ? 1 : 0;
+		}
+	}
+
+	[TestCase]
+	[RequireGodotRuntime]
+	public void ATrimReportsItsReleasesUnderTheCachesLock()
+	{
+		byte[] source = Noise(64, 11);
+		using var scene = new Scene(source);
+		using Image bc = Bc(Image.Format.Dxt1, 256, 256, 11);
+		scene.CacheDecode(source, bc, hasAlpha: false);
+		var sink = new GateSink(typeof(Engine_TexLibrary)
+			.GetField("Gate", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!);
+		Refii.Core.Engine_TracedMemory.ISink? before = Refii.Core.Engine_TracedMemory.Sink;
+		Engine_TexLibrary.Clear();
+		Refii.Core.Engine_TracedMemory.Sink = sink;
+		try
+		{
+			Texture2D? held = Engine_TexLibrary.Get(TexturePath, TexSemantic.Albedo, scene.Read, out _);
+			AssertThat(held is not null).IsTrue();
+			Engine_TexLibrary.TrimToBudget(1);
+			AssertThat(sink.Freed).IsEqual(1);
+			AssertThat(sink.FreedUnderGate).IsEqual(1);
+		}
+		finally
+		{
+			Engine_TexLibrary.Clear();
+			Refii.Core.Engine_TracedMemory.Sink = before;
+		}
+	}
+
 	[TestCase]
 	[RequireGodotRuntime]
 	public void TheLibraryUploadsTheFormWithoutARead()
@@ -647,5 +691,112 @@ public sealed class TexUploadCacheTests
 		AssertThat(scene.Reads).IsEqual(1);
 		AssertThat(Engine_TexUploadCache.Served).IsEqual(1L);
 		Engine_TexLibrary.Clear();
+	}
+
+	private sealed class NoUpscaler : ITexUpscaler
+	{
+		public string Id => "none-test";
+
+		public bool TryUpscale(Image source, TexFilterClass filter, int scale, out Image? result)
+		{
+			result = null;
+			return false;
+		}
+	}
+
+	private static object LibraryField(string name) => typeof(Engine_TexLibrary)
+		.GetField(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+
+	/// <summary>Runs <paramref name="act"/> with enhancement answering on, so the game:// path tracks.</summary>
+	private static void Tracking(Action act)
+	{
+		System.Reflection.FieldInfo over = typeof(Engine_TexEnhance).GetField("_runtimeOverride",
+			System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+		object? overBefore = over.GetValue(null);
+		ITexUpscaler? backendBefore = Engine_TexEnhance.Backend;
+		Engine_TexEnhance.Register(new NoUpscaler());
+		over.SetValue(null, true);
+		try
+		{
+			act();
+		}
+		finally
+		{
+			over.SetValue(null, overBefore);
+			Engine_TexEnhance.Register(backendBefore);
+		}
+	}
+
+	[TestCase]
+	[RequireGodotRuntime]
+	public void AFreedTextureIsNotCountedAsAlive()
+	{
+		Engine_TexLibrary.Clear();
+		Tracking(() =>
+		{
+			var texture = new ImageTexture();
+			Engine_TexLibrary.TrackUi("art/gui/freed_test.tex", texture, _ => null, alreadyEnhanced: true);
+			AssertThat(Engine_TexLibrary.WeakAliveCount()).IsEqual(1);
+			texture.Dispose();
+			AssertThat(Engine_TexLibrary.WeakAliveCount()).IsEqual(0);
+		});
+		Engine_TexLibrary.Clear();
+	}
+
+	[TestCase]
+	[RequireGodotRuntime]
+	public void TrackingAnotherInterfaceTextureReleasesTheOneTheCacheHeld()
+	{
+		byte[] source = Noise(64, 12);
+		using var scene = new Scene(source);
+		using Image bc = Bc(Image.Format.Dxt1, 256, 256, 12);
+		scene.CacheDecode(source, bc, hasAlpha: false);
+		var sink = new GateSink(LibraryField("Gate"));
+		var cpuImages = (System.Runtime.CompilerServices.ConditionalWeakTable<Texture2D, Image>)LibraryField("CpuImages");
+		Refii.Core.Engine_TracedMemory.ISink? before = Refii.Core.Engine_TracedMemory.Sink;
+		Engine_TexLibrary.Clear();
+		Refii.Core.Engine_TracedMemory.Sink = sink;
+		try
+		{
+			Texture2D? held = Engine_TexLibrary.Get(TexturePath, TexSemantic.Ui, scene.Read, out _);
+			AssertThat(held is not null).IsTrue();
+			Engine_TexLibrary.RegisterCpuImage(held, bc);
+			using var reloaded = new ImageTexture();
+			Tracking(() => Engine_TexLibrary.TrackUi(TexturePath, reloaded, scene.Read, alreadyEnhanced: true));
+			AssertThat(sink.Freed).IsEqual(1);
+			AssertThat(sink.FreedUnderGate).IsEqual(1);
+			AssertThat(cpuImages.TryGetValue(held!, out _)).IsFalse();
+		}
+		finally
+		{
+			Engine_TexLibrary.Clear();
+			Refii.Core.Engine_TracedMemory.Sink = before;
+		}
+	}
+
+	[TestCase]
+	[RequireGodotRuntime]
+	public void AClearReportsItsReleasesUnderTheCachesLock()
+	{
+		byte[] source = Noise(64, 13);
+		using var scene = new Scene(source);
+		using Image bc = Bc(Image.Format.Dxt1, 256, 256, 13);
+		scene.CacheDecode(source, bc, hasAlpha: false);
+		var sink = new GateSink(LibraryField("Gate"));
+		Refii.Core.Engine_TracedMemory.ISink? before = Refii.Core.Engine_TracedMemory.Sink;
+		Engine_TexLibrary.Clear();
+		Refii.Core.Engine_TracedMemory.Sink = sink;
+		try
+		{
+			Texture2D? held = Engine_TexLibrary.Get(TexturePath, TexSemantic.Albedo, scene.Read, out _);
+			AssertThat(held is not null).IsTrue();
+			Engine_TexLibrary.Clear();
+			AssertThat(sink.Freed).IsEqual(1);
+			AssertThat(sink.FreedUnderGate).IsEqual(1);
+		}
+		finally
+		{
+			Refii.Core.Engine_TracedMemory.Sink = before;
+		}
 	}
 }

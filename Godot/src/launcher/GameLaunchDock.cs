@@ -405,7 +405,8 @@ public sealed partial class GameLaunchDock : VBoxContainer
 			ApplyOverflowButtonStyle(w.OverflowButton);
 			StylePopup(w.OverflowButton.GetPopup(), bodySize);
 
-			ApplyPrimaryButtonStyle(w.ActionButton, ctaSize);
+			// A restyle keeps the card's own variant: an Install button must not take the Play face.
+			ApplyPrimaryButtonStyle(w.ActionButton, ctaSize, w.CurrentAction == TitleCardActionKind.Install);
 		}
 	}
 
@@ -760,7 +761,7 @@ public sealed partial class GameLaunchDock : VBoxContainer
 		return box;
 	}
 
-	private void ApplyPrimaryButtonStyle(Button button, int fontSize)
+	private void ApplyPrimaryButtonStyle(Button button, int fontSize, bool installVariant)
 	{
 		if (_displayFont is not null)
 		{
@@ -772,7 +773,7 @@ public sealed partial class GameLaunchDock : VBoxContainer
 		button.AddThemeColorOverride("font_pressed_color", LauncherTokens.Cream);
 		button.AddThemeColorOverride("font_disabled_color", new Color(LauncherTokens.Cream, 0.45f));
 		button.AddThemeStyleboxOverride("focus", MakeFocusRing());
-		ApplyCardPrimaryFace(button, installVariant: false);
+		ApplyCardPrimaryFace(button, installVariant);
 	}
 
 	private void ApplyCardPrimaryFace(Button button, bool installVariant)

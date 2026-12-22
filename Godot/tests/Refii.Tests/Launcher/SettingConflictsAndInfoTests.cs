@@ -183,7 +183,7 @@ public class SettingConflictsAndInfoTests
 			SettingConflictRules.DetectConflicts(DefaultMap(("lighting_model", "classic"), ("prop_probe_bake_weight", "true")), "lighting_model", "modern", true, false),
 			"modern_vs_prop_probe_weight");
 		AssertHasRule(
-			SettingConflictRules.DetectConflicts(DefaultMap(("shader_variant", "full"), ("dynamic_sky_surface_weather", "true")), "shader_variant", "lite", true, false),
+			SettingConflictRules.DetectConflicts(DefaultMap(("shader_variant", "full"), ("dynamic_sky_and_weather", "true"), ("dynamic_sky_surface_weather", "true")), "shader_variant", "lite", true, false),
 			"lite_vs_surface_weather");
 		AssertHasRule(
 			SettingConflictRules.DetectConflicts(DefaultMap(("shader_variant", "lite"), ("terrain_normal_maps", "true")), "shader_variant", "lite_flat", true, false),
@@ -592,6 +592,82 @@ public class SettingConflictsAndInfoTests
 		{
 			holder.QueueFree();
 		}
+	}
+
+	[TestCase]
+	public void UnrelatedEditsDoNotRetriggerPreExistingOverriddenConflicts()
+	{
+		// H2: Pre-existing overridden conflict (fsr2 + msaa=4, mouse_input=false + mouse_lock=true)
+		// must not fire when editing an unrelated setting.
+		Dictionary<string, string> cur = DefaultMap(
+			("render_scaler", "fsr2"),
+			("msaa", "4"),
+			("mouse_input", "false"),
+			("mouse_lock", "true"),
+			("tracy", "false"),
+			("tracy_advanced", "true"));
+
+		IReadOnlyList<SettingConflict> unrelated = SettingConflictRules.DetectConflicts(
+			cur, "fov", "80", isWindows: true, isMobileRenderer: false);
+		AssertThat(unrelated.Count).IsEqual(0);
+	}
+
+	[TestCase]
+	public void DisablingSubOptionsWhileParentIsOffProducesZeroConflicts()
+	{
+		// M9: Turning sub-options OFF or to 0 while their parent is OFF must not suggest turning the parent ON.
+		AssertThat(SettingConflictRules.DetectConflicts(
+			DefaultMap(("sdfgi_enabled", "false"), ("gi_half_resolution", "true")),
+			"gi_half_resolution", "false", true, false).Count).IsEqual(0);
+		AssertThat(SettingConflictRules.DetectConflicts(
+			DefaultMap(("placed_light_shadows", "false"), ("placed_shadow_limit", "4")),
+			"placed_shadow_limit", "0", true, false).Count).IsEqual(0);
+		AssertThat(SettingConflictRules.DetectConflicts(
+			DefaultMap(("video_skip", "false"), ("video_skip_after", "5")),
+			"video_skip_after", "0", true, false).Count).IsEqual(0);
+		AssertThat(SettingConflictRules.DetectConflicts(
+			DefaultMap(("render_scaler", "bilinear"), ("fsr_sharpness", "0.5")),
+			"fsr_sharpness", "0", true, false).Count).IsEqual(0);
+		AssertThat(SettingConflictRules.DetectConflicts(
+			DefaultMap(("dynamic_sky_and_weather", "false"), ("dynamic_sky_cloud_shadows", "true")),
+			"dynamic_sky_cloud_shadows", "false", true, false).Count).IsEqual(0);
+	}
+
+	[TestCase]
+	public void LiteVsSurfaceWeatherRequiresDynamicSkyAndResolutionsAvoidSecondaryConflicts()
+	{
+		// M10: lite_vs_surface_weather should not fire when dynamic_sky_and_weather is false.
+		IReadOnlyList<SettingConflict> noDynSky = SettingConflictRules.DetectConflicts(
+			DefaultMap(("shader_variant", "full"), ("dynamic_sky_and_weather", "false"), ("dynamic_sky_surface_weather", "true")),
+			"shader_variant", "lite", true, false);
+		AssertThat(noDynSky.Any(c => c.RuleId == "lite_vs_surface_weather")).IsFalse();
+
+		// M13a: Windows d3d12 + hdr_output=true + vsync_mode->adaptive must suggest vsync_mode=mailbox (not vulkan).
+		IReadOnlyList<SettingConflict> hdrAdaptive = SettingConflictRules.DetectConflicts(
+			DefaultMap(("rendering_driver", "d3d12"), ("hdr_output", "true"), ("hdr_2d", "true"), ("vsync_mode", "mailbox")),
+			"vsync_mode", "adaptive", isWindows: true, isMobileRenderer: false);
+		AssertHasRule(hdrAdaptive, "d3d12_vs_adaptive_vsync");
+		SettingConflict adaptiveConflict = hdrAdaptive.First(c => c.RuleId == "d3d12_vs_adaptive_vsync");
+		AssertThat(adaptiveConflict.ConflictingSettings.Any(a => a.Key == "vsync_mode" && a.SuggestedValue == "mailbox")).IsTrue();
+		AssertThat(adaptiveConflict.ConflictingSettings.Any(a => a.Key == "rendering_driver" && a.SuggestedValue == "vulkan")).IsFalse();
+
+		// M13b: Windows vulkan + vsync_mode=adaptive + hdr_output->true suggests both d3d12 and vsync_mode=mailbox.
+		IReadOnlyList<SettingConflict> hdrOnVulkan = SettingConflictRules.DetectConflicts(
+			DefaultMap(("rendering_driver", "vulkan"), ("vsync_mode", "adaptive"), ("hdr_output", "false"), ("hdr_2d", "true")),
+			"hdr_output", "true", isWindows: true, isMobileRenderer: false);
+		AssertHasRule(hdrOnVulkan, "windows_hdr_vs_vulkan");
+		SettingConflict hdrConflict = hdrOnVulkan.First(c => c.RuleId == "windows_hdr_vs_vulkan");
+		AssertThat(hdrConflict.ConflictingSettings.Any(a => a.Key == "rendering_driver" && a.SuggestedValue == "d3d12")).IsTrue();
+		AssertThat(hdrConflict.ConflictingSettings.Any(a => a.Key == "vsync_mode" && a.SuggestedValue == "mailbox")).IsTrue();
+
+		// M13c: Resolving lite_vs_parallax to full also clears lite_shadowless=true so no secondary conflict arises.
+		IReadOnlyList<SettingConflict> liteShadowlessParallax = SettingConflictRules.DetectConflicts(
+			DefaultMap(("shader_variant", "lite"), ("lite_shadowless", "true"), ("parallax_quality", "off")),
+			"parallax_quality", "medium", isWindows: true, isMobileRenderer: false);
+		AssertHasRule(liteShadowlessParallax, "lite_vs_parallax");
+		SettingConflict parallaxConflict = liteShadowlessParallax.First(c => c.RuleId == "lite_vs_parallax");
+		AssertThat(parallaxConflict.ConflictingSettings.Any(a => a.Key == "shader_variant" && a.SuggestedValue == "full")).IsTrue();
+		AssertThat(parallaxConflict.ConflictingSettings.Any(a => a.Key == "lite_shadowless" && a.SuggestedValue == "false")).IsTrue();
 	}
 
 	private static T FindRowEditor<T>(Node root, string settingKey) where T : Control

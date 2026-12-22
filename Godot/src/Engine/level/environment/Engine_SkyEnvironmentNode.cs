@@ -584,6 +584,20 @@ public partial class Engine_SkyEnvironmentNode : WorldEnvironment
     private Engine_DynamicCloudShadows? _dynamicCloudShadowCaster;
 
     private Vector3 _lastMoon = new(float.NaN, 0, 0);
+    private ShaderMaterial? _lastMoonMaterial;
+
+    /// <summary>Writes the moon's direction when it moved, or when the sky material is another one.</summary>
+    private void StateMoonDirection(ShaderMaterial material, Vector3 moon)
+    {
+        if (ReferenceEquals(material, _lastMoonMaterial) && moon == _lastMoon)
+        {
+            return;
+        }
+
+        _lastMoonMaterial = material;
+        _lastMoon = moon;
+        material.SetShaderParameter(Param_moon_dir_world, moon);
+    }
 
     /// <summary>The sky material `sun_engine` was last written to per frame, and the value; null
     /// to write on the next frame whatever it holds.</summary>

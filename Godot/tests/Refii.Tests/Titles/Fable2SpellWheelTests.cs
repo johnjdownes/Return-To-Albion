@@ -628,7 +628,8 @@ public class Fable2SpellWheelTests
 		string input = File.ReadAllText(Path.Combine(game, "Fable2Input.cs"));
 		int follow = input.IndexOf("Fable2SpellWheelGame.Follow(", System.StringComparison.Ordinal);
 		AssertThat(follow > 0 && follow < input.IndexOf("Published published = SetMasked(", System.StringComparison.Ordinal)).IsTrue();
-		AssertThat(input).Contains("PublishHolds(seen.Buttons & ~(seen.PhysicalButtons & Back));");
+		AssertThat(input).Contains("uint controllerBack = (seen.PhysicalButtons & ~GameInput.Touch.Buttons) & Back;");
+		AssertThat(input).Contains("PublishHolds(seen.Buttons & ~controllerBack);");
 		AssertThat(input).Contains("PadState raw = pad == 0 ? seen : GameInput.Seen(pad);");
 		AssertThat(input).Contains("Fable2SpellWheel.Triggers(spellOpen,");
 		// A button kept held is not among the masked ones, or the lift would hide it and read as let go.
@@ -640,5 +641,193 @@ public class Fable2SpellWheelTests
 		AssertThat(ui).Contains("SyncWheels();");
 		AssertThat(ui).Contains("if (DriveSpellWheelButton(state.ScreenId)) return true;");
 		AssertThat(File.ReadAllText(Path.Combine(game, "Fable2SpellWheelGame.cs"))).Contains("ModWheel.CoreAt(seat, FirstPersonRule.WheelSector)");
+	}
+
+	[TestCase]
+	public void AButtonHeldAsTheWheelOpenedIsTheWheelsOncePressedAgain()
+	{
+		Fable2SpellWheel.SetKnown(1, Mask(0));
+		Fable2SpellWheel.SetSaved(1, null, 0);
+		// B, LB, RB and Y all held as the wheel opens: still the game's.
+		Fable2SpellWheel.Press(1, true, true, true, true);
+		Follow(1, true, true, None);
+		var buttons = new[]
+		{
+			Fable2SpellWheel.Button.Previous, Fable2SpellWheel.Button.Next, Fable2SpellWheel.Button.View,
+			Fable2SpellWheel.Button.Cancel,
+		};
+		foreach (Fable2SpellWheel.Button button in buttons)
+		{
+			AssertThat(Fable2SpellWheel.ModSees(1, button)).IsEqual(true);
+		}
+
+		// All let go, then pressed again with the wheel open: B closes it, and none of the four reaches the game.
+		Fable2SpellWheel.Press(1, false, false, false, false);
+		Fable2SpellWheel.Press(1, true, true, true, true);
+		AssertThat(Fable2SpellWheel.IsOpen(1)).IsFalse();
+		foreach (Fable2SpellWheel.Button button in buttons)
+		{
+			AssertThat(Fable2SpellWheel.ModSees(1, button)).IsEqual(false);
+		}
+	}
+
+	[TestCase]
+	public void AnUnansweredAskLeavesNoSpellAndSaysNothing()
+	{
+		Open(Mask(0, 1));
+		Fable2SpellWheelGame.Answered(1, Fable2SpellWheel.Ticket(1), new Dictionary<string, object> { ["ok"] = false });
+		AssertThat(Fable2SpellWheel.IsOpen(1)).IsFalse();
+		AssertThat(Fable2SpellWheel.KnownOf(1)).IsEqual(0);
+		AssertThat(Layout(1).All(type => type == None)).IsTrue();
+		AssertThat(Fable2SpellWheel.TakeNoSpells(1)).IsFalse();
+
+		// A wheel waiting on the answer stops waiting.
+		Follow(1, false, true, None);
+		Follow(1, true, true, None);
+		Fable2SpellWheelGame.Answered(1, Fable2SpellWheel.Ticket(1), new Dictionary<string, object> { ["ok"] = true });
+		Fable2SpellWheel.SetKnown(1, Mask(0));
+		AssertThat(Fable2SpellWheel.IsOpen(1)).IsFalse();
+	}
+
+	[TestCase]
+	public void ForgettingDropsTheHeroAndAnAnswerStillOut()
+	{
+		Open(Mask(0, 1));
+		Fable2SpellWheel.SetSaved(1, new[] { None, 1, None, None, None, None, None, None }, Mask(0, 1));
+		int ticket = Fable2SpellWheel.Ticket(1);
+		Fable2SpellWheel.Forget(1);
+		AssertThat(Fable2SpellWheel.IsOpen(1)).IsFalse();
+		AssertThat(Fable2SpellWheel.KnownOf(1)).IsEqual(0);
+		AssertThat(Layout(1).All(type => type == None)).IsTrue();
+
+		var late = new Dictionary<string, object> { ["ok"] = true, ["mask"] = (long)Mask(3) };
+		Fable2SpellWheelGame.Answered(1, ticket, late);
+		AssertThat(Fable2SpellWheel.KnownOf(1)).IsEqual(0);
+
+		// The saved layout went too: the next hero's spells stand in the default one.
+		Fable2SpellWheelGame.Answered(1, Fable2SpellWheel.Ticket(1), late);
+		AssertThat(Layout(1)).ContainsExactly(Fable2SpellWheel.DefaultLayout(Mask(3)));
+	}
+
+	private const System.Reflection.BindingFlags Hidden =
+		System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+
+	private static T FieldOf<T>(object on, string name) => (T)on.GetType().GetField(name, Hidden)!.GetValue(on)!;
+
+	private static void Call(object on, string name, params object?[] args) =>
+		on.GetType().GetMethod(name, Hidden)!.Invoke(on, args);
+
+	[TestCase, RequireGodotRuntime]
+	public void TheFreezeSettingIsFollowedWhateverCaseItsKeyArrivesIn()
+	{
+		var ui = new GameUi();
+		bool before = Fable2WheelFreeze.Enabled;
+		try
+		{
+			Call(ui, "StartWheelFreeze");
+			Fable2WheelFreeze.Enabled = true;
+			FieldOf<System.Action<string, string>>(ui, "_wheelFreezeChanged")(Fable2WheelFreeze.Key.ToUpperInvariant(), "false");
+			AssertThat(Fable2WheelFreeze.Enabled).IsFalse();
+		}
+		finally
+		{
+			Call(ui, "StopWheelFreeze");
+			Fable2WheelFreeze.Enabled = before;
+			ui.Free();
+		}
+	}
+
+	[TestCase, RequireGodotRuntime]
+	public void TheHudsFirstPersonSettingsAreFollowedWhateverCaseTheirKeysArriveIn()
+	{
+		var ui = new GameUi();
+		try
+		{
+			Call(ui, "OnFirstPersonHudConfig", Engine_FirstPersonCrosshair.Key.ToUpperInvariant(), "true");
+			Call(ui, "OnFirstPersonHudConfig", Engine_FirstPersonHitMarker.Key.ToUpperInvariant(), "false");
+			AssertThat(FieldOf<int>(ui, "_crosshairSetting")).IsEqual(2);
+			AssertThat(FieldOf<int>(ui, "_hitMarkerSetting")).IsEqual(1);
+		}
+		finally
+		{
+			ui.Free();
+		}
+	}
+
+	[TestCase, RequireGodotRuntime]
+	public void TheAbilitiesBooksKnownSpellsDoNotOutliveALoad()
+	{
+		var ui = new GameUi();
+		try
+		{
+			int[] known = FieldOf<int[]>(ui, "_spellKnown");
+			long[] asked = FieldOf<long[]>(ui, "_spellKnownAsked");
+			var answer = new Dictionary<string, object> { ["ok"] = true, ["mask"] = 5L };
+			int ticket = Fable2SpellWheel.Ticket(1);
+			Call(ui, "TakeSpellsKnown", 1, ticket, answer);
+			AssertThat(known[0]).IsEqual(5);
+			asked[1] = 123L;
+
+			// Not revealed: a load, so the next hero is asked afresh.
+			Call(ui, "SyncWheels");
+			AssertThat(known[0]).IsEqual(0);
+			AssertThat(asked[1]).IsEqual(0L);
+
+			// The last hero's answer arriving late is dropped.
+			Call(ui, "TakeSpellsKnown", 1, ticket, answer);
+			AssertThat(known[0]).IsEqual(0);
+		}
+		finally
+		{
+			ui.Free();
+		}
+	}
+
+	[TestCase, RequireGodotRuntime]
+	public void ThePromptKeycapsNameTheBoundKey()
+	{
+		bool keyboard = Engine_UiInputMode.KeyboardMouse;
+		System.Func<string, string?>? labels = Engine_UiKeyGlyphs.LabelFor;
+		var prompts = new Fable2WheelPrompts();
+		try
+		{
+			Engine_UiInputMode.KeyboardMouse = true;
+			Engine_UiKeyGlyphs.LabelFor = button => button == "LB" ? "Q" : null;
+			prompts.State(new Engine_UiTheme(), new (string[], string)[] { (new[] { "LB" }, "Change") });
+
+			MeshInstance3D glyph = prompts.GetChildren().OfType<MeshInstance3D>().First(mesh => mesh.MaterialOverride is ShaderMaterial);
+			var material = (ShaderMaterial)glyph.MaterialOverride;
+			Texture2D bound = Engine_UiKeyGlyphs.ActionGlyph("Q", "LB")!;
+			AssertThat(material.GetShaderParameter("diffuse_tex").As<Texture2D>()).IsSame(bound);
+		}
+		finally
+		{
+			Engine_UiKeyGlyphs.LabelFor = labels;
+			Engine_UiInputMode.KeyboardMouse = keyboard;
+			prompts.Free();
+		}
+	}
+
+	[TestCase, RequireGodotRuntime]
+	public void TheChoosersCentreIsKnownAsSoonAsItsViewIsBuilt()
+	{
+		var piece = new Engine_HudLayout.Piece("group.ExpressionWheel.wheelmenu", Fable2HudLayout.ExpressionWheelName,
+			new Engine_HudLayout.Anchor(0.25f, 0.75f), Vector2.Zero);
+		var window = new Vector2(1920f, 1080f);
+		// Built and not yet walked: the wheel's node still stands at the view's origin.
+		var view = new Engine_HudView { Layout = new Engine_HudLayout().Add(piece), Window = window };
+		view.AddChild(new Node3D { Name = "group_ExpressionWheel_wheelmenu" });
+		try
+		{
+			var wheel = new Fable2SpellWheelView();
+			typeof(Fable2SpellWheelView).GetField("_view", Hidden)!.SetValue(wheel, view);
+			AssertThat(wheel.TryCentre(out Vector2 centre)).IsTrue();
+			AssertThat(centre).IsNotEqual(Vector2.Zero);
+			AssertThat(centre).IsEqual(Engine_HudLayout.Place(piece, Engine_UiSeats.Of(window, Engine_UiSeats.Seat.Whole).Extent));
+		}
+		finally
+		{
+			view.Free();
+		}
 	}
 }

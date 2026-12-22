@@ -392,9 +392,11 @@ public static class Engine_RefiiConfig
 
             if (removed is not null)
             {
+                // Keys ignore case: one saved under another case is not removed, and each removed one is told once.
+                var told = new HashSet<string>(saved.Keys, StringComparer.OrdinalIgnoreCase);
                 foreach (string key in removed)
                 {
-                    if (saved.ContainsKey(key))
+                    if (!told.Add(key))
                     {
                         continue;
                     }
@@ -422,18 +424,28 @@ public static class Engine_RefiiConfig
             foreach (string key in removedList)
             {
                 string fallback = string.Empty;
+                // An empty default is found too: another title's default of the same name must not stand in for it.
+                bool found = false;
                 foreach (RuntimeCVarDefinition def in RuntimeCVarsGodot.Definitions)
                 {
                     if (def.AppliesTo(Engine_Title.Active) &&
                         def.Name.Equals(key, StringComparison.OrdinalIgnoreCase))
                     {
                         fallback = def.DefaultValue;
+                        found = true;
                         break;
                     }
                 }
-                if (fallback.Length == 0 && RuntimeCVarSet.TryGet(key, out RuntimeCVarDefinition? anyDef))
+                if (!found)
                 {
-                    fallback = anyDef.DefaultValue;
+                    foreach (RuntimeCVarDefinition def in RuntimeCVarSet.All)
+                    {
+                        if (def.Name.Equals(key, StringComparison.OrdinalIgnoreCase))
+                        {
+                            fallback = def.DefaultValue;
+                            break;
+                        }
+                    }
                 }
                 OnConfigChanged?.Invoke(key, fallback);
             }

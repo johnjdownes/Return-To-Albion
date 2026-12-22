@@ -1,6 +1,8 @@
 using System;
 using System.Threading;
 using GdUnit4;
+using System.Threading.Tasks;
+using System.Runtime.CompilerServices;
 using Refii.Titles.Fable2.PubGames;
 using static GdUnit4.Assertions;
 
@@ -170,5 +172,58 @@ public sealed class PubGameAsyncLoadTests
         AssertThat(request.TakeFor(failing)).IsFalse();
         failing.Failed = false;
         AssertThat(request.TakeFor(failing)).IsFalse();
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void DiscardAndFinish(Func<string?> work, Action<string> dispose)
+    {
+        using var release = new ManualResetEventSlim(false);
+        var load = PubGameAsyncLoad<string>.Run(() =>
+        {
+            release.Wait(10000);
+            return work();
+        });
+        load.Discard(dispose);
+        release.Set();
+        // Not Poll: it reads the task's exception, which would mark it observed whatever Discard does.
+        AssertThat(SpinWait.SpinUntil(() => load.WorkerMilliseconds > 0.0, 10000)).IsTrue();
+    }
+
+    [TestCase]
+    public void ADiscardedLoadLeavesNoExceptionUnobserved()
+    {
+        int unobserved = 0;
+        void Seen(object? sender, UnobservedTaskExceptionEventArgs e)
+        {
+            if (e.Exception.GetBaseException().Message.StartsWith("discarded load test", StringComparison.Ordinal))
+            {
+                Interlocked.Increment(ref unobserved);
+            }
+        }
+
+        TaskScheduler.UnobservedTaskException += Seen;
+        try
+        {
+            using var threw = new ManualResetEventSlim(false);
+            DiscardAndFinish(() => throw new InvalidOperationException("discarded load test: work"), _ => { });
+            DiscardAndFinish(() => "stage", _ =>
+            {
+                threw.Set();
+                throw new InvalidOperationException("discarded load test: dispose");
+            });
+            AssertThat(threw.Wait(10000)).IsTrue();
+            for (int i = 0; i < 5; ++i)
+            {
+                Thread.Sleep(20);
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            }
+
+            AssertThat(unobserved).IsEqual(0);
+        }
+        finally
+        {
+            TaskScheduler.UnobservedTaskException -= Seen;
+        }
     }
 }

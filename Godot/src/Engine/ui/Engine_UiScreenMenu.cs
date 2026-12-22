@@ -1051,8 +1051,37 @@ public sealed class Engine_UiScreenMenu
 
 		++_foldGeneration;
 		Script.DirtyLayout();
+		KeepCursor(keep);
+		return true;
+	}
 
-		// The cursor stays on its row; a row that went with a folder that shut puts it on that folder's header.
+	/// <summary>
+	/// The counterpart of <see cref="Unfold"/>: shuts <paramref name="folder"/> without a press and leaves the cursor
+	/// on the row it was on, or on the folder's header when the row was inside. False when the folder is not open.
+	/// </summary>
+	public bool Fold(Engine_UiExpandableMenu.Item folder)
+	{
+		if (!folder.IsOpen)
+		{
+			return false;
+		}
+
+		Engine_UiExpandableMenu.Item? keep = Script.Highlighted;
+		folder.IsOpen = false;
+		if (_stated)
+		{
+			_open.Remove(FoldPath(folder));
+		}
+
+		++_foldGeneration;
+		Script.DirtyLayout();
+		KeepCursor(keep);
+		return true;
+	}
+
+	/// <summary>The cursor stays on its row; a row that went with a folder that shut puts it on that folder's header.</summary>
+	private void KeepCursor(Engine_UiExpandableMenu.Item? keep)
+	{
 		for (Engine_UiExpandableMenu.Item? row = keep; row is not null; row = row.Parent)
 		{
 			if (Script.VisibleIndexOf(row) is > 0 and int at)
@@ -1061,8 +1090,6 @@ public sealed class Engine_UiScreenMenu
 				break;
 			}
 		}
-
-		return true;
 	}
 
 	private static bool IsAncestor(Engine_UiExpandableMenu.Item ancestor, Engine_UiExpandableMenu.Item of)

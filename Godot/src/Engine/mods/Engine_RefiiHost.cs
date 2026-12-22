@@ -344,14 +344,6 @@ public partial class RefiiHost : Node
 	/// <summary>The entity_removed kind: it forgets that handle's <see cref="entity_value"/>s.</summary>
 	private const int EntityRemovedKind = 40;
 
-	/// <summary>
-	/// The kinds the host keeps in the mask while any script is loaded: hero_ready and hero_gone feed
-	/// <see cref="hero"/>, cutscene feeds <see cref="in_cutscene"/>, paused and the level edges feed
-	/// <see cref="in_play"/> and <see cref="now"/>, the tick feeds <see cref="now"/>.
-	/// </summary>
-	private static readonly ModEventMask HeroKinds = new ModEventMask().With(TickKind).With(1).With(2).With(CutsceneKind)
-		.With(PausedKind).With(LevelUnloadingKind).With(LevelLoadedKind).With(CameraChangedKind).With(CameraZoomChangedKind);
-
 	/// <summary>The game clock and the <see cref="after"/> timers, on the tick and paused statements Lua's runtime counts.</summary>
 	private readonly ModClock<Callable> _clock = new();
 
@@ -790,9 +782,9 @@ public partial class RefiiHost : Node
 			FinishSnapshotLoad($"no level in {StagedTimeoutMs / 1000} s");
 		}
 
-		// One question a frame while a script is loaded: the co-op state the sync getters answer.
+		// One question a frame while a script is loaded or the game is in play: the co-op state the sync getters answer.
 		bool scripts = ScriptsRoot is not null && IsInstanceValid(ScriptsRoot) && ScriptsRoot.GetChildCount() != 0;
-		if (scripts && (_coopStateQuery == 0 || ++_coopStateWait > CoopStateRetryFrames))
+		if ((scripts || HostBridge.IsInGame) && (_coopStateQuery == 0 || ++_coopStateWait > CoopStateRetryFrames))
 		{
 			_coopStateQuery = QueryCoopState();
 			_coopStateWait = 0;
@@ -1146,6 +1138,8 @@ public partial class RefiiHost : Node
 	internal static ModEventMask OwnMask(bool wantsSaveLoaded, bool snapshotStaged, bool hitMarkerListening)
 	{
 		ModEventMask own = wantsSaveLoaded ? new ModEventMask().With(ModSaveGate.SaveLoadedKind) : new ModEventMask();
+		own = own.With(1).With(2).With(LuaReadyKind)
+			.With(PausedKind).With(LevelUnloadingKind).With(LevelLoadedKind);
 		own = own.With(CameraChangedKind);
 		own = own.With(CutsceneKind);
 		if (snapshotStaged)
@@ -1157,7 +1151,7 @@ public partial class RefiiHost : Node
 	}
 
 	/// <summary>
-	/// Bit k set when some script is connected to kind k's signal; every bit when one is
+	/// Bit k set when some script or engine node is connected to kind k's signal; every bit when one is
 	/// connected to mod_event; the hero kinds whenever a script is loaded at all; the engine's own
 	/// kinds always.
 	/// </summary>
@@ -1165,26 +1159,17 @@ public partial class RefiiHost : Node
 	{
 		// The engine's own want: a filtered load drops the missing mods' RefiiModSave keys on
 		// save_loaded (ModSaveGate), scripts or none.
-		// A quickload in flight waits for level_loaded to put the save folder back (load_snapshot).
+		// hero_ready/hero_gone/lua_ready/paused/level edges feed in_play, Fable2FirstPerson, Fable2QuickSave,
+		// and Lua-reload cleanup even when no GDScript mod is loaded.
 		// camera_changed feeds camera_mode, which the core's head hider reads (Engine_FirstPersonHead).
 		// cutscene feeds in_cutscene, which the HUD reads to stand mods' pieces down (Engine_HudCutscene).
 		// hit_landed feeds the first-person hit marker while it listens (Engine_FirstPersonHitMarker.Listening).
-		ModEventMask own = OwnMask(ModSaveGate.WantsSaveLoaded, _staged is not null, Refii.Ui.Engine_FirstPersonHitMarker.Listening);
+		ModEventMask mask = OwnMask(ModSaveGate.WantsSaveLoaded, _staged is not null, Refii.Ui.Engine_FirstPersonHitMarker.Listening);
 
-		if (ScriptsRoot is null || !IsInstanceValid(ScriptsRoot) || ScriptsRoot.GetChildCount() == 0)
+		bool hasScripts = ScriptsRoot is not null && IsInstanceValid(ScriptsRoot) && ScriptsRoot.GetChildCount() != 0;
+		if (hasScripts)
 		{
-			return own;
-		}
-
-		ModEventMask mask = ModSaveGate.WantsSaveLoaded ? HeroKinds.With(ModSaveGate.SaveLoadedKind) : HeroKinds;
-		if (Refii.Ui.Engine_FirstPersonHitMarker.Listening)
-		{
-			mask = mask.With(HitLandedKind);
-		}
-
-		if (_staged is not null)
-		{
-			mask = mask.With(LevelLoadedKind);
+			mask = mask.With(TickKind).With(CameraZoomChangedKind);
 		}
 
 		// entity_value's store forgets a handle at its entity_removed, handler or none.
@@ -1194,7 +1179,8 @@ public partial class RefiiHost : Node
 		}
 
 		// HasConnections, not the connection list: this runs per signal per frame, and the list is an
-		// Array of Dictionaries each time.
+		// Array of Dictionaries each time. Checked even with zero GDScript mods so C# core listeners
+		// (Fable2FirstPerson, Fable2QuickSave) receive their subscribed signals.
 		if (HasConnections(SignalName.mod_event))
 		{
 			for (int kind = 0; kind < _nameByKind.Length; kind++)
@@ -2447,7 +2433,7 @@ public partial class RefiiHost : Node
 	private static string? _restoreOwed;
 
 	/// <summary>A quickload is waiting for the copies in flight before it stages.</summary>
-	private bool _loadQueued;
+	private static bool _loadQueued;
 
 	/// <summary>The save folder a quickload has staged, until its level stands; null when none is in flight.</summary>
 	private static string? _staged;
@@ -2466,6 +2452,16 @@ public partial class RefiiHost : Node
 	/// <summary><see cref="save_snapshot"/>; <paramref name="done"/> hears the outcome once, on the main thread when the copy was queued.</summary>
 	private bool SaveSnapshot(string key, Action<bool>? done)
 	{
+		lock (SnapshotLock)
+		{
+			if (_staged is not null)
+			{
+				GD.PushWarning($"[mods] save_snapshot('{key}'): a quickload is in flight");
+				done?.Invoke(false);
+				return false;
+			}
+		}
+
 		if (CurrentSaveDirectory() is not { } directory)
 		{
 			GD.PushWarning($"[mods] save_snapshot('{key}'): no save started or written yet");
@@ -2574,8 +2570,8 @@ public partial class RefiiHost : Node
 			done?.Invoke(false);
 		}
 
-		// A replaced host's listeners have moved to the new one: it is told there.
-		if (!started)
+		// A replaced host's listeners have moved to the new one: tell it only when no newer load is active.
+		if (!started && (current || (!_loadQueued && _staged is null)))
 		{
 			(current ? this : ModGodot.Host)?.EmitSignal(SignalName.snapshot_load_failed, key);
 		}
@@ -2676,26 +2672,36 @@ public partial class RefiiHost : Node
 		}
 
 		_restoreOwed = null;
-		string? directory;
-		lock (SnapshotLock)
+		lock (SnapshotChainLock)
 		{
-			directory = _staged;
-			_staged = null;
-		}
+			if (!_snapshotChain.IsCompleted)
+			{
+				_restoreOwed = reason;
+				return;
+			}
 
-		if (directory is null)
-		{
-			return;
-		}
+			lock (SnapshotLock)
+			{
+				string? directory = _staged;
+				if (directory is null)
+				{
+					return;
+				}
 
-		try
-		{
-			int restored = SaveSnapshots.Restore(directory);
-			GD.Print($"[mods] snapshot load of save '{System.IO.Path.GetFileName(directory)}' over ({reason}): {restored} save file(s) put back");
-		}
-		catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
-		{
-			GD.PushWarning($"[mods] snapshot load of '{directory}': the save folder could not be put back: {e.Message}");
+				try
+				{
+					int restored = SaveSnapshots.Restore(directory);
+					GD.Print($"[mods] snapshot load of save '{System.IO.Path.GetFileName(directory)}' over ({reason}): {restored} save file(s) put back");
+				}
+				catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
+				{
+					GD.PushWarning($"[mods] snapshot load of '{directory}': the save folder could not be put back: {e.Message}");
+				}
+				finally
+				{
+					_staged = null;
+				}
+			}
 		}
 	}
 

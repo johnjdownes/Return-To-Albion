@@ -221,9 +221,10 @@ public partial class Engine_UiFigureStage : Node3D
 		if (pixels.X > 0 && pixels.Y > 0)
 		{
 			_desiredSize = new Vector2I(System.Math.Max(pixels.X, 2), System.Math.Max(pixels.Y, 2));
-			if (Visible && _view.Size != _desiredSize)
+			if (Visible)
 			{
-				_view.Size = _desiredSize;
+				// Through Resize, which marks the stage unparked and says so.
+				Resize(_desiredSize);
 			}
 		}
 

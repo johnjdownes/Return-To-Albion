@@ -355,6 +355,9 @@ public partial class GameInput : Node
 		return parts.Count == 0 ? "no joypad connected" : string.Join(", ", parts);
 	}
 
+	/// <summary>Test seam for the mouse mode a press is judged by: a headless display keeps no hidden cursor.</summary>
+	internal static Godot.Input.MouseModeEnum? RevealMouseModeOverride;
+
 	/// <summary>Mouse events go to the UI pointer, which resolves them against the UI camera.</summary>
 	public override void _Input(InputEvent @event)
 	{
@@ -389,7 +392,10 @@ public partial class GameInput : Node
 
 			// A press that only brings a hidden cursor back is not a click on what lies under it.
 			bool swallow = @event is InputEventMouseButton { Pressed: true } && !IsTouchPointer(@event) &&
-				SwallowsRevealClick(true, Engine_UiInputMode.KeyboardMouse, Godot.Input.MouseMode);
+				SwallowsRevealClick(true, Engine_UiInputMode.KeyboardMouse, RevealMouseModeOverride ?? Godot.Input.MouseMode);
+			// Kept from Godot's Controls as well as the UI pointer. The device switch below still runs:
+			// it is the point of the press.
+			if (swallow) GetViewport()?.SetInputAsHandled();
 			if (!swallow && !OnHostUi(@event)) Engine_UiPointer.Feed(@event);
 			if (!IsTouchPointer(@event))
 			{

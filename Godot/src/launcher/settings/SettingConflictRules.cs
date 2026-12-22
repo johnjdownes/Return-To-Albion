@@ -274,7 +274,7 @@ public static class SettingConflictRules
 					"FSR 2.2 includes its own temporal anti-aliasing pass, so Godot ignores the separate Temporal AA switch while FSR 2.2 is selected.",
 					Adj("render_scaler", "bilinear"));
 			}
-			else
+			else if (IsChanged("render_scaler") || IsChanged("taa"))
 			{
 				AddConflict(
 					"fsr2_vs_taa",
@@ -295,7 +295,7 @@ public static class SettingConflictRules
 					"FSR 2.2 works best on jittered single-sample depth and color buffers; hardware MSAA adds heavy resolve cost and interferes with temporal upscaling.",
 					Adj("render_scaler", "bilinear"));
 			}
-			else
+			else if (IsChanged("render_scaler") || IsChanged("msaa"))
 			{
 				AddConflict(
 					"fsr2_vs_msaa",
@@ -327,7 +327,7 @@ public static class SettingConflictRules
 						Adj("render_scaler", "bilinear"));
 				}
 			}
-			else
+			else if (IsChanged("taa") || IsChanged("render_scaler") || IsChanged("screen_space_aa"))
 			{
 				AddConflict(
 					"ssaa_vs_temporal",
@@ -339,7 +339,9 @@ public static class SettingConflictRules
 
 		// 4. Upscaler (FSR / FSR2 / Nearest) vs 3D Render Scale (Forward+ only, when DRS is off and manual scale is active)
 		bool manualScaleActive = !drsEnabled && (scaler == "nearest" || (scaler is "fsr" or "fsr2" && fsrQuality == "custom"));
-		if (!isMobileRenderer && manualScaleActive && scaler is "fsr" or "fsr2" or "nearest")
+		bool scalerOrScaleChanged = IsChanged("render_scale_percent") || IsChanged("render_scaler") ||
+			IsChanged("fsr_quality") || IsChanged(Refii.Core.Engine_DynamicResolution.EnabledKey);
+		if (!isMobileRenderer && manualScaleActive && scaler is "fsr" or "fsr2" or "nearest" && scalerOrScaleChanged)
 		{
 			if (renderScale > 100)
 			{
@@ -393,7 +395,7 @@ public static class SettingConflictRules
 					"FSR 1.0 does nothing at 100% Native scale, whereas FSR 2.2 uses Native mode as full-resolution temporal anti-aliasing.",
 					Adj("render_scaler", "fsr2"));
 			}
-			else
+			else if (IsChanged("render_scaler") || IsChanged("fsr_quality"))
 			{
 				AddConflict(
 					"fsr1_vs_native",
@@ -416,7 +418,7 @@ public static class SettingConflictRules
 						"Choosing a fixed FSR quality preset locks the internal resolution scale, which conflicts with Dynamic Resolution.",
 						Adj(Refii.Core.Engine_DynamicResolution.EnabledKey, "false"));
 				}
-				else
+				else if (IsChanged(Refii.Core.Engine_DynamicResolution.EnabledKey) || IsChanged("render_scaler") || IsChanged("fsr_quality"))
 				{
 					AddConflict(
 						"drs_vs_fsr_quality",
@@ -447,7 +449,7 @@ public static class SettingConflictRules
 					"Dynamic Resolution Minimum cannot be higher than Maximum; the engine clamps Minimum down to Maximum.",
 					Adj(Refii.Core.Engine_DynamicResolution.MinKey, drsMax.ToString(CultureInfo.InvariantCulture)));
 			}
-			else
+			else if (IsChanged(Refii.Core.Engine_DynamicResolution.MinKey) || IsChanged(Refii.Core.Engine_DynamicResolution.MaxKey))
 			{
 				AddConflict(
 					"drs_min_above_max",
@@ -468,7 +470,7 @@ public static class SettingConflictRules
 					"Ultra Low Latency renders on the main thread at launch to avoid an extra queued frame and overrides Multi-Threaded Renderer.",
 					Adj(Refii.Core.Engine_LowLatency.Key, Refii.Core.Engine_LowLatency.Low));
 			}
-			else
+			else if (IsChanged(Refii.Core.Engine_LowLatency.Key) || IsChanged("render_thread"))
 			{
 				AddConflict(
 					"ultra_latency_vs_render_thread",
@@ -489,7 +491,7 @@ public static class SettingConflictRules
 					"Late-Step Margin Override is non-zero, so it overrides Low Latency Mode's smoothing margin until set back to Auto (0).",
 					Adj("draw_latency_ticks", "0"));
 			}
-			else
+			else if (IsChanged("draw_latency_ticks") || IsChanged(Refii.Core.Engine_LowLatency.Key))
 			{
 				AddConflict(
 					"draw_latency_vs_low_latency",
@@ -510,13 +512,19 @@ public static class SettingConflictRules
 					"Switching to Vulkan on Windows prevents HDR display output; Direct3D 12 is required for Windows HDR.",
 					Adj("hdr_output", "false"));
 			}
-			else
+			else if (IsChanged("hdr_output") || IsChanged("rendering_driver"))
 			{
+				var adjustments = new List<SettingAdjustment> { Adj("rendering_driver", "d3d12") };
+				if (vsyncMode == "adaptive")
+				{
+					adjustments.Add(Adj("vsync_mode", "mailbox"));
+				}
+
 				AddConflict(
 					"windows_hdr_vs_vulkan",
 					"HDR Output Requires Direct3D 12 on Windows",
 					"HDR display output on Windows only works with the Direct3D 12 graphics API, not Vulkan.",
-					Adj("rendering_driver", "d3d12"));
+					adjustments.ToArray());
 			}
 		}
 
@@ -531,7 +539,7 @@ public static class SettingConflictRules
 					"Turning off High-Precision Colour (hdr_2d) has no effect while HDR Display Output is enabled, because HDR requires half-float buffers.",
 					Adj("hdr_output", "false"));
 			}
-			else
+			else if (IsChanged("hdr_output") || IsChanged("hdr_2d"))
 			{
 				AddConflict(
 					"hdr_output_vs_hdr2d",
@@ -552,7 +560,7 @@ public static class SettingConflictRules
 					"Paper White nits should not exceed your display's Peak Brightness, or SDR diffuse surfaces will clip before highlights.",
 					Adj("hdr_reference_nits", Math.Round(hdrPeak).ToString(CultureInfo.InvariantCulture)));
 			}
-			else
+			else if (IsChanged("hdr_reference_nits") || IsChanged("hdr_peak_nits"))
 			{
 				AddConflict(
 					"hdr_white_above_peak",
@@ -565,15 +573,15 @@ public static class SettingConflictRules
 		// 13. Windows Adaptive VSync vs Direct3D 12
 		if (!isMobileRenderer && isWindows && vsyncMode == "adaptive" && driver == "d3d12")
 		{
-			if (IsChanged("rendering_driver") && !IsChanged("vsync_mode"))
+			if ((IsChanged("rendering_driver") && !IsChanged("vsync_mode")) || (hdrOutput && IsChanged("vsync_mode")))
 			{
 				AddConflict(
 					"d3d12_vs_adaptive_vsync",
 					"Direct3D 12 Does Not Support Adaptive VSync",
-					"Under Direct3D 12, Adaptive VSync silently falls back to standard VSync On. Vulkan supports Adaptive VSync, or switch VSync to Mailbox.",
+					"Under Direct3D 12, Adaptive VSync silently falls back to standard VSync On. Switch VSync to Mailbox (required alongside Windows HDR) or use Vulkan without HDR.",
 					Adj("vsync_mode", "mailbox"));
 			}
-			else
+			else if (IsChanged("vsync_mode") || IsChanged("rendering_driver"))
 			{
 				AddConflict(
 					"d3d12_vs_adaptive_vsync",
@@ -594,7 +602,7 @@ public static class SettingConflictRules
 					"The launcher arms RenderDoc's Vulkan capture layer, so it will not capture Direct3D 12 frames.",
 					Adj("renderdoc", "false"));
 			}
-			else
+			else if (IsChanged("renderdoc") || IsChanged("rendering_driver"))
 			{
 				AddConflict(
 					"renderdoc_vs_d3d12",
@@ -722,7 +730,7 @@ public static class SettingConflictRules
 		// 17. Lite / Ultra Low Shaders vs Dynamic Surface Weather & Cloud Shadows
 		if (liteShaders)
 		{
-			if (surfaceWeather)
+			if (dynSky && surfaceWeather)
 			{
 				if (IsChanged(Refii.Models.Engine_ShaderVariant.Key) && !IsChanged("dynamic_sky_surface_weather"))
 				{
@@ -732,13 +740,15 @@ public static class SettingConflictRules
 						"Rain puddles and snow accumulation are compiled out of Lite/Ultra Low shaders, so keeping Surface Weather on forces Full shaders at launch.",
 						Adj("dynamic_sky_surface_weather", "false"));
 				}
-				else
+				else if (IsChanged("dynamic_sky_surface_weather") || IsChanged("dynamic_sky_and_weather") || IsChanged(Refii.Models.Engine_ShaderVariant.Key))
 				{
+					var adjustments = new List<SettingAdjustment> { Adj(Refii.Models.Engine_ShaderVariant.Key, "full") };
+					if (liteShadowless) adjustments.Add(Adj(Refii.Models.Engine_ShaderSpecialisation.ShadowlessKey, "false"));
 					AddConflict(
 						"lite_vs_surface_weather",
 						"Dynamic Surface Weather Requires Full Surface Shaders",
 						"Lite and Ultra Low shaders compile out puddle/snow surface weather; enabling Surface Weather forces Full shaders at launch.",
-						Adj(Refii.Models.Engine_ShaderVariant.Key, "full"));
+						adjustments.ToArray());
 				}
 			}
 
@@ -752,13 +762,15 @@ public static class SettingConflictRules
 						"Moving cloud shadows are compiled out of Lite/Ultra Low shaders, so leaving Cloud Shadows on refuses Lite shaders and uses Full shaders.",
 						Adj("dynamic_sky_cloud_shadows", "false"));
 				}
-				else
+				else if (IsChanged("dynamic_sky_cloud_shadows") || IsChanged("dynamic_sky_and_weather") || IsChanged(Refii.Models.Engine_ShaderVariant.Key))
 				{
+					var adjustments = new List<SettingAdjustment> { Adj(Refii.Models.Engine_ShaderVariant.Key, "full") };
+					if (liteShadowless) adjustments.Add(Adj(Refii.Models.Engine_ShaderSpecialisation.ShadowlessKey, "false"));
 					AddConflict(
 						"lite_vs_cloud_shadows",
 						"Moving Cloud Shadows Require Full Surface Shaders",
 						"Lite and Ultra Low shaders compile out dynamic cloud shadow sampling and force Full shaders when Cloud Shadows are enabled.",
-						Adj(Refii.Models.Engine_ShaderVariant.Key, "full"));
+						adjustments.ToArray());
 				}
 			}
 
@@ -773,13 +785,15 @@ public static class SettingConflictRules
 						"Lite and Ultra Low shader builds compile out subsurface skin scattering.",
 						Adj(Refii.Hero.Engine_SkinSurfaces.Key, "false"));
 				}
-				else
+				else if (IsChanged(Refii.Hero.Engine_SkinSurfaces.Key) || IsChanged(Refii.Models.Engine_ShaderVariant.Key))
 				{
+					var adjustments = new List<SettingAdjustment> { Adj(Refii.Models.Engine_ShaderVariant.Key, "full") };
+					if (liteShadowless) adjustments.Add(Adj(Refii.Models.Engine_ShaderSpecialisation.ShadowlessKey, "false"));
 					AddConflict(
 						"lite_vs_skin_scattering",
 						"Skin Scattering Requires Full Surface Shaders",
 						"Lite and Ultra Low shaders compile out skin scattering, so this option has no effect without Full shaders.",
-						Adj(Refii.Models.Engine_ShaderVariant.Key, "full"));
+						adjustments.ToArray());
 				}
 			}
 
@@ -793,13 +807,15 @@ public static class SettingConflictRules
 						"Lite and Ultra Low shader builds omit parallax height mapping so surface parallax becomes inactive.",
 						Adj(Refii.Models.Engine_ParallaxQuality.Key, "off"));
 				}
-				else
+				else if (IsChanged(Refii.Models.Engine_ParallaxQuality.Key) || IsChanged(Refii.Models.Engine_ShaderVariant.Key))
 				{
+					var adjustments = new List<SettingAdjustment> { Adj(Refii.Models.Engine_ShaderVariant.Key, "full") };
+					if (liteShadowless) adjustments.Add(Adj(Refii.Models.Engine_ShaderSpecialisation.ShadowlessKey, "false"));
 					AddConflict(
 						"lite_vs_parallax",
 						"Parallax Quality Requires Full Surface Shaders",
 						"Lite and Ultra Low shaders compile out all parallax relief; switch Surface Shaders to Full to see Parallax Quality.",
-						Adj(Refii.Models.Engine_ShaderVariant.Key, "full"));
+						adjustments.ToArray());
 				}
 			}
 		}
@@ -815,7 +831,7 @@ public static class SettingConflictRules
 					"Lite (Flat Ground) and Ultra Low strip terrain bump maps at shader build time; switch to Lite or Full to draw terrain bumps.",
 					Adj(Refii.Models.Engine_ShaderVariant.Key, "lite"));
 			}
-			else
+			else if (IsChanged(Refii.Models.Engine_ShaderVariant.Key) || IsChanged("terrain_normal_maps"))
 			{
 				AddConflict(
 					"flat_terrain_vs_normal_maps",
@@ -921,7 +937,7 @@ public static class SettingConflictRules
 					"Setting Sun Shadow Distance to 0 turns dynamic sun and moon shadows off even when Sun Shadows Everywhere is on.",
 					Adj("sun_shadows", "false"));
 			}
-			else
+			else if (IsChanged("sun_shadows") || IsChanged("sun_shadow_distance"))
 			{
 				AddConflict(
 					"sun_shadows_vs_zero_distance",
@@ -942,7 +958,7 @@ public static class SettingConflictRules
 					"Turning off Procedural Sunlight Override disables Moving Cloud Shadows because cloud projection follows the procedural sun.",
 					Adj("dynamic_sky_cloud_shadows", "false"));
 			}
-			else
+			else if (IsChanged("dynamic_sky_cloud_shadows") || IsChanged("dynamic_sky_lighting_override"))
 			{
 				AddConflict(
 					"cloud_shadows_vs_lighting_override",
@@ -1025,7 +1041,7 @@ public static class SettingConflictRules
 					"Without height maps solved in the ORM alpha channel, Parallax Quality has no height data and draws flat.",
 					Adj(Refii.Models.Engine_ParallaxQuality.Key, "off"));
 			}
-			else
+			else if (IsChanged(Refii.Models.Engine_ParallaxQuality.Key) || IsChanged("texture_orm_height_enabled"))
 			{
 				AddConflict(
 					"parallax_vs_orm_height",
@@ -1046,7 +1062,7 @@ public static class SettingConflictRules
 					"Choosing Off for Texture Enhancement Timing turns off runtime texture upscaling everywhere.",
 					Adj("texture_upscaling_enabled", "false"));
 			}
-			else
+			else if (IsChanged("texture_upscaling_enabled") || IsChanged("texture_upscaling_when"))
 			{
 				AddConflict(
 					"upscale_enabled_vs_when_off",
@@ -1090,7 +1106,7 @@ public static class SettingConflictRules
 					"Disabling mouse input while keeping cursor confinement enabled can trap or conflict with pointer focus.",
 					Adj("mouse_lock", "false"));
 			}
-			else
+			else if (IsChanged("mouse_lock") || IsChanged("mouse_input"))
 			{
 				AddConflict(
 					"mouse_off_vs_lock",
@@ -1111,7 +1127,7 @@ public static class SettingConflictRules
 					"Co-op Text Chat only works over RexNet online sessions.",
 					Adj(Refii.Net.Engine_CoopChat.Key, "false"));
 			}
-			else
+			else if (IsChanged(Refii.Net.Engine_CoopChat.Key) || IsChanged("rexnet"))
 			{
 				AddConflict(
 					"coop_chat_vs_rexnet",
@@ -1132,7 +1148,7 @@ public static class SettingConflictRules
 					"Tracy Call-Stack Sampling only collects data while the Tracy Frame Profiler is enabled.",
 					Adj("tracy_advanced", "false"));
 			}
-			else
+			else if (IsChanged("tracy_advanced") || IsChanged("tracy"))
 			{
 				AddConflict(
 					"tracy_advanced_vs_tracy",
@@ -1147,7 +1163,8 @@ public static class SettingConflictRules
 		{
 			if (!isMobileRenderer && !GetBool("sdfgi_enabled"))
 			{
-				if ((SingleEdit("sdfgi_quality") && GetToken("sdfgi_quality") != "auto") || SingleEdit("gi_half_resolution"))
+				if ((SingleEdit("sdfgi_quality") && GetToken("sdfgi_quality") != "auto") ||
+					(SingleEdit("gi_half_resolution") && GetBool("gi_half_resolution")))
 				{
 					AddConflict(
 						"sdfgi_sub_requires_sdfgi",
@@ -1166,7 +1183,9 @@ public static class SettingConflictRules
 					Adj("screen_space_ao", "true"));
 			}
 
-			if (!placedShadows && (SingleEdit("placed_shadow_limit") || SingleEdit("placed_shadow_range")))
+			if (!placedShadows &&
+				((SingleEdit("placed_shadow_limit") && GetInt("placed_shadow_limit", 0) > 0) ||
+				 (SingleEdit("placed_shadow_range") && GetDouble("placed_shadow_range", 0.0) > 0.001)))
 			{
 				AddConflict(
 					"placed_shadow_sub_requires_parent",
@@ -1193,7 +1212,7 @@ public static class SettingConflictRules
 					Adj("controller_vibration", "true"));
 			}
 
-			if (!GetBool("video_skip") && SingleEdit("video_skip_after"))
+			if (!GetBool("video_skip") && SingleEdit("video_skip_after") && GetDouble("video_skip_after", 0.0) > 0.001)
 			{
 				AddConflict(
 					"video_skip_after_requires_skip",
@@ -1224,7 +1243,8 @@ public static class SettingConflictRules
 			}
 
 			if (!isMobileRenderer && scaler is not ("fsr" or "fsr2") &&
-				((SingleEdit("fsr_quality") && fsrQuality != "custom") || SingleEdit("fsr_sharpness")))
+				((SingleEdit("fsr_quality") && fsrQuality != "custom") ||
+				 (SingleEdit("fsr_sharpness") && GetDouble("fsr_sharpness", 0.0) > 0.001)))
 			{
 				AddConflict(
 					"fsr_option_requires_fsr",
@@ -1234,7 +1254,8 @@ public static class SettingConflictRules
 			}
 
 			if (!dynSky && singleChangedKey.StartsWith("dynamic_sky_", StringComparison.Ordinal) &&
-				singleChangedKey != "dynamic_sky_and_weather")
+				singleChangedKey != "dynamic_sky_and_weather" &&
+				GetToken(singleChangedKey) is not ("false" or "0" or "off"))
 			{
 				AddConflict(
 					"dynamic_sky_sub_requires_parent",

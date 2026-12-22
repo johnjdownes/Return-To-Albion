@@ -764,4 +764,166 @@ public class DeltaUpdateTests
             Clean(scratch);
         }
     }
+
+    [TestCase]
+    public async Task DeltaPreservesUnixExecuteModeAndRejectsSymlinks()
+    {
+        string scratch = NewScratch();
+        try
+        {
+            string install = Path.Combine(scratch, "install");
+            string oldZip = Package(scratch, "v1.zip", true,
+                new Item("bin/tool", "old-tool", Stored: true),
+                new Item("keep.txt", "same", Stored: true));
+            AssertThat(ReleaseInstaller.Extract(oldZip, install)).IsEqual(string.Empty);
+
+            string newZip = Path.Combine(scratch, "v2.zip");
+            byte[] newTool = Encoding.UTF8.GetBytes("new-tool");
+            byte[] keepBytes = Encoding.UTF8.GetBytes("same");
+            using (var stream = new FileStream(newZip, FileMode.Create))
+            using (var zip = new ZipArchive(stream, ZipArchiveMode.Create))
+            {
+                ZipArchiveEntry tool = zip.CreateEntry("App/bin/tool", CompressionLevel.NoCompression);
+                tool.ExternalAttributes = (0x81ED << 16); // 0100755
+                using (Stream s = tool.Open()) s.Write(newTool);
+
+                ZipArchiveEntry keep = zip.CreateEntry("App/keep.txt", CompressionLevel.NoCompression);
+                using (Stream s = keep.Open()) s.Write(keepBytes);
+
+                var list = new StringBuilder();
+                list.Append(Hex(newTool)).Append("  bin/tool\n");
+                list.Append(Hex(keepBytes)).Append("  keep.txt\n");
+                using Stream hs = zip.CreateEntry("App/" + PackageIntegrity.HashesName, CompressionLevel.Optimal).Open();
+                hs.Write(Encoding.UTF8.GetBytes(list.ToString()));
+            }
+
+            // Stamp versionMadeBy high byte = 3 (Unix) on bin/tool's central directory header.
+            byte[] zipBytes = File.ReadAllBytes(newZip);
+            for (int i = 0; i + 46 <= zipBytes.Length; i++)
+            {
+                if (zipBytes[i] == 0x50 && zipBytes[i + 1] == 0x4B && zipBytes[i + 2] == 0x01 && zipBytes[i + 3] == 0x02)
+                {
+                    int nameLen = zipBytes[i + 28] | (zipBytes[i + 29] << 8);
+                    string entryName = Encoding.UTF8.GetString(zipBytes, i + 46, nameLen);
+                    if (entryName == "App/bin/tool")
+                    {
+                        zipBytes[i + 5] = 3; // Unix creator OS
+                    }
+                }
+            }
+
+            File.WriteAllBytes(newZip, zipBytes);
+
+            string? deltaError = await ReleaseInstaller.InstallDeltaAsync(new FileRangeSource(newZip), install, null);
+            AssertThat(deltaError).IsEqual(string.Empty);
+            AssertThat(File.ReadAllText(Path.Combine(install, "bin/tool"))).IsEqual("new-tool");
+            if (!OperatingSystem.IsWindows())
+            {
+                UnixFileMode mode = File.GetUnixFileMode(Path.Combine(install, "bin/tool"));
+                AssertThat((mode & UnixFileMode.UserExecute) != 0).IsTrue();
+            }
+
+            // A Unix symlink entry (0120777 = 0xA1FF) must be rejected so delta falls back to full extract.
+            for (int i = 0; i + 46 <= zipBytes.Length; i++)
+            {
+                if (zipBytes[i] == 0x50 && zipBytes[i + 1] == 0x4B && zipBytes[i + 2] == 0x01 && zipBytes[i + 3] == 0x02)
+                {
+                    int nameLen = zipBytes[i + 28] | (zipBytes[i + 29] << 8);
+                    string entryName = Encoding.UTF8.GetString(zipBytes, i + 46, nameLen);
+                    if (entryName == "App/bin/tool")
+                    {
+                        zipBytes[i + 40] = 0xFF;
+                        zipBytes[i + 41] = 0xA1;
+                    }
+                }
+            }
+
+            string symlinkZip = Path.Combine(scratch, "v2-symlink.zip");
+            File.WriteAllBytes(symlinkZip, zipBytes);
+            DeltaUpdate.Result symlinkResult = await DeltaUpdate.StageAsync(new FileRangeSource(symlinkZip), install, null);
+            AssertThat(symlinkResult.Staged).IsNull();
+        }
+        finally
+        {
+            Clean(scratch);
+        }
+    }
+
+    [TestCase]
+    public async Task DeltaRejectsCorruptedSdkFileAndEmptyHashList()
+    {
+        string scratch = NewScratch();
+        try
+        {
+            string install = Path.Combine(scratch, "install");
+            string oldZip = Package(scratch, "v1.zip", true,
+                new Item("sdk/project.csproj", "old-sdk", Stored: true),
+                new Item("keep.txt", "same", Stored: true));
+            AssertThat(ReleaseInstaller.Extract(oldZip, install)).IsEqual(string.Empty);
+
+            // Corrupt the newly staged sdk/ file in transit: delta must catch it (checkEditable: true).
+            string newZip = Package(scratch, "v2.zip", true,
+                new Item("sdk/project.csproj", "new-sdk-payload", Stored: true),
+                new Item("keep.txt", "same", Stored: true));
+            byte[] newBytes = File.ReadAllBytes(newZip);
+            int payloadAt = Encoding.UTF8.GetString(newBytes).IndexOf("new-sdk-payload", StringComparison.Ordinal);
+            AssertThat(payloadAt).IsGreater(-1);
+            var corruptSource = new FileRangeSource(newZip) { CorruptAt = payloadAt };
+            DeltaUpdate.Result corruptResult = await DeltaUpdate.StageAsync(corruptSource, install, null);
+            AssertThat(corruptResult.Staged).IsNull();
+
+            // An empty package-hashes.txt must fall back instead of passing verification with null report.
+            string emptyListZip = Path.Combine(scratch, "empty-list.zip");
+            using (var stream = new FileStream(emptyListZip, FileMode.Create))
+            using (var zip = new ZipArchive(stream, ZipArchiveMode.Create))
+            {
+                using (Stream s = zip.CreateEntry("App/keep.txt", CompressionLevel.NoCompression).Open())
+                    s.Write(Encoding.UTF8.GetBytes("tampered"));
+                using (Stream hs = zip.CreateEntry("App/" + PackageIntegrity.HashesName, CompressionLevel.NoCompression).Open())
+                    hs.Write(Array.Empty<byte>());
+            }
+
+            DeltaUpdate.Result emptyResult = await DeltaUpdate.StageAsync(new FileRangeSource(emptyListZip), install, null);
+            AssertThat(emptyResult.Staged).IsNull();
+        }
+        finally
+        {
+            Clean(scratch);
+        }
+    }
+
+    [TestCase]
+    public async Task RemoteZipHandlesEocdSignatureInArchiveComment()
+    {
+        string scratch = NewScratch();
+        try
+        {
+            string zipPath = Package(scratch, "comment.zip", true, new Item("a.txt", "hello", Stored: true));
+            byte[] bytes = File.ReadAllBytes(zipPath);
+            // Append an archive comment containing the 4-byte EOCD signature 50 4B 05 06.
+            byte[] comment = new byte[] { 0x50, 0x4B, 0x05, 0x06, (byte)'x', (byte)'y' };
+            int eocd = bytes.Length - 22;
+            bytes[eocd + 20] = (byte)(comment.Length & 0xFF);
+            bytes[eocd + 21] = (byte)(comment.Length >> 8);
+            byte[] withComment = bytes.Concat(comment).ToArray();
+            string commentedPath = Path.Combine(scratch, "commented.zip");
+            File.WriteAllBytes(commentedPath, withComment);
+
+            RemoteZip? parsed = await RemoteZip.OpenAsync(new FileRangeSource(commentedPath));
+            AssertThat(parsed).IsNotNull();
+            AssertThat(parsed!.Entries.Count).IsEqual(2);
+        }
+        finally
+        {
+            Clean(scratch);
+        }
+    }
+
+    [TestCase]
+    public void SafePathRejectsRootedPaths()
+    {
+        AssertThat(Refii.Launcher.Core.SafePath.IsSafeRelativePath("/etc/passwd", out _)).IsFalse();
+        AssertThat(Refii.Launcher.Core.SafePath.IsSafeRelativePath("\\Windows\\System32\\cmd.exe", out _)).IsFalse();
+        AssertThat(Refii.Launcher.Core.SafePath.IsSafeRelativePath("a/b/c.txt", out _)).IsTrue();
+    }
 }

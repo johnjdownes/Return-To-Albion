@@ -111,7 +111,7 @@ public partial class Engine_FrontEndMenuView : Node3D
 
 			_rowsScale = scale;
 			Scale = new Vector3(scale, scale, 1f);
-			_cursorLeft = null;
+			_cursorLeftOffset = null;
 			if (_rows[0] is not null)
 			{
 				Refresh();
@@ -760,7 +760,7 @@ public partial class Engine_FrontEndMenuView : Node3D
 		}
 
 		_cursor = null;
-		_cursorLeft = null;
+		_cursorLeftOffset = null;
 		_cursorRest = Transform3D.Identity;
 		System.Array.Clear(_rowItem);
 		System.Array.Clear(_rowFaced);
@@ -1098,8 +1098,9 @@ public partial class Engine_FrontEndMenuView : Node3D
 	/// <summary>Canvas units between the cursor art's outer edge and the thumb's.</summary>
 	private const float BarGap = 10f;
 
-	/// <summary>The cursor art's left edge at rest, laid-out canvas x; held while the art is not drawn.</summary>
-	private float? _cursorLeft;
+	/// <summary>The cursor art's left edge at rest, as an offset from <see cref="LayoutOrigin"/>.X; held while the art is not
+	/// drawn.</summary>
+	private float? _cursorLeftOffset;
 
 	private void UpdateScrollBar()
 	{
@@ -1140,7 +1141,8 @@ public partial class Engine_FrontEndMenuView : Node3D
 
 	/// <summary>
 	/// The left edge of the cursor art as drawn — the carousel's cursor never leaves the
-	/// highlight slot — in laid-out canvas x. Measured while it is drawn and held after.
+	/// highlight slot — in laid-out canvas x. Measured while it is drawn and held after, as an offset from
+	/// <see cref="LayoutOrigin"/>, so it moves with the view while the art is not drawn.
 	/// </summary>
 	private float? CursorLeft()
 	{
@@ -1149,14 +1151,14 @@ public partial class Engine_FrontEndMenuView : Node3D
 			// Hidden under keyboard and mouse: shown for the measure and hidden again in the same
 			// frame, so it is never drawn.
 			bool hidden = !_cursor.Visible;
-			if (hidden && _cursorLeft is null)
+			if (hidden && _cursorLeftOffset is null)
 			{
 				_cursor.Visible = true;
 			}
 
 			if (_cursor.Visible && Engine_UiPointer.CanvasBounds(_cursor) is { } drawn)
 			{
-				_cursorLeft = Engine_UiSeats.PointToLayout(this, drawn.Position).X;
+				_cursorLeftOffset = Engine_UiSeats.PointToLayout(this, drawn.Position).X - LayoutOrigin.X;
 			}
 
 			if (hidden)
@@ -1165,7 +1167,7 @@ public partial class Engine_FrontEndMenuView : Node3D
 			}
 		}
 
-		return _cursorLeft;
+		return _cursorLeftOffset is { } offset ? LayoutOrigin.X + offset : null;
 	}
 
 	/// <summary>The point a 0..1 position stands for, along the track between its ends.</summary>
@@ -1814,7 +1816,7 @@ public partial class Engine_FrontEndMenuView : Node3D
 		{
 			// The device switched the layout: the bar's measured cursor edge belongs to the other one.
 			_laidOutStill = StillLayout;
-			_cursorLeft = null;
+			_cursorLeftOffset = null;
 		}
 
 		if (Menu is null || Menu.Visible.Count == 0)

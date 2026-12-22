@@ -396,11 +396,19 @@ public static class Engine_TextureUpload
     private static long _renderAckEpoch;
     private static ulong _lastBarrierFrame = ulong.MaxValue;
 
-    private static void AdvanceRenderBarrierLocked(ulong now)
+    /// <summary>
+    /// The epoch whose acknowledgement covers the uploads made so far: the barrier just posted, or, when this
+    /// frame's barrier was posted before them, the next one, which <see cref="DrainRetiredImages"/> posts on a later
+    /// frame while anything is queued.
+    /// </summary>
+    internal static ulong CoveringEpoch(bool posted, ulong submitEpoch) => posted ? submitEpoch : submitEpoch + 1;
+
+    /// <summary>Posts this frame's barrier if none has gone; returns <see cref="CoveringEpoch"/>.</summary>
+    private static ulong AdvanceRenderBarrierLocked(ulong now)
     {
         if (!IsSeparateRenderThread || now == _lastBarrierFrame)
         {
-            return;
+            return CoveringEpoch(false, _retireSubmitEpoch);
         }
 
         _lastBarrierFrame = now;
@@ -413,6 +421,7 @@ public static class Engine_TextureUpload
                 System.Threading.Interlocked.Exchange(ref _renderAckEpoch, (long)epoch);
             }
         }));
+        return CoveringEpoch(true, epoch);
     }
 
     private static int _pendingRetiredCount;
@@ -507,8 +516,7 @@ public static class Engine_TextureUpload
                 PinnedUploadedImages.Dequeue();
             }
 
-            AdvanceRenderBarrierLocked(now);
-            ulong submitEpoch = _retireSubmitEpoch;
+            ulong submitEpoch = AdvanceRenderBarrierLocked(now);
             PinnedUploadedImages.Enqueue((image, now + TransientImageHoldFrames, submitEpoch));
             System.Threading.Volatile.Write(
                 ref _pendingRetiredCount,
@@ -551,8 +559,7 @@ public static class Engine_TextureUpload
                 matured.Add(RetiredTransientImages.Dequeue().Image);
             }
 
-            AdvanceRenderBarrierLocked(now);
-            ulong submitEpoch = _retireSubmitEpoch;
+            ulong submitEpoch = AdvanceRenderBarrierLocked(now);
             RetiredTransientImages.Enqueue((image, now + TransientImageHoldFrames, submitEpoch));
             System.Threading.Volatile.Write(
                 ref _pendingRetiredCount,

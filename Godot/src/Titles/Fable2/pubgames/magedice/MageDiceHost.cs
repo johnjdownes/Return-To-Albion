@@ -96,13 +96,17 @@ public partial class MageDiceHost : Node, IPubGameSession
         _status = new Label { Position = new Vector2(8, 8), Visible = ShowDiagnostics };
         AddChild(_status);
 
-        if (!Load())
+        try
         {
-            string message = "mage dice not found under " + GameRoot;
-            _status.Text = message;
-            _status.Visible = true;
-            GD.PushWarning($"[pubgame] {message}");
-            _failed = true;
+            if (!Load())
+            {
+                FailStart("mage dice not found under " + GameRoot);
+                return;
+            }
+        }
+        catch (Exception exception)
+        {
+            FailStart($"mage dice: failed to start ({exception.Message})");
             return;
         }
 
@@ -346,6 +350,11 @@ public partial class MageDiceHost : Node, IPubGameSession
 
     public override void _Process(double delta)
     {
+        if (IsQueuedForDeletion())
+        {
+            return;
+        }
+
         if (!_ready)
         {
             AwaitScene();

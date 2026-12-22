@@ -211,8 +211,9 @@ public static class Engine_UiStageMaterial
 		return textured;
 	}
 
-	/// <summary>No texture, or one loaded under a path.</summary>
-	private static bool Shared(Texture2D? texture) => texture is null || texture.ResourcePath.Length != 0;
+	/// <summary>No texture, one loaded under a path, or a shared texture from <see cref="Refii.Textures.Engine_TexLibrary"/>.</summary>
+	private static bool Shared(Texture2D? texture) =>
+		texture is null || texture.ResourcePath.Length != 0 || Refii.Textures.Engine_TexLibrary.IsLibraryTexture(texture);
 
 	/// <summary>A texture slot (diffuse, normal, specular, self-illumination) as the material binds it.</summary>
 	private static Texture2D? Texture(ShaderMaterial material, int slot) =>

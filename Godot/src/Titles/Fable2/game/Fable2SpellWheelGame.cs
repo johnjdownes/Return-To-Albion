@@ -194,7 +194,8 @@ public static class Fable2SpellWheelGame
 
 	/// <summary>No expression wheel or spells menu is up, and the seat stands.</summary>
 	private static bool CanOpen(int seat) =>
-		(seat == 1 || CoopSession.LocalCoop) && !Fable2Input.QuickWheelHeld && !Fable2Input.SpellsMenuHeld &&
+		(seat == 1 || CoopSession.LocalCoop) && (seat == 2 || !Refii.Ui.Engine_UiInputMode.Touch) &&
+		!Fable2Input.QuickWheelHeld && !Fable2Input.SpellsMenuHeld &&
 		Fable2Bridge.GetExpressionWheelPlayer() == 0;
 
 	/// <summary>
@@ -224,15 +225,29 @@ public static class Fable2SpellWheelGame
 
 	private static void Ask(int seat)
 	{
+		int ticket = Fable2SpellWheel.Ticket(seat);
 		ModHostQueries.Ask("spells_known", ModInput.PadPlayer(seat).ToString(CultureInfo.InvariantCulture),
-			fields => Answered(seat, fields));
+			fields => Answered(seat, ticket, fields));
 	}
 
-	private static void Answered(int seat, IReadOnlyDictionary<string, object> fields)
+	/// <summary>
+	/// The guest's <c>spells_known</c> answer to the ask made with <paramref name="ticket"/>
+	/// (<see cref="Fable2SpellWheel.Ticket"/>): one for a world since gone is dropped.
+	/// </summary>
+	internal static void Answered(int seat, int ticket, IReadOnlyDictionary<string, object> fields)
 	{
+		if (ticket != Fable2SpellWheel.Ticket(seat))
+		{
+			return;
+		}
+
 		if (fields.TryGetValue("ok", out object? ok) && ok is true && fields.TryGetValue("mask", out object? mask))
 		{
 			Fable2SpellWheel.SetKnown(seat, mask is long value ? (int)value : 0);
+		}
+		else
+		{
+			Fable2SpellWheel.Unanswered(seat);
 		}
 	}
 

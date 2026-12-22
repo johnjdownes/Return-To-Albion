@@ -449,4 +449,24 @@ public class MdlTangentsTests
 			AssertThat(found).IsTrue();
 		}
 	}
+
+	/// <summary>
+	/// The tangent at a vertex shared by a triangle with U along +X and one whose dP/dU runs along +Z: its corners
+	/// at <paramref name="size"/> from the shared one, its UVs as given.
+	/// </summary>
+	private static System.Numerics.Vector3 SharedTangent(float size, float[] otherUvs)
+	{
+		float[] positions = { 0, 0, 0, 1, 0, 0, 0, 0, 1, -size, 0, 0, 0, 0, -size };
+		float[] normals = { 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0 };
+		float[] uvs = { 0, 0, 1, 0, 0, 1, otherUvs[0], otherUvs[1], otherUvs[2], otherUvs[3] };
+		return TangentOf(Engine_MdlTangents.Generate(positions, normals, uvs, new[] { 0, 1, 2, 0, 3, 4 }, 5), 0);
+	}
+
+	[TestCase]
+	public void ASliverInUvSpaceDoesNotSwampItsNeighbour() =>
+		AssertThat(SharedTangent(1f, new[] { 0f, 0.001f, -0.001f, 0f }).X > 0.99f).IsTrue();
+
+	[TestCase]
+	public void AnOverflowedLengthAddsNothing() =>
+		AssertThat(SharedTangent(1e10f, new[] { 0f, 1f, -1f, 0f }).X > 0.99f).IsTrue();
 }

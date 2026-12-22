@@ -124,7 +124,8 @@ public static class Engine_TexAlphaCoverage
 	/// <summary>Scales alpha by 129 / <paramref name="cutoff"/>, clamped at 255, so alpha at or above the cut-off passes.</summary>
 	public static void Rescale(Span<byte> texels, int stride, int offset, int count, int cutoff)
 	{
-		if (cutoff == PassingAlpha)
+		// No cut-off at or below zero scales anything: the level stays as it is.
+		if (cutoff <= 0 || cutoff == PassingAlpha)
 		{
 			return;
 		}

@@ -37,4 +37,71 @@ public class UiStageTests
 		AssertThat(formats.Any(format => format.Skinned)).IsTrue();
 		AssertThat(formats.Any(format => format.Skinned && format.Uv2)).IsFalse();
 	}
+
+	[TestCase, RequireGodotRuntime]
+	public void TheWarmUpsSkinnedQuadsAreSkinned()
+	{
+		var host = (Godot.SceneTree)Godot.Engine.GetMainLoop();
+		Engine_UiStageWarmup.End();
+		try
+		{
+			Engine_UiStageWarmup.Pump(host.Root);
+			Engine_UiStageWarmup.Pump(host.Root);
+			var stage = host.Root.GetNode<Engine_UiFigureStage>("StageWarmup");
+			var quads = stage.View.GetChildren().OfType<Godot.MeshInstance3D>().ToList();
+			var skinned = quads.Where(quad =>
+				(((Godot.ArrayMesh)quad.Mesh).SurfaceGetFormat(0) & Godot.Mesh.ArrayFormat.FormatBones) != 0).ToList();
+			AssertThat(skinned.Count > 0).IsTrue();
+			foreach (Godot.MeshInstance3D quad in skinned)
+			{
+				AssertThat(quad.Skin is { } skin && skin.GetBindCount() == 1).IsTrue();
+				AssertThat(quad.GetNodeOrNull(quad.Skeleton) is Godot.Skeleton3D bones && bones.GetBoneCount() == 1).IsTrue();
+			}
+
+			AssertThat(quads.Except(skinned).All(quad => quad.Skin is null)).IsTrue();
+		}
+		finally
+		{
+			Engine_UiStageWarmup.End();
+		}
+	}
+
+	[TestCase, RequireGodotRuntime]
+	public void AWarmUpThatThrowsKeepsNoMaterials()
+	{
+		const System.Reflection.BindingFlags Hidden = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
+		var materials = (System.Collections.ICollection)typeof(Engine_UiStageWarmup).GetField("Materials", Hidden)!.GetValue(null)!;
+		Engine_UiStageWarmup.End();
+		try
+		{
+			// No host to stand the stage under: the start throws after the materials are built.
+			AssertThat(Engine_UiStageWarmup.Pump(null!)).IsFalse();
+			AssertThat(materials.Count).IsEqual(0);
+		}
+		finally
+		{
+			typeof(Engine_UiStageWarmup).GetField("_done", Hidden)!.SetValue(null, false);
+		}
+	}
+
+	[TestCase, RequireGodotRuntime]
+	public void FramingAShownStageSaysItIsUnparked()
+	{
+		var host = (Godot.SceneTree)Godot.Engine.GetMainLoop();
+		var stage = new Engine_UiFigureStage();
+		try
+		{
+			host.Root.AddChild(stage);
+			System.Reflection.FieldInfo parked = typeof(Engine_UiFigureStage).GetField(
+				"_parked", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+			stage.Visible = true;
+			AssertThat((bool)parked.GetValue(stage)!).IsTrue();
+			stage.Frame(100f, 200f, new Godot.Vector2I(640, 360));
+			AssertThat((bool)parked.GetValue(stage)!).IsFalse();
+		}
+		finally
+		{
+			stage.Free();
+		}
+	}
 }

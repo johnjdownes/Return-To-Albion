@@ -53,6 +53,9 @@ public sealed class Engine_UiMenuBoxSurface : Engine_UiModalSurface<Engine_UiMen
 	/// <summary>True while the box is up and is being drawn as the title's pop-up this frame.</summary>
 	public bool ChooserUp => _chooser;
 
+	/// <summary>True when the pop-up is up and its clock would take a click this frame.</summary>
+	public bool ChooserTakesClick => _chooser && _cursor.Ready;
+
 	private bool _chooser;
 
 	/// <summary>The box's art has been hidden for the pop-up (so it is hidden once, not each frame).</summary>
@@ -128,6 +131,7 @@ public sealed class Engine_UiMenuBoxSurface : Engine_UiModalSurface<Engine_UiMen
 			_chooser = chooser;
 			_concealed = false;
 			_cursor.Reset();
+			Invalidate();
 		}
 
 		return true;
@@ -194,6 +198,7 @@ public sealed class Engine_UiMenuBoxSurface : Engine_UiModalSurface<Engine_UiMen
 			{
 				_concealed = true;
 				View.ShowConcealed();
+				Invalidate();
 				GD.Print($"[game-ui] stop chooser up — '{title}', {_box.Count} option(s) and Back " +
 					$"(populate of 0x{stated.Address:X8})");
 			}

@@ -47,10 +47,10 @@ public class HudCutsceneTests
         AssertThat(view).Contains("bool modsDown = Engine_HudCutscene.HidesMods(ForPlayerTwo ? 2 : 1);");
         AssertThat(view).Contains("_modPieces.Visible = !modsDown;");
         AssertThat(view).Contains("if (built.Origin is not null &&");
-        string host = File.ReadAllText(Path.Combine(root, "Godot", "src", "Engine", "mods", "Engine_RefiiHost.cs"));
-        int own = host.IndexOf("ModEventMask own =", StringComparison.Ordinal);
-        int scripts = host.IndexOf("if (ScriptsRoot is null", own, StringComparison.Ordinal);
-        AssertThat(own > 0 && scripts > own).IsTrue();
-        AssertThat(host[own..scripts]).Contains("own = own.With(CutsceneKind);");
+
+        // The host asks for the cutscene statement whatever else it wants, a mod script loaded or none.
+        const int cutscene = 100;
+        AssertThat(RefiiHost.OwnMask(false, false, false).Has(cutscene)).IsTrue();
+        AssertThat(RefiiHost.OwnMask(true, true, true).Has(cutscene)).IsTrue();
     }
 }

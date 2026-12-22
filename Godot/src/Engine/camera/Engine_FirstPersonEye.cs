@@ -121,6 +121,9 @@ public static class Engine_FirstPersonEye
 	public static (float Weight, Vector3 Offset, float StandY) Last(int player) =>
 		player is 1 or 2 ? (States[player].Weight, States[player].LastOffset, States[player].StandY) : (0f, Vector3.Zero, 0f);
 
+	/// <summary>First-person presence weight (0..1), independent of <see cref="Strength"/> (body follow).</summary>
+	public static float PresenceWeight(int player) => player is 1 or 2 ? States[player].PresenceWeight : 0f;
+
 	/// <summary>
 	/// The drawn camera with the eye moved to the hero's head by the current offset; rotation untouched.
 	/// Called once per drawn frame per player.
@@ -137,8 +140,9 @@ public static class Engine_FirstPersonEye
 		bool inFirstPerson = mode == Refii.Entities.Engine_FirstPersonView.FirstPersonMode;
 		InFirstPersonNow[player] = inFirstPerson;
 		ModeNow[player] = mode;
-		if (!inFirstPerson && state.Weight <= 0f)
+		if (!inFirstPerson && state.Weight <= 0f && state.PresenceWeight <= 0f)
 		{
+			HasHeadWorld[player] = false;
 			state.Idle();
 			Engine_FirstPersonEffectFade.Follow();
 			return drawn;
@@ -147,6 +151,11 @@ public static class Engine_FirstPersonEye
 		Vector3 offset = state.Step(Refii.Entities.Engine_DrawnFrame.NowUsec, inFirstPerson, Strength,
 			state.SkeletonId != 0 && GodotObject.IsInstanceIdValid(state.SkeletonId),
 			worldHeld: Refii.Core.Engine_StatedPause.Latched || Refii.Core.Engine_ServerSyncs.LoadCoverActive);
+		if (!inFirstPerson && state.Weight <= 0f)
+		{
+			HasHeadWorld[player] = false;
+		}
+
 		Engine_FirstPersonEffectFade.Follow();
 		return offset == Vector3.Zero ? drawn : new Transform3D(drawn.Basis, drawn.Origin + offset);
 	}
@@ -220,15 +229,18 @@ public static class Engine_FirstPersonEye
 		public ulong SkeletonId { get; private set; }
 		public float StandY { get; private set; }
 		public float Weight { get; private set; }
+		public float PresenceWeight { get; private set; }
 		public Vector3 LastOffset { get; private set; }
 
 		/// <summary>The smoothed delta before the weight, in skeleton space.</summary>
 		public Vector3 Smoothed => _smoothed;
 
+		private static bool IsFinite(Vector3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
+
 		/// <summary>A head sample: skeleton-space position, the skeleton's basis, which skeleton, and the time.</summary>
 		public void Record(Vector3 head, Basis skeletonBasis, ulong skeletonId, ulong usec)
 		{
-			if (!float.IsFinite(head.X) || !float.IsFinite(head.Y) || !float.IsFinite(head.Z))
+			if (!IsFinite(head) || !IsFinite(skeletonBasis.X) || !IsFinite(skeletonBasis.Y) || !IsFinite(skeletonBasis.Z))
 			{
 				return;
 			}
@@ -295,9 +307,13 @@ public static class Engine_FirstPersonEye
 		{
 			float dt = _stepUsec == 0 || usec < _stepUsec ? 0f : Math.Min((usec - _stepUsec) / 1_000_000f, MaxStepSeconds);
 			_stepUsec = usec;
-			float target = inFirstPerson && sampleValid && _seeded ? Math.Clamp(strength, 0f, 1f) : 0f;
 			float reach = WeightRate * dt;
+			float target = inFirstPerson && sampleValid && _seeded ? Math.Clamp(strength, 0f, 1f) : 0f;
 			Weight = Math.Abs(target - Weight) <= reach ? target : Weight + Math.Sign(target - Weight) * reach;
+			float presenceTarget = inFirstPerson ? 1f : 0f;
+			PresenceWeight = Math.Abs(presenceTarget - PresenceWeight) <= reach
+				? presenceTarget
+				: PresenceWeight + Math.Sign(presenceTarget - PresenceWeight) * reach;
 
 			if (_seeded)
 			{
@@ -341,6 +357,7 @@ public static class Engine_FirstPersonEye
 			_staleEased = false;
 			_recoverLeft = 0f;
 			Weight = 0f;
+			PresenceWeight = 0f;
 			LastOffset = Vector3.Zero;
 			StandY = 0f;
 		}

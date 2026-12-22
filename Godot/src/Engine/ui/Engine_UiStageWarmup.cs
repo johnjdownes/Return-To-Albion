@@ -32,6 +32,10 @@ public static class Engine_UiStageWarmup
 	private static readonly List<ArrayMesh> Meshes = new();
 
 	private static Engine_UiFigureStage? _stage;
+
+	/// <summary>The one-bone rig every skinned quad is bound to: without one the unskinned pipeline is what draws.</summary>
+	private static Skeleton3D? _skeleton;
+	private static Skin? _skin;
 	private static int _next;
 	private static int _drawn;
 	private static ulong _startedAt;
@@ -80,6 +84,7 @@ public static class Engine_UiStageWarmup
 			GD.PushWarning($"[ui-stage] warm-up failed: {e.Message}");
 			_done = true;
 			Release();
+			Materials.Clear();
 			return false;
 		}
 	}
@@ -97,17 +102,24 @@ public static class Engine_UiStageWarmup
 		if (_next < total)
 		{
 			int columns = Mathf.CeilToInt(Mathf.Sqrt(total));
+			IReadOnlyList<Format> formats = Formats();
 			for (int i = 0; i < PerFrame && _next < total; ++i, ++_next)
 			{
 				// A tiny quad in a grid two metres in front of the camera, all of it in view.
 				var at = new Vector3(
 					((_next % columns) / (float)columns) - 0.5f, ((_next / columns) / (float)columns) - 0.5f, -2f);
-				view.AddChild(new MeshInstance3D
+				var quad = new MeshInstance3D
 				{
 					Mesh = Meshes[_next % Meshes.Count],
 					MaterialOverride = Materials[_next / Meshes.Count],
 					Position = at,
-				});
+				};
+				view.AddChild(quad);
+				if (formats[_next % Meshes.Count].Skinned)
+				{
+					quad.Skin = _skin;
+					quad.Skeleton = quad.GetPathTo(_skeleton!);
+				}
 			}
 
 			return true;
@@ -142,6 +154,8 @@ public static class Engine_UiStageWarmup
 		}
 
 		_stage = null;
+		_skeleton = null;
+		_skin = null;
 		Meshes.Clear();
 		_next = 0;
 		_drawn = 0;
@@ -170,6 +184,11 @@ public static class Engine_UiStageWarmup
 		host.GetTree().Root.AddChild(_stage);
 		_stage.View.Size = new Vector2I(ViewSize, ViewSize);
 		_stage.View.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
+		_skeleton = new Skeleton3D();
+		_skeleton.AddBone("warmup");
+		_stage.View.AddChild(_skeleton);
+		_skin = new Skin();
+		_skin.AddBind(0, Transform3D.Identity);
 	}
 
 	private static ImageTexture Texel(Color colour)
@@ -222,7 +241,7 @@ public static class Engine_UiStageWarmup
 		}
 
 		var mesh = new ArrayMesh();
-		Refii.Models.Engine_MdlSurfaceArrays.AddDirect(mesh, Mesh.PrimitiveType.Triangles, arrays, null);
+		Refii.Models.Engine_MdlSurfaceArrays.Add(mesh, Mesh.PrimitiveType.Triangles, arrays, null);
 		return mesh;
 	}
 }

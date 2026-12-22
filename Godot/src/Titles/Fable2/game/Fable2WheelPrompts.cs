@@ -43,7 +43,9 @@ internal sealed partial class Fable2WheelPrompts : Node3D
 			string[] buttons = lines[i].Buttons;
 			for (int b = 0; b < buttons.Length; ++b)
 			{
-				if (Engine_UiKeyGlyphs.ActionGlyph(buttons[b], buttons[b]) is { } glyph)
+				// On the keyboard the keycap shows the bound key, not the pad button's name.
+				string key = Engine_UiKeyGlyphs.LabelFor?.Invoke(buttons[b]) ?? buttons[b];
+				if (Engine_UiKeyGlyphs.ActionGlyph(key, buttons[b]) is { } glyph)
 				{
 					AddChild(new MeshInstance3D
 					{

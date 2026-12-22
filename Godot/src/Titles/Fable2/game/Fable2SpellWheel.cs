@@ -261,6 +261,9 @@ public static class Fable2SpellWheel
 
 	private static readonly Seat[] _seats = { new(), new() };
 
+	/// <summary>Moves on each time a seat's spells are forgotten: an ask made before then is for another world.</summary>
+	private static readonly int[] _generations = new int[2];
+
 	private static Seat SeatOf(int player) => _seats[player == 2 ? 1 : 0];
 
 	/// <summary>Whether <paramref name="player"/>'s spell wheel is open.</summary>
@@ -327,6 +330,42 @@ public static class Fable2SpellWheel
 		seat.Pending = false;
 	}
 
+	/// <summary>
+	/// The guest did not answer which spells the player knows: nothing is known and no wheel stands. No "no
+	/// spells" word, since the guest did not say there are none; the next press asks again.
+	/// </summary>
+	public static void Unanswered(int player)
+	{
+		Seat seat = SeatOf(player);
+		seat.Known = 0;
+		seat.Pending = false;
+		seat.Open = false;
+		seat.Rebuild();
+	}
+
+	/// <summary>What an ask of the guest carries, to tell whether its answer is still wanted (<see cref="Forget"/>).</summary>
+	public static int Ticket(int player) => _generations[player == 2 ? 1 : 0];
+
+	/// <summary>
+	/// The world or its save is going: closes the wheel and forgets the hero's spells and saved layout, and leaves
+	/// an ask still out unwanted. Cheap when there is nothing to forget; no allocation.
+	/// </summary>
+	public static void Forget(int player)
+	{
+		++_generations[player == 2 ? 1 : 0];
+		Close(player);
+		Seat seat = SeatOf(player);
+		if (seat.Known == 0 && seat.Seen == 0 && !seat.HasSaved)
+		{
+			return;
+		}
+
+		seat.Known = 0;
+		seat.Seen = 0;
+		seat.HasSaved = false;
+		seat.Rebuild();
+	}
+
 	/// <summary>Takes the pending "no spells learned" word, once.</summary>
 	public static bool TakeNoSpells(int player)
 	{
@@ -377,6 +416,14 @@ public static class Fable2SpellWheel
 			seat.KeepPrevious &= previous;
 			seat.KeepNext &= next;
 			seat.KeepView &= view;
+		}
+		else
+		{
+			// Pressed again with the wheel open: the button was let go since it opened, so this press is the wheel's.
+			seat.KeepCancel &= !cancelled;
+			seat.KeepPrevious &= !stepBack;
+			seat.KeepNext &= !stepOn;
+			seat.KeepView &= !switched;
 		}
 
 		// A button the wheel had stays the wheel's until it comes up, so nothing fires as the wheel closes; one
@@ -585,6 +632,8 @@ public static class Fable2SpellWheel
 	/// <summary>Forgets both seats (the HUD going away, and tests).</summary>
 	public static void Reset()
 	{
+		++_generations[0];
+		++_generations[1];
 		_seats[0] = new Seat();
 		_seats[1] = new Seat();
 	}

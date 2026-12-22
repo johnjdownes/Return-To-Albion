@@ -183,6 +183,10 @@ public abstract class Engine_UiSurface<TView>
 		return true;
 	}
 
+	/// <summary>Forgets what is on screen, so the next <see cref="Changed"/> applies even an unchanged sample: for a
+	/// view that was redrawn or hidden by another path.</summary>
+	protected void Invalidate() => _shown = null;
+
 	/// <summary>Takes the surface down. The view is kept, but everything sampled off the guest is
 	/// forgotten so the next opening re-reads.</summary>
 	protected void Close()

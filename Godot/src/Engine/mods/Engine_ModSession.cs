@@ -147,14 +147,30 @@ public static class ModSession
 	{
 		try
 		{
-			if (string.IsNullOrEmpty(modsRoot) || !Directory.Exists(modsRoot))
+			if (string.IsNullOrEmpty(modsRoot) || (!Directory.Exists(modsRoot) && !IsActive))
 			{
 				return false;
 			}
 
-			foreach (string enabled in Resolve(modsRoot).Order.Enabled)
+			(ModLoadOrder order, List<ModInstall> installs) = Resolve(modsRoot);
+			bool enabledInOrder = false;
+			foreach (string enabled in order.Enabled)
 			{
 				if (string.Equals(enabled, name, StringComparison.OrdinalIgnoreCase))
+				{
+					enabledInOrder = true;
+					break;
+				}
+			}
+
+			if (!enabledInOrder)
+			{
+				return false;
+			}
+
+			foreach (ModInstall install in installs)
+			{
+				if (string.Equals(install.Name, name, StringComparison.OrdinalIgnoreCase))
 				{
 					return true;
 				}

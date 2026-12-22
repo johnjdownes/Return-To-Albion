@@ -951,6 +951,36 @@ public sealed class WorldMapPictureTests
 		AssertThat(other.Highlighted).IsSame(oQuests);
 	}
 
+	[TestCase]
+	public void AFolderIsFoldedWithoutAPressAndTheCursorStaysOrGoesToItsHeader()
+	{
+		var screen = new Engine_UiScreenMenu { ScreenId = 23 };
+		Engine_UiExpandableMenu list = screen.Script;
+		Engine_UiExpandableMenu.Item map = list.Add(Engine_UiWorldMapPicture.RowName);
+		map.HostOnly = true;
+		Engine_UiExpandableMenu.Item regions = list.Add("Regions");
+		regions.EventType = 301;
+		Engine_UiExpandableMenu.Item region = list.Add("Region999", regions);
+		region.EventType = 41;
+		list.UpdateAfterSpawning();
+		list.Highlight(1);
+
+		AssertThat(screen.Unfold(regions)).IsTrue();
+		AssertThat(screen.Fold(regions)).IsTrue();
+		AssertThat(regions.IsOpen).IsFalse();
+		AssertThat(list.Highlighted).IsSame(map);
+		AssertThat(list.Visible.Count).IsEqual(2);
+
+		// Already shut: nothing to do.
+		AssertThat(screen.Fold(regions)).IsFalse();
+
+		// The cursor inside the folder goes to its header.
+		AssertThat(screen.Unfold(regions)).IsTrue();
+		list.Highlight(list.VisibleIndexOf(region));
+		AssertThat(screen.Fold(regions)).IsTrue();
+		AssertThat(list.Highlighted).IsSame(regions);
+	}
+
 	/// <summary>A source that records the identity pushes a press makes at the guest.</summary>
 	private sealed class RecordingSource : Engine_UiSource
 	{

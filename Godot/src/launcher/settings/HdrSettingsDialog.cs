@@ -446,12 +446,28 @@ public partial class HdrSettingsDialog : Control
 
 	private void CommitSetting(string changedKey, bool deferConflict)
 	{
+		if (deferConflict)
+		{
+			if (changedKey == "hdr_peak_nits") _pendingPeakConflict = true;
+			else _pendingWhiteConflict = true;
+			UpdateMetrics();
+			return;
+		}
+
 		string proposedPeak = ((int)Math.Round(_peakSpin.Value)).ToString(CultureInfo.InvariantCulture);
 		string proposedWhite = ((int)Math.Round(_whiteSpin.Value)).ToString(CultureInfo.InvariantCulture);
 		string proposedValue = changedKey == "hdr_peak_nits" ? proposedPeak : proposedWhite;
 
+		// Overlay only the OTHER key's displayed value: the edited key must stay at its saved value,
+		// or DetectConflicts sees no change and returns early.
+		string otherKey = changedKey == "hdr_peak_nits" ? "hdr_reference_nits" : "hdr_peak_nits";
+		var effective = new Dictionary<string, string>(_model.Values, StringComparer.OrdinalIgnoreCase)
+		{
+			[otherKey] = changedKey == "hdr_peak_nits" ? proposedWhite : proposedPeak,
+		};
+
 		IReadOnlyList<SettingConflict> conflicts = SettingConflictRules.DetectConflicts(
-			_model.Values,
+			effective,
 			changedKey,
 			proposedValue,
 			OperatingSystem.IsWindows(),
@@ -465,20 +481,14 @@ public partial class HdrSettingsDialog : Control
 			return;
 		}
 
-		if (deferConflict)
-		{
-			if (changedKey == "hdr_peak_nits") _pendingPeakConflict = true;
-			else _pendingWhiteConflict = true;
-			UpdateMetrics();
-			return;
-		}
-
 		string summary = $"{SettingConflictRules.LabelOf(changedKey)} = {SettingConflictRules.FormatValue(changedKey, proposedValue)}";
 		OpenConflictDialog(
 			summary,
 			conflicts,
 			resolutions =>
 			{
+				_model.Values["hdr_peak_nits"] = proposedPeak;
+				_model.Values["hdr_reference_nits"] = proposedWhite;
 				foreach ((string key, string val) in resolutions)
 				{
 					_model.Values[key] = val;
@@ -494,7 +504,8 @@ public partial class HdrSettingsDialog : Control
 			},
 			() =>
 			{
-				_model.Values[changedKey] = proposedValue;
+				_model.Values["hdr_peak_nits"] = proposedPeak;
+				_model.Values["hdr_reference_nits"] = proposedWhite;
 				_model.RefreshGraphicsPreset(changedKey);
 				_model.Save();
 				UpdateMetrics();

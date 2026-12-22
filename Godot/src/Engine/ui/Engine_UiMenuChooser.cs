@@ -163,6 +163,9 @@ public static class Engine_UiMenuChooser
 
 		private Vector2 _pointerWas;
 
+		/// <summary>Whether the clock has run out, so a click would be taken.</summary>
+		public bool Ready => _repeat <= 0.0;
+
 		/// <summary>A box opened or closed: nothing is held over.</summary>
 		public void Reset()
 		{
@@ -236,7 +239,7 @@ public static class Engine_UiMenuChooser
 		/// </summary>
 		public void Click(int row, in Engine_UiModel.MenuBoxState box)
 		{
-			if (row < 0 || row > box.Count || _repeat > 0.0 || (row == box.Count && !box.Cancelable))
+			if (row < 0 || row > box.Count || !Ready || (row == box.Count && !box.Cancelable))
 			{
 				return;
 			}

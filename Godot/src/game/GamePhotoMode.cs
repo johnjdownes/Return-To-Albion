@@ -705,35 +705,31 @@ public partial class GamePhotoMode : Node
         {
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-            if (!Active || generation != _generation) return;
+            if (!Active || generation != _generation || !IsInstanceValid(this) || !IsInsideTree()) return;
             string folder = PhotoFolder();
             Directory.CreateDirectory(folder);
             string path = Path.Combine(folder, Engine_PhotoMode.PhotoName(Refii.Core.Engine_Title.Active.Folder, DateTime.Now, Guid.NewGuid().ToString("N")[..6]));
             Viewport source = GetViewport();
-            bool supersampled = _settings.Supersample > 1;
-            if (supersampled)
+            if (_settings.Supersample > 1)
             {
                 large = BuildLargeView();
                 for (int frame = 0; frame < 3; frame++)
                     await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-                if (!Active || generation != _generation) return;
+                if (!Active || generation != _generation || !IsInstanceValid(this) || !IsInsideTree() || !IsInstanceValid(large)) return;
                 source = large;
             }
-            Image photo = source.GetTexture().GetImage();
+            Image photo = GameScreenshot.ReadBack(source);
             bool linear = GameScreenshot.HoldsLinearLight(source, photo);
             if (large is not null)
             {
-                // The picture is taken: stop the large view rendering before the encode, and give
-                // the screen its panel back to say the photo is being saved.
+                // The picture is taken: stop the large view rendering before the encode.
                 large.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
                 large.QueueFree();
                 large = null;
             }
-            if (supersampled)
-            {
-                _controls.Visible = visible;
-                if (_guidesLayer is not null) _guidesLayer.Visible = true;
-            }
+            // The picture is read: give the screen its panel back to say the photo is being saved.
+            _controls.Visible = visible;
+            if (_guidesLayer is not null) _guidesLayer.Visible = true;
             // Off the main thread: an 8K PNG takes seconds to encode. Written by .NET, not Godot's file
             // layer: on Android that layer cannot write the shared Pictures folder an app creates its own
             // media in, and a file written there directly is indexed into the phone's gallery.
@@ -757,15 +753,15 @@ public partial class GamePhotoMode : Node
         }
         finally
         {
-            large?.QueueFree();
-            if (Active && generation == _generation && _controls is not null)
+            if (large is not null && IsInstanceValid(large)) large.QueueFree();
+            if (Active && generation == _generation)
             {
-                _controls.Visible = visible;
-                if (_guidesLayer is not null) _guidesLayer.Visible = true;
+                if (IsInstanceValid(_controls)) _controls!.Visible = visible;
+                if (IsInstanceValid(_guidesLayer)) _guidesLayer!.Visible = true;
                 _capturing = false;
             }
             Capturing = _capturing;
-            StatePanel();
+            if (IsInstanceValid(this) && IsInsideTree()) StatePanel();
         }
     }
 

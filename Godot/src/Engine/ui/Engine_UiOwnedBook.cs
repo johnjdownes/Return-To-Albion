@@ -3658,10 +3658,6 @@ public sealed partial class Engine_UiOwnedBook : Node3D
 			delta = FlowPush(
 				(measured.GlobalTransform * measured.GetAabb()).Position.Y, underTop, FlowGap,
 				host.GlobalTransform.Basis.Scale.Y);
-			if (delta == 0f)
-			{
-				return;
-			}
 		}
 		else if (template.FlowMoved.Count == 1 && template.FlowMoved[0] == template.FlowBase &&
 			measured.Mesh is not null && measured.Visible &&
@@ -3687,11 +3683,15 @@ public sealed partial class Engine_UiOwnedBook : Node3D
 			delta = bottom - Document.Nodes[baseOrdinal].PositionY;
 		}
 
-		foreach (string path in template.FlowMoved)
+		// A block the text does not reach stays where it stands; the tail rows below are still placed.
+		if (!template.FlowDownOnly || delta != 0f)
 		{
-			if (NodeByPath(path) is { } row)
+			foreach (string path in template.FlowMoved)
 			{
-				SetStatedYOf(row, StatedYOf(row) + delta);
+				if (NodeByPath(path) is { } row)
+				{
+					SetStatedYOf(row, StatedYOf(row) + delta);
+				}
 			}
 		}
 

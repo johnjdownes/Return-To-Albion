@@ -114,6 +114,7 @@ public static class ModBundled
 			if (File.Exists(marker))
 			{
 				File.Delete(marker);
+				DropFromLoadOrder(name, modsRoot);
 			}
 
 			return null;

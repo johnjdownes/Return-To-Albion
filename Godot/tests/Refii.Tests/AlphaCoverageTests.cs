@@ -370,4 +370,13 @@ public sealed class AlphaCoverageTests
         AssertThat(source).Contains("Engine_TexAlphaCoverage.PreserveInImage(upscaled, coverage);");
         AssertThat(source).Contains("TexHeader.TryParse(source, out TexHeader sourceHeader, out _)");
     }
+
+    [TestCase]
+    public void ACutoffAtOrBelowZeroLeavesTheLevelAsItIs()
+    {
+        byte[] level = { 0, 40, 200, 255 };
+        Engine_TexAlphaCoverage.Rescale(level, 1, 0, level.Length, 0);
+        Engine_TexAlphaCoverage.Rescale(level, 1, 0, level.Length, -5);
+        AssertThat(level).IsEqual(new byte[] { 0, 40, 200, 255 });
+    }
 }

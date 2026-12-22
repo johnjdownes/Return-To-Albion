@@ -69,7 +69,8 @@ public static class PackageIntegrity
 	/// Checks the files under <paramref name="root"/> against the list at
 	/// <paramref name="listPath"/>. Null when there is no list or it names nothing.
 	/// </summary>
-	public static Report? Verify(string root, string listPath) => VerifyCore(root, listPath, null);
+	public static Report? Verify(string root, string listPath, bool checkEditable = false) =>
+		VerifyCore(root, listPath, null, checkEditable);
 
 	/// <summary>
 	/// Checks only the listed files that are in <paramref name="only"/> (ordinal paths). A path in
@@ -79,11 +80,12 @@ public static class PackageIntegrity
 	/// <param name="root">The folder the listed paths are under.</param>
 	/// <param name="listPath">The hash list.</param>
 	/// <param name="only">The paths to check.</param>
+	/// <param name="checkEditable">When true, also hashes <c>sdk/</c> files (used for freshly staged updates).</param>
 	/// <returns>What the check found, or null when nothing was to be checked.</returns>
-	public static Report? Verify(string root, string listPath, IReadOnlyCollection<string> only) =>
-		VerifyCore(root, listPath, new HashSet<string>(only, StringComparer.Ordinal));
+	public static Report? Verify(string root, string listPath, IReadOnlyCollection<string> only, bool checkEditable = false) =>
+		VerifyCore(root, listPath, new HashSet<string>(only, StringComparer.Ordinal), checkEditable);
 
-	private static Report? VerifyCore(string root, string listPath, HashSet<string>? only)
+	private static Report? VerifyCore(string root, string listPath, HashSet<string>? only, bool checkEditable)
 	{
 		List<(string Hash, string Relative)> entries = ReadList(listPath);
 		if (only is not null)
@@ -109,7 +111,7 @@ public static class PackageIntegrity
 					return;
 				}
 
-				if (relative.StartsWith(EditablePrefix, StringComparison.Ordinal))
+				if (!checkEditable && relative.StartsWith(EditablePrefix, StringComparison.Ordinal))
 				{
 					return;
 				}
