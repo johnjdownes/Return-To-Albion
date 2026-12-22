@@ -1,0 +1,73 @@
+# Review Fixes Progress Log (`a5db3443..56959626`, PRs #16–#31)
+
+- **Branch:** `fix/review-last-8-days` (branched from `main` @ `569596265b81d6c112f89548ae887d33414a5240`)
+- **Purpose:** Persistent, git-tracked checklist of every bug and improvement identified in the 8-day code review (PRs #16–#31). Updated and committed after every batch so work can seamlessly continue in a new session if usage limits are hit.
+- **Test command:**
+  ```bash
+  GODOT_BIN="$PWD/tools/godot/Godot_v4.7.1-stable_mono_linux.x86_64" REFII_NO_SHARED_COMPILATION=1 \
+    xvfb-run -a dotnet test Godot/tests/Refii.Tests/Refii.Tests.csproj --no-restore -p:TreatWarningsAsErrors=true --logger "console;verbosity=minimal"
+  ```
+
+Legend: `[ ]` Pending · `[~]` In Progress · `[x]` Done (with commit hash) · `[-]` Deferred / Needs User Decision
+
+---
+
+## Batch 1 — Launcher Delta Updates, Integrity & Path Safety
+- [x] **C1** (`RemoteZip.cs`, `DeltaUpdate.cs`): Parse Unix mode bits (`versionMadeBy`, `externalAttrs`), reject symlink entries in `CanRead` (clean full-ZIP fallback), restore POSIX permissions via `File.SetUnixFileMode` on non-Windows.
+- [x] **H3** (`PackageIntegrity.cs`, `DeltaUpdate.cs`, `ManagedDownloadProgress.cs`): Add `checkEditable` parameter to `Verify` (pass `true` for staged updates so downloaded `sdk/` files are SHA-256 verified), reject empty `package-hashes.txt` (`newHashes.Count == 0`), fail if `Verify` returns `null` when hashed entries were staged.
+- [x] **H4** (`SafePath.cs`, `ManagedDownloadProgress.cs`): Reject rooted paths (`/` / `\` / `Path.IsPathRooted`) in `IsSafeRelativePath`, and validate `IsSafeDestinationUnderBase` before `File.Delete` in `RollBack`.
+- [x] **M12** (`RemoteZip.cs`, `ManagedDownloadProgress.cs`): Check EOCD comment length, make `OpenEntryDataAsync` async (no sync `.Read()` ignoring `CancellationToken`), add per-range timeout on delta range fetches.
+
+## Batch 2 — `Engine_RefiiHost`, First-Person, Co-op Joiners, Android Emotes & Mod Session
+- [ ] **C2** (`Engine_RefiiHost.cs`, `Fable2FirstPerson.cs`): Always check `HasConnections(signal)` in `ComputeMask()` even when `ScriptsRoot.GetChildCount() == 0`; include `HeroKinds`/`LuaReadyKind` for core C# consumers (`Fable2FirstPerson`, `Fable2QuickSave`); poll `QueryCoopState()` whenever `HostBridge.IsInGame`; react to `(coop_mode, split_screen)` changes in `Fable2FirstPerson._Process()`.
+- [ ] **C3** (`GameWorld.CameraAndClock.cs`, `GameWorld.Streaming.cs`, `GameEntities.cs`): Use `ModInput.PadPlayer(1)` (and `PlayerTwoPosition` when player 2) instead of hardcoded `1` for view 0 on online co-op joiners.
+- [ ] **H8** (`Engine_FirstPersonEffectFade.cs`): Decouple effect fade from `Engine_FirstPersonEye.Weight > 0.5f` so `first_person_body_follow <= 50` does not disable `first_person_effect_fade`.
+- [ ] **H9 + M3-PR31** (`Engine_CameraTransition.cs`, `Engine_FirstPersonEye.cs`, `GameWorld.Streaming.cs`): Only defer head hiding via `NearHead` during entering blends; clear `HasHeadWorld` when leaving first person; reset `Engine_FirstPersonEye` on world/save unload; validate `skeletonBasis` finiteness.
+- [ ] **H14** (`Fable2Input.cs`, `Fable2SpellWheelGame.cs`): Exclude touch input (`GameInput.Touch` / `Engine_UiInputMode.Touch`) from Spell Wheel Back interception so Android `"Emotes"` pill keeps opening Expression Wheel.
+- [ ] **M14** (`Engine_CameraTransition.cs`): Immediately `Snap` on `aimFlip` so aim cuts never blend.
+- [ ] **M15** (`Engine_ModSession.cs`, `Engine_ModBundled.cs`): Require mods in `Installs` as well as `Order.Enabled`; check `&& !IsActive` when `!Directory.Exists(modsRoot)`; drop missing bundled mods from `load_order.json` in `RetireOne`.
+
+## Batch 3 — Core, Graphics/Shaders/Stage Cache, Pub Games & Async Snapshots
+- [ ] **H1** (`Engine_BitmapFontTexture.cs`): Capture `isRg8` before `RetireTransientImage(ownedUpload)`.
+- [ ] **H13** (`Engine_UiStageMaterial.cs`, `Engine_TexLibrary.cs`): Add `Engine_TexLibrary.IsLibraryTexture(Texture2D)` and accept it in `Engine_UiStageMaterial.Shared()`.
+- [ ] **H15** (`Engine_RefiiHost.cs`, `Engine_SaveSnapshots.cs`): Serialize `FinishSnapshotLoad` restore with `SnapshotLock`/`SnapshotChainLock` before clearing `_staged`; block `SaveSnapshot` while `_staged is not null`; verify file metadata stability before/after background copy; guard replaced-host `snapshot_load_failed` emit.
+- [ ] **H10** (`Engine_TexImage.cs`): Apply BC2/BC3 alpha-coverage rescaling to scratch `gray1` instead of mutating `gray0` in place before next downscale.
+- [ ] **H5 + M18-DX10** (`Engine_SwfAssets.cs`): Only BC-compress SWF bitmaps when upscaled dimensions are multiples of 4; check `dxgiFormat` for DX10 DDS; hash `bitmap.Tag.Data` when substitute falls back; dispose `Image` on `LoadDdsFromBuffer` failure.
+- [ ] **H6 + M18-PubReady** (`GamePubGames.cs`, `KeystoneHost.cs`, `MageDiceHost.cs`, `WizardsTowerHost.cs`): Call `_host.SetProcess(false)` + detach `_link` in `Teardown()`; guard `_Process()` with `IsQueuedForDeletion()`; wrap `Load()` in `_Ready()` with `try/catch -> FailStart`.
+- [ ] **H7** (`Engine_FramePhases.cs`): Require `HitchLogThresholdMs > 0.0` in `LogHitch`; allow explicit `hitch_log_ms <= 0` in `ReadHitchLogThreshold()` to disable hitch logging.
+- [ ] **H11** (`Engine_UiPreviewObject.cs`): Require `_liveKey == 0` in `Show` fast path, include `_liveKey != 0` in reset condition, clear `_dyeSignature`/`_loadPath` in `ShowLive`.
+- [ ] **H12** (`Engine_UiSettingsPage.cs`): Bounds-check `previousValues[i]` in `Changed()`.
+
+## Batch 4 — Launcher Setting Conflict Rules & Dialogs
+- [ ] **H2** (`SettingConflictRules.cs`): Guard all 24 unguarded `else` branches with `else if (IsChanged(...))` so "Override Anyway" is not re-triggered by unrelated edits.
+- [ ] **M9** (`SettingConflictRules.cs`): Guard Section 29 sub-option rules so turning sub-options OFF / 0 does not suggest turning parents ON.
+- [ ] **M10** (`SettingConflictRules.cs`, `SettingConflictsAndInfoTests.cs`): Require `dynSky && surfaceWeather` in Rule 17 (`lite_vs_surface_weather`).
+- [ ] **M11** (`SettingsPanel.cs`, `HdrSettingsDialog.cs`, `LightingSettingsDialog.cs`): Preserve pre-drag value on slider Cancel; evaluate `HdrSettingsDialog` conflicts against effective displayed values.
+- [ ] **M13** (`SettingConflictRules.cs`): Prevent secondary conflicts on Windows `d3d12 + hdr_output` vs `vsync_mode = adaptive` and `lite_shadowless`.
+
+## Batch 5 — World Map, Spell Wheel, Photo/DRS/Window, Core/Graphics Mediums & Lows
+- [ ] **M1** (`Engine_FrontEndMenuView.cs`): Cache `_cursorLeft` as offset relative to `LayoutOrigin.X`.
+- [ ] **M2** (`GameUi.cs`, `GameUi.WorldMapPicture.cs`): Call `CloseWorldMapFull(false)` before `Engine_UiWorldMapPicture.Reset()`; clear `_worldReturnRow` in `ForgetWorldMapPointer()`.
+- [ ] **M3** (`GameUi.cs`): Hide full-screen world map in `DriveFrontEndHostBox`/`DriveHostModMenu` and `DisplayBoxScreen` early returns.
+- [ ] **M4** (`Engine_UiOwnedSurfaces.cs`): Invalidate `_shown` on `ShowConcealed()` / `_chooser` transitions.
+- [ ] **M5** (`GameUi.WorldMapPicture.cs`): Fix `repairStated` condition so Repair badge fallback line works when property lines are suppressed.
+- [ ] **M6** (`GameUi.WorldMapList.cs`): Assign `_worldDropPending = item` after `CloseWorldDrop()`.
+- [ ] **M7** (`GameUi.WorldMapList.cs`): Do not latch `_worldClickItem` when chooser click is ignored by throttle.
+- [ ] **M8** (`GameUi.WorldMapPicture.cs`): Collapse unfolded Regions folder directly in `CloseWorldMapFull(true)`.
+- [ ] **M1-PR31** (`Fable2SpellWheel.cs`): Clear `Keep*` on fresh edge press while `seat.Open` before computing `Hide*`.
+- [ ] **M2-PR31** (`Fable2SpellWheelGame.cs`, `Fable2SpellWheel.cs`): Clear stale `Known`/`Pending` on `ok != true` and on world/save unload.
+- [ ] **M4-PR31** (`Engine_UiStageWarmup.cs`): Bind minimal 1-bone `Skeleton3D`/`Skin` for skinned warmup meshes, use `Engine_MdlSurfaceArrays.Add`, clear `Materials` in catch block.
+- [ ] **M5-PR31** (`Fable3HostOptions.cs`): Skip `page.IsHeader(row)` in `Enter`/`Match`/`Drive`/`PointAt`.
+- [ ] **M6-PR31** (`Engine_UiHostOptionsPage.cs`): Guard `if (direction == 0) return row;` in `NextRow`.
+- [ ] **M7-PR31** (`GamePhotoMode.cs`, `GamePhotoMode.Touch.cs`, `GameScreenshot.cs`): Add `IsInstanceValid`/`IsInsideTree` and null checks after `await`s and in `finally`.
+- [ ] **M8-PR31** (`GameWindow.cs`): Restore `GCSettings.LatencyMode = _gcStartMode` in `_ExitTree()`.
+- [ ] **M9-PR31** (`Engine_DynamicResolution.cs`): Move `_hitchRun` inside settle guard, reset on scale change, evaluate hitch promotion before `MinFrames` check.
+- [ ] **M16** (`GameDebugServer.WorldAndCulling.cs`): Resolve path before `_flightGate.TryBegin()` and release gate in `catch` around `Task.Run`.
+- [ ] **M17** (`Engine_MdlTangents.cs`): Weight tangents by `MathF.Sign(det)` instead of `/ det`, and check `float.IsFinite(v.LengthSquared())` in `IsUsable`.
+- [ ] **M18-Core/Tex/Coop** (`Engine_TexLibrary.cs`, `Engine_TextureUpload.cs`, `Engine_VramPressure.cs`, `CoopHeroLua.cs`, `Engine_TexWriter.cs`): Serialize `TrimToBudget` `TracedMemory.Free` under `Gate`; advance barrier epoch for same-frame uploads; run UI/aux VRAM trims even when `LiveBytes == 0`; guard negative tick deltas in `CoopHeroLua`; remove/fix dead `Bc2` branch in `Engine_TexWriter`.
+- [ ] **Low / Polish batch**: `GameInput.cs` (`SetInputAsHandled` on reveal-click), `Fable2FirstPerson.cs` & `GameUiFirstPerson.cs` (clamp `_arrivedFov`, `OrdinalIgnoreCase`), `fp_spell_aim_pick.h` (sight-test `previous` without starvation), `mouse_look.cpp` (clear stale `g_fp_aim_hero`/`g_fp_camera_hero` when `!current`), `Engine_UiItemCompare.cs` (`Culture` in `_targetsFor`), `Engine_UiWorldMapPictureView.cs` (dispose transient `Image`s), `tools/worldmap/place_medallions.py` (`1254x1007` + `albion.webp`), `Engine_MdlPartSplit.cs` (bounds-check triangle indices), `Engine_TexLibrary.cs` (`IsInstanceValid` in `Entry.Target`, `TrackUi` leak, `evictedCount` log), `Engine_TexAlphaCoverage.cs` (`cutoff <= 0` guard), `Engine_SkyEnvironmentNode.Themes.cs` (`moon_dir_world` cache sync), `PubGameAsyncLoad.cs` (observe faulted discarded task), `Engine_RefiiConfig.cs` (`NotifySaved` case/dedup/found flag), `Engine_SwfAssets.cs` (lock `bitmap.Enhanced` & `face.Pack.Document`), `Fable2WheelPrompts.cs` / `GameUi.SpellWheel.cs` (KB/M keycaps, pause screen check, `_spellChooserView.Ensure`), `Engine_UiFigureStage.cs` (`Resize` in `Frame`), `Engine_UiOwnedBook.cs` (`FlowDownOnly` tail anchor), `UiStudioModalsView.cs` (remove `"alternate"` on message), `GameWorld.Streaming.cs` (reset `_gpuWaitSince`), `GameWindow.cs` (`PrepareDynamicResolution` in `ApplyDisplaySettings`), `GameLaunchDock.cs` (preserve Install face on resize), `GamePhotoMode.cs` (show `"Saving..."` on 1x), `SavesPanel.Manager.cs` (`_working` guard), `LightingSettingsDialog.cs` (shadow range text), `SettingsPanel.cs` (`NotifyCommitted` for resolved keys).
+
+---
+
+## Session Activity Log
+- **2026-12-22:** Branch `fix/review-last-8-days` created from `main` (`56959626`). Baseline `Refii.Tests`: 5,456/5,456 passed. Starting Batch 1.

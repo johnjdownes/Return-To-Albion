@@ -146,9 +146,15 @@ public static class DeltaUpdate
 		// The list is read once and its bytes are what gets staged: a second fetch could be of a
 		// re-uploaded package, and the files chosen here must be judged by the list installed.
 		byte[] newList = await ReadBytesAsync(source, listEntry, cancel).ConfigureAwait(false);
+		TryDeleteDirectory(staged);
 		Directory.CreateDirectory(staged);
 		await File.WriteAllBytesAsync(Path.Combine(staged, PackageIntegrity.HashesName), newList, cancel).ConfigureAwait(false);
 		Dictionary<string, string> newHashes = PackageIntegrity.ParseHashes(DecodeText(newList));
+		if (newHashes.Count == 0)
+		{
+			return NotUsed("the new package's file list is empty");
+		}
+
 		Dictionary<string, string> oldHashes = PackageIntegrity.ParseHashes(File.ReadAllText(listPath));
 
 		// A list naming a file the zip lacks is a broken package: the full path refuses it, and a
@@ -242,8 +248,9 @@ public static class DeltaUpdate
 			.ConfigureAwait(false);
 
 		PackageIntegrity.Report? report = PackageIntegrity.Verify(
-			staged, Path.Combine(staged, PackageIntegrity.HashesName), stagedFiles);
-		if (report is { Passed: false })
+			staged, Path.Combine(staged, PackageIntegrity.HashesName), stagedFiles, checkEditable: true);
+		bool expectsVerification = stagedFiles.Any(newHashes.ContainsKey);
+		if (report is { Passed: false } || (report is null && expectsVerification))
 		{
 			return NotUsed("parts of the package did not match its file list");
 		}
@@ -285,7 +292,7 @@ public static class DeltaUpdate
 	private static async Task<byte[]> ReadBytesAsync(IRangeSource source, RemoteZip.Entry entry, CancellationToken cancel)
 	{
 		await using Stream raw = await source.OpenRangeAsync(entry.LocalOffset, entry.Extent, cancel).ConfigureAwait(false);
-		await using Stream data = RemoteZip.OpenEntryData(raw, entry);
+		await using Stream data = await RemoteZip.OpenEntryDataAsync(raw, entry, cancel).ConfigureAwait(false);
 		using var memory = new MemoryStream();
 		await data.CopyToAsync(memory, cancel).ConfigureAwait(false);
 		return memory.ToArray();
@@ -311,10 +318,16 @@ public static class DeltaUpdate
 			await SkipToAsync(counted, entry.LocalOffset - start, scratch, cancel).ConfigureAwait(false);
 			string target = Path.Combine(staged, relative);
 			Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-			await using (Stream data = RemoteZip.OpenEntryData(counted, entry))
+			await using (Stream data = await RemoteZip.OpenEntryDataAsync(counted, entry, cancel).ConfigureAwait(false))
 			await using (var file = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, useAsync: true))
 			{
 				await data.CopyToAsync(file, 1 << 16, cancel).ConfigureAwait(false);
+			}
+
+			int permissions = entry.UnixMode & 0x1FF;
+			if (!OperatingSystem.IsWindows() && permissions != 0)
+			{
+				File.SetUnixFileMode(target, (UnixFileMode)permissions);
 			}
 		}
 	}
@@ -377,8 +390,13 @@ public static class DeltaUpdate
 
 		public override int Read(byte[] buffer, int offset, int count) => Count(_inner.Read(buffer, offset, count));
 
+		public override int Read(Span<byte> buffer) => Count(_inner.Read(buffer));
+
 		public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
 			Count(await _inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false));
+
+		public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+			ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
 
 		private int Count(int read)
 		{

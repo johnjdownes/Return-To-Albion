@@ -61,6 +61,18 @@ public static class SafePath
 
 	public static bool IsSafeRelativePath(string path, out string error)
 	{
+		if (string.IsNullOrEmpty(path))
+		{
+			error = "invalid output path: empty";
+			return false;
+		}
+
+		if (path[0] == '/' || path[0] == '\\' || Path.IsPathRooted(path))
+		{
+			error = "invalid output path: rooted";
+			return false;
+		}
+
 		List<string> parts = Components(path);
 		if (parts.Count == 0)
 		{

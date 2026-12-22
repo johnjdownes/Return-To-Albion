@@ -535,7 +535,7 @@ public static class ReleaseInstaller
 
 		// A package that ships its hash list is checked while it is still only staged.
 		PackageIntegrity.Report? report =
-			PackageIntegrity.Verify(staged, Path.Combine(staged, PackageIntegrity.HashesName));
+			PackageIntegrity.Verify(staged, Path.Combine(staged, PackageIntegrity.HashesName), checkEditable: true);
 		if (report is { Passed: false })
 		{
 			TryDeleteDirectory(staged);
@@ -745,10 +745,17 @@ public static class ReleaseInstaller
 					continue;
 				}
 
-				// A file the install did not have: gone again, unless it never left the staging.
-				if (!File.Exists(Path.Combine(staged, line[1..])))
+				string relative = line[1..];
+				string target = Path.GetFullPath(Path.Combine(root, relative));
+				if (!SafePath.IsSafeDestinationUnderBase(target, root, out _))
 				{
-					File.Delete(Path.Combine(root, line[1..]));
+					continue;
+				}
+
+				// A file the install did not have: gone again, unless it never left the staging.
+				if (!File.Exists(Path.Combine(staged, relative)))
+				{
+					File.Delete(target);
 				}
 			}
 
