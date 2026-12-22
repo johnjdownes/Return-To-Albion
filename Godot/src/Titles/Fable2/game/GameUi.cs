@@ -43,6 +43,10 @@ public partial class GameUi : Node, IGameTitleUi
 	/// <summary>The layer the UI view stands on, over the world.</summary>
 	private CanvasLayer? _uiLayer;
 
+	/// <summary>Whether the loading still is what hid <see cref="_uiLayer"/>, so only that hide is undone here:
+	/// the screenshot key and Photo Mode hide the layer too, and it must stay hidden for them.</summary>
+	private bool _uiHiddenForStill;
+
 	/// <summary>
 	/// The main menu's model and its view — Godot's, not the guest's. The guest's menu has no C++
 	/// item list and no C++ highlight to read: items, order, nesting and the selection all live
@@ -7074,6 +7078,26 @@ public partial class GameUi : Node, IGameTitleUi
 	/// <summary>The live entity the preview panel last showed a body for; 0 on the hash path.</summary>
 	private uint _previewLiveShown;
 
+	/// <summary>What to write to the UI layer's visibility as a loading still starts or ends, or null to leave it
+	/// as whoever last set it did. A layer someone else had already hidden as the still starts is not claimed, so
+	/// the end of the still does not show it.</summary>
+	internal static bool? UiLayerVisibilityFor(bool taking, bool layerVisible, ref bool hiddenForStill)
+	{
+		if (taking && !hiddenForStill)
+		{
+			hiddenForStill = layerVisible;
+			return layerVisible ? false : null;
+		}
+
+		if (!taking && hiddenForStill)
+		{
+			hiddenForStill = false;
+			return true;
+		}
+
+		return null;
+	}
+
 	public override void _Process(double delta)
 	{
 		using (Refii.Core.Engine_FramePhases.Measure("ui_process"))
@@ -7744,10 +7768,10 @@ public partial class GameUi : Node, IGameTitleUi
 		if (_uiLayer is not null)
 		{
 			// The fixed art's picture is the world as the guest's save leaves it (Engine_UiLoadingStill).
-			bool wantUiVisible = !Refii.Ui.Engine_UiLoadingStill.Taking;
-			if (_uiLayer.Visible != wantUiVisible)
+			// Other owners (the screenshot key, Photo Mode) hide the layer too: shown again only if hidden here.
+			if (UiLayerVisibilityFor(Refii.Ui.Engine_UiLoadingStill.Taking, _uiLayer.Visible, ref _uiHiddenForStill) is { } visible)
 			{
-				_uiLayer.Visible = wantUiVisible;
+				_uiLayer.Visible = visible;
 			}
 		}
 

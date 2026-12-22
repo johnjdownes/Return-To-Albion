@@ -9,6 +9,9 @@ public static partial class Engine_OwnWords
 {
 	/// <summary>Photo mode's newer words, added to <paramref name="table"/>.</summary>
 	private static Table WithPhotoWords(Table table) => table
+		.Add("REFII_PHOTO_SAVING", "Saving photo…", "Enregistrement de la photo…", "Foto wird gespeichert…",
+			"Salvataggio della foto…", "Guardando la foto…", "Сохранение снимка…", "Zapisywanie zdjęcia…",
+			"Ukládání fotografie…", "Fénykép mentése…", "写真を保存中…", "사진 저장 중…", "正在儲存相片…")
 		.Add("REFII_PHOTO_FOCUS", "Focus distance", "Distance de mise au point", "Fokusdistanz", "Distanza di messa a fuoco",
 			"Distancia de enfoque", "Дистанция фокуса", "Odległość ostrzenia", "Vzdálenost ostření", "Fókusztávolság",
 			"ピント距離", "초점 거리", "對焦距離")

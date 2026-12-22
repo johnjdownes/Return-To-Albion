@@ -698,6 +698,8 @@ public partial class GamePhotoMode : Node
         bool visible = _controls.Visible;
         _controls.Visible = false;
         if (_guidesLayer is not null) _guidesLayer.Visible = false;
+        // Painted while the panel is hidden; seen once it is back.
+        _nativeControls?.SetStatus(Refii.Text.Engine_OwnWords.Say("REFII_PHOTO_SAVING"));
         SubViewport? large = null;
         try
         {
@@ -708,7 +710,8 @@ public partial class GamePhotoMode : Node
             Directory.CreateDirectory(folder);
             string path = Path.Combine(folder, Engine_PhotoMode.PhotoName(Refii.Core.Engine_Title.Active.Folder, DateTime.Now, Guid.NewGuid().ToString("N")[..6]));
             Viewport source = GetViewport();
-            if (_settings.Supersample > 1)
+            bool supersampled = _settings.Supersample > 1;
+            if (supersampled)
             {
                 large = BuildLargeView();
                 for (int frame = 0; frame < 3; frame++)
@@ -716,19 +719,35 @@ public partial class GamePhotoMode : Node
                 if (!Active || generation != _generation) return;
                 source = large;
             }
-            using Image photo = source.GetTexture().GetImage();
-            // An HDR 2D viewport holds linear colour whatever format it reads back in: a float
-            // format on the desktop, eight bits on Android's mobile renderer.
-            bool linear = source.UseHdr2D || photo.GetFormat() is Image.Format.Rgbah or Image.Format.Rgbaf;
-            photo.Convert(Image.Format.Rgba8);
-            if (linear) photo.LinearToSrgb();
-            // Written by .NET, not Godot's file layer: on Android that layer cannot write the shared
-            // Pictures folder an app creates its own media in, and a file written there directly is
-            // indexed into the phone's gallery.
-            byte[] png = photo.SavePngToBuffer();
-            if (png.Length == 0) throw new IOException("PNG could not be encoded.");
-            File.WriteAllBytes(path, png);
-            _nativeControls?.SetStatus(Refii.Text.Engine_OwnWords.Say("REFII_PHOTO_SAVED"));
+            Image photo = source.GetTexture().GetImage();
+            bool linear = GameScreenshot.HoldsLinearLight(source, photo);
+            if (large is not null)
+            {
+                // The picture is taken: stop the large view rendering before the encode, and give
+                // the screen its panel back to say the photo is being saved.
+                large.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
+                large.QueueFree();
+                large = null;
+            }
+            if (supersampled)
+            {
+                _controls.Visible = visible;
+                if (_guidesLayer is not null) _guidesLayer.Visible = true;
+            }
+            // Off the main thread: an 8K PNG takes seconds to encode. Written by .NET, not Godot's file
+            // layer: on Android that layer cannot write the shared Pictures folder an app creates its own
+            // media in, and a file written there directly is indexed into the phone's gallery.
+            await Task.Run(() =>
+            {
+                using (photo)
+                {
+                    GameScreenshot.ToSrgb8(photo, linear);
+                    byte[] png = photo.SavePngToBuffer();
+                    if (png.Length == 0) throw new IOException("PNG could not be encoded.");
+                    File.WriteAllBytes(path, png);
+                }
+            });
+            if (Active && generation == _generation) _nativeControls?.SetStatus(Refii.Text.Engine_OwnWords.Say("REFII_PHOTO_SAVED"));
             GD.Print($"[photo-mode] {path}");
         }
         catch (Exception exception)
@@ -770,7 +789,9 @@ public partial class GamePhotoMode : Node
             World3D = main.FindWorld3D(),
             RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
             UseHdr2D = main.UseHdr2D,
-            Msaa3D = main.Msaa3D,
+            // No MSAA: the supersampling is this view's anti-aliasing, and an 8K target with 8x MSAA
+            // takes several GB of video memory.
+            Msaa3D = Viewport.Msaa.Disabled,
             ScreenSpaceAA = main.ScreenSpaceAA,
             UseTaa = main.UseTaa,
             UseDebanding = main.UseDebanding,

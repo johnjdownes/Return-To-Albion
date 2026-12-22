@@ -66,7 +66,7 @@ public sealed class Engine_PhotoMode
     public float Blur => _values[BlurRow];
 
     /// <summary>Whether depth of field is on: a focus distance and some blur.</summary>
-    public bool DepthOfField => Focus > 0 && Blur > 0;
+    public bool DepthOfField => Focus > 0 && Blur > 0.001f;
 
     /// <summary>Whether the camera orbits the hero instead of flying free.</summary>
     public bool Orbit => _values[CameraRow] >= 1;
@@ -123,7 +123,9 @@ public sealed class Engine_PhotoMode
             return;
         }
 
-        float next = _values[setting] + Steps[setting] * sign;
+        // Rounded so float steps do not drift: ten presses down from 0.5 must read 0, not 1e-8. To the
+        // thousandth rather than to the step's grid, since the field of view starts at the camera's own.
+        float next = MathF.Round(_values[setting] + Steps[setting] * sign, 3);
         _values[setting] = setting is FilterRow or GuidesRow or CameraRow
             ? ((int)next + (int)Maximum[setting] + 1) % ((int)Maximum[setting] + 1)
             : Math.Clamp(next, Minimum[setting], Maximum[setting]);

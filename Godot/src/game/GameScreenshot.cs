@@ -24,6 +24,26 @@ public sealed partial class GameScreenshot : Node
 
 	public static string LastPath { get; private set; } = string.Empty;
 
+	/// <summary>Whether a viewport read-back holds linear light: an HDR 2D viewport holds linear light whatever
+	/// format it reads back in (float on the desktop, eight bits on Android's mobile renderer), and a float
+	/// read-back does whatever the viewport says. F12, Photo Mode and the debug channel's `shot` all decide it
+	/// here.</summary>
+	public static bool HoldsLinearLight(Viewport source, Image image)
+		=> source.UseHdr2D || HoldsLinearLight(image.GetFormat());
+
+	/// <summary>The format half of <see cref="HoldsLinearLight(Viewport, Image)"/>: float read-backs are linear.</summary>
+	public static bool HoldsLinearLight(Image.Format format) => format is Image.Format.Rgbah or Image.Format.Rgbaf;
+
+	/// <summary>Eight-bit sRGB for a PNG: converts first, since Godot's sRGB encode only works on eight bits.</summary>
+	public static void ToSrgb8(Image image, bool linear)
+	{
+		image.Convert(Image.Format.Rgba8);
+		if (linear)
+		{
+			image.LinearToSrgb();
+		}
+	}
+
 	public override void _Ready()
 	{
 		_hideHud = Engine_RefiiConfig.Bool(Engine_RefiiConfig.Read(out _), Engine_Screenshot.HideHudKey, false);
@@ -85,7 +105,7 @@ public sealed partial class GameScreenshot : Node
 			await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
 			Viewport source = GetViewport();
 			Image shot = source.GetTexture().GetImage();
-			bool linear = source.UseHdr2D || shot.GetFormat() is Image.Format.Rgbah or Image.Format.Rgbaf;
+			bool linear = HoldsLinearLight(source, shot);
 			Show(hidden);
 
 			string folder = GamePhotoMode.PhotoFolder();
@@ -95,11 +115,7 @@ public sealed partial class GameScreenshot : Node
 			{
 				using (shot)
 				{
-					shot.Convert(Image.Format.Rgba8);
-					if (linear)
-					{
-						shot.LinearToSrgb();
-					}
+					ToSrgb8(shot, linear);
 
 					byte[] png = shot.SavePngToBuffer();
 					if (png.Length == 0)

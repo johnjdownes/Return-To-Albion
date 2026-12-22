@@ -53,19 +53,19 @@ public partial class Engine_UiPhotoMode : Node3D
         AddChild(_gallery);
         Frame(_panel, Height);
         // Behind the settings' text, so the selected one stands out (ShowSettings moves it).
-        _band = Engine_UiTheme.SelectionBand(new Vector2(424, 26));
+        _band = Engine_UiTheme.SelectionBand(new Vector2(400, 26));
         _panel.AddChild(_band);
-        Label(Engine_OwnWords.Say("REFII_PHOTO_MODE"), 28, new Vector2(0, 306), 380, 1, SelectedInk);
-        Label(Engine_OwnWords.Say("REFII_PHOTO_PAUSED"), 16, new Vector2(0, 276), 380, 1);
+        Label(Engine_OwnWords.Say("REFII_PHOTO_MODE"), 28, new Vector2(0, 296), 380, 1, SelectedInk);
+        Label(Engine_OwnWords.Say("REFII_PHOTO_PAUSED"), 16, new Vector2(0, 268), 380, 1);
         for (int i = 0; i < Rows; i++)
         {
             float y = FirstRowY - i * RowStep;
-            _names[i] = Label(Engine_OwnWords.Say(Engine_PhotoMode.Settings[i]), 18, new Vector2(-190, y), 192);
-            _values[i] = Label("", 17, new Vector2(110, y), 126, 1);
-            Label("<", 20, new Vector2(32, y), 30, 1);
-            Label(">", 20, new Vector2(188, y), 30, 1);
-            _hitBoxes[i * 2] = new Rect2(14, y - 13, 36, 26);
-            _hitBoxes[i * 2 + 1] = new Rect2(170, y - 13, 36, 26);
+            _names[i] = Label(Engine_OwnWords.Say(Engine_PhotoMode.Settings[i]), 18, new Vector2(-178, y), 180);
+            _values[i] = Label("", 17, new Vector2(102, y), 114, 1);
+            Label("<", 20, new Vector2(28, y), 30, 1);
+            Label(">", 20, new Vector2(176, y), 30, 1);
+            _hitBoxes[i * 2] = new Rect2(10, y - 13, 36, 26);
+            _hitBoxes[i * 2 + 1] = new Rect2(158, y - 13, 36, 26);
         }
         Action(TakeAction, "a_img", Engine_OwnWords.Say("REFII_PHOTO_TAKE"), new Vector2(-170, -138));
         Action(ResetAction, "x_img", Engine_OwnWords.Say("REFII_PHOTO_RESET"), new Vector2(24, -138));
@@ -92,15 +92,16 @@ public partial class Engine_UiPhotoMode : Node3D
         _galleryPhoto = new MeshInstance3D { Mesh = new QuadMesh { Size = Vector2.One }, Position = new Vector3(0, 30, 4),
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
         _gallery.AddChild(_galleryPhoto);
-        _galleryCaption = Label(string.Empty, 18, new Vector2(-300, -300), 600, 1, parent: _gallery);
-        _galleryHint = Label(string.Empty, 15, new Vector2(-300, -326), 600, 1, parent: _gallery);
+        // Centred text is anchored at its middle, so both stand at the band's own middle.
+        _galleryCaption = Label(string.Empty, 18, new Vector2(0, -300), 600, 1, parent: _gallery);
+        _galleryHint = Label(string.Empty, 15, new Vector2(0, -326), 600, 1, parent: _gallery);
         Node3D frame = _theme.Art("MsgFrame") ?? throw new InvalidOperationException("The native menu parchment is unavailable.");
         frame.Name = "GalleryCaptionBand";
         _gallery.AddChild(frame);
         Rect2 bounds = Engine_UiPointer.CanvasBounds(frame)
             ?? throw new InvalidOperationException("The native menu parchment has no visible artwork.");
         frame.Scale = new Vector3(640 / bounds.Size.X, 70 / bounds.Size.Y, 1);
-        Vector2 center = bounds.GetCenter();
+        Vector2 center = bounds.GetCenter() - new Vector2(_gallery.GlobalPosition.X, _gallery.GlobalPosition.Y);
         frame.Position = new Vector3(-center.X * frame.Scale.X, -313 - center.Y * frame.Scale.Y, 0);
     }
 
@@ -125,6 +126,8 @@ public partial class Engine_UiPhotoMode : Node3D
         }
         _theme.Paint(_galleryCaption, caption, 18, Ink, horizontalAlign: 1, boxWidth: 600);
         _theme.Paint(_galleryHint, GalleryHint(), 15, SelectedInk, horizontalAlign: 1, boxWidth: 600);
+        foreach (MeshInstance3D line in new[] { _galleryCaption, _galleryHint })
+            line.Scale = Vector3.One * Math.Min(1, 600 / Math.Max(line.GetAabb().Size.X, 1));
         _hitBoxes[GalleryBack] = new Rect2(-320, -348, 640, 70);
     }
 
@@ -178,12 +181,12 @@ public partial class Engine_UiPhotoMode : Node3D
         for (int i = 0; i < Rows; i++)
         {
             Color color = i == settings.Selected ? SelectedInk : Ink;
-            _theme.Paint(_names[i], Engine_OwnWords.Say(Engine_PhotoMode.Settings[i]), 18, color, boxWidth: 192);
-            _theme.Paint(_values[i], settings.Display(i), 17, color, horizontalAlign: 1, boxWidth: 126);
-            _values[i].Scale = Vector3.One * Math.Min(1, 126 / Math.Max(_values[i].GetAabb().Size.X, 1));
+            _theme.Paint(_names[i], Engine_OwnWords.Say(Engine_PhotoMode.Settings[i]), 18, color, boxWidth: 180);
+            _theme.Paint(_values[i], settings.Display(i), 17, color, horizontalAlign: 1, boxWidth: 114);
+            _values[i].Scale = Vector3.One * Math.Min(1, 114 / Math.Max(_values[i].GetAabb().Size.X, 1));
         }
 
-        _band.Position = new Vector3(8, FirstRowY - settings.Selected * RowStep, 5);
+        _band.Position = new Vector3(2, FirstRowY - settings.Selected * RowStep, 5);
     }
 
     public void RefreshDevice()
