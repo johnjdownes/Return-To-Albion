@@ -380,7 +380,7 @@ public sealed class WorldMapPictureTests
 		foreach ((float width, float height) in new[] { (1280f, 720f), (960f, 720f), (1680f, 720f), (1920f, 1080f) })
 		{
 			Rect2 canvas = Canvas(width, height);
-			Engine_UiWorldMapPicture.FullLayout layout = Engine_UiWorldMapPicture.Full(canvas, design, 200f, ColumnWidth);
+			Engine_UiWorldMapPicture.FullLayout layout = Engine_UiWorldMapPicture.Full(canvas, design, ColumnWidth);
 			string shape = $"{width}x{height}";
 			AssertThat(Mathf.IsEqualApprox(layout.Scale, height / 720f)).OverrideFailureMessage(shape).IsTrue();
 			AssertThat(layout.Canvas).IsEqual(canvas);
@@ -413,41 +413,18 @@ public sealed class WorldMapPictureTests
 	[TestCase]
 	public void TheMapTakesMostOfTheScreenAtSixteenByNine()
 	{
-		Engine_UiWorldMapPicture.FullLayout layout = Engine_UiWorldMapPicture.Full(Canvas(1280f, 720f), Shipped().Size, 200f, ColumnWidth);
+		Engine_UiWorldMapPicture.FullLayout layout = Engine_UiWorldMapPicture.Full(Canvas(1280f, 720f), Shipped().Size, ColumnWidth);
 		AssertThat(layout.Map.Size.Y >= 0.8f * layout.Column.Size.Y).IsTrue();
 		AssertThat(layout.Map.Size.X * layout.Map.Size.Y >= 0.5f * layout.Canvas.Size.X * layout.Canvas.Size.Y * 0.8f).IsTrue();
 		AssertThat(layout.Map.Size.X > layout.Column.Size.X).IsTrue();
 	}
 
 	[TestCase]
-	public void ThePanelStandsAtTheColumnsFootWithinItsClamp()
-	{
-		Vector2 design = Shipped().Size;
-		Rect2 canvas = Canvas(1280f, 720f);
-		Engine_UiWorldMapPicture.FullLayout tiny = Engine_UiWorldMapPicture.Full(canvas, design, 1f, ColumnWidth);
-		Engine_UiWorldMapPicture.FullLayout wanted = Engine_UiWorldMapPicture.Full(canvas, design, 200f, ColumnWidth);
-		Engine_UiWorldMapPicture.FullLayout huge = Engine_UiWorldMapPicture.Full(canvas, design, 5000f, ColumnWidth);
-		foreach (Engine_UiWorldMapPicture.FullLayout layout in new[] { tiny, wanted, huge })
-		{
-			AssertThat(layout.Panel.Position.Y).IsEqual(layout.Column.Position.Y);
-			AssertThat(layout.Panel.Position.X).IsEqual(layout.Column.Position.X);
-			AssertThat(layout.Panel.Size.X).IsEqual(layout.Column.Size.X);
-		}
-
-		AssertThat(Mathf.IsEqualApprox(tiny.Panel.Size.Y, 0.30f * tiny.Column.Size.Y)).IsTrue();
-		AssertThat(Mathf.IsEqualApprox(wanted.Panel.Size.Y, 200f)).IsTrue();
-		AssertThat(Mathf.IsEqualApprox(huge.Panel.Size.Y, 0.55f * huge.Column.Size.Y)).IsTrue();
-
-		// The list is the column above the panel, and it gets smaller as the panel gets taller.
-		AssertThat(huge.List.Size.Y < wanted.List.Size.Y && wanted.List.Size.Y < tiny.List.Size.Y).IsTrue();
-	}
-
-	[TestCase]
 	public void TheLayoutScalesWithTheCanvasHeight()
 	{
 		Vector2 design = Shipped().Size;
-		Engine_UiWorldMapPicture.FullLayout small = Engine_UiWorldMapPicture.Full(Canvas(1280f, 720f), design, 0f, ColumnWidth);
-		Engine_UiWorldMapPicture.FullLayout big = Engine_UiWorldMapPicture.Full(Canvas(2560f, 1440f), design, 0f, 2f * ColumnWidth);
+		Engine_UiWorldMapPicture.FullLayout small = Engine_UiWorldMapPicture.Full(Canvas(1280f, 720f), design, ColumnWidth);
+		Engine_UiWorldMapPicture.FullLayout big = Engine_UiWorldMapPicture.Full(Canvas(2560f, 1440f), design, 2f * ColumnWidth);
 		AssertThat(Mathf.IsEqualApprox(big.Scale, 2f * small.Scale)).IsTrue();
 		AssertThat(Mathf.IsEqualApprox(big.Map.Size.Y, 2f * small.Map.Size.Y)).IsTrue();
 		AssertThat(Mathf.IsEqualApprox(big.Prompt.Size.Y, 2f * small.Prompt.Size.Y)).IsTrue();
@@ -1154,10 +1131,6 @@ public sealed class WorldMapPictureTests
 		// Where the hero stands.
 		lines = Engine_UiWorldMapCard.Lines("row name", statement, true, true, "REASON", Said);
 		AssertThat(lines[1]).IsEqual("REFII_WORLDMAP_HERE");
-
-		// No statement yet: the row's own name alone (the prompt bar says A travels, so the card has no travel line).
-		lines = Engine_UiWorldMapCard.Lines("row name", null, true, false, "REASON", Said);
-		AssertThat(string.Join("|", lines)).IsEqual("row name");
 	}
 
 	[TestCase]
@@ -1370,7 +1343,7 @@ public sealed class WorldMapPictureTests
 		Vector2 design = Shipped().Size;
 		foreach (float asked in new[] { 300f, 510f, 640f })
 		{
-			Engine_UiWorldMapPicture.FullLayout layout = Engine_UiWorldMapPicture.Full(Canvas(1280f, 720f), design, 200f, asked);
+			Engine_UiWorldMapPicture.FullLayout layout = Engine_UiWorldMapPicture.Full(Canvas(1280f, 720f), design, asked);
 			AssertThat(layout.Column.Size.X >= asked - 0.01f).OverrideFailureMessage($"asked {asked}").IsTrue();
 			AssertThat(Inside(layout.Canvas, layout.Map)).IsTrue();
 			AssertThat(Mathf.IsEqualApprox(layout.Map.Size.X / layout.Map.Size.Y, design.X / design.Y)).IsTrue();
@@ -1378,7 +1351,7 @@ public sealed class WorldMapPictureTests
 		}
 
 		// A canvas too narrow for the ask gives the column no more than 55% of it, and the map is still inside.
-		Engine_UiWorldMapPicture.FullLayout narrow = Engine_UiWorldMapPicture.Full(Canvas(600f, 720f), design, 200f, 900f);
+		Engine_UiWorldMapPicture.FullLayout narrow = Engine_UiWorldMapPicture.Full(Canvas(600f, 720f), design, 900f);
 		AssertThat(Mathf.IsEqualApprox(narrow.Column.Size.X, 330f)).IsTrue();
 		AssertThat(Inside(narrow.Canvas, narrow.Map)).IsTrue();
 	}
@@ -1397,8 +1370,8 @@ public sealed class WorldMapPictureTests
 		float authored = 424f * Engine_FrontEndMenuView.HeaderScale;
 		float full = Engine_UiWorldMapPicture.ListColumnWidth(authored, 56f, 20f, 1f);
 		float scaled = Engine_UiWorldMapPicture.ListColumnWidth(authored, 56f, 20f, GameUi.WorldListScale);
-		Engine_UiWorldMapPicture.FullLayout before = Engine_UiWorldMapPicture.Full(Canvas(1280f, 720f), design, 200f, full);
-		Engine_UiWorldMapPicture.FullLayout after = Engine_UiWorldMapPicture.Full(Canvas(1280f, 720f), design, 200f, scaled);
+		Engine_UiWorldMapPicture.FullLayout before = Engine_UiWorldMapPicture.Full(Canvas(1280f, 720f), design, full);
+		Engine_UiWorldMapPicture.FullLayout after = Engine_UiWorldMapPicture.Full(Canvas(1280f, 720f), design, scaled);
 		AssertThat(Mathf.IsEqualApprox(after.Map.Size.Y, after.Column.Size.Y)).OverrideFailureMessage("height-limited").IsTrue();
 		AssertThat(after.Map.Size.X > before.Map.Size.X).IsTrue();
 		AssertThat(after.Map.Size.Y > before.Map.Size.Y).IsTrue();

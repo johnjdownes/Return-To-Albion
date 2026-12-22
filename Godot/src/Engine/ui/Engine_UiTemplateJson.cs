@@ -403,6 +403,7 @@ public static class Engine_UiTemplateJson
 		if (record.TryGetPropertyValue("restFromFile", out JsonNode? rest)) screen.RestFromFile = Flag(rest);
 		if (record.TryGetPropertyValue("purse", out JsonNode? purse)) screen.Purse = Flag(purse);
 		if (record.TryGetPropertyValue("flowWhenDrawn", out JsonNode? flowDrawn)) screen.FlowWhenDrawn = Flag(flowDrawn);
+		if (record.TryGetPropertyValue("flowDownOnly", out JsonNode? flowDown)) screen.FlowDownOnly = Flag(flowDown);
 		if (record.TryGetPropertyValue("commitsByHighlight", out JsonNode? byHighlight)) screen.CommitsByHighlight = Flag(byHighlight);
 		if (record.TryGetPropertyValue("ownsRevealedInput", out JsonNode? revealed)) screen.OwnsRevealedInput = Flag(revealed);
 		if (record.TryGetPropertyValue("hasSpellBlade", out JsonNode? blade)) screen.HasSpellBlade = Flag(blade);
@@ -690,6 +691,7 @@ public static class Engine_UiTemplateJson
 		Put("flowBase", screen.FlowBase);
 		PutList("flowMoved", screen.FlowMoved);
 		PutFlag("flowWhenDrawn", screen.FlowWhenDrawn, false);
+		PutFlag("flowDownOnly", screen.FlowDownOnly, false);
 		Put("flowTailAnchor", screen.FlowTailAnchor);
 		PutList("flowTailMoved", screen.FlowTailMoved);
 		PutFlag("fadesTopEnd", screen.FadesTopEnd, true);

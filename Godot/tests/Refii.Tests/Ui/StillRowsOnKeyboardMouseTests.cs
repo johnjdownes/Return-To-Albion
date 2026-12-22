@@ -22,16 +22,16 @@ public class StillRowsOnKeyboardMouseTests
 	[TestCase]
 	public void StillRowsAlwaysStandStill()
 	{
-		AssertThat(Engine_FrontEndMenuView.StillLayoutFor(true, false, false)).IsTrue();
-		AssertThat(Engine_FrontEndMenuView.StillLayoutFor(true, false, true)).IsTrue();
+		AssertThat(Engine_FrontEndMenuView.StillLayoutFor(true, false, false, false)).IsTrue();
+		AssertThat(Engine_FrontEndMenuView.StillLayoutFor(true, false, false, true)).IsTrue();
 	}
 
 	[TestCase]
 	public void TheKeyboardAndMouseOptInStandsStillOnKeycapsOnly()
 	{
-		AssertThat(Engine_FrontEndMenuView.StillLayoutFor(false, true, true)).IsTrue();
-		AssertThat(Engine_FrontEndMenuView.StillLayoutFor(false, true, false)).IsFalse();
-		AssertThat(Engine_FrontEndMenuView.StillLayoutFor(false, false, true)).IsFalse();
+		AssertThat(Engine_FrontEndMenuView.StillLayoutFor(false, true, false, true)).IsTrue();
+		AssertThat(Engine_FrontEndMenuView.StillLayoutFor(false, true, false, false)).IsFalse();
+		AssertThat(Engine_FrontEndMenuView.StillLayoutFor(false, false, false, true)).IsFalse();
 	}
 
 	[TestCase]
@@ -87,5 +87,37 @@ public class StillRowsOnKeyboardMouseTests
 		AssertThat(Engine_FrontEndMenuView.BarHasTrack(true, 1)).IsFalse();
 		AssertThat(Engine_FrontEndMenuView.BarHasTrack(true, 2)).IsTrue();
 		AssertThat(Engine_FrontEndMenuView.BarHasTrack(false, 1)).IsTrue();
+	}
+
+	[TestCase]
+	public void AListStillOnEveryDeviceStandsStillForThePadToo()
+	{
+		AssertThat(Engine_FrontEndMenuView.StillLayoutFor(false, false, everyDevice: true, keycaps: false)).IsTrue();
+		AssertThat(Engine_FrontEndMenuView.StillLayoutFor(false, false, everyDevice: false, keycaps: false)).IsFalse();
+	}
+
+	[TestCase]
+	public void AListThatFitsNeverScrollsAndOtherwiseMovesOneRowAtItsEdges()
+	{
+		AssertThat(Engine_UiExpandableMenu.StillTop(1, 8, 8, 8)).IsEqual(1);
+		AssertThat(Engine_UiExpandableMenu.StillTop(1, 6, 12, 5)).IsEqual(2);
+		AssertThat(Engine_UiExpandableMenu.StillTop(4, 3, 12, 5)).IsEqual(3);
+		AssertThat(Engine_UiExpandableMenu.StillTop(8, 12, 12, 5)).IsEqual(8);
+		AssertThat(Engine_UiExpandableMenu.StillTop(11, 12, 12, 5)).IsEqual(8);
+	}
+
+	[TestCase]
+	public void AnOpenFolderStaysAboveItsChildrenWhileTheyFit()
+	{
+		// Rows 4 (the folder) to 7 in a window of 5: moving down the children never scrolls the folder off.
+		AssertThat(Engine_UiExpandableMenu.StillTop(1, 5, 12, 5, 4, 7)).IsEqual(3);
+		AssertThat(Engine_UiExpandableMenu.StillTop(3, 7, 12, 5, 4, 7)).IsEqual(3);
+
+		// The window had already moved past the folder: it comes back to it.
+		AssertThat(Engine_UiExpandableMenu.StillTop(6, 6, 12, 5, 4, 7)).IsEqual(4);
+
+		// A group taller than the window scrolls by the plain rule; no group is the plain rule.
+		AssertThat(Engine_UiExpandableMenu.StillTop(4, 9, 12, 3, 4, 9)).IsEqual(7);
+		AssertThat(Engine_UiExpandableMenu.StillTop(1, 6, 12, 5, 0, 0)).IsEqual(2);
 	}
 }

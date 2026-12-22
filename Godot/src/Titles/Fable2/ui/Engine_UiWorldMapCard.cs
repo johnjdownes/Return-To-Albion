@@ -391,13 +391,16 @@ public static class Engine_UiWorldMapCard
 	/// <summary>
 	/// The card's lines for one region. <paramref name="name"/> is the row's own label (the statement's title
 	/// when it has one); a region with no row (<paramref name="visited"/> false) is its name and that it is not
-	/// yet visited, nothing more. There is no travel line: the prompt bar under the map says A travels. The one
-	/// thing said about travel is information: <paramref name="reason"/> when the statement says the A-button is
-	/// not shown (the guest will not travel from here now).
+	/// yet visited, nothing more. Until the guest's statement has landed (<paramref name="statement"/> null) a visited
+	/// region is its name alone: a partly filled card would state figures that change under the player. There is no
+	/// travel line: the prompt bar under the map says A travels. The one thing said about travel is information:
+	/// <paramref name="reason"/> when the statement says the A-button is not shown (the guest will not travel from
+	/// here now). <paramref name="ranks"/> receives one rank per body line (every line after the name), for
+	/// <see cref="FitBody"/>.
 	/// </summary>
 	public static List<string> Lines(
 		string name, Statement? statement, bool visited, bool here, string reason, Words say,
-		PropertyTotals? property = null)
+		PropertyTotals? property = null, List<int>? ranks = null)
 	{
 		var lines = new List<string>(8)
 		{
@@ -406,39 +409,113 @@ public static class Engine_UiWorldMapCard
 		if (!visited)
 		{
 			lines.Add(say("REFII_WORLDMAP_NOT_VISITED"));
+			ranks?.Add(RankReason);
+			return lines;
+		}
+
+		if (statement is null)
+		{
 			return lines;
 		}
 
 		if (here)
 		{
 			lines.Add(say("REFII_WORLDMAP_HERE"));
+			ranks?.Add(RankHere);
 		}
 
-		if (statement is not null)
+		if (statement.Stars > 0)
 		{
-			if (statement.Stars > 0)
-			{
-				lines.Add(say("REFII_WORLDMAP_ECONOMY", statement.Stars));
-			}
-
-			if (statement.Buildings is { } owned)
-			{
-				lines.Add(say("REFII_WORLDMAP_BUILDINGS", owned));
-			}
-
-			foreach (Count count in Unfinished(statement.Collectibles))
-			{
-				lines.Add(say(KeyOf(count.Kind)!, count.Found, count.Total));
-			}
+			lines.Add(say("REFII_WORLDMAP_ECONOMY", statement.Stars));
+			ranks?.Add(RankEconomy);
 		}
 
-		PropertyLines(property, statement?.Buildings, lines, say);
-		if (statement is { TravelShown: false })
+		if (statement.Buildings is { } owned)
+		{
+			lines.Add(say("REFII_WORLDMAP_BUILDINGS", owned));
+			ranks?.Add(RankBuildings);
+		}
+
+		foreach (Count count in Unfinished(statement.Collectibles))
+		{
+			lines.Add(say(KeyOf(count.Kind)!, count.Found, count.Total));
+			ranks?.Add(RankCollectible);
+		}
+
+		int before = lines.Count;
+		PropertyLines(property, statement.Buildings, lines, say);
+		for (int i = before; i < lines.Count; ++i)
+		{
+			// The owned line, then the repair line.
+			ranks?.Add(i == before ? RankProperty : RankRepair);
+		}
+
+		if (!statement.TravelShown)
 		{
 			lines.Add(reason);
+			ranks?.Add(RankReason);
 		}
 
 		return lines;
+	}
+
+	// How readily a body line is left out when the panel cannot hold them all: the higher goes first.
+	public const int RankReason = 0;
+	public const int RankRepair = 1;
+	public const int RankProperty = 2;
+	public const int RankEconomy = 3;
+	public const int RankBadge = 4;
+	public const int RankCollectible = 5;
+
+	/// <summary>The medallion's ring already marks where the hero is.</summary>
+	public const int RankHere = 6;
+
+	/// <summary>The property lines say what is owned.</summary>
+	public const int RankBuildings = 7;
+
+	/// <summary>
+	/// The body cut to the lines that fit <paramref name="room"/>: while it is taller, the line with the highest rank
+	/// is left out (the last of equals first; a line with no rank counts as rank 0). Empty when not even one fits.
+	/// </summary>
+	/// <param name="body">The lines, joined by newlines.</param>
+	/// <param name="ranks">One rank per line.</param>
+	/// <param name="room">The height there is.</param>
+	/// <param name="heightOf">The height a text takes, wrapped.</param>
+	public static string FitBody(string body, IReadOnlyList<int>? ranks, float room, System.Func<string, float> heightOf)
+	{
+		if (body.Length == 0 || heightOf(body) <= room)
+		{
+			return body;
+		}
+
+		var lines = new List<string>(body.Split('\n'));
+		var kept = new List<int>(lines.Count);
+		for (int i = 0; i < lines.Count; ++i)
+		{
+			kept.Add(ranks is not null && i < ranks.Count ? ranks[i] : 0);
+		}
+
+		while (lines.Count > 0)
+		{
+			int drop = 0;
+			for (int i = 1; i < kept.Count; ++i)
+			{
+				if (kept[i] >= kept[drop])
+				{
+					drop = i;
+				}
+			}
+
+			lines.RemoveAt(drop);
+			kept.RemoveAt(drop);
+			string cut = string.Join("\n", lines);
+			if (lines.Count > 0 && heightOf(cut) <= room)
+			{
+				return cut;
+			}
+		}
+
+		return string.Empty;
 	}
 
 	/// <summary>

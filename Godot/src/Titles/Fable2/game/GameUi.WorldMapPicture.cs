@@ -196,6 +196,12 @@ public partial class GameUi
 
 	private string _worldCardText = string.Empty;
 
+	/// <summary>The rank of each body line of the card, refilled with its text.</summary>
+	private readonly List<int> _worldCardRanks = new();
+
+	/// <summary>The book the open map was last driven from, for the card's words while the stop chooser is up.</summary>
+	private Engine_UiOwnedBook? _worldBook;
+
 	/// <summary>The card split into the panel's title (its first line) and body, rebuilt when the card's text is.</summary>
 	private string? _worldCardSplitFrom;
 
@@ -384,6 +390,7 @@ public partial class GameUi
 		CloseWorldDrop();
 		_worldClickItem = -1;
 		_worldClickAt = 0;
+		_worldBook = null;
 		if (!wasOpen && !_worldViewShown)
 		{
 			return;
@@ -716,6 +723,7 @@ public partial class GameUi
 
 		BindWorldMapRows(data, highlighted);
 		Engine_UiTheme? theme = _presentation?.Theme;
+		_worldBook = book;
 		Engine_UiWorldMapCard.Remember(highlighted);
 		BuildWorldOrder();
 		RefreshWorldVisited();
@@ -828,8 +836,8 @@ public partial class GameUi
 	}
 
 	/// <summary>
-	/// The layout for the selected place's panel text, and every on-map item's place on the canvas. Run before the
-	/// input (so hit tests use it) and again if the selection moved (so the panel is as tall as its new text).
+	/// The layout and the selected place's panel text, and every on-map item's place on the canvas. Run before the
+	/// input (so hit tests use it) and again if the selection moved (so the panel states the new place).
 	/// </summary>
 	private void LayOutWorldMap(
 		Engine_UiOwnedBook book, Engine_UiWorldMapPicture.MapData data, Rect2 canvas, Engine_UiTheme? theme,
@@ -846,10 +854,8 @@ public partial class GameUi
 		}
 
 		Engine_UiWorldMapPictureView view = _worldMapView!;
-		_worldLayout = Engine_UiWorldMapPicture.Full(
-			canvas, data.Size, view.PanelHeight(_worldCardTitle, _worldCardBody, theme), WorldListColumnWidth());
+		_worldLayout = Engine_UiWorldMapPicture.Full(canvas, data.Size, WorldListColumnWidth());
 		_worldLayoutSet = true;
-		view.Measure(_worldLayout, theme);
 		PlaceWorldList(_worldLayout);
 
 		_worldPlaced.Clear();
@@ -1039,8 +1045,8 @@ public partial class GameUi
 	/// <summary>
 	/// The mouse. The list is the pause widget, so its own pointer rules apply (<see cref="PointerList"/>: the wheel is
 	/// a pad step, the scroll bar walks the highlight, a click on a row highlights it and is due as A once the carousel
-	/// has settled): a click due on a place selects it and accepts it. On a frame the pointer moved, the medallion
-	/// under it becomes the selection; a click on a medallion selects and accepts it. A click elsewhere does nothing
+	/// has settled): a click due on a place selects it and accepts it. On a frame the pointer moved, the medallion or the
+	/// list row under it becomes the selection; a click on a medallion selects and accepts it. A click elsewhere does nothing
 	/// (and nothing under the backdrop gets it).
 	/// </summary>
 	private void DriveWorldMapPointer()
@@ -1068,12 +1074,19 @@ public partial class GameUi
 			return;
 		}
 
-		int hit = -1;
-		if (Engine_UiWorldMapPicture.MarkerAt(_worldPlaced, _worldRadii, at) is var pin and >= 0)
+		int medallion = Engine_UiWorldMapPicture.MarkerAt(_worldPlaced, _worldRadii, at) is var pin and >= 0
+			? _worldPinItem[pin]
+			: -1;
+
+		// A row under a moving pointer is selected, unless a click on the list is still waiting or the scroll bar is held.
+		int hovered = -1;
+		if (Engine_UiPointer.Moved && !ReferenceEquals(_clickView, list) && !ReferenceEquals(_barDrag, list) &&
+			list.ScrollBarAt(at) is null)
 		{
-			hit = _worldPinItem[pin];
+			hovered = WorldItemOfRoot(list.EntryAt(at));
 		}
 
+		int hit = Engine_UiWorldMapPicture.PointerPick(Engine_UiPointer.Moved, click, medallion, hovered);
 		if (hit >= 0)
 		{
 			SelectWorldItem(hit);
@@ -1082,9 +1095,9 @@ public partial class GameUi
 		if (click)
 		{
 			Engine_UiPointer.TakeLeft();
-			if (hit >= 0)
+			if (medallion >= 0)
 			{
-				AcceptWorldItem(hit);
+				AcceptWorldItem(medallion);
 			}
 		}
 	}
@@ -1108,7 +1121,7 @@ public partial class GameUi
 
 		view.FeedFull(
 			new Engine_UiWorldMapPictureView.FullStage(_worldLayout, delta), _worldPins, _worldCardTitle, _worldCardBody,
-			WorldPromptText(false), theme);
+			WorldPromptText(false), theme, _worldCardRanks);
 	}
 
 	/// <summary>
@@ -1363,9 +1376,31 @@ public partial class GameUi
 		_worldChooserSeenMs = Time.GetTicksMsec();
 		_worldLingering = false;
 		SetWorldDrop(chooser);
+		RefreshWorldPanel();
 		_worldMapView!.SetPrompt(WorldPromptText(true), _presentation?.Theme);
 		Engine_UiMenuChooser.RowAt = _worldChooserRowAt ??= WorldChooserHoverAt;
 		Engine_UiMenuChooser.ClickRowAt = _worldChooserClickAt ??= WorldChooserClickAt;
+	}
+
+	/// <summary>
+	/// Restates the panel while the chooser is up: a click opens the stops before the region's statement may have landed,
+	/// and the map's own drive (which would restate it) does not run until the box closes.
+	/// </summary>
+	private void RefreshWorldPanel()
+	{
+		if (Engine_UiWorldMapPicture.Data is not { } data || _worldBook is not { } book ||
+			_worldSelected < 0 || _worldSelected >= _worldItems.Count)
+		{
+			return;
+		}
+
+		Engine_UiWorldMapCard.Remember(_screenMenu?.Script.Highlighted);
+		string text = WorldMapCardText(data, _worldSelected, WorldMapHereId(data), book, WorldMapProperties(data));
+		if (!ReferenceEquals(text, _worldCardSplitFrom))
+		{
+			SplitWorldCard(text);
+			_worldMapView!.SetPanel(_worldLayout, _worldCardTitle, _worldCardBody, _worldCardRanks, _presentation?.Theme);
+		}
 	}
 
 	/// <summary>The stop under a canvas point, or -1: what hovering means (nothing else moves the chooser's cursor).</summary>
@@ -1526,9 +1561,10 @@ public partial class GameUi
 		_worldCardHere = here;
 		_worldCardCulture = culture;
 		_worldCardName = name;
+		_worldCardRanks.Clear();
 		List<string> lines = Engine_UiWorldMapCard.Lines(
-			name, statement, visited, here, reason, Refii.Text.Engine_OwnWords.Say, owned);
-		if (visited)
+			name, statement, visited, here, reason, Refii.Text.Engine_OwnWords.Say, owned, _worldCardRanks);
+		if (visited && statement is not null)
 		{
 			// The badges the list used to carry, as lines where the statement does not already say them.
 			Engine_UiWorldMapPictureView.Badge badges = BadgesOf(item, props);
@@ -1536,6 +1572,10 @@ public partial class GameUi
 				(badges & Engine_UiWorldMapPictureView.Badge.Quest) != 0, 0,
 				(badges & Engine_UiWorldMapPictureView.Badge.Repair) != 0, owned is { NeedRepair: > 0 },
 				(badges & Engine_UiWorldMapPictureView.Badge.Family) != 0, Refii.Text.Engine_OwnWords.Say, lines);
+			while (_worldCardRanks.Count < lines.Count - 1)
+			{
+				_worldCardRanks.Add(Engine_UiWorldMapCard.RankBadge);
+			}
 		}
 
 		_worldCardText = string.Join("\n", lines);

@@ -1538,7 +1538,7 @@ public static partial class ModValidate
 
 	private static readonly string[] ScreenFlagKeys =
 	{
-		"ownsList", "restFromFile", "purse", "flowWhenDrawn", "commitsByHighlight", "ownsRevealedInput", "hasSpellBlade", "fadesTopEnd", "fadesBottomEnd",
+		"ownsList", "restFromFile", "purse", "flowWhenDrawn", "flowDownOnly", "commitsByHighlight", "ownsRevealedInput", "hasSpellBlade", "fadesTopEnd", "fadesBottomEnd",
 	};
 
 	private static readonly string[] ScreenListKeys =

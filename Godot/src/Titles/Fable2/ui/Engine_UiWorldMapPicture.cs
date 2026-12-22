@@ -494,14 +494,40 @@ public static class Engine_UiWorldMapPicture
 		Rect2 Canvas, Rect2 Column, Rect2 List, Rect2 Panel, Rect2 Map, Rect2 Prompt, float Scale);
 
 	/// <summary>
+	/// The info panel's share of the column. Fixed, so the list above it has the same height whatever the panel says
+	/// (and so does not change its number of visible rows); long text is fitted into it. At the design size this leaves
+	/// the list room for eight rows.
+	/// </summary>
+	public const float PanelShare = 0.37f;
+
+	/// <summary>
+	/// What a pointer picks on the open map this frame: the medallion under it on a move or a click, else the list row
+	/// under it on a move (a click on a row is the list's own); -1 for nothing. A pointer at rest picks nothing, so it
+	/// does not fight the pad.
+	/// </summary>
+	/// <param name="moved">The pointer moved this frame.</param>
+	/// <param name="click">The left button went down this frame.</param>
+	/// <param name="medallion">The place whose medallion is under the pointer, or -1.</param>
+	/// <param name="row">The place whose list row is under the pointer, or -1.</param>
+	public static int PointerPick(bool moved, bool click, int medallion, int row)
+	{
+		if (medallion >= 0 && (moved || click))
+		{
+			return medallion;
+		}
+
+		return moved ? row : -1;
+	}
+
+	/// <summary>
 	/// THE OPEN MAP'S LAYOUT. The column down the left is <paramref name="listWidth"/> wide (the pause list's own row
 	/// art at its authored size, measured by the drive, in canvas units; kept to at most 55% of the canvas so the
-	/// map is never squeezed out on a narrow window), the list above the panel (<paramref name="panelHeight"/>, the
-	/// panel's wanted height, kept between 30% and 55% of the column), and the art takes everything right of the
+	/// map is never squeezed out on a narrow window), the list above the panel (<see cref="PanelShare"/> of the
+	/// column), and the art takes everything right of the
 	/// column, as large as its aspect allows and centred, with a strip under it for the prompt. The margins and the
 	/// strip are design-unit sizes times <see cref="FullLayout.Scale"/>, so the layout holds at any window shape.
 	/// </summary>
-	public static FullLayout Full(Rect2 canvas, Vector2 design, float panelHeight, float listWidth)
+	public static FullLayout Full(Rect2 canvas, Vector2 design, float listWidth)
 	{
 		float scale = canvas.Size.Y / DesignHeight;
 		float margin = 18f * scale;
@@ -510,8 +536,7 @@ public static class Engine_UiWorldMapPicture
 		float bottom = canvas.Position.Y + strip + margin;
 		var column = new Rect2(canvas.Position.X + margin, bottom, width, Mathf.Max(1f, canvas.End.Y - margin - bottom));
 
-		float panelWanted = Mathf.Clamp(panelHeight, 0.30f * column.Size.Y, 0.55f * column.Size.Y);
-		var panel = new Rect2(column.Position.X, column.Position.Y, column.Size.X, panelWanted);
+		var panel = new Rect2(column.Position.X, column.Position.Y, column.Size.X, PanelShare * column.Size.Y);
 		float listBottom = panel.End.Y + (margin * 0.5f);
 		var list = new Rect2(column.Position.X, listBottom, column.Size.X, Mathf.Max(1f, column.End.Y - listBottom));
 

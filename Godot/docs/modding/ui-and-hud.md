@@ -695,6 +695,10 @@ record says how:
 - `"flowWhenDrawn": true` limits a screen's measured reflow (`flowMeasured` / `flowBase` /
   `flowMoved`) to when the measured element is on screen — the pause legend moves under the quest
   objective only while there is an objective.
+- `"flowDownOnly": true` makes the reflow push down only: the block named by `flowBase` and
+  `flowMoved` (one block, the same path in both) stays where the file puts it until the measured
+  text reaches it, then stands 8 canvas units under the text. It never moves up. The spell page's
+  stats use it under the description.
 - **The GUI registries come for free.** An element the file binds by `TextName`,
   `SlideToggleName`, `SlideFaderName`, `SlideFader2Name`, `SlideSetName`, `MeterName` or
   `ImageName` draws what the game publishes under that name — the text, the slide, the meter

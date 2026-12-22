@@ -953,6 +953,12 @@ public sealed class Engine_UiScreenTemplate
 	public bool FlowWhenDrawn;
 
 	/// <summary>
+	/// The reflow only pushes the block down: it stands where it is authored unless the measured text reaches it, then
+	/// under the text with a small gap. For one block hung under a text (the spell page's stats under the description).
+	/// </summary>
+	public bool FlowDownOnly;
+
+	/// <summary>
 	/// The reflow's tail — `0x829abcdc`: the rows here stand at the anchor row's Y, less 30
 	/// while the anchor itself draws (Mystery Island's gargoyle line over the silver keys).
 	/// </summary>

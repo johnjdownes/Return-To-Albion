@@ -200,16 +200,8 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 
 	private int _promptSize;
 
-	// What the last layout and theme gave: the scale and the panel's width.
+	// What the last layout gave.
 	private float _scale = 1f;
-
-	private float _panelWidth;
-
-	private string? _panelHeightTitle;
-	private string? _panelHeightBody;
-	private float _panelHeightWidth = -1f;
-	private float _panelHeightScale = -1f;
-	private float _panelHeight;
 
 	// The panel body's fitted size, cached by the text, the size asked for, the room and the box width it was fitted to.
 	private string? _bodyFitText;
@@ -221,6 +213,8 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 	private float _bodyFitBox = -1f;
 
 	private int _bodyFitSize;
+
+	private string _bodyFitShown = string.Empty;
 
 	/// <summary>Whether the map art loaded (known once the view has been fed; without it the medallions still draw, over the backdrop).</summary>
 	public bool HasArt => _mapArt is not null;
@@ -235,53 +229,19 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 	private static int PointSize(float design, float scale) => Math.Max(1, (int)MathF.Round(design * scale));
 
 	/// <summary>
-	/// Takes a layout's measures: its scale and the panel's width. Called by <see cref="FeedFull"/>, and by the
-	/// drive before it hit-tests so both use the same numbers.
+	/// Restates the panel's title and body alone, for the frames the stop drop-down is open (the drive does not restate
+	/// the whole map then). Does nothing while the map is not up.
 	/// </summary>
-	public void Measure(in Engine_UiWorldMapPicture.FullLayout layout, Engine_UiTheme? theme)
+	public void SetPanel(
+		in Engine_UiWorldMapPicture.FullLayout layout, string? title, string? body, IReadOnlyList<int>? bodyRanks,
+		Engine_UiTheme? theme)
 	{
-		_scale = layout.Scale;
-		_panelWidth = layout.Panel.Size.X;
-	}
-
-	/// <summary>
-	/// The height the panel wants for this title and body: the text at the panel's width and the padding, cached by
-	/// the strings (and the width and scale they were measured at). Zero when there is no theme, so the layout falls
-	/// back to the panel's smallest height.
-	/// </summary>
-	public float PanelHeight(string? title, string? body, Engine_UiTheme? theme)
-	{
-		if (theme is null)
+		if (_panelTitle is null || !Visible)
 		{
-			return 0f;
+			return;
 		}
 
-		float width = _panelWidth > 0f ? _panelWidth : 320f * _scale;
-		if (_panelHeightTitle == title && _panelHeightBody == body && _panelHeightWidth == width &&
-			_panelHeightScale == _scale)
-		{
-			return _panelHeight;
-		}
-
-		float pad = PanelPad * _scale;
-		float height = 2f * pad;
-		if (!string.IsNullOrEmpty(title))
-		{
-			height += theme.Measure(title, PointSize(PanelTitlePoints, _scale), 0f, 0).Height;
-		}
-
-		if (!string.IsNullOrEmpty(body))
-		{
-			height += TitleGap * _scale;
-			height += theme.Measure(body, PointSize(PanelBodyPoints, _scale), Math.Max(1f, width - (2f * pad)), 1).Height;
-		}
-
-		_panelHeightTitle = title;
-		_panelHeightBody = body;
-		_panelHeightWidth = width;
-		_panelHeightScale = _scale;
-		_panelHeight = height;
-		return height;
+		DrawPanelText(layout, title, body, bodyRanks, theme);
 	}
 
 	/// <summary>
@@ -290,12 +250,12 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 	/// </summary>
 	public void FeedFull(
 		in FullStage stage, IReadOnlyList<Pin> pins, string? cardTitle, string? cardBody, string prompt,
-		Engine_UiTheme? theme)
+		Engine_UiTheme? theme, IReadOnlyList<int>? bodyRanks = null)
 	{
 		EnsureParts();
 		Visible = true;
 		Engine_UiWorldMapPicture.FullLayout layout = stage.Layout;
-		Measure(layout, theme);
+		_scale = layout.Scale;
 
 		EnsureBackdropPicture();
 		DrawBackdrop(layout.Canvas);
@@ -308,7 +268,7 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 			DrawPin(pins[i], i);
 		}
 
-		DrawPanelText(layout, cardTitle, cardBody, theme);
+		DrawPanelText(layout, cardTitle, cardBody, bodyRanks, theme);
 		_promptRect = layout.Prompt;
 		_promptInk = PromptInk;
 		_promptSize = PointSize(PromptPoints, _scale);
@@ -433,7 +393,8 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 	}
 
 	private void DrawPanelText(
-		in Engine_UiWorldMapPicture.FullLayout layout, string? title, string? body, Engine_UiTheme? theme)
+		in Engine_UiWorldMapPicture.FullLayout layout, string? title, string? body, IReadOnlyList<int>? bodyRanks,
+		Engine_UiTheme? theme)
 	{
 		Rect2 panel = layout.Panel;
 		float pad = PanelPad * _scale;
@@ -453,21 +414,26 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 		titleText.Node.Position = new Vector3(panel.Position.X + pad, panel.End.Y - pad, 3f);
 		float box = Math.Max(1f, panel.Size.X - (2f * pad));
 		float room = panel.Size.Y - pad - titleText.Height - (TitleGap * _scale) - pad;
-		SetText(
-			bodyText, body ?? string.Empty, FittedBodySize(body ?? string.Empty, box, room, theme), PanelInk, box, true, theme);
+		int size = FittedBodySize(body ?? string.Empty, bodyRanks, box, room, theme);
+		SetText(bodyText, _bodyFitShown, size, PanelInk, box, true, theme);
 		bodyText.Node.Position = new Vector3(
 			panel.Position.X + pad, panel.End.Y - pad - titleText.Height - (TitleGap * _scale), 3f);
 	}
 
 	/// <summary>
 	/// The body's point size: the design size, stepped down by one until the wrapped text fits the panel's room, with a
-	/// floor of 14 design points. Cached by the text, the size asked, the room and the box, so it is measured only on change.
+	/// floor of 14 design points; at the floor, lines are left out until it does
+	/// (<see cref="Engine_UiWorldMapCard.FitBody"/>), so nothing draws below the column's foot. The text to draw is left
+	/// in <see cref="_bodyFitShown"/>. Cached by the text, the size asked, the room and the box, so it is measured only
+	/// on change.
 	/// </summary>
-	private int FittedBodySize(string body, float box, float room, Engine_UiTheme? theme)
+	private int FittedBodySize(string body, IReadOnlyList<int>? ranks, float box, float room, Engine_UiTheme? theme)
 	{
 		int ask = PointSize(PanelBodyPoints, _scale);
 		if (theme is null || body.Length == 0)
 		{
+			_bodyFitText = null;
+			_bodyFitShown = body;
 			return ask;
 		}
 
@@ -479,6 +445,8 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 			_bodyFitBox = box;
 			_bodyFitSize = Engine_UiWorldMapPicture.FitSize(
 				ask, PointSize(14f, _scale), room, at => theme.Measure(body, at, box, 1).Height);
+			_bodyFitShown = Engine_UiWorldMapCard.FitBody(
+				body, ranks, room, text => theme.Measure(text, _bodyFitSize, box, 1).Height);
 		}
 
 		return _bodyFitSize;

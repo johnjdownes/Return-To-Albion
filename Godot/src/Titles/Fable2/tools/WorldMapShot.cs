@@ -72,7 +72,7 @@ public partial class WorldMapShot : Node
 		}
 
 		var canvas = new Rect2(-640f, -360f, 1280f, 720f);
-		Engine_UiWorldMapPicture.FullLayout layout = Engine_UiWorldMapPicture.Full(canvas, data.Size, 0f, 510f);
+		Engine_UiWorldMapPicture.FullLayout layout = Engine_UiWorldMapPicture.Full(canvas, data.Size, 510f);
 		var unvisited = new HashSet<string> { "wraithmarsh", "bloodstone", "colosseum", "snowglobe", "fairfax_gardens" };
 		float mapRadius = data.Medallion * 0.5f * (layout.Map.Size.X / data.Size.X);
 		_pins.Clear();

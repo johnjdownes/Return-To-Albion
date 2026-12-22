@@ -1092,6 +1092,12 @@ public static class Engine_UiGameTemplates
       "scrollContent": "Foreground.Book.Pages.Page2.Contents.Text",
       "scrollMask": "Mask",
       "scrollBar": "Foreground.Book.Pages.Page2.Contents.Scrollbar",
+      "flowMeasured": "Foreground.Book.Pages.Page2.Contents.Text.Description",
+      "flowBase": "Foreground.Book.Pages.Page2.Contents.Text.Stats",
+      "flowMoved": [
+        "Foreground.Book.Pages.Page2.Contents.Text.Stats"
+      ],
+      "flowDownOnly": true,
       "presentation": "abilitiesscreen",
       "pageRootUnit": "Pages",
       "backdropUnit": "background_red",

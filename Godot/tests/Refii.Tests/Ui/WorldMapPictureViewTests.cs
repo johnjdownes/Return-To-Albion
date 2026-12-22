@@ -15,7 +15,7 @@ using static GdUnit4.Assertions;
 public sealed class WorldMapPictureViewTests
 {
 	private static Engine_UiWorldMapPicture.FullLayout Layout() =>
-		Engine_UiWorldMapPicture.Full(new Rect2(-640f, -360f, 1280f, 720f), new Vector2(1254f, 1007f), 200f, 510f);
+		Engine_UiWorldMapPicture.Full(new Rect2(-640f, -360f, 1280f, 720f), new Vector2(1254f, 1007f), 510f);
 
 	private static MeshInstance3D Part(Node view, string name) => (MeshInstance3D)view.GetNode(name);
 
