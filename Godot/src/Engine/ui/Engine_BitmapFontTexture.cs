@@ -261,10 +261,11 @@ public static class Engine_BitmapFontTexture
 
 		ImageTexture texture = Engine_TextureUpload.CreateTexture(upload);
 		long atlasBytes = upload.GetDataSize();
+		bool isRg8 = upload.GetFormat() == Image.Format.Rg8;
 		Engine_TextureUpload.RetireTransientImage(ownedUpload);
 
 		texture.SetMeta(SupersampleMeta, factor);
-		if (upload.GetFormat() == Image.Format.Rg8)
+		if (isRg8)
 		{
 			texture.SetMeta(CoverageInRedMeta, true);
 		}

@@ -2845,6 +2845,10 @@ public static class Engine_TexLibrary
 		}
 	}
 
+	/// <summary>True when <paramref name="texture"/> is a shared texture managed by the library (not a transient per-instance composite).</summary>
+	public static bool IsLibraryTexture(Texture2D? texture) =>
+		texture is not null && LibraryEntries.TryGetValue(texture, out _);
+
 	private static Image? ResolveOrmSourceImage(Texture2D? texture, out bool dispose)
 	{
 		dispose = false;

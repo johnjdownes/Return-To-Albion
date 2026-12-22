@@ -112,13 +112,17 @@ public partial class WizardsTowerHost : Node, IPubGameSession
         _status = new Label { Position = new Vector2(8, 8), Visible = ShowDiagnostics };
         AddChild(_status);
 
-        if (!Load())
+        try
         {
-            string message = "wizard's tower not found under " + GameRoot;
-            _status.Text = message;
-            _status.Visible = true;
-            GD.PushWarning($"[pubgame] {message}");
-            _failed = true;
+            if (!Load())
+            {
+                FailStart("wizard's tower not found under " + GameRoot);
+                return;
+            }
+        }
+        catch (Exception exception)
+        {
+            FailStart($"wizard's tower: failed to start ({exception.Message})");
             return;
         }
 
@@ -350,6 +354,11 @@ public partial class WizardsTowerHost : Node, IPubGameSession
 
     public override void _Process(double delta)
     {
+        if (IsQueuedForDeletion())
+        {
+            return;
+        }
+
         if (!_ready)
         {
             AwaitScene();

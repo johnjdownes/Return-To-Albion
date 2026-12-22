@@ -78,7 +78,7 @@ public partial class Engine_UiPreviewObject : Node3D
 	{
 		ulong dyeSignature = DyeSignature(dye);
 		bool loading = _load.Matches(modelHash, dyeSignature);
-		if (modelHash == ModelHash && dyeSignature == _dyeSignature && (_mesh is not null || !loading))
+		if (_liveKey == 0 && modelHash == ModelHash && dyeSignature == _dyeSignature && (_mesh is not null || !loading))
 		{
 			// AND RE-ASSERT VISIBILITY. This path restored the placement but never the
 			// visibility, while every failure below and both null-frame sites in the caller
@@ -95,7 +95,7 @@ public partial class Engine_UiPreviewObject : Node3D
 			return _mesh is not null;
 		}
 
-		if (modelHash != ModelHash || dyeSignature != _dyeSignature)
+		if (_liveKey != 0 || modelHash != ModelHash || dyeSignature != _dyeSignature)
 		{
 			ModelHash = modelHash;
 			_dyeSignature = dyeSignature;
@@ -291,7 +291,9 @@ public partial class Engine_UiPreviewObject : Node3D
 		}
 
 		ModelHash = 0;
+		_dyeSignature = 0;
 		_load.Clear();
+		_loadPath = string.Empty;
 		_liveKey = key;
 		_mesh?.QueueFree();
 		_mesh = new MeshInstance3D { Name = MeshName, Mesh = mesh, Skin = skin, Visible = false };

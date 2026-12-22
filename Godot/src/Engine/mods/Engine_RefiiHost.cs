@@ -2433,7 +2433,7 @@ public partial class RefiiHost : Node
 	private static string? _restoreOwed;
 
 	/// <summary>A quickload is waiting for the copies in flight before it stages.</summary>
-	private bool _loadQueued;
+	private static bool _loadQueued;
 
 	/// <summary>The save folder a quickload has staged, until its level stands; null when none is in flight.</summary>
 	private static string? _staged;
@@ -2452,6 +2452,16 @@ public partial class RefiiHost : Node
 	/// <summary><see cref="save_snapshot"/>; <paramref name="done"/> hears the outcome once, on the main thread when the copy was queued.</summary>
 	private bool SaveSnapshot(string key, Action<bool>? done)
 	{
+		lock (SnapshotLock)
+		{
+			if (_staged is not null)
+			{
+				GD.PushWarning($"[mods] save_snapshot('{key}'): a quickload is in flight");
+				done?.Invoke(false);
+				return false;
+			}
+		}
+
 		if (CurrentSaveDirectory() is not { } directory)
 		{
 			GD.PushWarning($"[mods] save_snapshot('{key}'): no save started or written yet");
@@ -2560,8 +2570,8 @@ public partial class RefiiHost : Node
 			done?.Invoke(false);
 		}
 
-		// A replaced host's listeners have moved to the new one: it is told there.
-		if (!started)
+		// A replaced host's listeners have moved to the new one: tell it only when no newer load is active.
+		if (!started && (current || (!_loadQueued && _staged is null)))
 		{
 			(current ? this : ModGodot.Host)?.EmitSignal(SignalName.snapshot_load_failed, key);
 		}
@@ -2662,26 +2672,36 @@ public partial class RefiiHost : Node
 		}
 
 		_restoreOwed = null;
-		string? directory;
-		lock (SnapshotLock)
+		lock (SnapshotChainLock)
 		{
-			directory = _staged;
-			_staged = null;
-		}
+			if (!_snapshotChain.IsCompleted)
+			{
+				_restoreOwed = reason;
+				return;
+			}
 
-		if (directory is null)
-		{
-			return;
-		}
+			lock (SnapshotLock)
+			{
+				string? directory = _staged;
+				if (directory is null)
+				{
+					return;
+				}
 
-		try
-		{
-			int restored = SaveSnapshots.Restore(directory);
-			GD.Print($"[mods] snapshot load of save '{System.IO.Path.GetFileName(directory)}' over ({reason}): {restored} save file(s) put back");
-		}
-		catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
-		{
-			GD.PushWarning($"[mods] snapshot load of '{directory}': the save folder could not be put back: {e.Message}");
+				try
+				{
+					int restored = SaveSnapshots.Restore(directory);
+					GD.Print($"[mods] snapshot load of save '{System.IO.Path.GetFileName(directory)}' over ({reason}): {restored} save file(s) put back");
+				}
+				catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
+				{
+					GD.PushWarning($"[mods] snapshot load of '{directory}': the save folder could not be put back: {e.Message}");
+				}
+				finally
+				{
+					_staged = null;
+				}
+			}
 		}
 	}
 

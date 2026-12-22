@@ -57,7 +57,7 @@ public partial class GamePubGames : Node
 	/// <summary>The same object, as the session the guest is waiting on.</summary>
 	private IPubGameSession? _session;
 
-	private readonly GuestLink _link = new();
+	private GuestLink _link = new();
 	private readonly Refii.Titles.Fable2.PubGames.PubGameEndRequest _endRequest = new();
 
 	/// <summary>What the last poll reported, so a per-frame check does not flood the log.</summary>
@@ -307,6 +307,9 @@ public partial class GamePubGames : Node
 			return;
 		}
 
+		// Give each session its own GuestLink so a torn-down host cannot post through it later on the same frame.
+		_link = new GuestLink { Stage = pub.Stage };
+
 		// Everything else is the table's: buy-in, seat count and skin are stated per variation in
 		// settings.xml; the hosts' exports are harness conveniences that must not speak over it.
 		Node? host = pub.Game switch
@@ -410,12 +413,14 @@ public partial class GamePubGames : Node
 
 	private void Teardown()
 	{
-		_link.Reset();
+		_link.Detach();
 		if (_host is null)
 		{
 			return;
 		}
 
+		_host.SetProcess(false);
+		_host.GetParent()?.RemoveChild(_host);
 		_host.QueueFree();
 		_host = null;
 		_left = true;
@@ -552,10 +557,23 @@ public partial class GamePubGames : Node
 		/// <summary>A holdings update started a guest save the game has not heard the end of.</summary>
 		private bool _saving;
 
-		public void Reset() => _saving = false;
+		/// <summary>True once the board that owned this link was torn down.</summary>
+		private bool _detached;
+
+		public void Detach()
+		{
+			_detached = true;
+			_saving = false;
+			Game = () => null;
+		}
 
 		public void Command(string command, string? argument)
 		{
+			if (_detached)
+			{
+				return;
+			}
+
 			string text = argument ?? string.Empty;
 			switch (command)
 			{

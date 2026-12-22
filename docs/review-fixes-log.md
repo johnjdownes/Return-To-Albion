@@ -28,15 +28,15 @@ Legend: `[ ]` Pending · `[~]` In Progress · `[x]` Done (with commit hash) · `
 - [x] **M15** (`Engine_ModSession.cs`, `Engine_ModBundled.cs`): Require mods in `Installs` as well as `Order.Enabled`; check `&& !IsActive` when `!Directory.Exists(modsRoot)`; drop missing bundled mods from `load_order.json` in `RetireOne`.
 
 ## Batch 3 — Core, Graphics/Shaders/Stage Cache, Pub Games & Async Snapshots
-- [ ] **H1** (`Engine_BitmapFontTexture.cs`): Capture `isRg8` before `RetireTransientImage(ownedUpload)`.
-- [ ] **H13** (`Engine_UiStageMaterial.cs`, `Engine_TexLibrary.cs`): Add `Engine_TexLibrary.IsLibraryTexture(Texture2D)` and accept it in `Engine_UiStageMaterial.Shared()`.
-- [ ] **H15** (`Engine_RefiiHost.cs`, `Engine_SaveSnapshots.cs`): Serialize `FinishSnapshotLoad` restore with `SnapshotLock`/`SnapshotChainLock` before clearing `_staged`; block `SaveSnapshot` while `_staged is not null`; verify file metadata stability before/after background copy; guard replaced-host `snapshot_load_failed` emit.
-- [ ] **H10** (`Engine_TexImage.cs`): Apply BC2/BC3 alpha-coverage rescaling to scratch `gray1` instead of mutating `gray0` in place before next downscale.
-- [ ] **H5 + M18-DX10** (`Engine_SwfAssets.cs`): Only BC-compress SWF bitmaps when upscaled dimensions are multiples of 4; check `dxgiFormat` for DX10 DDS; hash `bitmap.Tag.Data` when substitute falls back; dispose `Image` on `LoadDdsFromBuffer` failure.
-- [ ] **H6 + M18-PubReady** (`GamePubGames.cs`, `KeystoneHost.cs`, `MageDiceHost.cs`, `WizardsTowerHost.cs`): Call `_host.SetProcess(false)` + detach `_link` in `Teardown()`; guard `_Process()` with `IsQueuedForDeletion()`; wrap `Load()` in `_Ready()` with `try/catch -> FailStart`.
-- [ ] **H7** (`Engine_FramePhases.cs`): Require `HitchLogThresholdMs > 0.0` in `LogHitch`; allow explicit `hitch_log_ms <= 0` in `ReadHitchLogThreshold()` to disable hitch logging.
-- [ ] **H11** (`Engine_UiPreviewObject.cs`): Require `_liveKey == 0` in `Show` fast path, include `_liveKey != 0` in reset condition, clear `_dyeSignature`/`_loadPath` in `ShowLive`.
-- [ ] **H12** (`Engine_UiSettingsPage.cs`): Bounds-check `previousValues[i]` in `Changed()`.
+- [x] **H1** (`Engine_BitmapFontTexture.cs`): Capture `isRg8` before `RetireTransientImage(ownedUpload)`.
+- [x] **H13** (`Engine_UiStageMaterial.cs`, `Engine_TexLibrary.cs`): Add `Engine_TexLibrary.IsLibraryTexture(Texture2D)` and accept it in `Engine_UiStageMaterial.Shared()`.
+- [x] **H15** (`Engine_RefiiHost.cs`, `Engine_SaveSnapshots.cs`): Serialize `FinishSnapshotLoad` restore with `SnapshotLock`/`SnapshotChainLock` before clearing `_staged`; block `SaveSnapshot` while `_staged is not null`; verify file metadata stability before/after background copy; guard replaced-host `snapshot_load_failed` emit.
+- [x] **H10** (`Engine_TexImage.cs`): Apply BC2/BC3 alpha-coverage rescaling to scratch `gray1` instead of mutating `gray0` in place before next downscale.
+- [x] **H5 + M18-DX10** (`Engine_SwfAssets.cs`): Only BC-compress SWF bitmaps when upscaled dimensions are multiples of 4; check `dxgiFormat` for DX10 DDS; hash `bitmap.Tag.Data` when substitute falls back; dispose `Image` on `LoadDdsFromBuffer` failure.
+- [x] **H6 + M18-PubReady** (`GamePubGames.cs`, `KeystoneHost.cs`, `MageDiceHost.cs`, `WizardsTowerHost.cs`): Call `_host.SetProcess(false)` + detach `_link` in `Teardown()`; guard `_Process()` with `IsQueuedForDeletion()`; wrap `Load()` in `_Ready()` with `try/catch -> FailStart`.
+- [x] **H7** (`Engine_FramePhases.cs`): Require `HitchLogThresholdMs > 0.0` in `LogHitch`; allow explicit `hitch_log_ms <= 0` in `ReadHitchLogThreshold()` to disable hitch logging.
+- [x] **H11** (`Engine_UiPreviewObject.cs`): Require `_liveKey == 0` in `Show` fast path, include `_liveKey != 0` in reset condition, clear `_dyeSignature`/`_loadPath` in `ShowLive`.
+- [x] **H12** (`Engine_UiSettingsPage.cs`): Bounds-check `previousValues[i]` in `Changed()`.
 
 ## Batch 4 — Launcher Setting Conflict Rules & Dialogs
 - [ ] **H2** (`SettingConflictRules.cs`): Guard all 24 unguarded `else` branches with `else if (IsChanged(...))` so "Override Anyway" is not re-triggered by unrelated edits.

@@ -538,12 +538,13 @@ public class Engine_UiSettingsPage : Engine_UiHostOptionsPage
 				}
 
 				int count = _rows[i].Choices.Count;
+				string? prev = i < previousValues.Length ? previousValues[i] : null;
 				bool changedChoices = i >= previousCounts.Length || count != previousCounts[i] ||
 					_pending[i] < 0 || _pending[i] >= count ||
-					(previousValues[i] is { } prev && !RuntimeConfig.SameValue(_rows[i].Choices[_pending[i]].Value, prev));
+					(prev is not null && !RuntimeConfig.SameValue(_rows[i].Choices[_pending[i]].Value, prev));
 				if (changedChoices)
 				{
-					int match = previousValues[i] is { } target ? FindChoiceIndex(_rows[i].Choices, target) : -1;
+					int match = prev is not null ? FindChoiceIndex(_rows[i].Choices, prev) : -1;
 					_pending[i] = match >= 0 ? match : Math.Clamp(_pending[i], 0, count - 1);
 				}
 			}

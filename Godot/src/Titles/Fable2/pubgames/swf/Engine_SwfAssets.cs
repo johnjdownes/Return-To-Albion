@@ -118,6 +118,8 @@ public static partial class Engine_SwfAssets
 
         public Image? Image;
 
+        public bool UsedSubstitute;
+
         public byte[]? Png;
 
         public bool Failed;
@@ -987,7 +989,9 @@ public static partial class Engine_SwfAssets
             if (bitmap.Image is null && !bitmap.Failed)
             {
                 string? problem = null;
-                bitmap.Image = LoadSubstitute(bitmap.Substitute)
+                Image? substitute = LoadSubstitute(bitmap.Substitute);
+                bitmap.UsedSubstitute = substitute is not null;
+                bitmap.Image = substitute
                     ?? SwfBitmaps.Decode(bitmap.Tag, bitmap.Tables, out _, out problem);
                 if (bitmap.Image is null)
                 {
@@ -1021,7 +1025,9 @@ public static partial class Engine_SwfAssets
                 byte[] source;
                 try
                 {
-                    source = bitmap.Substitute.Length != 0 ? File.ReadAllBytes(bitmap.Substitute) : bitmap.Tag.Data;
+                    source = bitmap.UsedSubstitute && bitmap.Substitute.Length != 0
+                        ? File.ReadAllBytes(bitmap.Substitute)
+                        : bitmap.Tag.Data;
                 }
                 catch (Exception)
                 {
@@ -1029,10 +1035,15 @@ public static partial class Engine_SwfAssets
                 }
 
                 bool hasAlpha = image.IsCompressed() || image.DetectAlpha() != Image.AlphaMode.None;
-                string name = Path.GetFileName(bitmap.Substitute.Length != 0 ? bitmap.Substitute : virtualPath);
+                string name = Path.GetFileName(bitmap.UsedSubstitute && bitmap.Substitute.Length != 0 ? bitmap.Substitute : virtualPath);
+                int scale = Refii.Textures.Engine_TexSemantic.TargetScale(
+                    image.GetWidth(), image.GetHeight(), Refii.Textures.Engine_TexSemantic.For(Refii.Textures.TexSemantic.Ui));
+                bool canBlockCompress = !Refii.Core.Engine_Platform.IsMobileRenderer
+                    && (((image.GetWidth() * scale) & 3) == 0)
+                    && (((image.GetHeight() * scale) & 3) == 0);
                 bitmap.Enhanced = Refii.Textures.Engine_TexLibrary.EnhanceDecoded(
                     source, image, Refii.Textures.TexSemantic.Ui, hasAlpha, name,
-                    compress: !Refii.Core.Engine_Platform.IsMobileRenderer) ?? image;
+                    compress: canBlockCompress) ?? image;
             }
 
             return bitmap.Enhanced;
@@ -1061,6 +1072,18 @@ public static partial class Engine_SwfAssets
         }
 
         ReadOnlySpan<byte> fourCc = bytes.Slice(84, 4);
+        if (fourCc.SequenceEqual("DX10"u8))
+        {
+            if (bytes.Length < 148)
+            {
+                return true;
+            }
+
+            uint dxgiFormat = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(bytes.Slice(128, 4));
+            // BC1..BC5 (70..84) and BC6H/BC7 (94..99) are 4x4 block-compressed formats.
+            return (dxgiFormat >= 70u && dxgiFormat <= 84u) || (dxgiFormat >= 94u && dxgiFormat <= 99u);
+        }
+
         return fourCc.SequenceEqual("DXT1"u8)
             || fourCc.SequenceEqual("DXT3"u8)
             || fourCc.SequenceEqual("DXT5"u8)
@@ -1069,8 +1092,7 @@ public static partial class Engine_SwfAssets
             || fourCc.SequenceEqual("BC4U"u8)
             || fourCc.SequenceEqual("BC4S"u8)
             || fourCc.SequenceEqual("BC5U"u8)
-            || fourCc.SequenceEqual("BC5S"u8)
-            || fourCc.SequenceEqual("DX10"u8);
+            || fourCc.SequenceEqual("BC5S"u8);
     }
 
     private static Image? LoadSubstitute(string path)
@@ -1089,7 +1111,13 @@ public static partial class Engine_SwfAssets
             }
 
             var image = new Image();
-            return image.LoadDdsFromBuffer(bytes) == Error.Ok ? image : null;
+            if (image.LoadDdsFromBuffer(bytes) == Error.Ok)
+            {
+                return image;
+            }
+
+            image.Dispose();
+            return null;
         }
         catch (Exception exception)
         {

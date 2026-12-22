@@ -137,9 +137,27 @@ public static class SaveSnapshots
 			}
 
 			Directory.CreateDirectory(partial);
+			var metadata = new List<(string Source, long Length, DateTime LastWriteTimeUtc)>();
 			foreach (string file in Directory.EnumerateFiles(saveDirectory))
 			{
+				var before = new FileInfo(file);
+				metadata.Add((file, before.Length, before.LastWriteTimeUtc));
 				File.Copy(file, Path.Combine(partial, Path.GetFileName(file)));
+			}
+
+			foreach ((string source, long length, DateTime lastWriteTimeUtc) in metadata)
+			{
+				var after = new FileInfo(source);
+				if (!after.Exists || after.Length != length || after.LastWriteTimeUtc != lastWriteTimeUtc)
+				{
+					if (Directory.Exists(partial))
+					{
+						Directory.Delete(partial, true);
+					}
+
+					error = $"'{Path.GetFileName(source)}' changed while the snapshot was being copied";
+					return false;
+				}
 			}
 
 			long seconds = new DateTimeOffset(DateTime.SpecifyKind(now, DateTimeKind.Utc)).ToUnixTimeSeconds();
