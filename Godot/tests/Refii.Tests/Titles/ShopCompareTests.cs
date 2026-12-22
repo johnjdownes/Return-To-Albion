@@ -221,4 +221,32 @@ public class ShopCompareTests
 			}
 		}
 	}
+
+	[TestCase]
+	public void TheCachedNamesAreDroppedWhenTheLanguageChanges()
+	{
+		const System.Reflection.BindingFlags Hidden = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
+		var targets = (System.Collections.IDictionary)typeof(Engine_UiItemCompare).GetField("Targets", Hidden)!.GetValue(null)!;
+		System.Reflection.MethodInfo forget = typeof(Engine_UiItemCompare).GetMethod("ForgetTargetsUnlessFor", Hidden)!;
+		var strings = new object();
+		string before = Engine_GameCulture.Current;
+		try
+		{
+			Engine_GameCulture.Set("en-us");
+			forget.Invoke(null, new object?[] { strings, null });
+			targets.Add(1u, (default(Engine_UiItemStats.Stats), "Sword"));
+
+			forget.Invoke(null, new object?[] { strings, null });
+			AssertThat(targets.Count).IsEqual(1);
+
+			AssertThat(Engine_GameCulture.Set("fr-fr")).IsTrue();
+			forget.Invoke(null, new object?[] { strings, null });
+			AssertThat(targets.Count).IsEqual(0);
+		}
+		finally
+		{
+			Engine_GameCulture.Set(before);
+			targets.Clear();
+		}
+	}
 }

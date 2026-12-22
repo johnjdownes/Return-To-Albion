@@ -1425,6 +1425,8 @@ public partial class GameWindow : Node
 
 		GameWindowSettings settings = GameWindowSettings.Load();
 		GD.Print($"[game] window from the Display rows: {settings}");
+		// As _Ready and the reload do: without it a Display change drops the dynamic scale.
+		settings = window.PrepareDynamicResolution(settings);
 		window._windowSettings = settings;
 		if (window.PlatformHost?.ManagesNativeWindow != true)
 		{

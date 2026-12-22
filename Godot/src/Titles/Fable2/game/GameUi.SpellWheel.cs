@@ -42,7 +42,7 @@ public partial class GameUi
 		Fable2Extras.Said = static line => GD.Print(line);
 		_wheelFreezeChanged = (name, value) =>
 		{
-			if (name == Fable2WheelFreeze.Key)
+			if (string.Equals(name, Fable2WheelFreeze.Key, System.StringComparison.OrdinalIgnoreCase))
 			{
 				Fable2WheelFreeze.Enabled = Engine_RefiiConfig.Bool(new Dictionary<string, string> { [name] = value }, name, true);
 			}
@@ -76,16 +76,18 @@ public partial class GameUi
 	/// <summary>Once a frame, after the HUD's feed: the wheel on screen, its prompts and the world hold.</summary>
 	private void SyncWheels()
 	{
+		bool pauseMenu = HostBridge.GetPauseState() is { RootActive: true };
+
 		// An Extras row's choice, on the first frame back in play.
 		if (Fable2Extras.Pending)
 		{
 			Fable2Extras.Follow(Fable2Input.Instance.WorldHasInput && WorldInteractionAllowed &&
-				!Engine_StatedPause.Latched && HostBridge.GetPauseState() is not { RootActive: true },
+				!Engine_StatedPause.Latched && !pauseMenu,
 				System.Environment.TickCount64);
 		}
 
-		// Player two's seat gone, a load or a cutscene: the wheel closes with no choice. A load also forgets the
-		// hero's spells.
+		// Player two's seat gone, a load, a cutscene or the pause menu: the wheel closes with no choice. A load also
+		// forgets the hero's spells.
 		if (Fable2SpellWheel.IsOpen(2) && !(CoopSession.LocalCoop && Fable2Input.PlayerTwoPad >= 1))
 		{
 			Fable2SpellWheel.Close(2);
@@ -95,8 +97,11 @@ public partial class GameUi
 		{
 			Fable2SpellWheel.Forget(1);
 			Fable2SpellWheel.Forget(2);
+			// The abilities book's too: the next hero's are asked afresh.
+			System.Array.Clear(_spellKnown);
+			System.Array.Clear(_spellKnownAsked);
 		}
-		else if (_fullCutscene)
+		else if (_fullCutscene || pauseMenu)
 		{
 			Fable2SpellWheel.Close(1);
 			Fable2SpellWheel.Close(2);
@@ -123,7 +128,7 @@ public partial class GameUi
 		Fable2WheelFreeze.Loss lost = Fable2SpellWheelGame.Lost;
 		Fable2SpellWheelGame.Lost = Fable2WheelFreeze.Loss.None;
 		if (Fable2WheelFreeze.TakePause(System.Environment.TickCount64) && GameInput.Playing && !GameInput.InOverlay &&
-			!GamePhotoMode.Active && !Engine_StatedPause.Latched && HostBridge.GetPauseState() is not { RootActive: true })
+			!GamePhotoMode.Active && !Engine_StatedPause.Latched && !pauseMenu)
 		{
 			GameInput.PressOnce(GameInput.PadStart);
 		}
@@ -137,7 +142,7 @@ public partial class GameUi
 			player != 0,
 			CoopSession.IsClient || CoopSession.PeerStanding,
 			GamePhotoMode.Active,
-			HostBridge.GetPauseState() is { RootActive: true });
+			pauseMenu);
 		if (step is Fable2WheelFreeze.Step.Release or Fable2WheelFreeze.Step.ReleaseDrawn &&
 			lost != Fable2WheelFreeze.Loss.None)
 		{
@@ -255,6 +260,21 @@ public partial class GameUi
 	private readonly int[] _spellKnown = new int[2];
 	private readonly long[] _spellKnownAsked = new long[2];
 
+	/// <summary>The guest's answer to the abilities book's ask; one from before a load is dropped.</summary>
+	private void TakeSpellsKnown(int player, int ticket, IReadOnlyDictionary<string, object> fields)
+	{
+		if (ticket != Fable2SpellWheel.Ticket(player))
+		{
+			return;
+		}
+
+		// No answer is no spell known: the last hero's must not stand.
+		_spellKnown[player - 1] = fields.TryGetValue("ok", out object? ok) && ok is true &&
+			fields.TryGetValue("mask", out object? mask) && mask is long value
+				? (int)value
+				: 0;
+	}
+
 	/// <summary>
 	/// The abilities book's "Spell Wheel" button on a learned spell's row: the prompt beside the page buttons, X or a
 	/// click opening the chooser. True when the frame is answered. X is free on that list (A learns, Y unlearns) and
@@ -281,14 +301,9 @@ public partial class GameUi
 		if (now - _spellKnownAsked[index] >= SpellKnownAskMs)
 		{
 			_spellKnownAsked[index] = now;
-			ModHostQueries.Ask("spells_known", player.ToString(System.Globalization.CultureInfo.InvariantCulture), fields =>
-			{
-				// No answer is no spell known: the last hero's must not stand.
-				_spellKnown[index] = fields.TryGetValue("ok", out object? ok) && ok is true &&
-					fields.TryGetValue("mask", out object? mask) && mask is long value
-						? (int)value
-						: 0;
-			});
+			int ticket = Fable2SpellWheel.Ticket(player);
+			ModHostQueries.Ask("spells_known", player.ToString(System.Globalization.CultureInfo.InvariantCulture),
+				fields => TakeSpellsKnown(player, ticket, fields));
 		}
 
 		int spell = Fable2SpellChooser.LearnedSpell(type, _spellKnown[index]);
@@ -338,6 +353,8 @@ public partial class GameUi
 
 		// The wheel's own centre, where the game's art places it: the chooser scales about it and the pointer
 		// is read from it.
+		// Built before its centre is read, so its first frame scales about the wheel too.
+		_spellChooserView.Ensure(_presentation, _hud, stand.Screen);
 		Vector2 centre = _spellChooserView.TryCentre(out Vector2 found) ? found : Vector2.Zero;
 		bool clicked = false;
 		if (Engine_UiInputMode.Keycaps && Engine_UiPointer.Canvas is { } pointer &&

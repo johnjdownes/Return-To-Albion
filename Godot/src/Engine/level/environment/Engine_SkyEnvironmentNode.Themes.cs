@@ -258,11 +258,7 @@ public partial class Engine_SkyEnvironmentNode
                 _moonPhase = moonPhase;
                 dynamicMaterial.SetShaderParameter(Param_moon_phase, moonPhase);
             }
-            if (moon != _lastMoon)
-            {
-                _lastMoon = moon;
-                dynamicMaterial.SetShaderParameter(Param_moon_dir_world, moon);
-            }
+            StateMoonDirection(dynamicMaterial, moon);
         }
 
         if (ResolveCelestialNode() is { } celestial)

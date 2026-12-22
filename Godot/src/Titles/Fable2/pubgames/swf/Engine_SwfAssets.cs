@@ -696,20 +696,22 @@ public static partial class Engine_SwfAssets
                 }
             }
 
-            Image? upload = TakeUpload(bitmap);
-            if (upload is not null && !ReferenceEquals(upload, bitmap.Enhanced))
+            Image? upload = TakeUpload(bitmap, out bool owned);
+            if (owned)
             {
-                upload.Dispose();
+                upload!.Dispose();
             }
         }
     }
 
-    private static Image? TakeUpload(Bitmap bitmap)
+    /// <summary>Takes the prepared upload; <paramref name="owned"/> when it is a private copy the taker must free.</summary>
+    private static Image? TakeUpload(Bitmap bitmap, out bool owned)
     {
         lock (bitmap)
         {
             Image? upload = bitmap.Upload;
             bitmap.Upload = null;
+            owned = upload is not null && !ReferenceEquals(upload, bitmap.Enhanced);
             return upload;
         }
     }
@@ -1182,7 +1184,10 @@ public static partial class Engine_SwfAssets
                     // Drop the parsed outlines once the font is built and cached: they are a large
                     // object graph the GC walks on every full collection. Another face of the same
                     // pack re-parses the tags.
-                    face.Pack.Document = null;
+                    lock (face.Pack)
+                    {
+                        face.Pack.Document = null;
+                    }
                 }
 
                 if (face.Font is null)
@@ -1284,7 +1289,8 @@ public static partial class Engine_SwfAssets
 
         // Made ahead by PrepareBitmaps: the same pixels CreateTexture would prepare, so it finds
         // nothing left to do. Disposed here when it is a private copy, as CreateTexture would.
-        Image? upload = bitmap is null ? null : TakeUpload(bitmap);
+        bool owned = false;
+        Image? upload = bitmap is null ? null : TakeUpload(bitmap, out owned);
         Image? image = upload ?? TryGetEnhancedImage(path);
         if (image is null)
         {
@@ -1300,7 +1306,7 @@ public static partial class Engine_SwfAssets
         }
         finally
         {
-            if (upload is not null && !ReferenceEquals(upload, bitmap!.Enhanced))
+            if (owned)
             {
                 if (uploaded)
                 {
@@ -1308,7 +1314,7 @@ public static partial class Engine_SwfAssets
                 }
                 else
                 {
-                    upload.Dispose();
+                    upload!.Dispose();
                 }
             }
         }

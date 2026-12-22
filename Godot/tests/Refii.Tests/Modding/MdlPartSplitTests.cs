@@ -84,4 +84,15 @@ public class MdlPartSplitTests
         AssertThat(Engine_MdlPartSplit.IsConsistent(new[] { Surface(3, 0, 1, 2) }, null)).IsFalse();
         AssertThat(Engine_MdlPartSplit.IsConsistent(new[] { Surface(3, 0, 1, 2) }, new[] { 0, 1, 2 })).IsTrue();
     }
+
+    [TestCase]
+    public void ATriangleWithACornerOutsideItsSurfaceIsLeftOut()
+    {
+        MdlPartSplitResult result = Engine_MdlPartSplit.Split(
+            new[] { 3 }, new[] { Surface(3, 0, 1, 2, 0, 1, 7, -1, 1, 2, 0, 3, 2) }, new[] { 0, 1, 2 });
+
+        AssertThat(result.Parts[0][0].Indices).IsEqual(new[] { 0, 1, 2 });
+        AssertThat(result.MixedTriangles).IsEqual(0);
+        AssertThat(result.StrayTriangles).IsEqual(0);
+    }
 }

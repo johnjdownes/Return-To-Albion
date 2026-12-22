@@ -90,19 +90,18 @@ public static class Engine_TexLibrary
 		/// </remarks>
 		public WeakReference<ImageTexture>? WeakTexture;
 
-		/// <summary>Whichever reference is in use, if it is still alive.</summary>
+		/// <summary>Whichever reference is in use, if it is still alive: a freed texture reads as null.</summary>
 		public ImageTexture? Target
 		{
 			get
 			{
-				if (Texture is not null)
+				ImageTexture? held = Texture;
+				if (held is null)
 				{
-					return Texture;
+					WeakTexture?.TryGetTarget(out held);
 				}
 
-				return WeakTexture is not null && WeakTexture.TryGetTarget(out ImageTexture? live)
-					? live
-					: null;
+				return GodotObject.IsInstanceValid(held) ? held : null;
 			}
 		}
 
@@ -966,10 +965,12 @@ public static class Engine_TexLibrary
 			ComposedOrmsOverLimit.Clear();
 			MissingAuthoredOrms.Clear();
 			_missingAuthoredOrmMountGeneration = -1;
+
+			// Under the gate, as the trim's release is: a texture loaded meanwhile is reported under it.
+			Refii.Core.Engine_TracedMemory.FreeAll(TracedPool);
 		}
 
 		FlagsByPath.Clear();
-		Refii.Core.Engine_TracedMemory.FreeAll(TracedPool);
 	}
 
 	/// <summary>How many cached textures are held only weakly and are still alive (something is drawing with them), for the post-retirement log line.</summary>
@@ -980,7 +981,7 @@ public static class Engine_TexLibrary
 		{
 			foreach (Entry entry in Live.Values)
 			{
-				if (entry.Texture is null && entry.WeakTexture is not null && entry.WeakTexture.TryGetTarget(out _))
+				if (entry.Texture is null && entry.Target is not null)
 				{
 					++count;
 				}
@@ -1032,6 +1033,7 @@ public static class Engine_TexLibrary
 			var freedIds = new List<ulong>();
 			long evictedBytes = 0L;
 			long remainingBytes = 0L;
+			int evictedCount = 0;
 			lock (Gate)
 			{
 				FailedUntil.Clear();
@@ -1046,8 +1048,7 @@ public static class Engine_TexLibrary
 					{
 						items.Add(("T:" + memKey, entry.ApproxBytes, entry.LastAccess));
 					}
-					else if (!InFlight.ContainsKey(memKey) &&
-						(entry.WeakTexture is null || !entry.WeakTexture.TryGetTarget(out _)))
+					else if (!InFlight.ContainsKey(memKey) && entry.Target is null)
 					{
 						deadWeakKeys.Add(memKey);
 					}
@@ -1116,6 +1117,7 @@ public static class Engine_TexLibrary
 						if (Live.TryGetValue(k, out Entry? demoted) && demoted.Texture is { } tex)
 						{
 							evictedBytes += Math.Max(0L, demoted.ApproxBytes);
+							++evictedCount;
 							if (demoted.TracedRidId != 0)
 							{
 								freedIds.Add(demoted.TracedRidId);
@@ -1133,6 +1135,7 @@ public static class Engine_TexLibrary
 						if (LiveOrm.TryGetValue(k, out OrmEntry? demotedOrm) && demotedOrm.Texture is { } ormTex)
 						{
 							evictedBytes += Math.Max(0L, demotedOrm.ApproxBytes);
+							++evictedCount;
 							if (demotedOrm.TracedRidId != 0)
 							{
 								freedIds.Add(demotedOrm.TracedRidId);
@@ -1154,9 +1157,9 @@ public static class Engine_TexLibrary
 				}
 			}
 
-			if ((freedIds.Count > 0 || evictedBytes > 0L) && !Refii.Core.Engine_AppRoot.IsTestHost)
+			if (evictedCount > 0 && !Refii.Core.Engine_AppRoot.IsTestHost)
 			{
-				GD.Print($"[tex] trim to {maxBytes / 1048576.0:0} MB: evicted {freedIds.Count} entry(s) ({evictedBytes / 1048576.0:0.0} MB), remaining {remainingBytes / 1048576.0:0.0} MB");
+				GD.Print($"[tex] trim to {maxBytes / 1048576.0:0} MB: evicted {evictedCount} entry(s) ({evictedBytes / 1048576.0:0.0} MB), remaining {remainingBytes / 1048576.0:0.0} MB");
 			}
 	}
 
@@ -1610,6 +1613,28 @@ public static class Engine_TexLibrary
 					Read = read,
 				};
 				Live[memKey] = entry;
+			}
+
+			// A strong or another texture leaves the entry: its traced bytes and CPU image go as at a trim's demotion.
+			ImageTexture? held = entry.Texture;
+			if (held is null)
+			{
+				entry.WeakTexture?.TryGetTarget(out held);
+			}
+
+			if (entry.Texture is not null || !ReferenceEquals(held, texture))
+			{
+				if (entry.TracedRidId != 0UL)
+				{
+					// Under the gate, as the trim's release is.
+					Refii.Core.Engine_TracedMemory.Free(TracedPool, entry.TracedRidId);
+					entry.TracedRidId = 0UL;
+				}
+
+				if (held is not null)
+				{
+					CpuImages.Remove(held);
+				}
 			}
 
 			// NEVER a strong reference on this path, even if an earlier entry had one.

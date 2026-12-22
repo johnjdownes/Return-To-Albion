@@ -463,6 +463,9 @@ public partial class GameWorld
 
 		if (pending)
 		{
+			// Something is pending again: a GPU wait already begun starts its time limit afresh later.
+			_gpuWaitSince = 0;
+
 			// A HOLD THAT NEVER RELEASES IS A HUNG GAME, so it reports itself and then gives up.
 			// A wait with neither is indistinguishable from a crash, and the counts are what say
 			// whether the streamer is progressing slowly or not progressing at all.

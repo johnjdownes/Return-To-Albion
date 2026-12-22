@@ -83,4 +83,25 @@ public class UiStageTests
 			typeof(Engine_UiStageWarmup).GetField("_done", Hidden)!.SetValue(null, false);
 		}
 	}
+
+	[TestCase, RequireGodotRuntime]
+	public void FramingAShownStageSaysItIsUnparked()
+	{
+		var host = (Godot.SceneTree)Godot.Engine.GetMainLoop();
+		var stage = new Engine_UiFigureStage();
+		try
+		{
+			host.Root.AddChild(stage);
+			System.Reflection.FieldInfo parked = typeof(Engine_UiFigureStage).GetField(
+				"_parked", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+			stage.Visible = true;
+			AssertThat((bool)parked.GetValue(stage)!).IsTrue();
+			stage.Frame(100f, 200f, new Godot.Vector2I(640, 360));
+			AssertThat((bool)parked.GetValue(stage)!).IsFalse();
+		}
+		finally
+		{
+			stage.Free();
+		}
+	}
 }

@@ -83,6 +83,7 @@ public static class Engine_MdlPartSplit
     /// beyond the model's own vertices, such as far LODs, carry -1) defers to the first of the
     /// triangle's vertices that has a known part; only a triangle none of whose vertices has one
     /// stays in part 0, counted in <see cref="MdlPartSplitResult.StrayTriangles"/>.
+    /// A triangle with a corner index outside its surface's vertices names no vertex and is left out, in no count.
     /// </summary>
     /// <param name="partVertexCounts">Each part's vertex count, in the model's order.</param>
     /// <param name="surfaces">The mesh's surfaces in order.</param>
@@ -117,6 +118,12 @@ public static class Engine_MdlPartSplit
                 int a = indices[t];
                 int b = indices[t + 1];
                 int c = indices[t + 2];
+                if ((uint)a >= (uint)vertexCount || (uint)b >= (uint)vertexCount || (uint)c >= (uint)vertexCount)
+                {
+                    // It would be used to index the vertices later.
+                    continue;
+                }
+
                 int pa = PartAt(a);
                 int pb = PartAt(b);
                 int pc = PartAt(c);
@@ -142,10 +149,7 @@ public static class Engine_MdlPartSplit
 
             baseVertex += vertexCount;
 
-            int PartAt(int vertex) =>
-                (uint)vertex < (uint)vertexCount
-                    ? PartOfSourceVertex(partVertexCounts, sourceMap[baseVertex + vertex])
-                    : -1;
+            int PartAt(int vertex) => PartOfSourceVertex(partVertexCounts, sourceMap[baseVertex + vertex]);
         }
 
         var parts = new List<IReadOnlyList<MdlPartSurfaceTriangles>>(partCount);

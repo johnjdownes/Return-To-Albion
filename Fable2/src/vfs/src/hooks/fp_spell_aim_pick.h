@@ -67,7 +67,8 @@ inline bool Nearer(const Candidate& a, const Candidate& b) {
 
 /// The enemy the aim picks. `list` holds every valid enemy within kKeepCone of the centre (sorted here);
 /// `previous` is the pick held so far (0 none). `sight(entity)` answers whether the aim point is in view;
-/// it is called at most kSightTests times.
+/// it is called at most kSightTests times, one of them kept for the held pick while it is in the list: blocked
+/// enemies nearer the centre must not use every test and drop a pick that is still in view.
 ///   - the best is the first by angle within kPickCone that sight passes;
 ///   - the held pick stays while it is in the list within kKeepCone and in sight, unless the best is at
 ///     least kSwitchMargin nearer the centre.
@@ -82,6 +83,11 @@ uint32_t Choose(Candidate* list, int count, uint32_t previous, Sight&& sight, fl
   }
   std::sort(list, list + count, Nearer);
   int tests = 0;
+  // The held pick is in the list and not yet tested: the last test is its own.
+  bool held_waiting = false;
+  for (int i = 0; previous != 0 && i < count; ++i) {
+    held_waiting = held_waiting || (list[i].entity == previous && list[i].angle <= kKeepCone);
+  }
   const Candidate* held = nullptr;
   const Candidate* best = nullptr;
   for (int i = 0; i < count; ++i) {
@@ -96,6 +102,11 @@ uint32_t Choose(Candidate* list, int count, uint32_t previous, Sight&& sight, fl
     }
     if (tests >= kSightTests) {
       break;
+    }
+    if (wants_held) {
+      held_waiting = false;
+    } else if (held_waiting && tests >= kSightTests - 1) {
+      continue;
     }
     ++tests;
     if (!sight(c.entity)) {

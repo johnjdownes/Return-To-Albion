@@ -107,9 +107,18 @@ public sealed class PubGameAsyncLoad<T> where T : class
         _task.ContinueWith(
             done =>
             {
+                // Read, so a discarded load that threw is not left unobserved.
+                _ = done.Exception;
                 if (done.Status == TaskStatus.RanToCompletion && done.Result is { } result)
                 {
-                    dispose(result);
+                    try
+                    {
+                        dispose(result);
+                    }
+                    catch (Exception)
+                    {
+                        // The host is gone and nothing awaits this: it must not be left unobserved either.
+                    }
                 }
             },
             TaskScheduler.Default);

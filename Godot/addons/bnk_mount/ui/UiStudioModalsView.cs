@@ -244,10 +244,11 @@ public partial class UiStudioModalsView : VBoxContainer
 			record.Remove("cancel");
 		}
 
-		// A message box has no confirm button of its own to state; the loader refuses the record.
+		// A message box has no confirm button or alternate of its own to state; the loader refuses the record.
 		if (message)
 		{
 			record.Remove("confirm_button");
+			record.Remove("alternate");
 		}
 
 		Fill(key);

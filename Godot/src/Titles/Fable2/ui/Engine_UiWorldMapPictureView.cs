@@ -481,7 +481,7 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 		{
 			var image = Image.CreateEmpty(1, 1, false, Image.Format.Rgba8);
 			image.SetPixel(0, 0, Colors.White);
-			_white = Refii.Textures.Engine_TextureUpload.CreateFromImageSafe(image);
+			_white = UploadAndRetire(image);
 		}
 
 		if (!_mapTried)
@@ -593,7 +593,24 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 			Engine_UiWorldMapPicture.ArtFormat.Webp => image.LoadWebpFromBuffer(bytes),
 			_ => Error.FileUnrecognized,
 		};
-		return result == Error.Ok ? image : null;
+		if (result == Error.Ok)
+		{
+			return image;
+		}
+
+		image.Dispose();
+		return null;
+	}
+
+	/// <summary>
+	/// A texture from an image made here and needed no longer: the image is retired behind the render thread,
+	/// never disposed straight after its upload.
+	/// </summary>
+	private static ImageTexture UploadAndRetire(Image image)
+	{
+		ImageTexture texture = Refii.Textures.Engine_TextureUpload.CreateFromImageSafe(image);
+		Refii.Textures.Engine_TextureUpload.RetireTransientImage(image);
+		return texture;
 	}
 
 	/// <summary>
@@ -621,6 +638,7 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 			};
 			if (result != Error.Ok || picture.IsEmpty())
 			{
+				picture.Dispose();
 				return null;
 			}
 
@@ -634,7 +652,7 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 			}
 
 			picture.GenerateMipmaps();
-			return Refii.Textures.Engine_TextureUpload.CreateFromImageSafe(picture);
+			return UploadAndRetire(picture);
 		}
 
 		if (ResourceLoader.Exists(path) && ResourceLoader.Load<Texture2D>(path) is { } imported)
@@ -645,7 +663,7 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 		if (LoadRawImage(path) is { } image)
 		{
 			image.GenerateMipmaps();
-			return Refii.Textures.Engine_TextureUpload.CreateFromImageSafe(image);
+			return UploadAndRetire(image);
 		}
 
 		return null;
@@ -697,6 +715,8 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 		art.Faded = LoadTexture(Engine_UiWorldMapPicture.FadedPath(path));
 		if (art.Faded is null && art.Normal.GetImage() is { } image)
 		{
+			// Read back only to make the grey copy from, never uploaded itself.
+			using Image source = image;
 			if (image.IsCompressed())
 			{
 				image.Decompress();
@@ -707,7 +727,7 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 			Engine_UiWorldMapGlyphs.Desaturate(washed, FadedAmount);
 			var grey = Image.CreateFromData(image.GetWidth(), image.GetHeight(), false, Image.Format.Rgba8, washed);
 			grey.GenerateMipmaps();
-			art.Faded = Refii.Textures.Engine_TextureUpload.CreateFromImageSafe(grey);
+			art.Faded = UploadAndRetire(grey);
 		}
 
 		return art;
@@ -965,7 +985,7 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 			var image = Image.CreateFromData(
 				Engine_UiWorldMapGlyphs.Size, Engine_UiWorldMapGlyphs.Size, false, Image.Format.Rgba8,
 				Engine_UiWorldMapGlyphs.Render(glyph));
-			texture = Refii.Textures.Engine_TextureUpload.CreateFromImageSafe(image);
+			texture = UploadAndRetire(image);
 			_glyphs[glyph] = texture;
 		}
 
@@ -981,7 +1001,7 @@ public sealed partial class Engine_UiWorldMapPictureView : Node3D
 				Engine_UiWorldMapGlyphs.MarkSize, Engine_UiWorldMapGlyphs.MarkSize, false, Image.Format.Rgba8,
 				Engine_UiWorldMapGlyphs.RenderMark(glyph));
 			image.GenerateMipmaps();
-			texture = Refii.Textures.Engine_TextureUpload.CreateFromImageSafe(image);
+			texture = UploadAndRetire(image);
 			_marks[glyph] = texture;
 		}
 

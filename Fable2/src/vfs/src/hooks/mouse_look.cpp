@@ -1215,6 +1215,12 @@ extern "C" void RefiiMouseLookAfterCameraUpdate(PPCContext& ctx, uint8_t* base, 
   if (!current) {
     update.mode = kModeNone;
     update.free_camera = false;
+    // A camera this update knew was dropped, so these name a camera that no longer stands and must not
+    // pin its hero's cursor. wrapper is 0 when the camera only took no input: the first-person pin stands.
+    if (update.wrapper != 0u) {
+      g_fp_aim_hero = 0u;
+      g_fp_camera_hero = 0u;
+    }
   }
 
   const uint32_t flags = (update.inverted ? kFlagLookInverted : 0u) |

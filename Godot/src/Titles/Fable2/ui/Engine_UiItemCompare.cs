@@ -220,7 +220,7 @@ public static class Engine_UiItemCompare
 	private static (uint Item, long Signature, object? Strings, object? Database, string Culture) _key;
 	private static Comparison? _last;
 	private static readonly Dictionary<uint, (Engine_UiItemStats.Stats Stats, string Name)> Targets = new();
-	private static (object? Strings, object? Database) _targetsFor;
+	private static (object? Strings, object? Database, string Culture) _targetsFor;
 
 	/// <summary>A cheap signature of the equipment: changes when a weapon or a worn piece does.</summary>
 	public static long Signature(in Equipped equipped)
@@ -280,11 +280,7 @@ public static class Engine_UiItemCompare
 			return null;
 		}
 
-		if (_targetsFor != ((object?)strings, (object?)multi))
-		{
-			Targets.Clear();
-			_targetsFor = (strings, multi);
-		}
+		ForgetTargetsUnlessFor(strings, multi);
 
 		if (!Targets.TryGetValue(target, out var known))
 		{
@@ -302,6 +298,17 @@ public static class Engine_UiItemCompare
 		return new Comparison(
 			known.Name, Refii.Text.Engine_OwnWords.Say("REFII_SHOP_STATS_COMPARED", ShortName(known.Name)),
 			lines, primary);
+	}
+
+	/// <summary>Drops the cached names and lines made from another string book, database or language.</summary>
+	private static void ForgetTargetsUnlessFor(object? strings, object? database)
+	{
+		var made = (strings, database, Refii.Text.Engine_GameCulture.Current);
+		if (_targetsFor != made)
+		{
+			Targets.Clear();
+			_targetsFor = made;
+		}
 	}
 
 	/// <summary>The item's name the way the shop row names it: its name tag in the game's strings.</summary>

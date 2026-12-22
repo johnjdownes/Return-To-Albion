@@ -17,6 +17,9 @@ public sealed partial class GameScreenshot : Node
 {
 	private bool _hideHud;
 	private bool _taking;
+
+	/// <summary>The layers the shot being taken hid: a field, so a node leaving mid-shot still shows them.</summary>
+	private readonly List<CanvasLayer> _hidden = new();
 	private Action<string, string>? _onConfigChanged;
 
 	/// <summary>Screenshots saved this session, and the last one's path, for the debug channel.</summary>
@@ -72,6 +75,8 @@ public sealed partial class GameScreenshot : Node
 
 	public override void _ExitTree()
 	{
+		// A node freed during a shot's awaits may never reach the shot's own restore.
+		Show(_hidden);
 		if (_onConfigChanged is not null)
 		{
 			Engine_RefiiConfig.OnConfigChanged -= _onConfigChanged;
@@ -105,12 +110,11 @@ public sealed partial class GameScreenshot : Node
 	private async Task Take()
 	{
 		_taking = true;
-		var hidden = new List<CanvasLayer>();
 		try
 		{
 			if (_hideHud)
 			{
-				GamePhotoMode.HideCanvasLayers(GetTree().Root, this, hidden);
+				GamePhotoMode.HideCanvasLayers(GetTree().Root, this, _hidden);
 			}
 
 			// Two frames: the first draws without the hidden layers, the second has it in the texture.
@@ -124,7 +128,7 @@ public sealed partial class GameScreenshot : Node
 			Viewport source = GetViewport();
 			Image shot = ReadBack(source);
 			bool linear = HoldsLinearLight(source, shot);
-			Show(hidden);
+			Show(_hidden);
 
 			string folder = GamePhotoMode.PhotoFolder();
 			string path = Path.Combine(folder, Engine_Screenshot.FileName(Engine_Title.Active.Folder, DateTime.Now,
@@ -155,7 +159,7 @@ public sealed partial class GameScreenshot : Node
 		}
 		finally
 		{
-			Show(hidden);
+			Show(_hidden);
 			_taking = false;
 		}
 	}

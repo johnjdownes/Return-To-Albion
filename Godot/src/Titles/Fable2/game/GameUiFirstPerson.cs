@@ -76,11 +76,11 @@ public partial class GameUi
 
 	private void OnFirstPersonHudConfig(string key, string value)
 	{
-		if (key == Engine_FirstPersonCrosshair.Key)
+		if (string.Equals(key, Engine_FirstPersonCrosshair.Key, System.StringComparison.OrdinalIgnoreCase))
 		{
 			System.Threading.Interlocked.Exchange(ref _crosshairSetting, FirstPersonRule.ParseBool(value) ? 2 : 1);
 		}
-		else if (key == Engine_FirstPersonHitMarker.Key)
+		else if (string.Equals(key, Engine_FirstPersonHitMarker.Key, System.StringComparison.OrdinalIgnoreCase))
 		{
 			System.Threading.Interlocked.Exchange(ref _hitMarkerSetting, FirstPersonRule.ParseBool(value) ? 2 : 1);
 		}
