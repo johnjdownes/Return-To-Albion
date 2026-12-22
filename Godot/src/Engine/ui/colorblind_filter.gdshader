@@ -22,5 +22,7 @@ void fragment() {
 	vec4 screen = textureLod(screen_texture, SCREEN_UV, 0.0);
 	vec3 c = linear_input ? screen.rgb : to_linear(clamp(screen.rgb, 0.0, 1.0));
 	vec3 corrected = max(vec3(dot(row0, c), dot(row1, c), dot(row2, c)), vec3(0.0));
+	// The correction never pushes a channel past paper white (or past the source, for HDR highlights).
+	corrected = min(corrected, max(c, vec3(1.0)));
 	COLOR = vec4(linear_input ? corrected : to_srgb(clamp(corrected, 0.0, 1.0)), 1.0);
 }

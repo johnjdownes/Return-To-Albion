@@ -28,7 +28,7 @@ public static class Fable2LevelRules
         // with the exception of coastal exterior transitional paths.
         bool isEnclosed = localPath.StartsWith("caves/") || localPath.StartsWith("tombs/") || localPath.StartsWith("demondoors/") ||
                           path.Contains("/caves/") || path.Contains("/tombs/") || path.Contains("/demondoors/");
-        if (isEnclosed && !path.Contains("westcliffexterior") && !path.Contains("bloodstone_assault"))
+        if (isEnclosed && !IsOpenAirUnderCaves(level))
         {
             return false;
         }
@@ -66,6 +66,13 @@ public static class Fable2LevelRules
                name.Contains("wraithmarsh");
     }
 
+    /// <summary>Outdoor levels the game files under caves/: the Westcliff exterior and the Bloodstone assault.</summary>
+    internal static bool IsOpenAirUnderCaves(LevelEntry level)
+    {
+        string path = (level.LevelPath ?? string.Empty).ToLowerInvariant().Replace('\\', '/');
+        return path.Contains("westcliffexterior") || path.Contains("bloodstone_assault");
+    }
+
     /// <summary>The weather Fable 2 fixes for a level, or null to leave it to the shell's rules.</summary>
     public static DynamicWeatherRule? WeatherRule(LevelEntry level)
     {
@@ -101,6 +108,11 @@ public static class Fable2LevelRules
         if (group == "demondoors")
         {
             return DynamicWeatherRule.Fixed(DynamicWeatherPreset.PartlyCloudy, "demon door realm");
+        }
+
+        if (IsOpenAirUnderCaves(level))
+        {
+            return DynamicWeatherRule.Random with { Reason = "open-air level under caves/" };
         }
 
         return null;

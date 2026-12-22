@@ -43,8 +43,17 @@ public static class Engine_ColourGrade
     /// <summary>Where the blend back to the identity starts, so the grade meets the pass-through above 1 smoothly.</summary>
     public const float IdentityBlendStart = 0.75f;
 
-    /// <summary>Luminance below which the shadow deepening is at full strength.</summary>
-    public const float ShadowFull = 0.0f;
+    /// <summary>
+    /// Linear value below which the contrast curve is a straight line through 0. A power curve with
+    /// contrast above 1 has slope 0 at black, which crushes the darkest steps into one.
+    /// </summary>
+    public const float ContrastToe = 0.01f;
+
+    /// <summary>Luminance below which there is no shadow deepening, so black detail is left alone.</summary>
+    public const float ShadowFloor = 0.02f;
+
+    /// <summary>Luminance at which the shadow deepening is at full strength.</summary>
+    public const float ShadowFull = 0.08f;
 
     /// <summary>Luminance above which the shadow deepening has faded out.</summary>
     public const float ShadowEnd = 0.3f;
@@ -145,13 +154,16 @@ public static class Engine_ColourGrade
         r = MathF.Max(lum + (r - lum) * p.Saturation, 0f);
         g = MathF.Max(lum + (g - lum) * p.Saturation, 0f);
         b = MathF.Max(lum + (b - lum) * p.Saturation, 0f);
-        float shadow = 1f - p.ShadowDepth * (1f - SmoothStep(ShadowFull, ShadowEnd, lum));
+        float weight = SmoothStep(ShadowFloor, ShadowFull, lum) * (1f - SmoothStep(ShadowFull, ShadowEnd, lum));
+        float shadow = 1f - p.ShadowDepth * weight;
         return (Channel(r, p, shadow), Channel(g, p, shadow), Channel(b, p, shadow));
     }
 
     /// <summary>
     /// The contrast curve on [0, 1]: it fixes 0, the pivot and 1, is strictly increasing, and has slope
     /// <paramref name="k"/> at the pivot. A power curve either side of the pivot, so nothing clips.
+    /// Below <see cref="ContrastToe"/> it is a straight line from 0 to the curve, so black keeps a slope
+    /// above 0 and the darkest steps stay apart.
     /// </summary>
     /// <param name="x">A linear value in [0, 1].</param>
     /// <param name="k">Contrast; 1 is the identity.</param>
@@ -159,6 +171,11 @@ public static class Engine_ColourGrade
     public static float Contrast(float x, float k)
     {
         float p = ContrastPivot;
+        if (x < ContrastToe)
+        {
+            return x * (Contrast(ContrastToe, k) / ContrastToe);
+        }
+
         return x <= p
             ? p * MathF.Pow(x / p, k)
             : 1f - (1f - p) * MathF.Pow((1f - x) / (1f - p), k);

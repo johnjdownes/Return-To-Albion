@@ -213,16 +213,20 @@ public static class Engine_Accessibility
 		-0.078411f, 0.930809f, 0.147602f,
 		0.004733f, 0.691367f, 0.303900f);
 
-	// Where the lost difference is moved (daltonisation, Fidaner et al.): red–green into green and blue,
-	// blue–yellow into red and green.
+	// Where the lost difference is moved (daltonisation, after Fidaner et al.): red–green into green and blue.
 	private static readonly Basis ShiftRedGreen = Rows(
 		0f, 0f, 0f,
 		0.7f, 1f, 0f,
 		0.7f, 0f, 1f);
 
+	// The lost blue–yellow (S-cone) difference is moved onto the red–green axis a tritan viewer still sees.
+	// A colour that loses blue (errB > 0, a blue the tritan eye sees as greenish) loses red, one that gains
+	// it (yellow, errB < 0) gains red, and green takes part of the red and blue error, so blue/green and
+	// yellow/grey separate instead of merging. Greys are untouched: each simulation row sums to 1, so a grey
+	// has no error.
 	private static readonly Basis ShiftBlueYellow = Rows(
-		1f, 0f, 0.7f,
-		0f, 1f, 0.7f,
+		0f, 0f, -1.4f,
+		0.5f, 0f, 0.3f,
 		0f, 0f, 0f);
 
 	/// <summary>A matrix from its rows (a Basis is stored by columns).</summary>
@@ -253,11 +257,17 @@ public static class Engine_Accessibility
 		return Add(Basis.Identity, Scale(correction, s));
 	}
 
-	/// <summary>A colour through a correction matrix, kept non-negative. Pure.</summary>
+	/// <summary>
+	/// A colour through a correction matrix, as the filter shader applies it: kept non-negative, and no
+	/// channel above the higher of 1 and its source value. Pure.
+	/// </summary>
 	public static Vector3 Correct(Basis matrix, Vector3 linear)
 	{
 		Vector3 c = matrix * linear;
-		return new Vector3(Math.Max(c.X, 0f), Math.Max(c.Y, 0f), Math.Max(c.Z, 0f));
+		return new Vector3(
+			Math.Min(Math.Max(c.X, 0f), Math.Max(linear.X, 1f)),
+			Math.Min(Math.Max(c.Y, 0f), Math.Max(linear.Y, 1f)),
+			Math.Min(Math.Max(c.Z, 0f), Math.Max(linear.Z, 1f)));
 	}
 
 	/// <summary>A colour as <paramref name="mode"/> sees it (severity 1). Pure; for the tests.</summary>
