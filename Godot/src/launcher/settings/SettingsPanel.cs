@@ -1983,26 +1983,66 @@ public partial class SettingsPanel : VBoxContainer
 		{
 			if (dragging)
 			{
-				pendingConflictDrag = true;
+				if (SettingConflictRules.DetectConflicts(
+					_model.Values,
+					definition.Name,
+					formatted,
+					OperatingSystem.IsWindows(),
+					SettingMetadata.IsMobileRenderer).Count == 0)
+				{
+					pendingConflictDrag = false;
+					CommitDirect(definition, formatted, notify: false);
+				}
+				else
+				{
+					pendingConflictDrag = true;
+				}
 				return;
 			}
 
 			Commit(definition, formatted, onRevert: RevertNumeric);
 		}
 
-		slider.DragStarted += () => dragging = true;
+		// Conflict-free steps are saved live under the drag, so Cancel on a conflict raised at the
+		// drag's end must restore the value from before the drag, not the last intermediate step.
+		string? preDragValue = null;
+		void RevertDrag()
+		{
+			string? before = preDragValue;
+			string now = _model.Values.TryGetValue(definition.Name, out string? nv) ? nv : definition.DefaultValue;
+			if (before is not null && !string.Equals(before, now, StringComparison.Ordinal))
+			{
+				CommitDirect(definition, before, notify: false);
+			}
+			RevertNumeric();
+		}
+
+		slider.DragStarted += () =>
+		{
+			dragging = true;
+			preDragValue = _model.Values.TryGetValue(definition.Name, out string? pv) ? pv : definition.DefaultValue;
+		};
 		slider.DragEnded += valueChanged =>
 		{
 			dragging = false;
 			bool deferred = pendingConflictDrag;
 			pendingConflictDrag = false;
-			if (deferred && valueChanged)
+			if (deferred)
 			{
-				Commit(definition, FormatCommitted(definition.Type, slider.Value), onRevert: RevertNumeric);
+				if (valueChanged)
+				{
+					Commit(definition, FormatCommitted(definition.Type, slider.Value), onRevert: RevertDrag);
+				}
+				else
+				{
+					RevertDrag();
+				}
+				return;
 			}
-			else if (!valueChanged && deferred)
+
+			if (valueChanged)
 			{
-				RevertNumeric();
+				NotifyCommitted(definition.Name, FormatCommitted(definition.Type, slider.Value));
 			}
 		};
 

@@ -458,10 +458,12 @@ public partial class HdrSettingsDialog : Control
 		string proposedWhite = ((int)Math.Round(_whiteSpin.Value)).ToString(CultureInfo.InvariantCulture);
 		string proposedValue = changedKey == "hdr_peak_nits" ? proposedPeak : proposedWhite;
 
+		// Overlay only the OTHER key's displayed value: the edited key must stay at its saved value,
+		// or DetectConflicts sees no change and returns early.
+		string otherKey = changedKey == "hdr_peak_nits" ? "hdr_reference_nits" : "hdr_peak_nits";
 		var effective = new Dictionary<string, string>(_model.Values, StringComparer.OrdinalIgnoreCase)
 		{
-			["hdr_peak_nits"] = proposedPeak,
-			["hdr_reference_nits"] = proposedWhite,
+			[otherKey] = changedKey == "hdr_peak_nits" ? proposedWhite : proposedPeak,
 		};
 
 		IReadOnlyList<SettingConflict> conflicts = SettingConflictRules.DetectConflicts(
