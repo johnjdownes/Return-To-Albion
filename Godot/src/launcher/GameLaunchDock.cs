@@ -104,6 +104,13 @@ public sealed partial class GameLaunchDock : VBoxContainer
 	private readonly Button _pauseButton;
 	private readonly Button _stopButton;
 
+	// The primary button's four boxes per variant, built once: the face is checked every frame.
+	private StyleBoxFlat[]? _playFace;
+	private StyleBoxFlat[]? _installFace;
+
+	/// <summary>The variant each card's primary button wears (true = install).</summary>
+	private readonly Dictionary<Button, bool> _appliedFaces = new();
+
 	private Font? _displayFont;
 	private SmartStyle _buttonStyle = SmartStyle.FromTheme(LauncherTokens.Cream, LauncherTokens.Emerald);
 	private SmartStyle _infoStyle = SmartStyle.FromTheme(LauncherTokens.Walnut, LauncherTokens.Parchment);
@@ -355,6 +362,9 @@ public sealed partial class GameLaunchDock : VBoxContainer
 		_displayFont = displayFont;
 		_buttonStyle = buttonStyle;
 		_infoStyle = infoStyle;
+		// The play face takes its colours from the button style: rebuild and re-apply.
+		_playFace = null;
+		_appliedFaces.Clear();
 		ApplyStylesAndScale();
 	}
 
@@ -767,6 +777,25 @@ public sealed partial class GameLaunchDock : VBoxContainer
 
 	private void ApplyCardPrimaryFace(Button button, bool installVariant)
 	{
+		if (!GodotObject.IsInstanceValid(button) ||
+			(_appliedFaces.TryGetValue(button, out bool applied) && applied == installVariant))
+		{
+			return;
+		}
+
+		StyleBoxFlat[] face = installVariant
+			? _installFace ??= MakePrimaryFace(installVariant: true)
+			: _playFace ??= MakePrimaryFace(installVariant: false);
+		button.AddThemeStyleboxOverride("normal", face[0]);
+		button.AddThemeStyleboxOverride("hover", face[1]);
+		button.AddThemeStyleboxOverride("pressed", face[2]);
+		button.AddThemeStyleboxOverride("disabled", face[3]);
+		_appliedFaces[button] = installVariant;
+	}
+
+	/// <summary>The normal, hover, pressed and disabled boxes of one primary-button variant.</summary>
+	private StyleBoxFlat[] MakePrimaryFace(bool installVariant)
+	{
 		Color normalBg = installVariant
 			? new Color(LauncherTokens.OakRaised, 0.92f)
 			: _buttonStyle.Button;
@@ -780,10 +809,13 @@ public sealed partial class GameLaunchDock : VBoxContainer
 			? new Color(LauncherTokens.GoldBright, 0.65f)
 			: new Color(LauncherTokens.Gold, 0.58f);
 
-		button.AddThemeStyleboxOverride("normal", MakeButtonBox(normalBg, border, glow: !installVariant));
-		button.AddThemeStyleboxOverride("hover", MakeButtonBox(hoverBg, new Color(LauncherTokens.GoldBright, 0.9f), glow: true));
-		button.AddThemeStyleboxOverride("pressed", MakeButtonBox(pressedBg, border, glow: false));
-		button.AddThemeStyleboxOverride("disabled", MakeButtonBox(new Color(LauncherTokens.OakDim, 0.78f), new Color(LauncherTokens.Gold, 0.22f), glow: false));
+		return new[]
+		{
+			MakeButtonBox(normalBg, border, glow: !installVariant),
+			MakeButtonBox(hoverBg, new Color(LauncherTokens.GoldBright, 0.9f), glow: true),
+			MakeButtonBox(pressedBg, border, glow: false),
+			MakeButtonBox(new Color(LauncherTokens.OakDim, 0.78f), new Color(LauncherTokens.Gold, 0.22f), glow: false),
+		};
 	}
 
 	private static StyleBoxFlat MakeButtonBox(Color bg, Color border, bool glow)

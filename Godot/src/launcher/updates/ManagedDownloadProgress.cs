@@ -560,6 +560,8 @@ public static class ReleaseInstaller
 		string planPath = Path.Combine(work, PlanName);
 		string backupName = BackupPrefix + Guid.NewGuid().ToString("N")[..8];
 		string backup = Path.Combine(work, backupName);
+		// The files that leave for good, whose folders may be left empty.
+		var removed = new List<string>();
 		try
 		{
 			// Rolling back must touch only what moves in, so the plan names just the staged files.
@@ -589,6 +591,7 @@ public static class ReleaseInstaller
 			foreach (string relative in dropped)
 			{
 				MoveAside(root, backup, relative);
+				removed.Add(relative);
 			}
 
 			// Another build configuration of a library this package installs (librexruntimerd.so
@@ -601,6 +604,7 @@ public static class ReleaseInstaller
 					if (!kept.Contains(other))
 					{
 						MoveAside(root, backup, other);
+						removed.Add(other);
 					}
 				}
 			}
@@ -624,6 +628,9 @@ public static class ReleaseInstaller
 				: "The previous build could not be fully put back; restart the launcher to finish undoing the update.");
 		}
 
+		// Only after the commit: a folder still holding a staged file is not empty, and a rollback
+		// never has to reckon with a pruned one.
+		PruneEmptyParents(root, removed);
 		Recover(root, removeDownloads: false);
 		// Every file now matches the list (staged ones were just checked, a delta's others matched
 		// an install that had passed), so the next start need not hash the install again.
@@ -648,6 +655,40 @@ public static class ReleaseInstaller
 		string aside = Path.Combine(backup, relative);
 		Directory.CreateDirectory(Path.GetDirectoryName(aside)!);
 		File.Move(path, aside, overwrite: true);
+	}
+
+	/// <summary>
+	/// Removes the folders that taking <paramref name="relativePaths"/> out of <paramref name="root"/>
+	/// left empty: each path's parents, nearest first, up to the first that holds something. Never
+	/// <paramref name="root"/> itself or anything outside it. A folder that cannot be removed stays.
+	/// </summary>
+	internal static void PruneEmptyParents(string root, IEnumerable<string> relativePaths)
+	{
+		foreach (string relative in relativePaths)
+		{
+			try
+			{
+				string? folder = Path.GetDirectoryName(Path.GetFullPath(Path.Combine(root, relative)));
+				while (folder is not null && SafePath.IsSafeDestinationUnderBase(folder, root, out _))
+				{
+					// An absent folder went with an earlier path; its parents may still be empty.
+					if (Directory.Exists(folder))
+					{
+						if (Directory.EnumerateFileSystemEntries(folder).Any())
+						{
+							break;
+						}
+
+						Directory.Delete(folder);
+					}
+
+					folder = Path.GetDirectoryName(folder);
+				}
+			}
+			catch (Exception)
+			{
+			}
+		}
 	}
 
 	/// <summary>The files the previous package installed that <paramref name="packageFiles"/> no longer names.</summary>

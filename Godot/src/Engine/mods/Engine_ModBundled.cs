@@ -35,8 +35,8 @@ public static class ModBundled
 	/// Bundled mods the app no longer ships. An earlier release packed each into the mods folder; the next
 	/// <see cref="Install"/> removes that copy while it is still the one the app packed (an edited copy, or a
 	/// package the player installed themselves, stays). Each name is dropped from this list when a source tree
-	/// of that name is shipped again. <c>first_person</c>: Fable II's own first-person view (hold, toggle key,
-	/// wheel wedge, settings) replaced it.
+	/// of that name with a mod.toml is shipped again. <c>first_person</c>: Fable II's own first-person view
+	/// (hold, toggle key, wheel wedge, settings) replaced it.
 	/// </summary>
 	public static readonly IReadOnlyList<string> Retired = new[] { "first_person" };
 
@@ -74,9 +74,11 @@ public static class ModBundled
 
 		foreach (string name in Retired)
 		{
-			if (Directory.Exists(Path.Combine(sourceRoot, name)))
+			// Shipped again, by the install loop's own test: it installed it. A bare folder left behind
+			// by an update that removed the files is not a shipped mod.
+			if (File.Exists(Path.Combine(sourceRoot, name, ModWorkspace.ModMetadataFilename)))
 			{
-				continue;   // shipped again: the loop above installed it
+				continue;
 			}
 
 			try

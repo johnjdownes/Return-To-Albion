@@ -100,7 +100,8 @@ public class ReleaseUpdatesTests
             File.WriteAllText(Path.Combine(install, "bin", "recompile", "include", "01", "stale.h"), "an older build's header");
 
             string first = Package(scratch, "first.zip",
-                ("App/app.bin", "app one"), ("App/bin/tool.so", "tool one"), ("App/sdk/gone-later.txt", "sdk one"));
+                ("App/app.bin", "app one"), ("App/bin/tool.so", "tool one"), ("App/sdk/gone-later.txt", "sdk one"),
+                ("App/old/deep/gone.txt", "nested one"));
             AssertThat(ReleaseInstaller.Extract(first, install)).IsEqual(string.Empty);
 
             AssertThat(File.ReadAllText(Path.Combine(install, "app.bin"))).IsEqual("app one");
@@ -119,6 +120,8 @@ public class ReleaseUpdatesTests
             AssertThat(File.ReadAllText(Path.Combine(install, "app.bin"))).IsEqual("app two");
             AssertThat(File.ReadAllText(Path.Combine(install, "bin", "tool.so"))).IsEqual("tool two");
             AssertThat(File.Exists(Path.Combine(install, "sdk", "gone-later.txt"))).IsFalse();
+            // The folders only the dropped file was in go with it.
+            AssertThat(Directory.Exists(Path.Combine(install, "old"))).IsFalse();
             AssertThat(File.ReadAllText(Path.Combine(install, "sdk", "mine.txt"))).IsEqual("the player's");
             AssertThat(File.ReadAllText(Path.Combine(install, "assets", "saves", "hero.sav"))).IsEqual("the player's");
 

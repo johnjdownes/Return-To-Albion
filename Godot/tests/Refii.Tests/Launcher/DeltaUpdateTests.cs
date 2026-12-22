@@ -199,6 +199,39 @@ public class DeltaUpdateTests
     }
 
     [TestCase]
+    public void FoldersEmptiedByDroppedFilesArePrunedUpToTheRoot()
+    {
+        string scratch = NewScratch();
+        try
+        {
+            string root = Path.Combine(scratch, "install");
+            Directory.CreateDirectory(Path.Combine(root, "a", "b"));
+            Directory.CreateDirectory(Path.Combine(root, "d", "e"));
+            File.WriteAllText(Path.Combine(root, "d", "sibling.txt"), "kept");
+
+            // The files themselves have already been moved aside.
+            ReleaseInstaller.PruneEmptyParents(root, new[] { "a/b/c.txt", "a/b/other.txt", "d/e/f.txt", "top.txt" });
+
+            AssertThat(Directory.Exists(Path.Combine(root, "a"))).IsFalse();
+            AssertThat(Directory.Exists(Path.Combine(root, "d", "e"))).IsFalse();
+            AssertThat(File.Exists(Path.Combine(root, "d", "sibling.txt"))).IsTrue();
+            AssertThat(Directory.Exists(root)).IsTrue();
+
+            // Nothing outside the root is touched, and root stays when it is left empty.
+            string outside = Path.Combine(scratch, "outside", "empty");
+            Directory.CreateDirectory(outside);
+            File.Delete(Path.Combine(root, "d", "sibling.txt"));
+            ReleaseInstaller.PruneEmptyParents(root, new[] { "../outside/empty/f.txt", "d/sibling.txt" });
+            AssertThat(Directory.Exists(outside)).IsTrue();
+            AssertThat(Directory.Exists(root)).IsTrue();
+        }
+        finally
+        {
+            Clean(scratch);
+        }
+    }
+
+    [TestCase]
     public void AFullInstallOfAPackageWithAListIsMarkedChecked()
     {
         string scratch = NewScratch();

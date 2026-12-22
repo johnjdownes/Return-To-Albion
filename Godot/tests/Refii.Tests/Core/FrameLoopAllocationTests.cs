@@ -147,9 +147,15 @@ public class FrameLoopAllocationTests
 	[TestCase]
 	public void TheWarmupCountersAllocateNothing()
 	{
-		var progress = new Engine_WarmupProgress(() => 0.0);
+		// The clock moves on a sample's spacing per report, so every report is kept and the ring wraps.
+		double now = 0.0;
+		var progress = new Engine_WarmupProgress(() => now);
 		progress.Begin(Engine_WarmupProgress.Step.Textures, 1, 3);
-		AssertNone("Engine_WarmupProgress.Report", i => progress.Report(i, Calls + 1));
+		AssertNone("Engine_WarmupProgress.Report", i =>
+		{
+			now = i * 0.5;
+			progress.Report(i, Calls + 1);
+		});
 	}
 
 	[TestCase]

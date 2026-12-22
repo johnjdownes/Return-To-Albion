@@ -273,7 +273,7 @@ public partial class LauncherApp : Control
 				Refii.Mods.ModWorkspace.GetDefaultModsRoot(title.AssetsDirectory),
 				title.ModExtension))
 			{
-				GD.Print("[mods] bundled " + line);
+				GD.Print($"[mods] bundled ({title.Key}) {line}");
 			}
 		}
 
@@ -3042,11 +3042,10 @@ public partial class LauncherApp : Control
 		AddChild(dialog);
 	}
 
-	/// <summary>Asks how many threads the compile may use, then proceeds.</summary>
 	/// <summary>
 	/// UNATTENDED MODE — `REFII_AUTO_LAUNCH=1`. Drives the launcher with nobody at the keyboard:
-	/// the primary button is pressed until a game window opens, and every dialog that would wait
-	/// for a person answers itself.
+	/// the primary button is pressed until a game window opens, once per launcher run, and every
+	/// dialog that would wait for a person answers itself.
 	///
 	/// It is the SAME path a player takes, not a shortcut around it. `OnPrimaryPressed` already
 	/// is the whole flow — install the assets, generate and compile the game code, download a
@@ -3061,29 +3060,53 @@ public partial class LauncherApp : Control
 	private double _autoPressAge;
 
 	/// <summary>
+	/// Set once the game has been seen running. A player who then quits to the desktop or closes the
+	/// window meant it: unattended mode does not start it a second time.
+	/// </summary>
+	private bool _unattendedGameSeen;
+
+	/// <summary>Whether the line saying unattended mode has finished was logged.</summary>
+	private bool _unattendedDoneLogged;
+
+	/// <summary>
+	/// Whether unattended mode presses the primary button now: the game has never been seen and nothing
+	/// is in flight. Records in <paramref name="gameSeen"/> that the game was seen.
+	/// </summary>
+	internal static bool UnattendedShouldPress(bool gameOpen, bool busy, ref bool gameSeen)
+	{
+		gameSeen |= gameOpen;
+		return !gameSeen && !busy;
+	}
+
+	/// <summary>
 	/// Presses the primary action when nothing is in flight. Gated on the same three latches the
 	/// button's own enable uses, so it can never re-enter a build or an install that is running.
 	/// </summary>
 	private void DriveUnattended(double delta)
 	{
+		// Read every frame, so a game that opens and closes between two presses is still seen. THE
+		// WINDOW MAY BE IN THIS PROCESS, where `GameIsRunning` (a spawned executable) never becomes
+		// true, so ask the window itself too.
+		bool gameOpen = Refii.Game.GameWindow.IsOpen || _launch.GameIsRunning;
+		bool busy = _pipeline.Running || _downloadProgress is not null;
+		bool press = UnattendedShouldPress(gameOpen, busy, ref _unattendedGameSeen);
+
 		_autoPressAge += delta;
-		if (_autoPressAge < AutoPressInterval)
-		{
-			return;
-		}
-
-		// THE WINDOW IS IN THIS PROCESS, so `GameIsRunning` — which watches for a spawned
-		// executable — never becomes true and cannot end the loop. Ask the window itself.
-		if (Refii.Game.GameWindow.IsOpen || _unattendedHalted)
-		{
-			return;
-		}
-
-		if (_pipeline.Running || _launch.GameIsRunning || _downloadProgress is not null)
+		if (busy)
 		{
 			// Something is running. Hold the clock at zero so the next press waits a full
 			// interval after it finishes rather than firing the instant it does.
 			_autoPressAge = 0.0;
+		}
+
+		if (_unattendedGameSeen && !gameOpen && !_unattendedDoneLogged)
+		{
+			_unattendedDoneLogged = true;
+			Log("Unattended: the game ran and closed; not launching it again.");
+		}
+
+		if (!press || _unattendedHalted || _autoPressAge < AutoPressInterval)
+		{
 			return;
 		}
 
@@ -3102,6 +3125,7 @@ public partial class LauncherApp : Control
 	/// </summary>
 	private bool _unattendedHalted;
 
+	/// <summary>Asks how many threads the compile may use, then proceeds.</summary>
 	private void AskBuildSpeed(string heading, Action<bool> proceed)
 	{
 		// Nobody is here to choose. All threads is what an unattended run wants anyway.
@@ -3150,6 +3174,8 @@ public partial class LauncherApp : Control
 			if (!_launch.GameIsRunning)
 			{
 				_standingDownForGame = false;
+				// This branch returned early for the whole session, so unattended mode never saw it.
+				_unattendedGameSeen = true;
 				OS.LowProcessorUsageMode = false;
 				Engine.MaxFps = 0;
 				_backgrounds.Resume();
