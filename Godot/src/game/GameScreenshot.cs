@@ -34,6 +34,19 @@ public sealed partial class GameScreenshot : Node
 	/// <summary>The format half of <see cref="HoldsLinearLight(Viewport, Image)"/>: float read-backs are linear.</summary>
 	public static bool HoldsLinearLight(Image.Format format) => format is Image.Format.Rgbah or Image.Format.Rgbaf;
 
+	/// <summary><paramref name="source"/>'s picture, the caller's to dispose; an <see cref="IOException"/> when it gives none.</summary>
+	public static Image ReadBack(Viewport? source)
+	{
+		Image? image = source?.GetTexture()?.GetImage();
+		if (image is null || image.IsEmpty())
+		{
+			image?.Dispose();
+			throw new IOException("no picture");
+		}
+
+		return image;
+	}
+
 	/// <summary>Eight-bit sRGB for a PNG: converts first, since Godot's sRGB encode only works on eight bits.</summary>
 	public static void ToSrgb8(Image image, bool linear)
 	{
@@ -103,8 +116,13 @@ public sealed partial class GameScreenshot : Node
 			// Two frames: the first draws without the hidden layers, the second has it in the texture.
 			await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
 			await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+			if (!IsInstanceValid(this) || !IsInsideTree())
+			{
+				return;
+			}
+
 			Viewport source = GetViewport();
-			Image shot = source.GetTexture().GetImage();
+			Image shot = ReadBack(source);
 			bool linear = HoldsLinearLight(source, shot);
 			Show(hidden);
 

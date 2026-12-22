@@ -433,7 +433,7 @@ public class FirstPersonComfortTests
 		string core = Chunk("CameraSource");
 		foreach (string piece in new[]
 		{
-			"function C.KeepsThroughAction(hero, key, hold)", "hold.KeptCanned = true", "hold.KeptSince = tick", "tick - hold.KeptSince > C.KeepLimitTicks",
+			"function C.KeepsThroughAction(hero, key, hold)", "hold.KeptCanned = true", "hold.KeptSince = tick", "C.TicksSince(hold.KeptSince) > C.KeepLimitTicks",
 			"C.KeepLimitTicks = 120", "C.KeepTicks = 30", "hold.KeptCanned = nil", "C.LastUseTick[key] = nil", "function C.UseRunning(hero)",
 			"if not C.UseRunning(self.Player) then", "C.KeepsThroughAction(hero, key, hold)",
 		})
@@ -443,6 +443,10 @@ public class FirstPersonComfortTests
 
 		string init = Chunk("Source");
 		AssertThat(init.Contains("C.LastUseTick[used_key] = C.Tick()", StringComparison.Ordinal)).IsTrue();
+
+		// After a load the world frame can be lower than a noted one: every age is read through C.TicksSince.
+		AssertThat(init.Contains("function C.TicksSince(noted)", StringComparison.Ordinal)).IsTrue();
+		AssertThat(core.Contains("tick - ", StringComparison.Ordinal) || core.Contains("C.Tick() - ", StringComparison.Ordinal)).IsFalse();
 		AssertThat(init.Contains("Timing.GetWorldFrame()", StringComparison.Ordinal)).IsTrue();
 	}
 

@@ -44,6 +44,11 @@ public abstract class Engine_UiHostOptionsPage
 	/// </summary>
 	public static int NextRow(int row, int direction, int count, Func<int, bool> isHeader)
 	{
+		if (direction == 0)
+		{
+			return row;
+		}
+
 		for (int next = row + direction; next >= 0 && next < count; next += direction)
 		{
 			if (!isHeader(next))

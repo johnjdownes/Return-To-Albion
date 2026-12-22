@@ -1497,6 +1497,11 @@ public partial class GameWindow : Node
 		_hdrWindow = null;
 		_hdrChangedHandler = null;
 		GameInput.PlayerPadLost -= PauseIfIdleInWorld;
+		if (_gcLowLatency)
+		{
+			System.Runtime.GCSettings.LatencyMode = _gcStartMode;
+			_gcLowLatency = false;
+		}
 
 		// The orphan count names what the tree's teardown will NOT free: a node outside the
 		// tree keeps its rendering-server instance, and Godot's own exit then destroys that

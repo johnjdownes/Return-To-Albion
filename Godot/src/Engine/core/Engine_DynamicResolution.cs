@@ -18,8 +18,9 @@ namespace Refii.Core;
 /// is left out until <see cref="SettleSeconds"/> have passed AND <see cref="SettleFrames"/> frames have been fed.</para>
 /// <para>HITCHES ARE NOT LOAD. A frame costing more than <see cref="HitchFactor"/> budgets (a shader compile, a
 /// collection, a save) is left out of the average, up to <see cref="MaxHitchRun"/> in a row; a longer run is a
-/// GPU that really is that slow and counts, so the scale can still drop. So do hitches that keep coming
-/// between good frames: more of them in one window than two, or than one in twenty, are all put back.</para>
+/// GPU that really is that slow and counts, so the scale can still drop (settling frames make no part of a run).
+/// So do hitches that keep coming between good frames: more of them in one window than two, or than one in twenty
+/// good ones, are all put back, before the window is judged to have frames enough for a decision.</para>
 /// <para>RISE HOLD. After a drop from a scale, no rise back to it (or above) for <see cref="RiseHoldSeconds"/>:
 /// <see cref="RiseHoldStart"/> s, doubled each time a rise is followed by a drop within
 /// <see cref="RiseProbationSeconds"/> s (at most <see cref="RiseHoldMax"/>), and back to the start after
@@ -182,9 +183,10 @@ public sealed class Engine_DynamicResolution
 		}
 
 		bool hitch = cost > BudgetMs * HitchFactor;
-		_hitchRun = hitch ? Math.Min(_hitchRun + 1, MaxHitchRun + 1) : 0;
 		if (nowSeconds - _lastChange >= SettleSeconds && _framesSinceChange > SettleFrames)
 		{
+			// Settling frames are no part of a run: a stall after a change says nothing about the load.
+			_hitchRun = hitch ? Math.Min(_hitchRun + 1, MaxHitchRun + 1) : 0;
 			if (hitch && _hitchRun <= MaxHitchRun)
 			{
 				++_hitches;
@@ -198,17 +200,25 @@ public sealed class Engine_DynamicResolution
 			}
 		}
 
-		if (nowSeconds - _windowStart < MinSecondsBetweenChanges || _count < MinFrames)
+		if (nowSeconds - _windowStart < MinSecondsBetweenChanges)
 		{
 			return false;
 		}
 
-		// One-offs stay out; heavy frames that keep coming are what the GPU costs.
+		// One-offs stay out; heavy frames that keep coming are what the GPU costs. Counted before the frames are:
+		// on a GPU so slow that most frames are hitches they are most of what there is to count.
 		if (_windowHitches > Math.Max(2, _count / 20))
 		{
 			_sum += _hitchSum;
 			_count += _windowHitches;
 			_hitches -= _windowHitches;
+			_windowHitches = 0;
+			_hitchSum = 0.0;
+		}
+
+		if (_count < MinFrames)
+		{
+			return false;
 		}
 
 		double average = _sum / _count;
@@ -250,6 +260,7 @@ public sealed class Engine_DynamicResolution
 		_lastChange = nowSeconds;
 		_lastScaleChange = nowSeconds;
 		_framesSinceChange = 0;
+		_hitchRun = 0;
 		return true;
 	}
 

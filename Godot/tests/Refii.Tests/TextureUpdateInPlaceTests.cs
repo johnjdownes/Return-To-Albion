@@ -53,4 +53,11 @@ public sealed class TextureUpdateInPlaceTests
         AssertThat(Engine_TextureUpload.ShouldVerifyRdBackingOnSetImage(updatedInPlace: false, verifyOnCallerThread: true)).IsTrue();
         AssertThat(Refii.Core.Engine_RdHealth.EvaluateResourceHealth(false, "test-null-rd", out _)).IsFalse();
     }
+
+    [TestCase]
+    public void AnUploadAfterTheFramesBarrierWaitsForTheNext()
+    {
+        AssertThat(Engine_TextureUpload.CoveringEpoch(true, 7UL)).IsEqual(7UL);
+        AssertThat(Engine_TextureUpload.CoveringEpoch(false, 7UL)).IsEqual(8UL);
+    }
 }

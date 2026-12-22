@@ -147,4 +147,12 @@ public class Fable3HostOptionsTests
 
 		return string.Join(", ", parts);
 	}
+
+	[TestCase]
+	public void ADirectionOfNoneStaysOnAHeaderRow()
+	{
+		int asked = 0;
+		AssertThat(Engine_UiHostOptionsPage.NextRow(1, 0, 3, _ => ++asked < 100 ? true : throw new System.InvalidOperationException()))
+			.IsEqual(1);
+	}
 }

@@ -21,4 +21,8 @@ public class ScreenshotEncodeTests
 		AssertThat(image.GetFormat()).IsEqual(Image.Format.Rgba8);
 		AssertThat(Mathf.RoundToInt(image.GetPixel(0, 0).R * 255)).IsBetween(122, 126);
 	}
+
+	[TestCase]
+	public void AReadBackWithNoPictureIsAnError() =>
+		AssertThrown(() => GameScreenshot.ReadBack(null)).IsInstanceOf<System.IO.IOException>();
 }

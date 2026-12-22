@@ -84,13 +84,19 @@ public partial class GameUi
 				System.Environment.TickCount64);
 		}
 
-		// Player two's seat gone, a load or a cutscene: the wheel closes with no choice.
+		// Player two's seat gone, a load or a cutscene: the wheel closes with no choice. A load also forgets the
+		// hero's spells.
 		if (Fable2SpellWheel.IsOpen(2) && !(CoopSession.LocalCoop && Fable2Input.PlayerTwoPad >= 1))
 		{
 			Fable2SpellWheel.Close(2);
 		}
 
-		if (!IsRevealed || GameWorld.CoverHeld || _fullCutscene)
+		if (!IsRevealed || GameWorld.CoverHeld)
+		{
+			Fable2SpellWheel.Forget(1);
+			Fable2SpellWheel.Forget(2);
+		}
+		else if (_fullCutscene)
 		{
 			Fable2SpellWheel.Close(1);
 			Fable2SpellWheel.Close(2);
@@ -277,11 +283,11 @@ public partial class GameUi
 			_spellKnownAsked[index] = now;
 			ModHostQueries.Ask("spells_known", player.ToString(System.Globalization.CultureInfo.InvariantCulture), fields =>
 			{
-				if (fields.TryGetValue("ok", out object? ok) && ok is true && fields.TryGetValue("mask", out object? mask) &&
-					mask is long value)
-				{
-					_spellKnown[index] = (int)value;
-				}
+				// No answer is no spell known: the last hero's must not stand.
+				_spellKnown[index] = fields.TryGetValue("ok", out object? ok) && ok is true &&
+					fields.TryGetValue("mask", out object? mask) && mask is long value
+						? (int)value
+						: 0;
 			});
 		}
 

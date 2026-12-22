@@ -622,6 +622,50 @@ public sealed class TexUploadCacheTests
 		AssertThat(scene.Files.Length).IsEqual(0);
 	}
 
+	/// <summary>Counts the releases Tracy is told of, and how many came with the cache's lock held.</summary>
+	private sealed class GateSink(object gate) : Refii.Core.Engine_TracedMemory.ISink
+	{
+		public int Freed, FreedUnderGate;
+
+		public void Alloc(string pool, ulong id, ulong size)
+		{
+		}
+
+		public void Free(string pool, ulong id)
+		{
+			++Freed;
+			FreedUnderGate += Monitor.IsEntered(gate) ? 1 : 0;
+		}
+	}
+
+	[TestCase]
+	[RequireGodotRuntime]
+	public void ATrimReportsItsReleasesUnderTheCachesLock()
+	{
+		byte[] source = Noise(64, 11);
+		using var scene = new Scene(source);
+		using Image bc = Bc(Image.Format.Dxt1, 256, 256, 11);
+		scene.CacheDecode(source, bc, hasAlpha: false);
+		var sink = new GateSink(typeof(Engine_TexLibrary)
+			.GetField("Gate", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!);
+		Refii.Core.Engine_TracedMemory.ISink? before = Refii.Core.Engine_TracedMemory.Sink;
+		Engine_TexLibrary.Clear();
+		Refii.Core.Engine_TracedMemory.Sink = sink;
+		try
+		{
+			Texture2D? held = Engine_TexLibrary.Get(TexturePath, TexSemantic.Albedo, scene.Read, out _);
+			AssertThat(held is not null).IsTrue();
+			Engine_TexLibrary.TrimToBudget(1);
+			AssertThat(sink.Freed).IsEqual(1);
+			AssertThat(sink.FreedUnderGate).IsEqual(1);
+		}
+		finally
+		{
+			Engine_TexLibrary.Clear();
+			Refii.Core.Engine_TracedMemory.Sink = before;
+		}
+	}
+
 	[TestCase]
 	[RequireGodotRuntime]
 	public void TheLibraryUploadsTheFormWithoutARead()

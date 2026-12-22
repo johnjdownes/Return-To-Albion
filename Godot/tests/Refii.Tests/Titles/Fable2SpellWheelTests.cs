@@ -642,4 +642,70 @@ public class Fable2SpellWheelTests
 		AssertThat(ui).Contains("if (DriveSpellWheelButton(state.ScreenId)) return true;");
 		AssertThat(File.ReadAllText(Path.Combine(game, "Fable2SpellWheelGame.cs"))).Contains("ModWheel.CoreAt(seat, FirstPersonRule.WheelSector)");
 	}
+
+	[TestCase]
+	public void AButtonHeldAsTheWheelOpenedIsTheWheelsOncePressedAgain()
+	{
+		Fable2SpellWheel.SetKnown(1, Mask(0));
+		Fable2SpellWheel.SetSaved(1, null, 0);
+		// B, LB, RB and Y all held as the wheel opens: still the game's.
+		Fable2SpellWheel.Press(1, true, true, true, true);
+		Follow(1, true, true, None);
+		var buttons = new[]
+		{
+			Fable2SpellWheel.Button.Previous, Fable2SpellWheel.Button.Next, Fable2SpellWheel.Button.View,
+			Fable2SpellWheel.Button.Cancel,
+		};
+		foreach (Fable2SpellWheel.Button button in buttons)
+		{
+			AssertThat(Fable2SpellWheel.ModSees(1, button)).IsEqual(true);
+		}
+
+		// All let go, then pressed again with the wheel open: B closes it, and none of the four reaches the game.
+		Fable2SpellWheel.Press(1, false, false, false, false);
+		Fable2SpellWheel.Press(1, true, true, true, true);
+		AssertThat(Fable2SpellWheel.IsOpen(1)).IsFalse();
+		foreach (Fable2SpellWheel.Button button in buttons)
+		{
+			AssertThat(Fable2SpellWheel.ModSees(1, button)).IsEqual(false);
+		}
+	}
+
+	[TestCase]
+	public void AnUnansweredAskLeavesNoSpellAndSaysNothing()
+	{
+		Open(Mask(0, 1));
+		Fable2SpellWheelGame.Answered(1, Fable2SpellWheel.Ticket(1), new Dictionary<string, object> { ["ok"] = false });
+		AssertThat(Fable2SpellWheel.IsOpen(1)).IsFalse();
+		AssertThat(Fable2SpellWheel.KnownOf(1)).IsEqual(0);
+		AssertThat(Layout(1).All(type => type == None)).IsTrue();
+		AssertThat(Fable2SpellWheel.TakeNoSpells(1)).IsFalse();
+
+		// A wheel waiting on the answer stops waiting.
+		Follow(1, false, true, None);
+		Follow(1, true, true, None);
+		Fable2SpellWheelGame.Answered(1, Fable2SpellWheel.Ticket(1), new Dictionary<string, object> { ["ok"] = true });
+		Fable2SpellWheel.SetKnown(1, Mask(0));
+		AssertThat(Fable2SpellWheel.IsOpen(1)).IsFalse();
+	}
+
+	[TestCase]
+	public void ForgettingDropsTheHeroAndAnAnswerStillOut()
+	{
+		Open(Mask(0, 1));
+		Fable2SpellWheel.SetSaved(1, new[] { None, 1, None, None, None, None, None, None }, Mask(0, 1));
+		int ticket = Fable2SpellWheel.Ticket(1);
+		Fable2SpellWheel.Forget(1);
+		AssertThat(Fable2SpellWheel.IsOpen(1)).IsFalse();
+		AssertThat(Fable2SpellWheel.KnownOf(1)).IsEqual(0);
+		AssertThat(Layout(1).All(type => type == None)).IsTrue();
+
+		var late = new Dictionary<string, object> { ["ok"] = true, ["mask"] = (long)Mask(3) };
+		Fable2SpellWheelGame.Answered(1, ticket, late);
+		AssertThat(Fable2SpellWheel.KnownOf(1)).IsEqual(0);
+
+		// The saved layout went too: the next hero's spells stand in the default one.
+		Fable2SpellWheelGame.Answered(1, Fable2SpellWheel.Ticket(1), late);
+		AssertThat(Layout(1)).ContainsExactly(Fable2SpellWheel.DefaultLayout(Mask(3)));
+	}
 }

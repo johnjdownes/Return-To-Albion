@@ -132,12 +132,8 @@ public static class Engine_TexLibrary
 		string memKey,
 		bool touchAccess,
 		out Entry? entry,
-		out ImageTexture? texture,
-		out ulong retracedId,
-		out long retracedBytes)
+		out ImageTexture? texture)
 	{
-		retracedId = 0UL;
-		retracedBytes = 0L;
 		if (!Live.TryGetValue(memKey, out entry))
 		{
 			texture = null;
@@ -182,8 +178,7 @@ public static class Engine_TexLibrary
 			{
 				ulong id = weakLive.GetRid().Id;
 				entry.TracedRidId = id;
-				retracedId = id;
-				retracedBytes = entry.ApproxBytes;
+				TracePromoted(id, entry.ApproxBytes);
 			}
 			if (touchAccess)
 			{
@@ -204,7 +199,11 @@ public static class Engine_TexLibrary
 		return false;
 	}
 
-	private static void TracePromotedIfNeeded(ulong id, long bytes)
+	/// <summary>
+	/// A weakly held texture the cache took up again, for Tracy. Called under <see cref="Gate"/>, as the trim's
+	/// release is, so the two cannot pass each other.
+	/// </summary>
+	private static void TracePromoted(ulong id, long bytes)
 	{
 		if (id != 0UL && bytes > 0L && !Refii.Core.Engine_RdHealth.IsTestHost)
 		{
@@ -402,18 +401,15 @@ public static class Engine_TexLibrary
 
 		string memKey = MemKey(Normalise(virtualPath), semantic);
 		ImageTexture? found = null;
-		ulong retracedId = 0UL;
-		long retracedBytes = 0L;
 		lock (Gate)
 		{
-			if (TryResolveLiveLocked(memKey, touchAccess: true, out Entry? entry, out ImageTexture? tex, out retracedId, out retracedBytes) &&
+			if (TryResolveLiveLocked(memKey, touchAccess: true, out Entry? entry, out ImageTexture? tex) &&
 				entry is not null && !entry.WeakOnly && tex is not null)
 			{
 				found = tex;
 			}
 		}
 
-		TracePromotedIfNeeded(retracedId, retracedBytes);
 		return found;
 	}
 
@@ -527,18 +523,15 @@ public static class Engine_TexLibrary
 			}
 
 			ImageTexture? foundExisting = null;
-			ulong existingRetraceId = 0UL;
-			long existingRetraceBytes = 0L;
 			lock (Gate)
 			{
-				if (TryResolveLiveLocked(_memKey, touchAccess: true, out Entry? existing, out ImageTexture? resolvedExisting, out existingRetraceId, out existingRetraceBytes) &&
+				if (TryResolveLiveLocked(_memKey, touchAccess: true, out Entry? existing, out ImageTexture? resolvedExisting) &&
 					existing is not null && !existing.WeakOnly && resolvedExisting is not null)
 				{
 					foundExisting = resolvedExisting;
 				}
 			}
 
-			TracePromotedIfNeeded(existingRetraceId, existingRetraceBytes);
 			if (foundExisting is not null)
 			{
 				Ready = foundExisting;
@@ -551,11 +544,9 @@ public static class Engine_TexLibrary
 			ulong tracedId = texture.GetRid().Id;
 
 			ImageTexture? racedTexture = null;
-			ulong racedRetraceId = 0UL;
-			long racedRetraceBytes = 0L;
 			lock (Gate)
 			{
-				if (TryResolveLiveLocked(_memKey, touchAccess: true, out Entry? raced, out ImageTexture? resolvedRaced, out racedRetraceId, out racedRetraceBytes) &&
+				if (TryResolveLiveLocked(_memKey, touchAccess: true, out Entry? raced, out ImageTexture? resolvedRaced) &&
 					raced is not null && !raced.WeakOnly && resolvedRaced is not null)
 				{
 					racedTexture = resolvedRaced;
@@ -584,7 +575,6 @@ public static class Engine_TexLibrary
 
 			if (racedTexture is not null)
 			{
-				TracePromotedIfNeeded(racedRetraceId, racedRetraceBytes);
 				texture.Dispose();
 				Ready = racedTexture;
 				if (_temporaries?.TryTransfer(_cpuImage) == true)
@@ -631,11 +621,9 @@ public static class Engine_TexLibrary
 
 		ImageTexture? cachedTex = null;
 		bool cachedAlpha = false;
-		ulong cachedRetraceId = 0UL;
-		long cachedRetraceBytes = 0L;
 		lock (Gate)
 		{
-			if (TryResolveLiveLocked(memKey, touchAccess: true, out Entry? cached, out ImageTexture? resolved, out cachedRetraceId, out cachedRetraceBytes) &&
+			if (TryResolveLiveLocked(memKey, touchAccess: true, out Entry? cached, out ImageTexture? resolved) &&
 				cached is not null && !cached.WeakOnly && resolved is not null)
 			{
 				cachedTex = resolved;
@@ -648,7 +636,6 @@ public static class Engine_TexLibrary
 			}
 		}
 
-		TracePromotedIfNeeded(cachedRetraceId, cachedRetraceBytes);
 		if (cachedTex is not null)
 		{
 			return new PreparedTexture(cachedTex, cachedAlpha);
@@ -1159,11 +1146,12 @@ public static class Engine_TexLibrary
 				}
 
 				remainingBytes = Math.Max(0L, totalBefore - evictedBytes);
-			}
 
-			for (int i = 0; i < freedIds.Count; i++)
-			{
-				Refii.Core.Engine_TracedMemory.Free(TracedPool, freedIds[i]);
+				// Under the gate: a texture taken up again is reported under it, and must not be freed after that.
+				for (int i = 0; i < freedIds.Count; i++)
+				{
+					Refii.Core.Engine_TracedMemory.Free(TracedPool, freedIds[i]);
+				}
 			}
 
 			if ((freedIds.Count > 0 || evictedBytes > 0L) && !Refii.Core.Engine_AppRoot.IsTestHost)
@@ -1858,12 +1846,8 @@ public static class Engine_TexLibrary
 		string key,
 		out OrmEntry? entry,
 		out ImageTexture? texture,
-		out bool isNullHit,
-		out ulong retracedId,
-		out long retracedBytes)
+		out bool isNullHit)
 	{
-		retracedId = 0UL;
-		retracedBytes = 0L;
 		if (!LiveOrm.TryGetValue(key, out entry))
 		{
 			texture = null;
@@ -1903,8 +1887,7 @@ public static class Engine_TexLibrary
 			{
 				ulong id = live.GetRid().Id;
 				entry.TracedRidId = id;
-				retracedId = id;
-				retracedBytes = entry.ApproxBytes;
+				TracePromoted(id, entry.ApproxBytes);
 			}
 
 			entry.LastAccess = NextAccess();
@@ -2102,11 +2085,9 @@ public static class Engine_TexLibrary
 			}
 
 			ImageTexture? foundExisting = null;
-			ulong existingRetraceId = 0UL;
-			long existingRetraceBytes = 0L;
 			lock (Gate)
 			{
-				if (TryResolveOrmLocked(_ormCacheKey, out OrmEntry? existing, out ImageTexture? resolvedExisting, out bool nullHit, out existingRetraceId, out existingRetraceBytes))
+				if (TryResolveOrmLocked(_ormCacheKey, out OrmEntry? existing, out ImageTexture? resolvedExisting, out bool nullHit))
 				{
 					HasHeight = existing!.HasHeight;
 					foundExisting = nullHit ? null : resolvedExisting;
@@ -2119,7 +2100,6 @@ public static class Engine_TexLibrary
 				}
 			}
 
-			TracePromotedIfNeeded(existingRetraceId, existingRetraceBytes);
 			if (foundExisting is not null)
 			{
 				Ready = foundExisting;
@@ -2146,11 +2126,9 @@ public static class Engine_TexLibrary
 
 			bool hadRacedHit = false;
 			ImageTexture? racedTexture = null;
-			ulong racedRetraceId = 0UL;
-			long racedRetraceBytes = 0L;
 			lock (Gate)
 			{
-				if (TryResolveOrmLocked(_ormCacheKey, out OrmEntry? raced, out ImageTexture? resolvedRaced, out bool nullHit, out racedRetraceId, out racedRetraceBytes))
+				if (TryResolveOrmLocked(_ormCacheKey, out OrmEntry? raced, out ImageTexture? resolvedRaced, out bool nullHit))
 				{
 					hadRacedHit = true;
 					HasHeight = raced!.HasHeight;
@@ -2173,7 +2151,6 @@ public static class Engine_TexLibrary
 
 			if (hadRacedHit)
 			{
-				TracePromotedIfNeeded(racedRetraceId, racedRetraceBytes);
 				built?.Dispose();
 				Ready = racedTexture;
 				Engine_TextureUpload.RetireTransientImage(uploadedCpuImage);
@@ -2269,8 +2246,6 @@ public static class Engine_TexLibrary
 
 			ImageTexture? cachedAuthored = null;
 			bool cachedAuthoredHeight = false;
-			ulong authRetraceId = 0UL;
-			long authRetraceBytes = 0L;
 			bool knownMissingStem;
 			lock (Gate)
 			{
@@ -2283,7 +2258,7 @@ public static class Engine_TexLibrary
 				for (int i = 0; i < candidates.Count; i++)
 				{
 					string cacheKey = "authored:" + candidates[i];
-					if (TryResolveOrmLocked(cacheKey, out OrmEntry? cached, out ImageTexture? resolved, out bool nullHit, out authRetraceId, out authRetraceBytes) &&
+					if (TryResolveOrmLocked(cacheKey, out OrmEntry? cached, out ImageTexture? resolved, out bool nullHit) &&
 						!nullHit && resolved is not null)
 					{
 						cachedAuthored = resolved;
@@ -2297,7 +2272,6 @@ public static class Engine_TexLibrary
 
 			if (cachedAuthored is not null)
 			{
-				TracePromotedIfNeeded(authRetraceId, authRetraceBytes);
 				prepared = new PreparedOrm(cachedAuthored, cachedAuthoredHeight, isAuthored: true);
 				return true;
 			}
@@ -2451,11 +2425,9 @@ public static class Engine_TexLibrary
 		bool hadLiveOrmHit = false;
 		ImageTexture? liveOrmTex = null;
 		bool liveOrmHeight = false;
-		ulong ormRetraceId = 0UL;
-		long ormRetraceBytes = 0L;
 		lock (Gate)
 		{
-			if (TryResolveOrmLocked(memKey, out OrmEntry? cached, out ImageTexture? resolved, out bool nullHit, out ormRetraceId, out ormRetraceBytes))
+			if (TryResolveOrmLocked(memKey, out OrmEntry? cached, out ImageTexture? resolved, out bool nullHit))
 			{
 				hadLiveOrmHit = true;
 				liveOrmTex = nullHit ? null : resolved;
@@ -2465,7 +2437,6 @@ public static class Engine_TexLibrary
 
 		if (hadLiveOrmHit)
 		{
-			TracePromotedIfNeeded(ormRetraceId, ormRetraceBytes);
 			return new PreparedOrm(liveOrmTex, liveOrmHeight, isAuthored: false);
 		}
 
@@ -2545,18 +2516,14 @@ public static class Engine_TexLibrary
 
 		string memKey = MemKey(Normalise(virtualPath), semantic);
 		Texture2D? cachedTex = null;
-		ulong ormSrcRetraceId = 0UL;
-		long ormSrcRetraceBytes = 0L;
 		lock (Gate)
 		{
-			if (TryResolveLiveLocked(memKey, touchAccess: true, out Entry? entry, out ImageTexture? resolved, out ormSrcRetraceId, out ormSrcRetraceBytes) &&
+			if (TryResolveLiveLocked(memKey, touchAccess: true, out Entry? entry, out ImageTexture? resolved) &&
 				entry is not null && !entry.WeakOnly && resolved is not null)
 			{
 				cachedTex = resolved;
 			}
 		}
-
-		TracePromotedIfNeeded(ormSrcRetraceId, ormSrcRetraceBytes);
 
 		if (cachedTex is not null &&
 			CpuImages.TryGetValue(cachedTex, out Image? cpu) &&

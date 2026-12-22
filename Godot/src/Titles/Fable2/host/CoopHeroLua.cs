@@ -1979,6 +1979,16 @@ public static class CoopHeroLua
 		function C.Tick()
 			return Timing ~= nil and Timing.GetWorldFrame ~= nil and Timing.GetWorldFrame() or 0
 		end
+		-- The frames since a note. After a load the world frame can be lower than a noted one: that note is from
+		-- before, so it reads as past every limit (C.StaleTicks) rather than as fresh.
+		C.StaleTicks = 1000000
+		function C.TicksSince(noted)
+			local since = C.Tick() - noted
+			if since < 0 then
+				return C.StaleTicks
+			end
+			return since
+		end
 		for _, name in ipairs({ "OnActionUseSaleSign", "OnCarriedActionUseLantern", "OnCarriedActionUseLute",
 			"OnCarriedActionUseTrophy", "OnCarriedActionUseDogBall", "OnCarriedActionUseDye", "OnCarriedActionUseFishingRod",
 			"OnCarriedActionUseGuildSeal" }) do
@@ -6148,10 +6158,10 @@ public static class CoopHeroLua
 				return false
 			end
 			local tick = C.Tick()
-			if hold.KeptSince ~= nil and tick - hold.KeptSince > C.KeepLimitTicks then
+			if hold.KeptSince ~= nil and C.TicksSince(hold.KeptSince) > C.KeepLimitTicks then
 				return false
 			end
-			local fresh = tick - (C.LastUseTick[key] or -C.KeepTicks - 1) <= C.KeepTicks
+			local fresh = C.TicksSince(C.LastUseTick[key] or -C.KeepTicks - 1) <= C.KeepTicks
 			if not (hold.KeptCanned or fresh or (Action ~= nil and Action.IsPerformingAnyAction ~= nil
 					and Action.IsPerformingAnyAction(hero))) then
 				return false
@@ -6170,7 +6180,7 @@ public static class CoopHeroLua
 			if key == nil or C.LastUse == nil or C.LastUse[key] == nil then
 				return false
 			end
-			local fresh = C.Tick() - (C.LastUseTick[key] or -C.KeepTicks - 1) <= C.KeepTicks
+			local fresh = C.TicksSince(C.LastUseTick[key] or -C.KeepTicks - 1) <= C.KeepTicks
 			if not (fresh or (CannedActionCamera ~= nil and CannedActionCamera.Active)) then
 				return false
 			end
@@ -6200,7 +6210,7 @@ public static class CoopHeroLua
 				hold.KeptCanned = nil
 				hold.KeptSince = nil
 				local noted = C.LastUseTick[key]
-				if noted ~= nil and C.Tick() - noted > C.KeepTicks then
+				if noted ~= nil and C.TicksSince(noted) > C.KeepTicks then
 					C.LastUse[key] = nil
 					C.LastUseTick[key] = nil
 				end

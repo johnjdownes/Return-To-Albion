@@ -36,10 +36,10 @@ public static class Engine_MdlTangents
     /// </param>
     /// <returns>An exact-size array of <c>vertexCount * 4</c> finite floats.</returns>
     /// <remarks>
-    /// Each triangle gives a tangent (dP/dU) and a bitangent (dP/dV) from its position and UV deltas.
-    /// A vertex adds them weighted by the triangle's angle at that corner times the length of dP/dU
-    /// (the tangent is summed unnormalised), so a vertex shared by triangles of very different size
-    /// is not pulled to the small ones. The sum's tangent is then made perpendicular to the normal.
+    /// Each triangle gives a tangent (along dP/dU) and a bitangent (along dP/dV) from its position and UV
+    /// deltas, their length growing with the triangle's size. A vertex adds them, unnormalised, weighted by the
+    /// triangle's angle at that corner, so a vertex shared by triangles of very different size is not pulled to
+    /// the small ones, in space or in UV. The sum's tangent is then made perpendicular to the normal.
     /// A triangle with no area, or none in UV space, adds nothing. A vertex that gathered nothing
     /// usable, or whose tangent lies along its normal, falls back to the perpendicular of its
     /// bitangent, and failing that to any unit vector perpendicular to its normal.
@@ -132,8 +132,11 @@ public static class Engine_MdlTangents
                 continue;
             }
 
-            Vector3 dPdu = (e1 * dv2 - e2 * dv1) / det;
-            Vector3 dPdv = (e2 * du1 - e1 * du2) / det;
+            // The sign alone, not a division by det: the direction is the same, and a sliver in UV space gives a
+            // short vector instead of a huge one that swamps its neighbours.
+            float side = MathF.Sign(det);
+            Vector3 dPdu = (e1 * dv2 - e2 * dv1) * side;
+            Vector3 dPdv = (e2 * du1 - e1 * du2) * side;
             if (!IsUsable(dPdu) || !IsUsable(dPdv) || !IsUsable(Vector3.Cross(e1, e2)))
             {
                 continue;
@@ -343,7 +346,8 @@ public static class Engine_MdlTangents
         MathF.Atan2(Vector3.Cross(a, b).Length(), Vector3.Dot(a, b));
 
     private static bool IsUsable(Vector3 v) =>
-        float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z) && v.LengthSquared() > 0f;
+        float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z) && v.LengthSquared() > 0f &&
+        float.IsFinite(v.LengthSquared());
 
     private static Vector3 At(ReadOnlySpan<float> values, int v) =>
         new(values[v * 3], values[v * 3 + 1], values[v * 3 + 2]);

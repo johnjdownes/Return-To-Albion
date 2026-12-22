@@ -431,4 +431,60 @@ public class DynamicResolutionTests
 			Engine_UiGraphicsOptions.PageRows().First(row => row.Key == Engine_DynamicResolution.MaxKey), max);
 		AssertThat(maxChoices.Select(choice => choice.Value)).ContainsExactly("70", "75", "80", "85", "90", "95", "100");
 	}
+
+	/// <summary>One frame that lasts and costs <paramref name="ms"/>.</summary>
+	private static bool Slow(Engine_DynamicResolution drs, ref double now, double ms)
+	{
+		now += ms / 1000.0;
+		return drs.Feed(now, ms, ms);
+	}
+
+	[TestCase]
+	public void HitchesWhileSettlingAreNoPartOfARun()
+	{
+		var drs = new Engine_DynamicResolution(60, 50, 100);
+		drs.Hold(0);
+		double now = 0;
+		for (int i = 0; i < Engine_DynamicResolution.SettleFrames; ++i)
+		{
+			Slow(drs, ref now, 200.0);
+		}
+
+		// The first hitch after settling is one, however many the settling had.
+		Slow(drs, ref now, 200.0);
+		AssertThat(drs.Hitches).IsEqual(1);
+	}
+
+	[TestCase]
+	public void AScaleChangeEndsTheRunOfHitches()
+	{
+		var drs = new Engine_DynamicResolution(60, 50, 100);
+		double now = 0;
+		while (!Slow(drs, ref now, 100.0))
+		{
+		}
+
+		int before = drs.Hitches;
+		for (int i = 0; i < Engine_DynamicResolution.SettleFrames; ++i)
+		{
+			Slow(drs, ref now, 100.0);
+		}
+
+		Slow(drs, ref now, 100.0);
+		AssertThat(drs.Hitches).IsEqual(before + 1);
+	}
+
+	[TestCase]
+	public void AGpuSoSlowThatMostFramesAreHitchesStillDrops()
+	{
+		var drs = new Engine_DynamicResolution(60, 50, 100);
+		double now = 0;
+		int frame = 0;
+		while (now < 4.0)
+		{
+			Slow(drs, ref now, ++frame % 6 == 0 ? 40.0 : 100.0);
+		}
+
+		AssertThat(drs.Percent < 100).IsTrue();
+	}
 }
