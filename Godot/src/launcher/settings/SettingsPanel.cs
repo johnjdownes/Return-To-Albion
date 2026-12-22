@@ -1983,20 +1983,7 @@ public partial class SettingsPanel : VBoxContainer
 		{
 			if (dragging)
 			{
-				if (SettingConflictRules.DetectConflicts(
-					_model.Values,
-					definition.Name,
-					formatted,
-					OperatingSystem.IsWindows(),
-					SettingMetadata.IsMobileRenderer).Count == 0)
-				{
-					pendingConflictDrag = false;
-					CommitDirect(definition, formatted, notify: false);
-				}
-				else
-				{
-					pendingConflictDrag = true;
-				}
+				pendingConflictDrag = true;
 				return;
 			}
 
@@ -2009,22 +1996,13 @@ public partial class SettingsPanel : VBoxContainer
 			dragging = false;
 			bool deferred = pendingConflictDrag;
 			pendingConflictDrag = false;
-			if (deferred)
+			if (deferred && valueChanged)
 			{
-				if (valueChanged)
-				{
-					Commit(definition, FormatCommitted(definition.Type, slider.Value), onRevert: RevertNumeric);
-				}
-				else
-				{
-					RevertNumeric();
-				}
-				return;
+				Commit(definition, FormatCommitted(definition.Type, slider.Value), onRevert: RevertNumeric);
 			}
-
-			if (valueChanged)
+			else if (!valueChanged && deferred)
 			{
-				NotifyCommitted(definition.Name, FormatCommitted(definition.Type, slider.Value));
+				RevertNumeric();
 			}
 		};
 
@@ -2338,6 +2316,13 @@ public partial class SettingsPanel : VBoxContainer
 				}
 
 				CommitDirect(definition, value, forceRebuild: true, notify: true);
+				foreach ((string key, string val) in resolutions)
+				{
+					if (!string.Equals(key, definition.Name, StringComparison.Ordinal))
+					{
+						NotifyCommitted(key, val);
+					}
+				}
 				UpdateStatusText(LauncherText.Format("settings.conflict.status_resolved", summary, resolutions.Count));
 			},
 			() =>

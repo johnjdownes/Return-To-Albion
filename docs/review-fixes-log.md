@@ -39,6 +39,7 @@ Legend: `[ ]` Pending · `[~]` In Progress · `[x]` Done (with commit hash) · `
 - [x] **H12** (`Engine_UiSettingsPage.cs`): Bounds-check `previousValues[i]` in `Changed()`.
 
 ## Batch 4 — Launcher Setting Conflict Rules & Dialogs
+> **WIP (committed unfinished):** code for H2/M9/M10/M11/M13 is in, new regression tests pass, but `SettingConflictsAndInfoTests.HdrAndLightingDialogsDetectConflictsCancelAndResolve` fails (no conflict dialog opens after `whiteSpin.Value = 500` — likely the M11 drag-deferral in `HdrSettingsDialog.cs`). Fix, rerun `--filter "FullyQualifiedName~SettingConflictsAndInfoTests|FullyQualifiedName~LauncherSettingsFixTests"`, then tick the items below.
 - [ ] **H2** (`SettingConflictRules.cs`): Guard all 24 unguarded `else` branches with `else if (IsChanged(...))` so "Override Anyway" is not re-triggered by unrelated edits.
 - [ ] **M9** (`SettingConflictRules.cs`): Guard Section 29 sub-option rules so turning sub-options OFF / 0 does not suggest turning parents ON.
 - [ ] **M10** (`SettingConflictRules.cs`, `SettingConflictsAndInfoTests.cs`): Require `dynSky && surfaceWeather` in Rule 17 (`lite_vs_surface_weather`).
