@@ -47,18 +47,18 @@ Legend: `[~]` = code committed, verification pending · `[ ]` Pending · `[~]` I
 - [x] **M13** (`SettingConflictRules.cs`): Prevent secondary conflicts on Windows `d3d12 + hdr_output` vs `vsync_mode = adaptive` and `lite_shadowless`.
 
 ## Batch 5 — World Map, Spell Wheel, Photo/DRS/Window, Core/Graphics Mediums & Lows
-- [ ] **M1** (`Engine_FrontEndMenuView.cs`): Cache `_cursorLeft` as offset relative to `LayoutOrigin.X`.
-- [ ] **M2** (`GameUi.cs`, `GameUi.WorldMapPicture.cs`): Call `CloseWorldMapFull(false)` before `Engine_UiWorldMapPicture.Reset()`; clear `_worldReturnRow` in `ForgetWorldMapPointer()`.
-- [ ] **M3** (`GameUi.cs`): Hide full-screen world map in `DriveFrontEndHostBox`/`DriveHostModMenu` and `DisplayBoxScreen` early returns.
-- [ ] **M4** (`Engine_UiOwnedSurfaces.cs`): Invalidate `_shown` on `ShowConcealed()` / `_chooser` transitions.
-- [ ] **M5** (`GameUi.WorldMapPicture.cs`): Fix `repairStated` condition so Repair badge fallback line works when property lines are suppressed.
-- [ ] **M6** (`GameUi.WorldMapList.cs`): Assign `_worldDropPending = item` after `CloseWorldDrop()`.
-- [ ] **M7** (`GameUi.WorldMapList.cs`): Do not latch `_worldClickItem` when chooser click is ignored by throttle.
-- [ ] **M8** (`GameUi.WorldMapPicture.cs`): Collapse unfolded Regions folder directly in `CloseWorldMapFull(true)`.
+- [x] **M1** `82d77513` (`Engine_FrontEndMenuView.cs`): Cache `_cursorLeft` as offset relative to `LayoutOrigin.X`.
+- [x] **M2** `82d77513` (`GameUi.cs`, `GameUi.WorldMapPicture.cs`): Call `CloseWorldMapFull(false)` before `Engine_UiWorldMapPicture.Reset()`; clear `_worldReturnRow` in `ForgetWorldMapPointer()`.
+- [x] **M3** `82d77513` (`GameUi.cs`): Hide full-screen world map in `DriveFrontEndHostBox`/`DriveHostModMenu` and `DisplayBoxScreen` early returns.
+- [x] **M4** `82d77513` (`Engine_UiOwnedSurfaces.cs`): Invalidate `_shown` on `ShowConcealed()` / `_chooser` transitions.
+- [x] **M5** `82d77513` (`GameUi.WorldMapPicture.cs`): Fix `repairStated` condition so Repair badge fallback line works when property lines are suppressed.
+- [x] **M6** `82d77513` (`GameUi.WorldMapList.cs`): Assign `_worldDropPending = item` after `CloseWorldDrop()`.
+- [x] **M7** `82d77513` (`GameUi.WorldMapList.cs`): Do not latch `_worldClickItem` when chooser click is ignored by throttle.
+- [x] **M8** `82d77513` (`GameUi.WorldMapPicture.cs`): Collapse unfolded Regions folder directly in `CloseWorldMapFull(true)`.
 - [ ] **M1-PR31** (`Fable2SpellWheel.cs`): Clear `Keep*` on fresh edge press while `seat.Open` before computing `Hide*`.
 - [ ] **M2-PR31** (`Fable2SpellWheelGame.cs`, `Fable2SpellWheel.cs`): Clear stale `Known`/`Pending` on `ok != true` and on world/save unload.
 - [ ] **M4-PR31** (`Engine_UiStageWarmup.cs`): Bind minimal 1-bone `Skeleton3D`/`Skin` for skinned warmup meshes, use `Engine_MdlSurfaceArrays.Add`, clear `Materials` in catch block.
-- [ ] **M5-PR31** (`Fable3HostOptions.cs`): Skip `page.IsHeader(row)` in `Enter`/`Match`/`Drive`/`PointAt`.
+- [-] **M5-PR31** (`Fable3HostOptions.cs`; out of scope, Fable 3 only): Skip `page.IsHeader(row)` in `Enter`/`Match`/`Drive`/`PointAt`.
 - [ ] **M6-PR31** (`Engine_UiHostOptionsPage.cs`): Guard `if (direction == 0) return row;` in `NextRow`.
 - [ ] **M7-PR31** (`GamePhotoMode.cs`, `GamePhotoMode.Touch.cs`, `GameScreenshot.cs`): Add `IsInstanceValid`/`IsInsideTree` and null checks after `await`s and in `finally`.
 - [ ] **M8-PR31** (`GameWindow.cs`): Restore `GCSettings.LatencyMode = _gcStartMode` in `_ExitTree()`.
@@ -74,3 +74,4 @@ Legend: `[~]` = code committed, verification pending · `[ ]` Pending · `[~]` I
 - **2026-12-22:** Branch `fix/review-last-8-days` created from `main` (`56959626`). Baseline `Refii.Tests`: 5,456/5,456 passed. Starting Batch 1.
 - **2026-12-22:** Batches 1–3 committed (`bc8e36f1`, `3c3edb8d`, `9c152f88`), tests green. Batch 4 committed as WIP (1 failing dialog test: HDR cancel/resolve; M11 drag-deferral suspected). Branch pushed to `origin/fix/review-last-8-days`. Batch 5 not started.
 - **2026-12-22:** Batch 4 finished: fixed HDR dialog conflict detection and restored live slider saves with pre-drag Cancel revert. `Launcher` tests 365/365 passed. Next: Batch 5A (world map & UI M1–M8).
+- **2026-12-22:** Batch 2 had left `HudCutsceneTests` failing (it searched for source text that moved into `OwnMask`); it now tests the mask itself (`878f0223`). Batch 5A done (`82d77513`), 12 test cases added: full suite 5,479, one failure, `AndroidLogBundleTests.TestAnUnreadableSaveFileFailsTheExportAndLeavesNothing`, which only fails when run as root. M2's call order, M3 and M7's use in `GameUi` are source-text checks only. Not run in the game. Next: 5B (the PR31 items, M16–M18). `M5-PR31` is Fable 3 only and `GamePhotoMode.Touch.cs` Android only: both out of scope.
