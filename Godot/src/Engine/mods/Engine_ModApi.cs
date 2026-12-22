@@ -3433,6 +3433,8 @@ public static class ModApi
 		T("send_to_partner", "send_to_partner"),
 		T("can_save save_game", "query:can_save save_game"),
 		T("save_snapshot load_snapshot ask_host:snapshot_time", "save_snapshot load_snapshot snapshot_time"),
+		T("", "signal:snapshot_failed signal:snapshot_load_failed",
+			"Lua hears the same failures through save_snapshot(key, fn) and load_snapshot(key, fn), whose fn(ok) answers when the copy or the load ends"),
 		T("RefiiModSave.<key>", "save_set save_get"),
 		// The hero's actions, input and camera.
 		T("use_item equip_weapon perform_expression assign_spell release_expression", "use_item equip_weapon perform_expression assign_spell release_expression"),

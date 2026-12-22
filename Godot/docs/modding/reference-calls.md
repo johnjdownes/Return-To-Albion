@@ -104,6 +104,7 @@ surface that has no row.
 | `Refii.send_to_partner` | `send_to_partner` |  |
 | `Refii.can_save` · `Refii.save_game` | `query can_save` · `save_game` |  |
 | `Refii.save_snapshot` · `Refii.load_snapshot` · `Refii.ask_host("snapshot_time", fn)` | `save_snapshot` · `load_snapshot` · `snapshot_time` |  |
+| — | `signal snapshot_failed` · `signal snapshot_load_failed` | Lua hears the same failures through save_snapshot(key, fn) and load_snapshot(key, fn), whose fn(ok) answers when the copy or the load ends |
 | `RefiiModSave.<key>` | `save_set` · `save_get` |  |
 | `Refii.use_item` · `Refii.equip_weapon` · `Refii.perform_expression` · `Refii.assign_spell` · `Refii.release_expression` | `use_item` · `equip_weapon` · `perform_expression` · `assign_spell` · `release_expression` |  |
 | `Refii.expressions` · `Refii.spells_known` · `Refii.selected_expression` | `query expressions` · `query spells_known` · `query selected_expression` |  |
