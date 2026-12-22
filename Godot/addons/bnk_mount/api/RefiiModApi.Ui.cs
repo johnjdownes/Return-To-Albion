@@ -158,8 +158,9 @@ public partial class RefiiModApi
 
 	/// <summary>
 	/// A modal answer record, by key (<c>"13"</c>, or <c>"0@22"</c> for one screen):
-	/// <c>{ "kind": "query" | "message", "confirm": code, "cancel": code }</c>. Replaces the
-	/// shipped row whole.
+	/// <c>{ "kind": "query" | "message", "confirm": code, "cancel": code, "alternate": code,
+	/// "confirm_button": "a" | "y" }</c>. A query's <c>alternate</c> is X's code; on
+	/// <c>confirm_button</c> <c>y</c> the confirm is Y and A does nothing. Replaces the shipped row whole.
 	/// </summary>
 	public string SetModal(string key, Godot.Collections.Dictionary record)
 	{
@@ -201,7 +202,7 @@ public partial class RefiiModApi
 	/// <summary>Every modal row as the last run composed it (shipped, mods, the player's), by key.</summary>
 	public string[] ListModals() => SnapshotKeys(Engine_UiTemplates.SnapshotPath, Engine_UiModals.Section);
 
-	/// <summary>The shipped modal rows, by key, as <c>{ kind, confirm, cancel }</c> — the starting point to override.</summary>
+	/// <summary>The shipped modal rows, by key, as <c>{ kind, confirm, cancel, alternate, confirm_button }</c> — the starting point to override.</summary>
 	public Godot.Collections.Dictionary ShippedModals()
 	{
 		var rows = new Godot.Collections.Dictionary();
@@ -220,6 +221,11 @@ public partial class RefiiModApi
 			if (modal.Alternate is { } alternate)
 			{
 				record["alternate"] = (long)alternate;
+			}
+
+			if (modal.ConfirmOnY)
+			{
+				record["confirm_button"] = "y";
 			}
 
 			rows[Engine_UiModals.KeyOf(modal)] = record;

@@ -1,3 +1,4 @@
+using Godot;
 using Refii.Host;
 
 namespace Refii.Game;
@@ -72,6 +73,13 @@ public class GameTitleInput
 	/// says whose the menu is.
 	/// </summary>
 	public virtual bool MenuHolds(int seat) => !WorldHasInput;
+
+	/// <summary>
+	/// What the mods' actions are to see of <paramref name="button"/> (a game button) on <paramref name="seat"/>'s
+	/// (1 or 2) pad while the title has a use for it of its own: null the pad as it is, else down or up
+	/// (<c>ModInput.Pump</c>).
+	/// </summary>
+	public virtual bool? ModButton(int seat, JoyButton button) => null;
 
 	/// <summary>
 	/// The guest has just been handed an empty pad (photo mode took the input): every button

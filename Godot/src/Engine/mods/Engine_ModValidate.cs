@@ -1514,7 +1514,7 @@ public static partial class ModValidate
 
 	private static readonly string[] RowActionKeys = { "button", "tag", "command" };
 
-	private static readonly string[] ModalKeys = { "kind", "confirm", "cancel", "alternate" };
+	private static readonly string[] ModalKeys = { "kind", "confirm", "cancel", "alternate", "confirm_button" };
 
 	private static readonly string[] MenuKeys = { "patch", "highlight", "title", "rowCommand", "source", "entries" };
 
@@ -1538,7 +1538,7 @@ public static partial class ModValidate
 
 	private static readonly string[] ScreenFlagKeys =
 	{
-		"ownsList", "restFromFile", "purse", "flowWhenDrawn", "commitsByHighlight", "ownsRevealedInput", "hasSpellBlade", "fadesTopEnd", "fadesBottomEnd",
+		"ownsList", "restFromFile", "purse", "flowWhenDrawn", "flowDownOnly", "commitsByHighlight", "ownsRevealedInput", "hasSpellBlade", "fadesTopEnd", "fadesBottomEnd",
 	};
 
 	private static readonly string[] ScreenListKeys =

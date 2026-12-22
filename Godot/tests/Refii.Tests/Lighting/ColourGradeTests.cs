@@ -227,8 +227,11 @@ public class ColourGradeTests
         AssertThat(Constant(shader, "GRADE_SHARPNESS")).IsEqual(Engine_ColourGrade.RolloffSharpness);
         AssertThat(Constant(shader, "GRADE_BLEND")).IsEqual(Engine_ColourGrade.IdentityBlendStart);
         AssertThat(Constant(shader, "GRADE_SHADOW_END")).IsEqual(Engine_ColourGrade.ShadowEnd);
-        AssertThat(Engine_ColourGrade.ShadowFull).IsEqual(0f);
-        AssertThat(shader.Contains("smoothstep(0.0, GRADE_SHADOW_END, lum)", StringComparison.Ordinal)).IsTrue();
+        AssertThat(Constant(shader, "GRADE_CONTRAST_TOE")).IsEqual(Engine_ColourGrade.ContrastToe);
+        AssertThat(Constant(shader, "GRADE_SHADOW_FLOOR")).IsEqual(Engine_ColourGrade.ShadowFloor);
+        AssertThat(Constant(shader, "GRADE_SHADOW_FULL")).IsEqual(Engine_ColourGrade.ShadowFull);
+        AssertThat(shader.Contains("smoothstep(GRADE_SHADOW_FLOOR, GRADE_SHADOW_FULL, lum) * (1.0 - smoothstep(GRADE_SHADOW_FULL, GRADE_SHADOW_END, lum))", StringComparison.Ordinal)).IsTrue();
+        AssertThat(shader.Contains("step(vec3(GRADE_CONTRAST_TOE), low)", StringComparison.Ordinal)).IsTrue();
     }
 
     [TestCase]
@@ -243,6 +246,43 @@ public class ColourGradeTests
         AssertThat(Array.IndexOf(vec4s, "grade0")).IsEqual(16);
         AssertThat(Array.IndexOf(vec4s, "grade1")).IsEqual(17);
     }
+
+    [TestCase]
+    public void MutedKeepsTheDarkestGreysOffBlack()
+    {
+        Engine_ColourGrade.Parameters p = Engine_ColourGrade.For("muted");
+        foreach ((int input, int atLeast) in new[] { (2, 1), (4, 3) })
+        {
+            float v = input / 255f / 12.92f;
+            (float r, float g, float b) = Engine_ColourGrade.Apply(p, (v, v, v));
+            float brightest = MathF.Max(r, MathF.Max(g, b));
+            AssertThat((int)MathF.Round(ToSrgb(brightest) * 255f))
+                .OverrideFailureMessage($"sRGB {input}").IsGreaterEqual(atLeast);
+            AssertThat(0.2125f * r + 0.7154f * g + 0.0721f * b).IsGreater(0f);
+        }
+    }
+
+    [TestCase]
+    public void TheContrastToeKeepsASlopeAtBlackAndIsContinuous()
+    {
+        // Below the toe the curve is a straight line; the plain power curve's slope keeps falling toward black.
+        float slope = Engine_ColourGrade.Contrast(Engine_ColourGrade.ContrastToe, 1.08f) / Engine_ColourGrade.ContrastToe;
+        foreach (float x in new[] { 1e-6f, 1e-4f, 0.005f })
+        {
+            float at = Engine_ColourGrade.Contrast(x, 1.08f) / x;
+            AssertThat(MathF.Abs(at / slope - 1f)).OverrideFailureMessage($"slope at {x}: {at}").IsLess(1e-3f);
+        }
+
+        AssertThat(Engine_ColourGrade.Contrast(1e-6f, 1.08f) / 1e-6f).IsGreater(0.75f);
+        const float eps = 1e-6f;
+        float below = Engine_ColourGrade.Contrast(Engine_ColourGrade.ContrastToe - eps, 1.08f);
+        float above = Engine_ColourGrade.Contrast(Engine_ColourGrade.ContrastToe + eps, 1.08f);
+        AssertThat(above).IsGreater(below);
+        AssertThat(above - below).IsLess(1e-5f);
+    }
+
+    private static float ToSrgb(float linear) =>
+        linear <= 0.0031308f ? linear * 12.92f : 1.055f * MathF.Pow(linear, 1f / 2.4f) - 0.055f;
 
     [TestCase]
     public void TheLooksAreTheSettingsAllowedValues()

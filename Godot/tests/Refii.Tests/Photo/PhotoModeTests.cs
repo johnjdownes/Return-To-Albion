@@ -88,6 +88,49 @@ public class PhotoModeTests
 	}
 
 	[TestCase]
+	public void AFloatReadBackHoldsLinearLight()
+	{
+		AssertThat(Refii.Game.GameScreenshot.HoldsLinearLight(Godot.Image.Format.Rgbah)).IsTrue();
+		AssertThat(Refii.Game.GameScreenshot.HoldsLinearLight(Godot.Image.Format.Rgbaf)).IsTrue();
+		AssertThat(Refii.Game.GameScreenshot.HoldsLinearLight(Godot.Image.Format.Rgba8)).IsFalse();
+		AssertThat(Refii.Game.GameScreenshot.HoldsLinearLight(Godot.Image.Format.Rgb8)).IsFalse();
+	}
+
+	[TestCase]
+	public void SteppedRowsLandExactlyWithoutFloatDrift()
+	{
+		var settings = new Engine_PhotoMode();
+		settings.Adjust(Engine_PhotoMode.FocusRow, 1);
+		for (int i = 0; i < 10; i++)
+			settings.Adjust(Engine_PhotoMode.BlurRow, -1);
+		AssertThat(settings.Blur == 0f).IsTrue();
+		AssertThat(settings.DepthOfField).IsFalse();
+
+		// Up and back down from there: the drift left a blur above zero that the clamp did not catch.
+		settings.Reset(60);
+		settings.Adjust(Engine_PhotoMode.FocusRow, 1);
+		foreach ((int presses, int direction) in new[] { (10, -1), (3, 1), (3, -1) })
+			for (int i = 0; i < presses; i++)
+				settings.Adjust(Engine_PhotoMode.BlurRow, direction);
+		AssertThat(settings.Blur == 0f).IsTrue();
+		AssertThat(settings.DepthOfField).IsFalse();
+
+		settings.Adjust(Engine_PhotoMode.ExposureRow, 1);
+		settings.Adjust(Engine_PhotoMode.ExposureRow, -1);
+		AssertThat(settings[Engine_PhotoMode.ExposureRow] == 0f).IsTrue();
+		for (int i = 0; i < 30; i++)
+			settings.Adjust(Engine_PhotoMode.ExposureRow, 1);
+		AssertThat(settings[Engine_PhotoMode.ExposureRow] == 3f).IsTrue();
+
+		// The field of view starts at the camera's own angle, off any step's grid, and keeps it.
+		settings.Reset(70);
+		settings.Adjust(Engine_PhotoMode.FovRow, 1);
+		AssertThat(settings[Engine_PhotoMode.FovRow] == 72f).IsTrue();
+		settings.Adjust(Engine_PhotoMode.SpeedRow, 1);
+		AssertThat(settings[Engine_PhotoMode.SpeedRow] == 3.25f).IsTrue();
+	}
+
+	[TestCase]
 	public void TheGuidesCycleBothWays()
 	{
 		var settings = new Engine_PhotoMode();

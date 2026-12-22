@@ -771,6 +771,26 @@ public sealed class Engine_UiExpandableMenu
 		return System.Math.Clamp(top, 1, System.Math.Max(1, total - rows + 1));
 	}
 
+	/// <summary>
+	/// <see cref="StillTop(int, int, int, int)"/> with a group of rows kept together: rows
+	/// <paramref name="groupFirst"/> to <paramref name="groupLast"/> (an open folder's row and its
+	/// children, 1-based). While the whole group fits the window it is kept in it, so the folder's own
+	/// row does not scroll off as the highlight walks its children; a group taller than the window
+	/// scrolls by the plain rule.
+	/// </summary>
+	public static int StillTop(int top, int highlight, int total, int rows, int groupFirst, int groupLast)
+	{
+		rows = System.Math.Max(1, rows);
+		top = StillTop(top, highlight, total, rows);
+		if (groupFirst < 1 || highlight < groupFirst || highlight > groupLast || groupLast - groupFirst + 1 > rows)
+		{
+			return top;
+		}
+
+		top = System.Math.Clamp(top, groupLast - rows + 1, groupFirst);
+		return System.Math.Clamp(top, 1, System.Math.Max(1, total - rows + 1));
+	}
+
 	/// <summary>The display index a still list's window centres the slot rule on: its top row in <see cref="StillTopSlot"/>.</summary>
 	public static int StillCentre(int top) => StillCentre(top, StillTopSlot);
 

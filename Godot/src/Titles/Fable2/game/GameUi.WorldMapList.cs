@@ -111,8 +111,10 @@ public partial class GameUi
 			Engine_FrontEndMenuView view = Engine_FrontEndMenuView.Dressed(
 				"WorldMapList", book, true, _presentation.DocumentFor(PausePresentation), null);
 
-			// Every row full size on the keyboard and mouse; the pad keeps the console carousel, as the pause list.
-			view.StillRowsOnKeyboardMouse = true;
+			// Still rows on every device: the window moves only when the highlight would leave it, so no row is pinned
+			// under empty space, and a place stays in view above its stops.
+			view.StillRowsOnEveryDevice = true;
+			view.KeepOpenGroupInView = true;
 
 			// The face follows LOCKED, not depth: every enabled row, place or stop, wears the places' leather and only a
 			// ghosted stop the slate. The map has no ratings, so the row art's star strip (a dash at a stop's right end)
@@ -289,10 +291,9 @@ public partial class GameUi
 		}
 
 		Engine_FrontEndMenuView view = _worldListView!;
-		bool still = Engine_FrontEndMenuView.StillLayoutFor(view.StillRows, view.StillRowsOnKeyboardMouse, Engine_UiInputMode.Keycaps);
 		float topSlot = Engine_FrontEndMenuView.SlotY(
 			Engine_UiExpandableMenu.StillTopSlot,
-			Engine_FrontEndMenuView.PitchFor(null, still, Engine_FrontEndMenuView.StillPitch));
+			Engine_FrontEndMenuView.PitchFor(null, true, Engine_FrontEndMenuView.StillPitch));
 		Rect2 list = layout.List;
 		var at = new Vector3(
 			list.Position.X + (WorldListScale * (WorldListBow - _worldListRowLeft)),

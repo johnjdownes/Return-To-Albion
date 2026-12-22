@@ -105,9 +105,9 @@ game scopes it `<mod>.<action>`:
 | `axis` | one `JoyAxis` name (`LeftX`, `LeftY`, `RightX`, `RightY`, `TriggerLeft`, `TriggerRight`) or null; pressed past half deflection either way, or one way with a leading `+` / `-` |
 | `chord` | optional: a held modifier the action fires under — `LT`, `RT`, `LB` or `RB` on the pad, or a Godot key name on the keyboard (see [Chords](#chords)) |
 | `touch` | optional: how a touchscreen presses it — a pill of its own, or a caption on the on-screen button it is bound to (see [On a touchscreen](#on-a-touchscreen)); its text is a `{KEY}` like `label` |
-| `wheel` | optional: puts the action on the controller's [mod wheel](#the-controllers-mod-wheel), showing its `label` (`true`) or this text |
-| `wheel_icon` | optional: the picture on its wedge, a PNG the mod ships (128 by 128, transparent) or a game texture |
-| `wheel_players` | optional: the players whose wheel offers it — `1`, `2` or `[1, 2]` (the default, both). An entry your mod acts on for one player only is left off the other's wheel (an online joiner's own player is player two), and their page closes up over it |
+| `wheel` | optional: lists the action for a controller, showing its `label` (`true`) or this text: in Fable II under the pause menu's [Extras](#extras-and-the-mod-wheel), in Fable III on the [mod wheel](#extras-and-the-mod-wheel) |
+| `wheel_icon` | optional: the picture on its wedge (Fable III), a PNG the mod ships (128 by 128, transparent) or a game texture |
+| `wheel_players` | optional: the players whose Extras or wheel offers it — `1`, `2` or `[1, 2]` (the default, both). An entry your mod acts on for one player only is left off the other's wheel (an online joiner's own player is player two), and their page closes up over it |
 
 - A list field also takes a single string.
 - An action with nothing bound is ignored with a warning.
@@ -169,30 +169,31 @@ the first pad, the keyboard, the mouse and the touchscreen are (player two on an
 player one); `host.input_player(event)` answers the player an event is from (0 for a joypad that drives
 nobody). Lua has no InputEvents: a Lua mod hears its actions per player (`input_action`'s `player`).
 
-### The controller's mod wheel
+### Extras and the mod wheel
 
-Actions with `wheel` appear on a wheel a controller opens with Back, each taking the next free wedge in
-load order. The stick points, A chooses, B or Back closes, and LB and RB turn the page. Every player
-has one: player one's pad (online, each machine's own player) and local co-op player two's pad, each
-with its own page. Choosing a wedge sends the action's `input_action` press and release for the
-player who chose it, as their own button would, so a handler needs nothing new. An action may have `wheel` and nothing else bound. An entry
-your mod acts on for one player only states `wheel_players` (`1` or `2`): the other player's wheel leaves it out, so no
-wedge there chooses nothing. Close and the Dog wedge stay the game's, and
-the top wedge is Photo Mode on every page, and the core's First Person wedge (north-east) stands beside it
-wherever a player has a camera of their own (alone, in split screen and online; not on a shared co-op screen), so alone a page
-holds four mod entries around them. In co-op the core's Go to Partner stands beside them (north-west) on each player's wheel, so a
-page holds three, and the mod entries run on past every core wedge: an entry after a core wedge sits one wedge further
-round (and may move to the next page) when that wedge is offered. Fable III's wheel has no core wedge: six a page. On the keyboard or a touchscreen Back holds the
-expression wheel as usual: there Photo Mode is its own key (F11), First Person its own (H, in play) and Go to Partner its own (P, in play). A
-mods' wheel opened from a pad stays open when the keyboard or mouse is picked up — the mouse points, the
-interact key (E) or a left click chooses.
+An action with `wheel` is listed for a controller to choose, without a button of its own. Choosing it sends the
+action's `input_action` press and release for the player who chose it, as their own button would, so a handler
+needs nothing new. An action may have `wheel` and nothing else bound. An entry your mod acts on for one player only
+states `wheel_players` (`1` or `2`): the other player is not offered it.
 
-The wheel is the game's, so the game may refuse it: while a look-at or target lock holds, the hero is knocked
-out or out of the world, or the hero is in a mode that is not a walking one. Each refused ask raises
-`wheel_refused` for the player who asked. If your mod's own state is the cause — a lock it holds sticky, a mode
-it pushed — end it for that player in the handler and set `e.ask_again = true` (Godot: `on_verdict`); the core
-then asks the game again for up to ten guest ticks, and the wheel opens once the game lets it, while the player
-is still asking. Souls Combat does this for its lock: asking for the wheel ends the lock.
+**Fable II** lists them in the pause menu under **Extras**, for the player whose pause menu it is: the core's own
+entries first (Photo Mode for player one, First Person wherever a player has a camera of their own, Go to Partner
+in co-op), then the mods' actions in load order. Choosing one closes the pause menu and the action fires on the
+first frame back in play. `wheel_icon` is not shown there. No mod wheel opens in Fable II: holding the
+controller's Back opens the hero's spell wheel (the right stick points, letting Back go readies the spell, B
+cancels, LB and RB change the wedge's spell, Y switches first and third person), and while it is open the mods do
+not see Back, B, LB, RB or Y from that pad.
+
+**Fable III** puts them on a wheel a controller opens with Back, each taking the next free wedge in load order:
+the stick points, A chooses, B or Back closes, and LB and RB turn the page, six a page. Every player has one.
+
+In Fable II the game's expression wheel stays on the keyboard's Back and on RB, and the game may refuse it: while
+a look-at or target lock holds, the hero is knocked out or out of the world, or the hero is in a mode that is not a
+walking one. Each refused ask raises `wheel_refused` for the player who asked. If your mod's own state is the
+cause — a lock it holds sticky, a mode it pushed — end it for that player in the handler and set
+`e.ask_again = true` (Godot: `on_verdict`); the core then asks the game again for up to ten guest ticks, and the
+wheel opens once the game lets it, while the player is still asking. Souls Combat does this for its lock: asking for
+the wheel ends the lock. The spell wheel is drawn by Refii and is not refused.
 
 ```lua
 Refii.on("wheel_refused", function(e)
@@ -222,7 +223,7 @@ A MENU ALWAYS GETS THE BUTTONS. While a player has a menu or a box up — the pa
 game's or Refii's screens and lists, a message or question box, a mod's own menu — that player's
 claims (and presses, below) are suspended: the buttons reach the menu as if nothing were claimed,
 and the claims come back by themselves when it closes. It is per player: player two's pause book
-leaves player one's claims standing. The mod wheel is not a menu here. You need not release a claim
+leaves player one's claims standing. Fable III's mod wheel is not a menu here. You need not release a claim
 around a menu yourself.
 
 | Surface | Call |

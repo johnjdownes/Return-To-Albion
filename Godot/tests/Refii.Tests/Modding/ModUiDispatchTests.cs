@@ -98,10 +98,10 @@ public class ModUiDispatchTests
             BuiltWith(menu, Engine_UiRowConditions.PauseFacts(playerTwo));
 
         AssertThat(string.Join(",", Built(pause, false))).IsEqual(
-            "Saving,Map,Abilities,Items,Weapons,Clothing,Logbook,Achievements*,Multiplayer*,Options,Kick*");
+            "Saving,Map,Abilities,Items,Weapons,Clothing,Logbook,Extras*,Achievements*,Multiplayer*,Options,Kick*");
         // The plain henchman's book is the 360's (Abilities, Options, the way out) plus the host pages.
         AssertThat(string.Join(",", Built(pause, true))).IsEqual(
-            "Abilities*,Achievements*,Multiplayer*,Options,HenchmanQuit*");
+            "Abilities*,Extras*,Achievements*,Multiplayer*,Options,HenchmanQuit*");
         // Player two standing in a hero from a save gets the hero's tabs.
         var hero = new Dictionary<string, bool>(StringComparer.Ordinal)
         {
@@ -109,7 +109,7 @@ public class ModUiDispatchTests
             [Engine_UiRowConditions.PlayerTwoHero] = true,
         };
         AssertThat(string.Join(",", BuiltWith(pause, hero))).IsEqual(
-            "Map*,Abilities*,Items*,Weapons*,Clothing*,Logbook*,Achievements*,Multiplayer*,Options,HenchmanQuit*");
+            "Map*,Abilities*,Items*,Weapons*,Clothing*,Logbook*,Extras*,Achievements*,Multiplayer*,Options,HenchmanQuit*");
         AssertThat(pause.Entries.Single(e => e.Name == "Achievements").Command)
             .IsEqual(Engine_UiHostScreens.OpenCommand(Engine_UiAchievementPage.ScreenId));
 

@@ -11,8 +11,8 @@ namespace Refii.Game;
 
 /// <summary>
 /// Photo mode: F11, or a controller's way in, holds the world and hands the camera to the player. A
-/// controller reaches it from the mod wheel's top wedge where the title has one (Fable 2: Back,
-/// <see cref="Refii.Mods.ModWheel.Top"/>) and nowhere else; a title without one keeps L3 + R3
+/// controller reaches it from the shared list's top entry where the title has one
+/// (<see cref="Refii.Mods.ModWheel.Top"/>: Fable 2's pause list, Extras) and nowhere else; a title without one keeps L3 + R3
 /// (<see cref="PadComboOpens"/>). B leaves it. The hold is the
 /// engine's own pause latch (<see cref="Engine_StatedPause.HostHold"/>) beside
 /// <see cref="GameSession.Paused"/>, so the drawn world stands exactly as it does under the guest's
@@ -36,8 +36,8 @@ public partial class GamePhotoMode : Node
     public static bool Active { get; private set; }
 
     /// <summary>
-    /// Whether L3 + R3 opens and closes photo mode: only where no wheel carries it. With photo mode on
-    /// the mod wheel (<see cref="Refii.Mods.ModWheel.Top"/>) the wheel is the controller's only way in.
+    /// Whether L3 + R3 opens and closes photo mode: only where no list carries it. With photo mode on
+    /// the shared list (<see cref="Refii.Mods.ModWheel.Top"/>) its entry is the controller's only way in.
     /// </summary>
     public static bool PadComboOpens => !Refii.Mods.ModWheel.TopTaken;
 
@@ -698,6 +698,8 @@ public partial class GamePhotoMode : Node
         bool visible = _controls.Visible;
         _controls.Visible = false;
         if (_guidesLayer is not null) _guidesLayer.Visible = false;
+        // Painted while the panel is hidden; seen once it is back.
+        _nativeControls?.SetStatus(Refii.Text.Engine_OwnWords.Say("REFII_PHOTO_SAVING"));
         SubViewport? large = null;
         try
         {
@@ -708,7 +710,8 @@ public partial class GamePhotoMode : Node
             Directory.CreateDirectory(folder);
             string path = Path.Combine(folder, Engine_PhotoMode.PhotoName(Refii.Core.Engine_Title.Active.Folder, DateTime.Now, Guid.NewGuid().ToString("N")[..6]));
             Viewport source = GetViewport();
-            if (_settings.Supersample > 1)
+            bool supersampled = _settings.Supersample > 1;
+            if (supersampled)
             {
                 large = BuildLargeView();
                 for (int frame = 0; frame < 3; frame++)
@@ -716,19 +719,35 @@ public partial class GamePhotoMode : Node
                 if (!Active || generation != _generation) return;
                 source = large;
             }
-            using Image photo = source.GetTexture().GetImage();
-            // An HDR 2D viewport holds linear colour whatever format it reads back in: a float
-            // format on the desktop, eight bits on Android's mobile renderer.
-            bool linear = source.UseHdr2D || photo.GetFormat() is Image.Format.Rgbah or Image.Format.Rgbaf;
-            photo.Convert(Image.Format.Rgba8);
-            if (linear) photo.LinearToSrgb();
-            // Written by .NET, not Godot's file layer: on Android that layer cannot write the shared
-            // Pictures folder an app creates its own media in, and a file written there directly is
-            // indexed into the phone's gallery.
-            byte[] png = photo.SavePngToBuffer();
-            if (png.Length == 0) throw new IOException("PNG could not be encoded.");
-            File.WriteAllBytes(path, png);
-            _nativeControls?.SetStatus(Refii.Text.Engine_OwnWords.Say("REFII_PHOTO_SAVED"));
+            Image photo = source.GetTexture().GetImage();
+            bool linear = GameScreenshot.HoldsLinearLight(source, photo);
+            if (large is not null)
+            {
+                // The picture is taken: stop the large view rendering before the encode, and give
+                // the screen its panel back to say the photo is being saved.
+                large.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
+                large.QueueFree();
+                large = null;
+            }
+            if (supersampled)
+            {
+                _controls.Visible = visible;
+                if (_guidesLayer is not null) _guidesLayer.Visible = true;
+            }
+            // Off the main thread: an 8K PNG takes seconds to encode. Written by .NET, not Godot's file
+            // layer: on Android that layer cannot write the shared Pictures folder an app creates its own
+            // media in, and a file written there directly is indexed into the phone's gallery.
+            await Task.Run(() =>
+            {
+                using (photo)
+                {
+                    GameScreenshot.ToSrgb8(photo, linear);
+                    byte[] png = photo.SavePngToBuffer();
+                    if (png.Length == 0) throw new IOException("PNG could not be encoded.");
+                    File.WriteAllBytes(path, png);
+                }
+            });
+            if (Active && generation == _generation) _nativeControls?.SetStatus(Refii.Text.Engine_OwnWords.Say("REFII_PHOTO_SAVED"));
             GD.Print($"[photo-mode] {path}");
         }
         catch (Exception exception)
@@ -770,7 +789,9 @@ public partial class GamePhotoMode : Node
             World3D = main.FindWorld3D(),
             RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
             UseHdr2D = main.UseHdr2D,
-            Msaa3D = main.Msaa3D,
+            // No MSAA: the supersampling is this view's anti-aliasing, and an 8K target with 8x MSAA
+            // takes several GB of video memory.
+            Msaa3D = Viewport.Msaa.Disabled,
             ScreenSpaceAA = main.ScreenSpaceAA,
             UseTaa = main.UseTaa,
             UseDebanding = main.UseDebanding,

@@ -29,33 +29,120 @@ public static class Engine_UiStageMaterial
 	private static readonly StringName XrSpecConstants = "xr_spec_constants";
 
 	/// <summary>
+	/// What makes one stage material differ from another: how it covers, which textures it binds, and the
+	/// alpha test's reference (0 for a solid).
+	/// </summary>
+	internal readonly record struct StageFeatures(
+		UiStageCoverKind Cover, bool Albedo, bool Normal, bool Emission, float Threshold);
+
+	/// <summary>A shared stage material: its features and the textures it binds.</summary>
+	internal readonly record struct StageKey(StageFeatures Features, Rid Albedo, Rid Normal, Rid Emission);
+
+	/// <summary>A material cache larger than this is emptied, so a long browse does not pin every item's textures.</summary>
+	private const int CacheLimit = 32;
+
+	/// <summary>Every cover with every mix of albedo, normal and self-illumination: the shader variants a stage can draw.</summary>
+	internal static IReadOnlyList<StageFeatures> AllFeatures()
+	{
+		var all = new List<StageFeatures>(24);
+		foreach (UiStageCoverKind cover in new[] { UiStageCoverKind.Solid, UiStageCoverKind.Cutout, UiStageCoverKind.Translucent })
+		{
+			for (int mix = 0; mix < 8; ++mix)
+			{
+				all.Add(new StageFeatures(cover, (mix & 1) != 0, (mix & 2) != 0, (mix & 4) != 0,
+					cover == UiStageCoverKind.Solid ? 0f : 0.5f));
+			}
+		}
+
+		return all;
+	}
+
+	/// <summary>
+	/// The one stage material builder, used by <see cref="Dress"/> and by the pipeline warm-up
+	/// (<see cref="Engine_UiStageWarmup"/>), so what is warmed is what is drawn.
+	/// </summary>
+	internal static StandardMaterial3D Build(StageFeatures features, Texture2D? albedo, Texture2D? normal, Texture2D? emission)
+	{
+		var material = new StandardMaterial3D
+		{
+			Roughness = 0.85f,
+
+			// The anchor's basis can be mirrored and hair cards and capes are single sheets.
+			CullMode = BaseMaterial3D.CullModeEnum.Disabled,
+			AlbedoColor = new Color(0.62f, 0.60f, 0.56f),
+		};
+
+		if (features.Albedo && albedo is not null)
+		{
+			material.AlbedoTexture = albedo;
+			material.AlbedoColor = Colors.White;
+		}
+
+		if (features.Normal && normal is not null)
+		{
+			material.NormalEnabled = true;
+			material.NormalTexture = normal;
+		}
+
+		if (features.Emission && emission is not null)
+		{
+			material.EmissionEnabled = true;
+			material.EmissionTexture = emission;
+		}
+
+		switch (features.Cover)
+		{
+			case UiStageCoverKind.Translucent:
+			{
+				// The blended pass is a copy taken before the first pass is switched to testing,
+				// so both carry the same textures. It writes no depth and draws every texel,
+				// blending over the opaque pixels the tested pass already wrote; only the soft
+				// edges the tested pass left out show anything new.
+				var blended = (StandardMaterial3D)material.Duplicate();
+				blended.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
+				blended.DepthDrawMode = BaseMaterial3D.DepthDrawModeEnum.Disabled;
+				material.Transparency = BaseMaterial3D.TransparencyEnum.AlphaScissor;
+				material.AlphaScissorThreshold = features.Threshold;
+				material.NextPass = blended;
+				break;
+			}
+
+			case UiStageCoverKind.Cutout:
+				material.Transparency = BaseMaterial3D.TransparencyEnum.AlphaScissor;
+				material.AlphaScissorThreshold = features.Threshold;
+				break;
+		}
+
+		return material;
+	}
+
+	/// <summary>
 	/// Gives each surface of <paramref name="mesh"/> on <paramref name="target"/> its stage
 	/// material. Returns how many carry a diffuse; <paramref name="notes"/>, when given, takes one
 	/// `s{n}:{cover}:{texture names}` line per surface for the caller's report.
+	/// <paramref name="cache"/>, when given, shares one material between surfaces that ask for the same.
 	/// </summary>
-	public static int Dress(MeshInstance3D target, Mesh mesh, List<string>? notes = null)
+	public static int Dress(MeshInstance3D target, Mesh mesh, List<string>? notes = null) =>
+		Dress(target, mesh, notes, null);
+
+	/// <inheritdoc cref="Dress(MeshInstance3D, Mesh, List{string}?)"/>
+	internal static int Dress(
+		MeshInstance3D target, Mesh mesh, List<string>? notes, Dictionary<StageKey, StandardMaterial3D>? cache)
 	{
 		int textured = 0;
 		for (int surface = 0; surface < mesh.GetSurfaceCount(); ++surface)
 		{
 			Material? stated = mesh.SurfaceGetMaterial(surface);
-			var material = new StandardMaterial3D
-			{
-				Roughness = 0.85f,
-
-				// The anchor's basis can be mirrored and hair cards and capes are single sheets.
-				CullMode = BaseMaterial3D.CullModeEnum.Disabled,
-				AlbedoColor = new Color(0.62f, 0.60f, 0.56f),
-			};
-
-			string cover = "solid";
+			Texture2D? albedo = null;
+			Texture2D? normal = null;
+			Texture2D? emission = null;
+			var choice = new UiStageCover(UiStageCoverKind.Solid, 0f);
 			bool flat = false;
 			if (stated is ShaderMaterial source)
 			{
-				if (Texture(source, 0) is { } albedo)
+				albedo = Texture(source, 0);
+				if (albedo is not null)
 				{
-					material.AlbedoTexture = albedo;
-					material.AlbedoColor = Colors.White;
 					++textured;
 				}
 
@@ -64,12 +151,11 @@ public static class Engine_UiStageMaterial
 				// TANGENT array Godot reads the next vertex's normal as the tangent and bends the
 				// normal along it, which is why the world material states `has_normal` false there
 				// (Engine_MdlMaterial.TryCreateShared).
-				if (Texture(source, 1) is { } normal)
+				if (Texture(source, 1) is { } bound)
 				{
 					if (HasTangents(mesh, surface) && !StatedOff(source, HasNormal))
 					{
-						material.NormalEnabled = true;
-						material.NormalTexture = normal;
+						normal = bound;
 					}
 					else
 					{
@@ -77,43 +163,36 @@ public static class Engine_UiStageMaterial
 					}
 				}
 
-				if (Texture(source, 3) is { } emission)
-				{
-					material.EmissionEnabled = true;
-					material.EmissionTexture = emission;
-				}
+				emission = Texture(source, 3);
 
 				// The cover follows the world (Engine_UiStageCoverRules): a cutout is tested at its own
 				// reference, and a translucent surface is an opaque pass that writes depth plus a blended
 				// pass for its soft edges.
-				UiStageCover choice = Engine_UiStageCoverRules.Choose(
+				choice = Engine_UiStageCoverRules.Choose(
 					source.NextPass is ShaderMaterial,
 					Flag(source, AlphaScissorOn),
 					FloatOrNaN(source, AlphaScissorThreshold),
 					ClassicAlphaThreshold(source));
-				switch (choice.Kind)
+			}
+
+			var features = new StageFeatures(choice.Kind, albedo is not null, normal is not null, emission is not null,
+				choice.Kind == UiStageCoverKind.Solid ? 0f : choice.Threshold);
+			StandardMaterial3D? material = null;
+			var key = new StageKey(features, albedo?.GetRid() ?? default, normal?.GetRid() ?? default,
+				emission?.GetRid() ?? default);
+			// A texture without a path is this surface's own (a dye composite): never shared, never pinned.
+			bool shareable = cache is not null && Shared(albedo) && Shared(normal) && Shared(emission);
+			if (!shareable || !cache!.TryGetValue(key, out material))
+			{
+				material = Build(features, albedo, normal, emission);
+				if (shareable && cache is not null)
 				{
-					case UiStageCoverKind.Translucent:
+					if (cache.Count >= CacheLimit)
 					{
-						// The blended pass is a copy taken before the first pass is switched to testing,
-						// so both carry the same textures. It writes no depth and draws every texel,
-						// blending over the opaque pixels the tested pass already wrote; only the soft
-						// edges the tested pass left out show anything new.
-						var blended = (StandardMaterial3D)material.Duplicate();
-						blended.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
-						blended.DepthDrawMode = BaseMaterial3D.DepthDrawModeEnum.Disabled;
-						material.Transparency = BaseMaterial3D.TransparencyEnum.AlphaScissor;
-						material.AlphaScissorThreshold = choice.Threshold;
-						material.NextPass = blended;
-						cover = "translucent";
-						break;
+						cache.Clear();
 					}
 
-					case UiStageCoverKind.Cutout:
-						material.Transparency = BaseMaterial3D.TransparencyEnum.AlphaScissor;
-						material.AlphaScissorThreshold = choice.Threshold;
-						cover = "cutout";
-						break;
+					cache[key] = material;
 				}
 			}
 
@@ -122,6 +201,7 @@ public static class Engine_UiStageMaterial
 				string names = stated is not null && stated.HasMeta(Refii.Models.Engine_MdlMaterial.TextureNamesMeta)
 					? string.Join("/", stated.GetMeta(Refii.Models.Engine_MdlMaterial.TextureNamesMeta).AsStringArray())
 					: "?";
+				string cover = choice.Kind.ToString().ToLowerInvariant();
 				notes.Add($"s{surface}:{cover}{(flat ? "+flat" : string.Empty)}:{names}");
 			}
 
@@ -130,6 +210,9 @@ public static class Engine_UiStageMaterial
 
 		return textured;
 	}
+
+	/// <summary>No texture, or one loaded under a path.</summary>
+	private static bool Shared(Texture2D? texture) => texture is null || texture.ResourcePath.Length != 0;
 
 	/// <summary>A texture slot (diffuse, normal, specular, self-illumination) as the material binds it.</summary>
 	private static Texture2D? Texture(ShaderMaterial material, int slot) =>

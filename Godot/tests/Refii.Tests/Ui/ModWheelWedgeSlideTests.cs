@@ -6,16 +6,14 @@ using System.Linq;
 using GdUnit4;
 using static GdUnit4.Assertions;
 using Refii.Bnk;
-using Refii.Tests.Modding;
 using Refii.Titles.Fable2;
 using Refii.Ui;
 
 /// <summary>
-/// A mods' wheel wedge the guest disabled is drawn (B31: player two's south-west wedge, the Safety item's, an empty
-/// orb). Against the shipped <c>hud.bgf</c>: each ring slot's wedge element (<see cref="Engine_UiWheelItems.ItemOrdinal"/>)
+/// The wheel's wedge slides, which the spell wheel states on its own copy of the wheel
+/// (<c>Fable2SpellWheelView</c>). Against the shipped <c>hud.bgf</c>: each ring slot's wedge element (<see cref="Engine_UiWheelItems.ItemOrdinal"/>)
 /// owns the slides the guest's state setter (TU1 <c>sub_826ACBF8</c>) goes to — 1 'empty' switches its
-/// <c>Title</c> and <c>expressions</c> off, 2 'normal' on — so releasing slide 2 shows them; and the HUD feed states
-/// that slide for every wedge holding an entry before the resolve.
+/// <c>Title</c> and <c>expressions</c> off, 2 'normal' on — so releasing slide 2 shows them.
 /// </summary>
 [TestSuite]
 public class ModWheelWedgeSlideTests
@@ -97,29 +95,5 @@ public class ModWheelWedgeSlideTests
 			AssertThat(active[title]).IsTrue();
 			AssertThat(active[icon]).IsTrue();
 		}
-	}
-
-	[TestCase]
-	public void TheFeedShowsEveryHeldWedgeBeforeTheResolve()
-	{
-		if (GodotModScripts.RepoRoot() is not { } root)
-		{
-			return;
-		}
-
-		string feed = File.ReadAllText(Path.Combine(root, "Godot", "src", "Titles", "Fable2", "game", "GameUi.cs"));
-		int shown = feed.IndexOf("ShowModWheelWedges(doc, slides, active, statedOpacity);", StringComparison.Ordinal);
-		int resolve = feed.IndexOf("_hudResolve.Apply(slides, active, statedOpacity", StringComparison.Ordinal);
-		AssertThat(shown > 0 && resolve > shown).IsTrue();
-
-		string wheel = File.ReadAllText(Path.Combine(root, "Godot", "src", "Titles", "Fable2", "game", "GameUi.ModWheel.cs"));
-		int body = wheel.IndexOf("private void ShowModWheelWedges", StringComparison.Ordinal);
-		AssertThat(body > 0).IsTrue();
-		string method = wheel[body..wheel.IndexOf("\n\t}\n", body, StringComparison.Ordinal)];
-		// Every wedge a core or mod entry holds, for whichever seat's wheel stands, not one sector.
-		AssertThat(method).Contains("ModWheel.CoreAt(player, sector)");
-		AssertThat(method).Contains("ModWheel.EntryAt(ModWheel.PageOf(player), sector, entries.Count, core)");
-		AssertThat(method).Contains("ReleaseHudOwnerSlide(doc, wedge, wanted, active, stated)");
-		AssertThat(method.Contains("sector == 6")).IsFalse();
 	}
 }

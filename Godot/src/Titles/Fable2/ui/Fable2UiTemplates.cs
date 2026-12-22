@@ -681,6 +681,14 @@ public static class Fable2UiTemplates
 				Tab("Logbook", "GUI_SCREEN_PAUSE_LOGBOOK", Engine_PauseMenu.TabLogbook, hero),
 				HostTab("Logbook", "GUI_SCREEN_PAUSE_LOGBOOK", Engine_PauseMenu.TabLogbook, playerTwoHero),
 
+				// EXTRAS — a fold of ours, both players': Photo Mode, First Person, Go to Partner and the mods'
+				// entries (Fable2Extras).
+				new Engine_UiMenuEntry
+				{
+					Name = "Extras", Tag = "REFII_F2_EXTRAS", HostOnly = true, Counted = false,
+					Source = Fable2Extras.SourceName,
+				},
+
 				// ACHIEVEMENTS — a host tab, sitting between Logbook and Options because THIS
 				// LIST IS THE ORDER. `HostOnly` keeps the entry out of the label join against the
 				// guest's button pool and out of the availability mask, neither of which has a row
@@ -1235,6 +1243,13 @@ public static class Fable2UiTemplates
 			ScrollContent = "Foreground.Book.Pages.Page2.Contents.Text",
 			ScrollMask = "Mask",
 			ScrollBar = "Foreground.Book.Pages.Page2.Contents.Scrollbar",
+
+			// The stats block is authored at a fixed height under the description; a description that
+			// reaches it (ten lines at full text size) pushes it down, and the region scrolls to it.
+			FlowMeasured = "Foreground.Book.Pages.Page2.Contents.Text.Description",
+			FlowBase = "Foreground.Book.Pages.Page2.Contents.Text.Stats",
+			FlowMoved = { "Foreground.Book.Pages.Page2.Contents.Text.Stats" },
+			FlowDownOnly = true,
 
 			// Page4, not Page3 — the abilities book skips one. Its stack parks at x = 400.
 			Pages =

@@ -188,14 +188,18 @@ public readonly partial struct GameWindowSettings
 	public bool TemporalInWorld(bool isMobileRenderer) =>
 		!isMobileRenderer && (Taa || string.Equals(Scaler, "fsr2", System.StringComparison.Ordinal));
 
-	/// <summary>The MSAA the world draws with once it is in play. Pure.</summary>
-	public Viewport.Msaa MsaaInWorld => Msaa switch
-	{
-		>= 8 => Viewport.Msaa.Msaa8X,
-		>= 4 => Viewport.Msaa.Msaa4X,
-		>= 2 => Viewport.Msaa.Msaa2X,
-		_ => Viewport.Msaa.Disabled,
-	};
+	/// <summary>
+	/// The MSAA the world draws with once it is in play. Off while dynamic resolution runs (Forward+ only):
+	/// every step of the scale rebuilds the multisampled buffers, which is most of what a step costs. Pure.
+	/// </summary>
+	public Viewport.Msaa MsaaInWorld(bool isMobileRenderer) =>
+		DrsEnabled && !isMobileRenderer ? Viewport.Msaa.Disabled : Msaa switch
+		{
+			>= 8 => Viewport.Msaa.Msaa8X,
+			>= 4 => Viewport.Msaa.Msaa4X,
+			>= 2 => Viewport.Msaa.Msaa2X,
+			_ => Viewport.Msaa.Disabled,
+		};
 
 	public static GameWindowSettings Load()
 	{
@@ -397,7 +401,7 @@ public readonly partial struct GameWindowSettings
 				false);
 		}
 
-		Viewport.Msaa msaaMode = MsaaInWorld;
+		Viewport.Msaa msaaMode = MsaaInWorld(isMobileRenderer);
 
 		Viewport.Scaling3DModeEnum scalingMode = Scaler switch
 		{

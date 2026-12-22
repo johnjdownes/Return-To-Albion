@@ -24,7 +24,10 @@ namespace Refii.Camera;
 /// quarter second on entering first person and back out on leaving, so a mode switch never jumps. A head
 /// sample whose skeleton is gone (the rig rebuilt or freed) eases out the same way. A sample is NOT aged by
 /// time: a hero rig only runs its modifiers when a pose is written, so none arrive while standing still, paused
-/// or in photo mode.</para>
+/// or in photo mode. The exception is a drop deeper than <see cref="EyeFollow.DeepDrop"/> that is older than
+/// <see cref="EyeFollow.StaleSeconds"/> of unpaused time: that is a knock-down the rig stopped posing, and the eye
+/// eases back up, then blends in the next sample over <see cref="EyeFollow.RecoverSeconds"/>. A rebuilt rig keeps
+/// the higher standing height, so one rebuilt while lying does not take the lying head for standing.</para>
 /// <para>NO BOB, NO FALLEN EYE. Soft dead zones (<see cref="EyeFollow.VerticalDeadZone"/>,
 /// <see cref="EyeFollow.SidewaysDeadZone"/>) ignore a walk's bob, and the eye never drops below
 /// <see cref="EyeFollow.MinEyeHeight"/> above the skeleton's origin, so it is never inside a fallen body.</para>
@@ -142,7 +145,8 @@ public static class Engine_FirstPersonEye
 		}
 
 		Vector3 offset = state.Step(Refii.Entities.Engine_DrawnFrame.NowUsec, inFirstPerson, Strength,
-			state.SkeletonId != 0 && GodotObject.IsInstanceIdValid(state.SkeletonId));
+			state.SkeletonId != 0 && GodotObject.IsInstanceIdValid(state.SkeletonId),
+			worldHeld: Refii.Core.Engine_StatedPause.Latched || Refii.Core.Engine_ServerSyncs.LoadCoverActive);
 		Engine_FirstPersonEffectFade.Follow();
 		return offset == Vector3.Zero ? drawn : new Transform3D(drawn.Basis, drawn.Origin + offset);
 	}
@@ -186,6 +190,21 @@ public static class Engine_FirstPersonEye
 		/// <summary>The longest step the weight and smoothing take, so one long frame cannot snap them.</summary>
 		public const float MaxStepSeconds = 0.05f;
 
+		/// <summary>
+		/// A sample older than this, in unpaused time counted by capped steps, with a drop deeper than
+		/// <see cref="DeepDrop"/> is let go.
+		/// </summary>
+		public const float StaleSeconds = 0.3f;
+
+		/// <summary>The drop, metres, past which a sample is aged: deeper than a held duck.</summary>
+		public const float DeepDrop = 0.25f;
+
+		/// <summary>The smoothing time the first sample after a stale ease blends in with.</summary>
+		public const float RecoverSmoothSeconds = 0.15f;
+
+		/// <summary>How long that smoothing time takes to come back to <see cref="SmoothSeconds"/>.</summary>
+		public const float RecoverSeconds = 0.3f;
+
 		private bool _seeded;
 		private ulong _recordUsec;
 		private ulong _stepUsec;
@@ -194,6 +213,9 @@ public static class Engine_FirstPersonEye
 		private Vector3 _head;
 		private Basis _basis = Basis.Identity;
 		private Vector3 _smoothed;
+		private float _staleSeconds;
+		private bool _staleEased;
+		private float _recoverLeft;
 
 		public ulong SkeletonId { get; private set; }
 		public float StandY { get; private set; }
@@ -214,9 +236,11 @@ public static class Engine_FirstPersonEye
 			if (!_seeded || skeletonId != SkeletonId)
 			{
 				// A new reference; the smoothed offset stays, so the eye eases to it and never jumps.
+				// The higher standing height is kept: a rig rebuilt while lying must not make the lying head
+				// "standing".
+				StandY = _seeded ? Math.Max(head.Y, StandY) : head.Y;
 				_seeded = true;
 				SkeletonId = skeletonId;
-				StandY = head.Y;
 				_meanX = head.X;
 				_meanZ = head.Z;
 			}
@@ -233,6 +257,13 @@ public static class Engine_FirstPersonEye
 			_head = head;
 			_basis = skeletonBasis;
 			_recordUsec = usec;
+			_staleSeconds = 0f;
+			if (_staleEased)
+			{
+				// The eye was let back up; blend down to the new sample instead of snapping to it.
+				_staleEased = false;
+				_recoverLeft = RecoverSeconds;
+			}
 		}
 
 		/// <summary>The raw delta of the last head sample, in skeleton space, after the dead zones and limits.</summary>
@@ -257,9 +288,10 @@ public static class Engine_FirstPersonEye
 		/// <summary>
 		/// Steps the smoothing and the weight to time <paramref name="usec"/> and returns the world offset
 		/// (the skeleton's basis times the smoothed delta times the weight). <paramref name="sampleValid"/>:
-		/// the recorded skeleton still exists; a sample is not aged by time.
+		/// the recorded skeleton still exists; only a deep drop is aged by time (<see cref="StaleSeconds"/>), and not
+		/// while <paramref name="worldHeld"/> (paused or covered: no poses are due).
 		/// </summary>
-		public Vector3 Step(ulong usec, bool inFirstPerson, float strength, bool sampleValid)
+		public Vector3 Step(ulong usec, bool inFirstPerson, float strength, bool sampleValid, bool worldHeld = false)
 		{
 			float dt = _stepUsec == 0 || usec < _stepUsec ? 0f : Math.Min((usec - _stepUsec) / 1_000_000f, MaxStepSeconds);
 			_stepUsec = usec;
@@ -269,8 +301,22 @@ public static class Engine_FirstPersonEye
 
 			if (_seeded)
 			{
-				float alpha = dt <= 0f ? 0f : 1f - MathF.Exp(-dt / SmoothSeconds);
-				_smoothed += (RawDelta() - _smoothed) * alpha;
+				if (!worldHeld)
+				{
+					_staleSeconds += dt;
+				}
+
+				float smooth = SmoothSeconds + (RecoverSmoothSeconds - SmoothSeconds) * (_recoverLeft / RecoverSeconds);
+				_recoverLeft = Math.Max(0f, _recoverLeft - dt);
+				float alpha = dt <= 0f ? 0f : 1f - MathF.Exp(-dt / smooth);
+				Vector3 goal = RawDelta();
+				if (_staleSeconds > StaleSeconds && goal.Y < -DeepDrop)
+				{
+					goal = Vector3.Zero;
+					_staleEased = true;
+				}
+
+				_smoothed += (goal - _smoothed) * alpha;
 			}
 
 			LastOffset = Weight > 0f && _seeded ? _basis * (_smoothed * Weight) : Vector3.Zero;
@@ -291,6 +337,9 @@ public static class Engine_FirstPersonEye
 			_recordUsec = 0;
 			_stepUsec = 0;
 			_smoothed = Vector3.Zero;
+			_staleSeconds = 0f;
+			_staleEased = false;
+			_recoverLeft = 0f;
 			Weight = 0f;
 			LastOffset = Vector3.Zero;
 			StandY = 0f;

@@ -31,6 +31,9 @@ public static class Fable2MenuSources
 		Engine_UiMenuSources.RegisterGame(Engine_UiModListSources.ExpressionsSource, Engine_UiModListSources.ExpressionRows);
 		Engine_UiMenuSources.RegisterGame(Engine_UiModListSources.SpellsKnownSource, Engine_UiModListSources.SpellRows);
 
+		// The pause list's Extras: Photo Mode, First Person, Go to Partner and the mods' entries.
+		Engine_UiMenuSources.RegisterGame(Fable2Extras.SourceName, Fable2Extras.Rows);
+
 		// The shop's six groups — the capture's rows with the TRANSACTION stamped on.
 		Engine_UiMenuSources.RegisterGameCapturing(ShopSource, ShopRows);
 	}

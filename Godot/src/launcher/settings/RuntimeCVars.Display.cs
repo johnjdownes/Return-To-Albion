@@ -156,7 +156,8 @@ public static partial class RuntimeCVarsGodot
             "Dynamic resolution: lowers the 3D render scale, 5% at a time and at most once every two "
             + "seconds, when the GPU cannot hold the target frame rate, and raises it again when it has "
             + "room. While it is on it sets the scale between drs_min_scale and drs_max_scale in place of "
-            + "render_scale_percent and the FSR quality mode. Menus and text stay sharp. Forward+ only.",
+            + "render_scale_percent and the FSR quality mode. MSAA is turned off while it is on. "
+            + "Menus and text stay sharp. Forward+ only.",
             Capabilities: SettingCapabilities.ForwardPlus),
 
         new(Refii.Core.Engine_DynamicResolution.TargetKey, DisplayCategory, RuntimeCVarType.Int, "0",

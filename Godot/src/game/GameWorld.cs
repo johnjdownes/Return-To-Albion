@@ -133,6 +133,26 @@ public partial class GameWorld : Node3D
 	/// <summary>True once world streaming and queued worker GPU uploads have finished and settle/warmup frames may render.</summary>
 	public static bool ReadyForWarmupAndSettle { get; private set; }
 
+	/// <summary>
+	/// True from the first <see cref="ReadyForWarmupAndSettle"/> of the standing world until it is torn down or a
+	/// new one is built. The root's world quality follows it under the load cover: one "not ready" frame during
+	/// the settle must not turn the quality off and on again, which rebuilds every 3D buffer each time.
+	/// </summary>
+	public static bool WorldQualityLatched { get; private set; }
+
+	/// <summary>Root GPU time under this, in ms, is a steady frame for the release.</summary>
+	internal const double GpuSteadyMs = 50.0;
+
+	/// <summary>Steady frames in a row the release waits for.</summary>
+	internal const int GpuSteadyFramesNeeded = 3;
+
+	/// <summary>The longest the release waits for a steady GPU, in ms: by time, since these frames are slow ones.</summary>
+	internal const ulong GpuSteadyMaxWaitMs = 1500;
+
+	/// <summary>True when the release may stop waiting on the GPU: it is steady, or the wait has reached its cap.</summary>
+	internal static bool GpuSteady(int steadyFrames, ulong waitedMs) =>
+		steadyFrames >= GpuSteadyFramesNeeded || waitedMs >= GpuSteadyMaxWaitMs;
+
 	private static int _activeWorldFrames;
 
 	private static int _settleFrames;
@@ -160,8 +180,8 @@ public partial class GameWorld : Node3D
 	public static bool WindowDraws3D(bool sceneRendering, bool splitDrawn) => sceneRendering && !splitDrawn;
 
 	/// <summary>True when root 3D quality upscaling/AA (FSR2, FXAA, MSAA) should be active for the world.</summary>
-	public static bool ShouldEnableWorldQualityAndEffects(bool hasActiveWorld, bool coverHeld, bool readyForWarmupAndSettle) =>
-		hasActiveWorld && (!coverHeld || readyForWarmupAndSettle);
+	public static bool ShouldEnableWorldQualityAndEffects(bool hasActiveWorld, bool coverHeld, bool readyForWarmupAndSettle, bool latched) =>
+		hasActiveWorld && (!coverHeld || readyForWarmupAndSettle || latched);
 
 	/// <summary>
 	/// Decides whether the guest's entities for a newly built destination are activated and safe to mount against.
@@ -560,6 +580,11 @@ public partial class GameWorld : Node3D
 
 	/// <summary>Frames in a row with the world in place; the release waits for ReleaseSettleFrames of them.</summary>
 	private int _readyFrames;
+
+	/// <summary>Consecutive frames with a steady GPU while the world is ready, and the extra frames the release waited for it.</summary>
+	private int _gpuSteadyFrames;
+	private int _gpuExtraFrames;
+	private ulong _gpuWaitSince;
 
 	/// <summary>Frames drawn with everything in place before the guest is released.</summary>
 	private const int ReleaseSettleFrames = 10;

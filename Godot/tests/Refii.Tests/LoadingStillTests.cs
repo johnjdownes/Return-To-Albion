@@ -27,7 +27,9 @@ public sealed class LoadingStillTests
 		AssertThat(fable2).Contains("Engine_UiLoadingStill.Take(this, new[] { _layer }");
 		AssertThat(fable2.Contains("GetTexture()?.GetImage()")).IsFalse();
 		string fable2Ui = RepoSourceHelper.ReadGodotFile("src/Titles/Fable2/game/GameUi.cs");
-		AssertThat(fable2Ui).Contains("bool wantUiVisible = !Refii.Ui.Engine_UiLoadingStill.Taking;");
+		// The UI layer is hidden while a still is taken: the still's taking state drives the layer through
+		// GameUi.UiLayerVisibilityFor (its edge rule is GameUiStillLayerTests').
+		AssertThat(fable2Ui).Contains("UiLayerVisibilityFor(Refii.Ui.Engine_UiLoadingStill.Taking, _uiLayer.Visible, ref _uiHiddenForStill)");
 
 		string fable3 = RepoSourceHelper.ReadGodotFile("src/Titles/Fable3/Fable3LoadingScreen.cs");
 		AssertThat(fable3).Contains("Engine_UiLoadingStill.Take(this, OutOfTheStill");

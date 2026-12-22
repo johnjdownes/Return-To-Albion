@@ -581,7 +581,7 @@ public sealed partial class Engine_HudWorldIcons : Node3D
 		"HeroOffScreenWorldIcon" => 17,
 		"HenchmanOffScreenWorldIcon" => 18,
 		_ => name.StartsWith("WorldIcon", System.StringComparison.Ordinal) &&
-			int.TryParse(name.Substring("WorldIcon".Length), out int n)
+			int.TryParse(System.MemoryExtensions.AsSpan(name, "WorldIcon".Length), out int n)
 				? n - 1
 				: -1,
 	};

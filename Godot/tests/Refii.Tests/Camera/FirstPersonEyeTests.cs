@@ -135,7 +135,7 @@ public class FirstPersonEyeTests
 		for (int i = 0; i < 600; i++)
 		{
 			now += Second / 60;
-			held = eye.Step(now, true, 1f, true);
+			held = eye.Step(now, true, 1f, true, worldHeld: true);
 		}
 
 		AssertThat(eye.Weight).IsEqual(1f);
@@ -199,9 +199,88 @@ public class FirstPersonEyeTests
 		Run(eye, ref now, Stand, 1f, id: 1);
 		Run(eye, ref now, Stand + new Vector3(0f, -0.5f, 0f), 1f, id: 1);
 		Vector3 before = eye.Smoothed;
-		eye.Record(new Vector3(0f, 0.8f, 0f), Basis.Identity, 2, now + Second / 60);
-		AssertThat(eye.StandY).IsEqual(0.8f);
+		float standY = eye.StandY;
+		eye.Record(new Vector3(0.4f, 0.8f, 0f), Basis.Identity, 2, now + Second / 60);
+		// The standing height is kept, the means reseed (no sideways drift from the new head).
+		AssertThat(eye.StandY).IsEqual(standY);
+		AssertThat(eye.RawDelta().X).IsEqual(0f);
 		AssertThat(eye.Smoothed).IsEqual(before);
+	}
+
+	[TestCase]
+	public void ARigRebuiltWhileLyingKeepsTheStandingHeight()
+	{
+		var eye = new Engine_FirstPersonEye.EyeFollow();
+		eye.Record(new Vector3(0f, 1.6f, 0f), Basis.Identity, 1, Second);
+		eye.Record(new Vector3(0f, 0.3f, 0f), Basis.Identity, 2, Second * 2);
+		AssertThat(eye.StandY).IsEqual(1.6f);
+	}
+
+	/// <summary>Steps at 60 Hz with no new head sample.</summary>
+	private static Vector3 Hold(Engine_FirstPersonEye.EyeFollow eye, ref ulong now, float seconds)
+	{
+		Vector3 offset = Vector3.Zero;
+		int frames = (int)(seconds * 60f);
+		for (int i = 0; i < frames; i++)
+		{
+			now += Second / 60;
+			offset = eye.Step(now, true, 1f, true);
+		}
+
+		return offset;
+	}
+
+	[TestCase]
+	public void AStaleLyingSampleLetsTheEyeBackUp()
+	{
+		var eye = new Engine_FirstPersonEye.EyeFollow();
+		ulong now = Second;
+		Run(eye, ref now, Stand, 1f);
+		Vector3 lying = Run(eye, ref now, Stand + new Vector3(0f, -1f, 0f), 1f);
+		AssertThat(lying.Y < -0.9f).OverrideFailureMessage($"{lying}").IsTrue();
+		Vector3 up = Hold(eye, ref now, 0.6f);
+		AssertThat(System.MathF.Abs(up.Y) < 0.01f).OverrideFailureMessage($"{up}").IsTrue();
+		AssertThat(eye.Weight).IsEqual(1f);
+	}
+
+	[TestCase]
+	public void OneHitchFrameDoesNotAgeASample()
+	{
+		var eye = new Engine_FirstPersonEye.EyeFollow();
+		ulong now = Second;
+		Run(eye, ref now, Stand, 1f);
+		Vector3 dropped = Run(eye, ref now, Stand + new Vector3(0f, -0.5f, 0f), 1f);
+		now += Second * 6 / 10;
+		Vector3 after = eye.Step(now, true, 1f, true);
+		AssertThat(after.DistanceTo(dropped) < 5e-3f).OverrideFailureMessage($"{after} {dropped}").IsTrue();
+	}
+
+	[TestCase]
+	public void TheFirstSampleAfterAStaleEaseBlendsIn()
+	{
+		var eye = new Engine_FirstPersonEye.EyeFollow();
+		ulong now = Second;
+		Run(eye, ref now, Stand, 1f);
+		Vector3 lying = Stand + new Vector3(0f, -1f, 0f);
+		Vector3 down = Run(eye, ref now, lying, 1f);
+		Vector3 up = Hold(eye, ref now, 1f);
+		AssertThat(up.Y > -0.01f).OverrideFailureMessage($"{up}").IsTrue();
+		Vector3 early = Run(eye, ref now, lying, 0.07f);
+		AssertThat(early.Y < 0f && early.Y > down.Y * 0.5f).OverrideFailureMessage($"{early} {down}").IsTrue();
+		Vector3 settled = Run(eye, ref now, lying, 0.6f);
+		AssertThat(settled.DistanceTo(down) < 0.02f).OverrideFailureMessage($"{settled} {down}").IsTrue();
+	}
+
+	[TestCase]
+	public void AShallowDuckIsNotAged()
+	{
+		var eye = new Engine_FirstPersonEye.EyeFollow();
+		ulong now = Second;
+		Run(eye, ref now, Stand, 1f);
+		Vector3 ducked = Run(eye, ref now, Stand + new Vector3(0f, -0.2f, 0f), 1f);
+		AssertThat(ducked.Y < -0.1f).OverrideFailureMessage($"{ducked}").IsTrue();
+		Vector3 held = Hold(eye, ref now, 1f);
+		AssertThat(held.DistanceTo(ducked) < 5e-3f).OverrideFailureMessage($"{held} {ducked}").IsTrue();
 	}
 
 	[TestCase]

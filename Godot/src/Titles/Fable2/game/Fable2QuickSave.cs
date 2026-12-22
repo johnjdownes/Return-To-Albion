@@ -83,6 +83,8 @@ public sealed partial class Fable2QuickSave : Node, IQuickSaveHost
 		{
 			_host.reply -= OnReply;
 			_host.save_written -= OnSaveWritten;
+			_host.snapshot_failed -= OnSnapshotFailed;
+			_host.snapshot_load_failed -= OnSnapshotLoadFailed;
 			_host.level_loaded -= OnLevelLoaded;
 		}
 
@@ -91,6 +93,8 @@ public sealed partial class Fable2QuickSave : Node, IQuickSaveHost
 		{
 			_host.reply += OnReply;
 			_host.save_written += OnSaveWritten;
+			_host.snapshot_failed += OnSnapshotFailed;
+			_host.snapshot_load_failed += OnSnapshotLoadFailed;
 			_host.level_loaded += OnLevelLoaded;
 		}
 	}
@@ -110,6 +114,10 @@ public sealed partial class Fable2QuickSave : Node, IQuickSaveHost
 	private void OnSaveWritten(Godot.Collections.Dictionary e) =>
 		_machine?.Written(e.TryGetValue("player", out Variant player) ? player.AsInt32() : 0,
 			!e.TryGetValue("ok", out Variant ok) || ok.AsBool());
+
+	private void OnSnapshotFailed(string key, string error) => _machine?.CopyFailed(key);
+
+	private void OnSnapshotLoadFailed(string key) => _machine?.LoadFailed(key);
 
 	private void OnLevelLoaded(Godot.Collections.Dictionary e)
 	{

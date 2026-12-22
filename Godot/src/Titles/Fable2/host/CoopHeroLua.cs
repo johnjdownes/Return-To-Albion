@@ -7197,8 +7197,10 @@ public static class CoopHeroLua
 
 				-- The stick's turn speed (fp_turn_speed, 0.5..2): the camera's RotateSpeed from the class default
 				-- kept once (never compounded frame on frame), or the default itself when no scale is stated.
-				-- The mouse is unaffected: the native mouse path (mouse_look.cpp HandToFirstPerson) divides the
-				-- turn it posts by RotateSpeed and UpdateRotations multiplies it back.
+				-- UpdateRotations reads RotateSpeed from the class table, as it does VerticalAngularBound, so
+				-- both are swapped in for the call and put back after it. The instance value is what the native
+				-- mouse path (mouse_look.cpp HandToFirstPerson) divides the turn it posts by, so the mouse is
+				-- unchanged and the stick scales.
 				local base_speed = C.FpBaseRotateSpeed
 				if base_speed ~= nil then
 					local want_speed = base_speed
@@ -7211,9 +7213,17 @@ public static class CoopHeroLua
 				end
 
 				local bound = FirstPersonCamera.VerticalAngularBound
+				local class_speed = FirstPersonCamera.RotateSpeed
 				FirstPersonCamera.VerticalAngularBound = tune.fp_pitch_limit or 75
-				self:UpdateRotations()
+				if base_speed ~= nil then
+					FirstPersonCamera.RotateSpeed = self.RotateSpeed
+				end
+				local ok, err = pcall(self.UpdateRotations, self)
 				FirstPersonCamera.VerticalAngularBound = bound
+				FirstPersonCamera.RotateSpeed = class_speed
+				if not ok then
+					error(err, 0)
+				end
 
 				local forward = Physics.GetFacingVector(self.Camera)
 				forward:SetZ(0)

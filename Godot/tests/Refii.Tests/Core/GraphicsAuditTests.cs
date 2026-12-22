@@ -193,7 +193,7 @@ public class GraphicsAuditTests
 		AssertThat(Settings(("taa", "true")).TemporalInWorld(isMobileRenderer: false)).IsTrue();
 		AssertThat(Settings(("render_scaler", "\"fsr2\"")).TemporalInWorld(isMobileRenderer: false)).IsTrue();
 		AssertThat(Settings(("taa", "true")).TemporalInWorld(isMobileRenderer: true)).IsFalse();
-		AssertThat(Settings(("msaa", "4")).MsaaInWorld).IsEqual(Godot.Viewport.Msaa.Msaa4X);
+		AssertThat(Settings(("msaa", "4")).MsaaInWorld(isMobileRenderer: false)).IsEqual(Godot.Viewport.Msaa.Msaa4X);
 	}
 
 	/// <summary>

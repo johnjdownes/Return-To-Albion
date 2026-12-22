@@ -140,6 +140,27 @@ public class ModBundledTests
     }
 
     [TestCase]
+    public void AnEmptyFolderLeftByAnUpdateDoesNotKeepARetiredModInstalled()
+    {
+        string root = Path.Combine(Refii.Tests.TestTemp.Root, "refii_bundled_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string tree = InstallRetiredCopy(root, out string source, out string mods);
+            Directory.Delete(tree, recursive: true);
+            Directory.CreateDirectory(Path.Combine(tree, "godot"));
+
+            var report = ModBundled.Install(source, mods, ".f2mod");
+            AssertThat(report.Count).IsEqual(1);
+            AssertThat(report[0]).Contains("first_person").Contains("no longer shipped").Contains("removed");
+            AssertThat(File.Exists(Path.Combine(mods, "first_person.f2mod"))).IsFalse();
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [TestCase]
     public void ARetiredModEditedSinceItWasInstalledIsLeftAlone()
     {
         string root = Path.Combine(Refii.Tests.TestTemp.Root, "refii_bundled_" + Guid.NewGuid().ToString("N"));

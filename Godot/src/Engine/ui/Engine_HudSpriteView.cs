@@ -11,6 +11,9 @@ namespace Refii.Ui;
 /// </summary>
 public sealed class Engine_HudSpriteView
 {
+	/// <summary>Where <see cref="Project"/> parks a point a half does not show, on both axes.</summary>
+	public const float Parked = 100000f;
+
 	public Camera3D? Camera;
 
 	/// <summary>The camera's own viewport, in pixels — what <c>UnprojectPosition</c> answers in.</summary>
@@ -130,7 +133,7 @@ public sealed class Engine_HudSpriteView
 
 		if (!Frame.IsWhole && !Shows(pixel))
 		{
-			return new Vector2(100000f, 100000f);
+			return new Vector2(Parked, Parked);
 		}
 
 		return Frame.FromPixel(SeatPixel(pixel));

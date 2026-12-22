@@ -70,6 +70,7 @@ public partial class GameUi
 
 		_hitHost = null;
 		Engine_FirstPersonHitMarker.Listening = false;
+		StopWheelFreeze();
 		base._ExitTree();
 	}
 

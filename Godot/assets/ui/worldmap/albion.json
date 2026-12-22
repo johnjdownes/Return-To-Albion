@@ -37,14 +37,14 @@
    "id": "bowerstone_market",
    "label": "Bowerstone Market",
    "x": 845,
-   "y": 578,
+   "y": 617,
    "icon": "icons/bowerstone_market.png"
   },
   {
    "id": "bowerstone_old_town",
    "label": "Bowerstone Old Town",
-   "x": 806,
-   "y": 436,
+   "x": 768,
+   "y": 446,
    "icon": "icons/bowerstone_old_town.png"
   },
   {

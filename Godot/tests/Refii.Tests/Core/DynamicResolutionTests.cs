@@ -174,6 +174,124 @@ public class DynamicResolutionTests
 		AssertThat(changedEarly).IsFalse();
 	}
 
+	/// <summary>One frame of <paramref name="ms"/> of GPU time, one display frame later; true when the scale moved.</summary>
+	private static bool Step(Engine_DynamicResolution drs, ref double now, double ms)
+	{
+		now += Frame;
+		return drs.Feed(now, 1000.0 * Frame, ms);
+	}
+
+	[TestCase]
+	public void TheStallAfterAStepDoesNotAskForAnother()
+	{
+		var drs = new Engine_DynamicResolution(60, 50, 100);
+		double now = 0;
+		while (!Step(drs, ref now, 20.0))
+		{
+		}
+
+		AssertThat(drs.Percent).IsEqual(95);
+		foreach (double stall in new[] { 70.0, 180.0, 150.0 })
+		{
+			now += stall / 1000.0;
+			AssertThat(drs.Feed(now, stall, stall)).IsFalse();
+		}
+
+		AssertThat(Run(drs, ref now, 30, _ => drs.BudgetMs * 0.80)).IsEmpty();
+		AssertThat(drs.Percent).IsEqual(95);
+	}
+
+	[TestCase]
+	public void SettlingLeavesOutTenFramesHoweverLongTheyTake()
+	{
+		var drs = new Engine_DynamicResolution(60, 50, 100);
+		drs.Hold(0);
+		double now = 0;
+		// Ten over-budget frames a second apart are all settling: the on-budget ones after them decide.
+		for (int i = 0; i < Engine_DynamicResolution.SettleFrames; ++i)
+		{
+			now += 1.0;
+			AssertThat(drs.Feed(now, 40.0, 40.0)).IsFalse();
+		}
+
+		AssertThat(Run(drs, ref now, 10, _ => 14.0)).IsEmpty();
+	}
+
+	[TestCase]
+	public void ASingleHitchIsNotLoadButALongRunIs()
+	{
+		var drs = new Engine_DynamicResolution(60, 50, 100);
+		double now = 0;
+		Run(drs, ref now, 1, _ => 15.0);
+		AssertThat(Step(drs, ref now, 200.0)).IsFalse();
+		AssertThat(drs.Hitches).IsEqual(1);
+		AssertThat(Run(drs, ref now, 10, _ => 15.0)).IsEmpty();
+		AssertThat(drs.Percent).IsEqual(100);
+
+		// A GPU that really is over three budgets every frame still steps down.
+		Run(drs, ref now, 10, _ => 80.0);
+		AssertThat(drs.Percent < 100).IsTrue();
+	}
+
+	[TestCase]
+	public void HeavyFramesThatKeepComingBetweenGoodOnesCount()
+	{
+		var drs = new Engine_DynamicResolution(60, 50, 100);
+		double now = 0;
+		int frame = 0;
+		Run(drs, ref now, 20, _ => (++frame & 1) == 0 ? 60.0 : 14.0);
+		AssertThat(drs.Percent < 100).IsTrue();
+	}
+
+	[TestCase]
+	public void AnOscillatingLoadIsHeldOffForLongerEachTime()
+	{
+		var drs = new Engine_DynamicResolution(60, 50, 100);
+		double now = 0;
+		Func<int, double> cost = percent => percent >= 100 ? 20.0 : 8.0;
+		List<(double At, int Percent)> first = Run(drs, ref now, 11, cost);
+		AssertThat(first.Count).IsEqual(1);
+		AssertThat(first[0].Percent).IsEqual(95);
+		AssertThat(drs.RiseHoldSeconds).IsEqual(Engine_DynamicResolution.RiseHoldStart);
+
+		// The rise comes once the hold is over, the drop follows it, and the hold doubles.
+		List<(double At, int Percent)> next = Run(drs, ref now, 8, cost);
+		AssertThat(next.Select(change => change.Percent)).ContainsExactly(100, 95);
+		AssertThat(next[0].At - first[0].At >= Engine_DynamicResolution.RiseHoldStart).IsTrue();
+		AssertThat(drs.RiseHoldSeconds).IsEqual(2 * Engine_DynamicResolution.RiseHoldStart);
+		AssertThat(Run(drs, ref now, 15, cost)).IsEmpty();
+
+		// It never passes the cap, and a quiet minute puts it back.
+		Run(drs, ref now, 900, cost);
+		AssertThat(drs.RiseHoldSeconds <= Engine_DynamicResolution.RiseHoldMax).IsTrue();
+		Run(drs, ref now, Engine_DynamicResolution.RiseHoldMax + Engine_DynamicResolution.QuietSeconds + 5, _ => 14.0);
+		AssertThat(drs.RiseHoldSeconds).IsEqual(Engine_DynamicResolution.RiseHoldStart);
+	}
+
+	[TestCase]
+	public void WhileItIsOnTheWorldsMsaaIsOff()
+	{
+		var values = new Dictionary<string, string> { ["msaa"] = "8", [Engine_DynamicResolution.EnabledKey] = "true" };
+		GameWindowSettings on = GameWindowSettings.FromValues(values, "test.toml");
+		var size = new Godot.Vector2I(1920, 1080);
+		AssertThat(on.ResolveRoot3DQuality(size, activeWorld: true, isMobileRenderer: false).MsaaMode).IsEqual(Godot.Viewport.Msaa.Disabled);
+		AssertThat(on.MsaaInWorld(isMobileRenderer: false)).IsEqual(Godot.Viewport.Msaa.Disabled);
+		AssertThat(on.ResolveRoot3DQuality(size, activeWorld: true, isMobileRenderer: true).MsaaMode).IsEqual(Godot.Viewport.Msaa.Msaa8X);
+
+		values[Engine_DynamicResolution.EnabledKey] = "false";
+		GameWindowSettings off = GameWindowSettings.FromValues(values, "test.toml");
+		AssertThat(off.ResolveRoot3DQuality(size, activeWorld: true, isMobileRenderer: false).MsaaMode).IsEqual(Godot.Viewport.Msaa.Msaa8X);
+	}
+
+	[TestCase]
+	public void TheVramEstimateDropsMsaaWhileItIsOn()
+	{
+		var values = new Dictionary<string, string> { ["msaa"] = "8", [Engine_DynamicResolution.EnabledKey] = "true" };
+		long eight = VramEstimate.Estimate(values, 2560, 1440).Total;
+		values["msaa"] = "0";
+		AssertThat(VramEstimate.Estimate(values, 2560, 1440).Total).IsEqual(eight);
+	}
+
 	[TestCase]
 	public void TheTargetIsTheSettingElseTheFrameLimitElseTheDisplay()
 	{

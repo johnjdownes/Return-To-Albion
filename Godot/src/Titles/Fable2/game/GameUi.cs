@@ -43,6 +43,10 @@ public partial class GameUi : Node, IGameTitleUi
 	/// <summary>The layer the UI view stands on, over the world.</summary>
 	private CanvasLayer? _uiLayer;
 
+	/// <summary>Whether the loading still is what hid <see cref="_uiLayer"/>, so only that hide is undone here:
+	/// the screenshot key and Photo Mode hide the layer too, and it must stay hidden for them.</summary>
+	private bool _uiHiddenForStill;
+
 	/// <summary>
 	/// The main menu's model and its view — Godot's, not the guest's. The guest's menu has no C++
 	/// item list and no C++ highlight to read: items, order, nesting and the selection all live
@@ -333,6 +337,7 @@ public partial class GameUi : Node, IGameTitleUi
 		// world-projected HUD children (ProcessPriority = 870) so DriveHudRate sees their updates.
 		ProcessPriority = 875;
 		PutPhotoModeOnModWheel();
+		StartWheelFreeze();
 
 		// THE MOVEMENT SOUND, for every list in one place: the guest's own slide sounds
 		// (`SE_GUI_SLIDE_MENU_UP/DOWN`) on the front end's emitter out of a game and the in-game
@@ -2091,6 +2096,13 @@ public partial class GameUi : Node, IGameTitleUi
 			return true;
 		}
 
+		// THE ABILITIES BOOK'S SPELL-WHEEL CHOOSER, standing over the list, has the pad and the pointer.
+		if (_spellChooser.Open)
+		{
+			DriveSpellChooser();
+			return true;
+		}
+
 		_screenMenuView.Navigate(WorldMapPictureOwnsDirection(state.ScreenId) ? 0 : Fable2Input.MenuDirection, delta);
 		StateHighlightedRow();
 
@@ -2114,6 +2126,9 @@ public partial class GameUi : Node, IGameTitleUi
 		// A MOD'S ROW ACTIONS on this list (ui/templates.json "rowActions"): a prompt beside the page
 		// buttons, the button held from the guest, mod_menu_row on the press.
 		if (DriveRowActions(state.ScreenId)) return true;
+
+		// "SPELL WHEEL" on a learned spell's row (X): the wedge chooser.
+		if (DriveSpellWheelButton(state.ScreenId)) return true;
 
 		// Y ON AN ABILITY IS UNLEARN. A mod's ability is the mod's refund; one of the guest's
 		// fourteen is the guest's own unlearn called BY TYPE (Engine_UiAbilitySource.AskUnlearn),
@@ -2728,6 +2743,7 @@ public partial class GameUi : Node, IGameTitleUi
 
 		int replaced = _hud.Art.LoadOverrides("user://hud", ids);
 		_hud.Build();
+		_spellWheelView.Ensure(_presentation, _hud, screen);
 		GD.Print($"[hud] {bindings.Describe()}; {replaced} piece(s) replaced from user://hud" +
 			(modArranged == 0 ? string.Empty : $"; {modArranged} piece(s) moved by mods") +
 			(arranged == 0 ? string.Empty : $"; {arranged} piece(s) moved by {HudLayoutPath}"));
@@ -2943,30 +2959,7 @@ public partial class GameUi : Node, IGameTitleUi
 	/// mirrored top to bottom, so a pointer aimed at Fun selected Dog and one at Fun's neighbour
 	/// toggled the safety. A pad hid it: the guest re-points its own cursor from the raw stick.
 	/// </remarks>
-	internal static int WheelSector(Vector2 stick)
-	{
-		if (stick.LengthSquared() < 0.1f)
-		{
-			return -1;
-		}
-
-		int best = -1;
-		float bestDistance = float.MaxValue;
-		for (int i = 0; i < 8; ++i)
-		{
-			float angle = (i - 1) * 0.7853982f;
-			float dx = stick.X - Mathf.Cos(angle);
-			float dy = stick.Y - Mathf.Sin(angle);
-			float distance = (dx * dx) + (dy * dy);
-			if (distance < bestDistance)
-			{
-				bestDistance = distance;
-				best = i;
-			}
-		}
-
-		return best;
-	}
+	internal static int WheelSector(Vector2 stick) => Fable2WheelStick.Sector(stick, 0.1f);
 
 	private int _cachedWheelPlayerStated;
 	private ulong _cachedWheelPlayerGuestFrame = ulong.MaxValue;
@@ -4182,11 +4175,96 @@ public partial class GameUi : Node, IGameTitleUi
 			canvas = canvas.Normalized() * 100000f;
 		}
 
-		Vector2 screen = view.Frame.IsWhole || view.Screen.X <= 0f || view.Screen.Y <= 0f
+		Vector2 screen = MarkerScreen(view);
+		Vector2 pinned = Engine_HudMarkerBounds.Clamp(canvas, view.Frame.Extent, screen);
+		Engine_HudMarkerClear clear = _markerClear[type == 52u ? 0 : 1];
+		if (_worldIcons is null || !GodotObject.IsInstanceValid(_worldIcons) ||
+			_worldIcons.DrawnBoxAbout(type == 52u ? 17 : 18) is not { } box)
+		{
+			clear.Forget();
+			return pinned;
+		}
+
+		return ClearOfHud(view, clear, box, split, pinned, Engine_HudMarkerBounds.Of(view.Frame.Extent, screen));
+	}
+
+	/// <summary>The canvas extent of the whole window <paramref name="view"/>'s seat is cut from.</summary>
+	private static Vector2 MarkerScreen(Engine_HudSpriteView view) =>
+		view.Frame.IsWhole || view.Screen.X <= 0f || view.Screen.Y <= 0f
 			? view.Frame.Extent
 			: Engine_HudLayout.CanvasExtent(view.Screen);
-		Vector2 pinned = Engine_HudMarkerBounds.Clamp(canvas, view.Frame.Extent, screen);
-		return ClearOfHud(view, type, split, pinned, Engine_HudMarkerBounds.Of(view.Frame.Extent, screen));
+
+	/// <summary>The world icons' pool slots below the partner badges: WorldIcon1..16 and FillWorldIcon.</summary>
+	private const int PinnedIconSlots = 17;
+
+	/// <summary>Each first-person world icon's placement clear of the HUD, by pool index: player one's, player two's.</summary>
+	private readonly Engine_HudMarkerClear[] _iconClear = NewIconClear();
+	private readonly Engine_HudMarkerClear[] _iconClearTwo = NewIconClear();
+	private bool _iconClearUsed;
+	private bool _iconClearUsedTwo;
+
+	/// <summary>The pooled canvas keys being moved, copied out so the dictionary is not written while enumerated.</summary>
+	private readonly int[] _iconKeys = new int[PinnedIconSlots];
+
+	private static Engine_HudMarkerClear[] NewIconClear()
+	{
+		var clear = new Engine_HudMarkerClear[PinnedIconSlots];
+		for (int i = 0; i < clear.Length; i++)
+		{
+			clear[i] = new Engine_HudMarkerClear();
+		}
+
+		return clear;
+	}
+
+	/// <summary>
+	/// In first person a nearby thing's use prompt can project past the screen's edge or onto the HUD: each world
+	/// icon below the partner badges is held with its drawn box inside the marker bounds, clear of the HUD pieces.
+	/// A point a half parked off the canvas (<see cref="Engine_HudSpriteView.Project"/>) is left there. Out of
+	/// first person the points are untouched.
+	/// </summary>
+	private void PinFirstPersonIcons(System.Collections.Generic.Dictionary<int, Vector2> pooled, Engine_HudSpriteView view,
+		Engine_HudWorldIcons icons, Engine_HudMarkerClear[] clears, ref bool used, bool firstPerson, bool split)
+	{
+		if (!firstPerson)
+		{
+			if (used)
+			{
+				foreach (Engine_HudMarkerClear clear in clears)
+				{
+					clear.Forget();
+				}
+
+				used = false;
+			}
+
+			return;
+		}
+
+		int count = Engine_HudMarkerClear.Pinnable(pooled, firstPerson, _iconKeys);
+		if (count == 0)
+		{
+			return;
+		}
+
+		used = true;
+		Rect2 bounds = Engine_HudMarkerBounds.Of(view.Frame.Extent, MarkerScreen(view));
+		GatherMarkerPieces(view, split);
+		double now = Godot.Time.GetTicksUsec() / 1000000.0;
+		for (int i = 0; i < count; i++)
+		{
+			int index = _iconKeys[i];
+			if (icons.DrawnBoxAbout(index) is { } box)
+			{
+				pooled[index] = clears[index].PlaceInside(pooled[index], box, bounds, _markerPieces, now, view.Frame);
+			}
+			else
+			{
+				// Not drawn yet: held in by the point alone.
+				clears[index].Forget();
+				pooled[index] = Engine_HudMarkerClear.KeepBoxInside(pooled[index], default, bounds);
+			}
+		}
 	}
 
 	/// <summary>Each partner badge's placement clear of the HUD (Engine_HudMarkerClear): [0] type 52, [1] type 53.</summary>
@@ -4204,22 +4282,24 @@ public partial class GameUi : Node, IGameTitleUi
 	private const ulong MarkerPiecesEvery = 4ul;
 
 	/// <summary>
-	/// The badge's point moved clear of the HUD pieces drawn in its view now: on split screen both
-	/// views' (player two's half shows the once-per-window objective box player one's view draws),
-	/// else the one view's. Its drawn box comes from the icon layer that draws it (player one's,
-	/// <see cref="_worldIcons"/>: both badges are its slots 17 / 18, placed in player one's seat,
-	/// whose canvas units a half shares). Until the slot has been drawn once the stated point stands.
+	/// A partner badge's point moved clear of the HUD pieces drawn in its view now. Its drawn
+	/// <paramref name="box"/> comes from the icon layer that draws it (both partner badges are player one's
+	/// layer's slots 17 / 18, placed in player one's seat, whose canvas units a half shares).
 	/// </summary>
-	private Vector2 ClearOfHud(Engine_HudSpriteView view, uint type, bool split, Vector2 pinned, Rect2 bounds)
+	private Vector2 ClearOfHud(Engine_HudSpriteView view, Engine_HudMarkerClear clear, Rect2 box, bool split,
+		Vector2 pinned, Rect2 bounds)
 	{
-		Engine_HudMarkerClear clear = _markerClear[type == 52u ? 0 : 1];
-		if (_worldIcons is null || !GodotObject.IsInstanceValid(_worldIcons) ||
-			_worldIcons.DrawnBoxAbout(type == 52u ? 17 : 18) is not { } box)
-		{
-			clear.Forget();
-			return pinned;
-		}
+		GatherMarkerPieces(view, split);
+		return clear.Place(pinned, bounds, box, _markerPieces, Godot.Time.GetTicksUsec() / 1000000.0, view.Frame);
+	}
 
+	/// <summary>
+	/// Fills <see cref="_markerPieces"/> with the HUD pieces drawn now, on <paramref name="view"/>'s seat canvas: on
+	/// split screen both views' (player two's half shows the once-per-window objective box player one's view draws),
+	/// else the one view's.
+	/// </summary>
+	private void GatherMarkerPieces(Engine_HudSpriteView view, bool split)
+	{
 		ulong frame = Godot.Engine.GetProcessFrames();
 		if (_markerPiecesFrame == ulong.MaxValue || frame < _markerPiecesFrame || frame - _markerPiecesFrame >= MarkerPiecesEvery)
 		{
@@ -4247,8 +4327,6 @@ public partial class GameUi : Node, IGameTitleUi
 				_markerPieces.Add(seat);
 			}
 		}
-
-		return clear.Place(pinned, bounds, box, _markerPieces, Godot.Time.GetTicksUsec() / 1000000.0, view.Frame);
 	}
 
 	/// <summary>The partner-icon switches last logged: [0] player one's camera's, [1] player two's (stated value 25).</summary>
@@ -4750,7 +4828,6 @@ public partial class GameUi : Node, IGameTitleUi
 
 			// The pieces a mod holds visible (hud_hold): kept on their shown slides.
 			ApplyHudHold(ref _hudHold, ref _hudHoldKey, doc, slides, active, statedOpacity, _hudStand.Animated, HudLocalPlayer);
-			ShowModWheelWedges(doc, slides, active, statedOpacity);
 
 			long resolveBegan = System.Diagnostics.Stopwatch.GetTimestamp();
 			_hudResolve.Animate(_hudStand.Animated, _hudStand.Closed);
@@ -4783,12 +4860,12 @@ public partial class GameUi : Node, IGameTitleUi
 				// THE ART: the textures told to the HUD's elements, under a mod's icon overrides.
 				if (cadence || _hud.LiveTextures is null || _hudTexturesGeneration != _hudStand.Generation ||
 					_hudOverrideGeneration != Engine_UiHudOverrides.Generation ||
-					_hudRegistryTexturesGeneration != _hud.Values.RegistryGeneration || ModWheelIconsStale ||
+					_hudRegistryTexturesGeneration != _hud.Values.RegistryGeneration ||
 					_wheelItemsTexturesGeneration != _wheelItems.Generation)
 				{
 					_hudRegistryTexturesGeneration = _hud.Values.RegistryGeneration;
 					_wheelItemsTexturesGeneration = _wheelItems.Generation;
-					_hud.LiveTextures = ModWheelIcons(doc, HudTextures(_hudStand));
+					_hud.LiveTextures = HudTextures(_hudStand);
 				}
 
 				// AND THE TRANSFORMS: the stand's tracks and told writes — a meter's bar scale is its
@@ -4800,8 +4877,8 @@ public partial class GameUi : Node, IGameTitleUi
 				}
 
 				// AND THE ELEMENT TEXT, with the expression wheel's titles as its SetItem states them
-				// (Engine_UiWheelItems), under the mods' wheel entries.
-				_hud.LiveTexts = ModWheelTexts(doc, _wheelItems.Texts(doc.Document, _hudStand.Texts));
+				// (Engine_UiWheelItems).
+				_hud.LiveTexts = _wheelItems.Texts(doc.Document, _hudStand.Texts);
 
 				bool[] shown = Buffer(ref _hudShown, count);
 				for (int i = 0; i < count; ++i)
@@ -4874,12 +4951,7 @@ public partial class GameUi : Node, IGameTitleUi
 			{
 				// A accepts (`sub_826AA230`: enter a group / start the item), its release
 				// ends a held expression (`sub_826AA5D8`), B backs out (`sub_826AA510`).
-				bool modWheel = Refii.Mods.ModWheel.Open;
-				if (modWheel)
-				{
-					FollowModWheelButtons();
-				}
-				else if (Fable2Input.MenuAcceptPressed)
+				if (Fable2Input.MenuAcceptPressed)
 				{
 					HostBridge.PostFrontEndAction("QuickWheel:select");
 					NoteWheelSelect(_wheelSector);
@@ -4942,16 +5014,10 @@ public partial class GameUi : Node, IGameTitleUi
 					HostBridge.PostFrontEndAction($"QuickWheel:point:{sector}");
 				}
 
-				if (clicked && !modWheel)
+				if (clicked)
 				{
 					HostBridge.PostFrontEndAction("QuickWheel:select");
 					NoteWheelSelect(_wheelSector);
-				}
-				else if (clicked)
-				{
-					// The mods' wheel open under the keyboard and mouse (opened from a pad, the device
-					// then switched): the click chooses the wedge it points at, as the interact key (A) does.
-					Refii.Mods.ModWheel.Choose(_wheelSector);
 				}
 			}
 
@@ -4970,22 +5036,9 @@ public partial class GameUi : Node, IGameTitleUi
 					HostBridge.PostFrontEndAction("QuickWheel:2:rb:release");
 				}
 
-				if (Fable2Input.QuickWheelTwoPressed)
+				if (GetCachedExpressionWheelPlayer() == 2)
 				{
-					HostBridge.PostFrontEndAction("QuickWheel:2:open");
-					_wheelSectorTwo = -1;
-				}
-				else if (Fable2Input.QuickWheelTwoReleased)
-				{
-					HostBridge.PostFrontEndAction("QuickWheel:2:close");
-				}
-				else if (Fable2Input.QuickWheelTwoHeld || GetCachedExpressionWheelPlayer() == 2)
-				{
-					if (Refii.Mods.ModWheel.IsOpen(2))
-					{
-						FollowModWheelButtonsTwo();
-					}
-					else if (Fable2Input.WheelTwoAcceptPressed)
+					if (Fable2Input.WheelTwoAcceptPressed)
 					{
 						HostBridge.PostFrontEndAction("QuickWheel:2:select");
 					}
@@ -5071,6 +5124,8 @@ public partial class GameUi : Node, IGameTitleUi
 			_worldIcons.Drive(GameInput.AHeld);
 			if (_pooledCanvas is { } pooled)
 			{
+				PinFirstPersonIcons(pooled, _spriteViews[0], _worldIcons, _iconClear, ref _iconClearUsed,
+					Refii.Camera.Engine_FirstPersonEye.InFirstPerson(1), splitIcons);
 				_worldIcons.TrackProjected(pooled, splitIcons);
 			}
 		}
@@ -5085,6 +5140,14 @@ public partial class GameUi : Node, IGameTitleUi
 			}
 			(float fraction, bool pressed) = _cachedTwoHold;
 			_worldIconsTwo.Drive(pressed, fraction * 100f);
+			if (_pooledCanvasTwo is { } pooledTwo)
+			{
+				// Split, this layer is player two's half. On a shared screen it holds player two's hold prompt
+				// (slot 16), projected through the one view, so that view's camera mode gates it.
+				PinFirstPersonIcons(pooledTwo, _spriteViews[splitIcons ? 1 : 0], _worldIconsTwo, _iconClearTwo,
+					ref _iconClearUsedTwo, Refii.Camera.Engine_FirstPersonEye.InFirstPerson(splitIcons ? 2 : 1), splitIcons);
+			}
+
 			_worldIconsTwo.TrackProjected(_pooledCanvasTwo ??
 				(System.Collections.Generic.IReadOnlyDictionary<int, Vector2>)new System.Collections.Generic.Dictionary<int, Vector2>(), true);
 		}
@@ -7074,6 +7137,26 @@ public partial class GameUi : Node, IGameTitleUi
 	/// <summary>The live entity the preview panel last showed a body for; 0 on the hash path.</summary>
 	private uint _previewLiveShown;
 
+	/// <summary>What to write to the UI layer's visibility as a loading still starts or ends, or null to leave it
+	/// as whoever last set it did. A layer someone else had already hidden as the still starts is not claimed, so
+	/// the end of the still does not show it.</summary>
+	internal static bool? UiLayerVisibilityFor(bool taking, bool layerVisible, ref bool hiddenForStill)
+	{
+		if (taking && !hiddenForStill)
+		{
+			hiddenForStill = layerVisible;
+			return layerVisible ? false : null;
+		}
+
+		if (!taking && hiddenForStill)
+		{
+			hiddenForStill = false;
+			return true;
+		}
+
+		return null;
+	}
+
 	public override void _Process(double delta)
 	{
 		using (Refii.Core.Engine_FramePhases.Measure("ui_process"))
@@ -7084,6 +7167,7 @@ public partial class GameUi : Node, IGameTitleUi
 			Fable2Input.CoopScreenOwnsInput = OwnedScreenId() == CoopScreenId;
 			PointerCoop();
 			ui_processBody(delta);
+			SyncWheels();
 			DriveHudRate();
 
 			// What no screen took becomes the pad's (right click B, wheel D-pad steps).
@@ -7744,10 +7828,10 @@ public partial class GameUi : Node, IGameTitleUi
 		if (_uiLayer is not null)
 		{
 			// The fixed art's picture is the world as the guest's save leaves it (Engine_UiLoadingStill).
-			bool wantUiVisible = !Refii.Ui.Engine_UiLoadingStill.Taking;
-			if (_uiLayer.Visible != wantUiVisible)
+			// Other owners (the screenshot key, Photo Mode) hide the layer too: shown again only if hidden here.
+			if (UiLayerVisibilityFor(Refii.Ui.Engine_UiLoadingStill.Taking, _uiLayer.Visible, ref _uiHiddenForStill) is { } visible)
 			{
-				_uiLayer.Visible = wantUiVisible;
+				_uiLayer.Visible = visible;
 			}
 		}
 

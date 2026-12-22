@@ -170,6 +170,9 @@ const float GRADE_SHARPNESS = 1.5;
 const float GRADE_INV_TANH_SHARPNESS = 1.10479139;
 const float GRADE_BLEND = 0.75;
 const float GRADE_SHADOW_END = 0.3;
+const float GRADE_CONTRAST_TOE = 0.01;
+const float GRADE_SHADOW_FLOOR = 0.02;
+const float GRADE_SHADOW_FULL = 0.08;
 
 /// The look's grade (`colour_grading`), the mirror of Engine_ColourGrade.Apply. It runs last, on
 /// the display-linear colour, so it composes with the tone curve and the HDR ceiling: the part
@@ -178,13 +181,17 @@ vec3 colour_grade(vec3 col) {
 	vec3 c = max(col * params.grade1.xyz, vec3(0.0));
 	float lum = dot(c, LUMINANCE_WEIGHTS);
 	c = max(vec3(lum) + (c - vec3(lum)) * params.grade0.y, vec3(0.0));
-	float shadow = 1.0 - params.grade0.w * (1.0 - smoothstep(0.0, GRADE_SHADOW_END, lum));
+	float shadow_weight = smoothstep(GRADE_SHADOW_FLOOR, GRADE_SHADOW_FULL, lum) * (1.0 - smoothstep(GRADE_SHADOW_FULL, GRADE_SHADOW_END, lum));
+	float shadow = 1.0 - params.grade0.w * shadow_weight;
 	vec3 low = min(c, vec3(1.0));
 	vec3 excess = c - low;
 	vec3 is_hi = step(vec3(GRADE_PIVOT), low);
 	vec3 norm_c = mix(low / GRADE_PIVOT, (1.0 - low) / (1.0 - GRADE_PIVOT), is_hi);
 	vec3 curved = pow(max(norm_c, vec3(0.0)), vec3(params.grade0.z));
 	vec3 h = mix(GRADE_PIVOT * curved, 1.0 - (1.0 - GRADE_PIVOT) * curved, is_hi);
+	// Below the toe the contrast is a straight line through black (a power curve is flat there).
+	float toe_slope = GRADE_PIVOT * pow(GRADE_CONTRAST_TOE / GRADE_PIVOT, max(params.grade0.z, 0.0)) / GRADE_CONTRAST_TOE;
+	h = mix(low * toe_slope, h, step(vec3(GRADE_CONTRAST_TOE), low));
 	if (params.grade1.w > 0.001) {
 		float room = 1.0 - GRADE_KNEE;
 		vec3 rolled = GRADE_KNEE + room * tanh(GRADE_SHARPNESS * (h - GRADE_KNEE) / room) * GRADE_INV_TANH_SHARPNESS;

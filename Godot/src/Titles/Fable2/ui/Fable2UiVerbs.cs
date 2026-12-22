@@ -48,6 +48,8 @@ public static class Fable2UiVerbs
 		"player two leaves the co-op game, or the online host kicks them", Engine_UiVerbs.PauseOnly);
 	public static readonly Engine_UiVerb PauseHenchmanQuit = new(Engine_PauseMenu.HenchmanQuitCommand, Engine_PauseMenu.HenchmanQuitCommand,
 		"player two's Quit: the guest's own henchman box (with a save, their hero is saved; without one, their experience and gold go to the hero)", Engine_UiVerbs.PauseOnly);
+	public static readonly Engine_UiVerb Extras = new(Fable2Extras.Verb, "Extras:<core:sector|mod:action>",
+		"a pause list Extras row: closes the book, then runs the entry for the menu's player", Engine_UiVerbs.PauseOnly);
 	public static readonly Engine_UiVerb PauseOwned = new(Engine_PauseMenu.OwnedCommandPrefix, "PauseOwned:<id>",
 		"the old spelling of Screen:open:<id>", Engine_UiVerbs.Anywhere);
 	public static readonly Engine_UiVerb MiniGameConfirm = new(MiniGameConfirmCommand, MiniGameConfirmCommand,
@@ -82,7 +84,7 @@ public static class Fable2UiVerbs
 	{
 		Inventory, Ability, Furniture, Decoration, RealEstate, Crime, Query, Shop, PropertyRepair,
 		PropertyRepairAll, Partner, ModBuy,
-		OptionsPage, PauseTab, PauseSaving, PauseQuit, PauseCoop, PauseHenchmanQuit, PauseOwned, MiniGameConfirm,
+		OptionsPage, PauseTab, PauseSaving, PauseQuit, PauseCoop, PauseHenchmanQuit, Extras, PauseOwned, MiniGameConfirm,
 	};
 
 	/// <summary>Posts a lever; a verb with none for this row (a malformed command) is left unposted.</summary>

@@ -11,6 +11,7 @@ public partial class GameWorld
 	{
 		HasActiveWorld = false;
 		ReadyForWarmupAndSettle = false;
+		WorldQualityLatched = false;
 		System.Threading.Interlocked.Exchange(ref _activeWorldFrames, 0);
 		System.Threading.Interlocked.Exchange(ref _settleFrames, 0);
 		_camera = new Camera3D

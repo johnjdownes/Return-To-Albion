@@ -519,6 +519,7 @@ public partial class GameWindow : Node
 		PlatformHost?.OnWindowProcess(delta);
 		UpdateEffectiveMaxFps();
 		SyncRoot3DQualityWithWorldState();
+		SyncGcLatencyMode();
 		StepDynamicResolution(delta);
 		Refii.Level.Engine_PropFarShading.Tick(this);
 		Refii.Level.Engine_TreeCards.Tick(this);
@@ -1040,9 +1041,9 @@ public partial class GameWindow : Node
 		Vector2I physicalSize = canvasLayout ? renderedSize : actualWindowSize;
 
 		bool activeWorld = GameWorld.ShouldEnableWorldQualityAndEffects(
-			GameWorld.HasActiveWorld, GameWorld.CoverHeld, GameWorld.ReadyForWarmupAndSettle);
+			GameWorld.HasActiveWorld, GameWorld.CoverHeld, GameWorld.ReadyForWarmupAndSettle, GameWorld.WorldQualityLatched);
 		ApplyRoot3DQuality(view, settings, physicalSize, activeWorld, canvasLayout, stretch);
-		_appliedActiveWorld = activeWorld;
+		NoteRootQuality(activeWorld);
 
 		view.FsrSharpness = settings.FsrSharpness;
 		view.AnisotropicFilteringLevel = settings.Anisotropic switch
@@ -1093,6 +1094,48 @@ public partial class GameWindow : Node
 
 	private bool _appliedActiveWorld;
 
+	/// <summary>Records the root quality just applied, logging each switch between world and cover quality once.</summary>
+	private void NoteRootQuality(bool activeWorld)
+	{
+		if (activeWorld != _appliedActiveWorld)
+		{
+			GD.Print($"[window] root 3D quality → {(activeWorld ? "world" : "cover")} (frame {Engine.GetProcessFrames()}, " +
+				$"cover={GameWorld.CoverHeld}, ready={GameWorld.ReadyForWarmupAndSettle}, latched={GameWorld.WorldQualityLatched})");
+		}
+
+		_appliedActiveWorld = activeWorld;
+	}
+
+	private bool _gcLowLatency;
+
+	/// <summary>The mode the process started with, saved at the first switch.</summary>
+	private System.Runtime.GCLatencyMode _gcStartMode;
+
+	/// <summary>
+	/// The collector's latency mode: sustained low latency while a world is in play, so a blocking gen2 collection
+	/// does not land in it; the starting mode at the title, in menus without a world and under a load cover. Pure.
+	/// </summary>
+	internal static bool WantsLowLatencyGc(bool hasActiveWorld, bool coverHeld) => hasActiveWorld && !coverHeld;
+
+	/// <summary>Sets <see cref="System.Runtime.GCSettings.LatencyMode"/> when the answer changes.</summary>
+	private void SyncGcLatencyMode()
+	{
+		bool low = WantsLowLatencyGc(GameWorld.HasActiveWorld, GameWorld.CoverHeld);
+		if (low == _gcLowLatency)
+		{
+			return;
+		}
+
+		_gcLowLatency = low;
+		if (low)
+		{
+			_gcStartMode = System.Runtime.GCSettings.LatencyMode;
+		}
+
+		System.Runtime.GCSettings.LatencyMode = low ? System.Runtime.GCLatencyMode.SustainedLowLatency : _gcStartMode;
+		GD.Print($"[window] GC latency mode → {System.Runtime.GCSettings.LatencyMode}");
+	}
+
 	private void SyncViewportQuality(Window root, Viewport view)
 	{
 		System.Collections.Generic.IReadOnlyDictionary<string, string> config = Engine_RefiiConfig.Read(out _);
@@ -1103,8 +1146,8 @@ public partial class GameWindow : Node
 			out Vector2I renderedSize);
 		Vector2I physicalSize = canvasLayout ? renderedSize : root.Size;
 		bool activeWorld = GameWorld.ShouldEnableWorldQualityAndEffects(
-			GameWorld.HasActiveWorld, GameWorld.CoverHeld, GameWorld.ReadyForWarmupAndSettle);
-		_appliedActiveWorld = activeWorld;
+			GameWorld.HasActiveWorld, GameWorld.CoverHeld, GameWorld.ReadyForWarmupAndSettle, GameWorld.WorldQualityLatched);
+		NoteRootQuality(activeWorld);
 		ApplyRoot3DQuality(view, _windowSettings, physicalSize, activeWorld, canvasLayout, stretch);
 	}
 
@@ -1156,7 +1199,8 @@ public partial class GameWindow : Node
 		}
 
 		double now = Time.GetTicksUsec() / 1_000_000.0;
-		if (!_appliedActiveWorld)
+		// Load frames (under the cover) say nothing about the world's cost.
+		if (!_appliedActiveWorld || GameWorld.CoverHeld)
 		{
 			_drsIdle = true;
 			return;
@@ -1175,6 +1219,7 @@ public partial class GameWindow : Node
 			return;
 		}
 
+		GD.Print($"[window] dynamic resolution → {_drs.Percent}% (avg {_drs.LastAverageMs:0.0} ms)");
 		_windowSettings = _windowSettings with { DynamicScalePercent = _drs.Percent };
 		if (GetTree()?.Root is { } root && IsInstanceValid(root))
 		{
@@ -1185,7 +1230,7 @@ public partial class GameWindow : Node
 	private void SyncRoot3DQualityWithWorldState()
 	{
 		bool activeWorld = GameWorld.ShouldEnableWorldQualityAndEffects(
-			GameWorld.HasActiveWorld, GameWorld.CoverHeld, GameWorld.ReadyForWarmupAndSettle);
+			GameWorld.HasActiveWorld, GameWorld.CoverHeld, GameWorld.ReadyForWarmupAndSettle, GameWorld.WorldQualityLatched);
 		if (activeWorld == _appliedActiveWorld || !IsInsideTree() ||
 			GetTree()?.Root is not { } root || !IsInstanceValid(root))
 		{

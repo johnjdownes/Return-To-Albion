@@ -82,12 +82,23 @@ public static class SaveSnapshots
 	public static string? SnapshotDirectory(string saveDirectory, string key) =>
 		ValidKey(key) && SaveFolder(saveDirectory) is { } folder ? Path.Combine(folder, key) : null;
 
+	/// <summary>The suffix of a snapshot set aside while its replacement moves in; no key can carry it.</summary>
+	public const string AsideSuffix = "~old";
+
+	/// <summary>The snapshot to read: the one under its own name, else the one a crash mid-swap left aside.</summary>
+	private static string Standing(string directory) =>
+		File.Exists(Path.Combine(directory, MainSave)) ? directory : directory + AsideSuffix;
+
 	/// <summary>When the snapshot was taken (UTC), or null when there is none.</summary>
 	public static DateTime? Taken(string saveDirectory, string key)
 	{
-		if (SnapshotDirectory(saveDirectory, key) is not { } directory ||
-			!File.Exists(Path.Combine(directory, MainSave)) ||
-			!File.Exists(Path.Combine(directory, TakenName)))
+		if (SnapshotDirectory(saveDirectory, key) is not { } named)
+		{
+			return null;
+		}
+
+		string directory = Standing(named);
+		if (!File.Exists(Path.Combine(directory, MainSave)) || !File.Exists(Path.Combine(directory, TakenName)))
 		{
 			return null;
 		}
@@ -133,12 +144,32 @@ public static class SaveSnapshots
 
 			long seconds = new DateTimeOffset(DateTime.SpecifyKind(now, DateTimeKind.Utc)).ToUnixTimeSeconds();
 			WriteDurable(Path.Combine(partial, TakenName), seconds.ToString(CultureInfo.InvariantCulture));
+			// The old one is set aside, not deleted, until the new one stands: a crash between leaves one of
+			// them readable (Standing).
+			string aside = directory + AsideSuffix;
 			if (Directory.Exists(directory))
 			{
-				Directory.Delete(directory, true);
+				if (Directory.Exists(aside))
+				{
+					Directory.Delete(aside, true);
+				}
+
+				Directory.Move(directory, aside);
 			}
 
 			Directory.Move(partial, directory);
+			try
+			{
+				if (Directory.Exists(aside))
+				{
+					Directory.Delete(aside, true);
+				}
+			}
+			catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+			{
+				// The new snapshot stands; the next take clears the leftover.
+			}
+
 			return true;
 		}
 		catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -160,11 +191,13 @@ public static class SaveSnapshots
 	public static bool Stage(string saveDirectory, string key, out string error)
 	{
 		error = string.Empty;
-		if (SnapshotDirectory(saveDirectory, key) is not { } snapshot || SaveFolder(saveDirectory) is not { } folder)
+		if (SnapshotDirectory(saveDirectory, key) is not { } named || SaveFolder(saveDirectory) is not { } folder)
 		{
 			error = $"'{key}' is not a snapshot key, or '{saveDirectory}' is not a save folder";
 			return false;
 		}
+
+		string snapshot = Standing(named);
 
 		if (!File.Exists(Path.Combine(snapshot, MainSave)))
 		{

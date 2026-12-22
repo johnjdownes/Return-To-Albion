@@ -172,8 +172,14 @@ public sealed partial class Engine_UiOptionsPageView : Node3D
 			}
 
 			Engine_UiOptionsRow shown = model.Row(row);
+			// A header is its label alone: neither value widget shows.
 			bool pick = shown.Kind == Engine_UiOptionsRowKind.Pick;
-			lowestValue = Mathf.Min(lowestValue, _layout.ValueY(model.Page, i, shown.Kind));
+			bool slider = shown.Kind == Engine_UiOptionsRowKind.Slider;
+			if (pick || slider)
+			{
+				lowestValue = Mathf.Min(lowestValue, _layout.ValueY(model.Page, i, shown.Kind));
+			}
+
 			float x = _layout.X(model.Page, i);
 			float labelY = _layout.LabelY(model.Page, i);
 			if (slot.Label is not null)
@@ -197,16 +203,16 @@ public sealed partial class Engine_UiOptionsPageView : Node3D
 
 			if (slot.Slider is not null)
 			{
-				slot.Slider.Visible = !pick;
+				slot.Slider.Visible = slider;
 				slot.Slider.Position = new Vector3(x, _layout.ValueY(model.Page, i, Engine_UiOptionsRowKind.Slider), 0f);
-				if (!pick && slot.Pip is { } pip && !float.IsNaN(shown.Level))
+				if (slider && slot.Pip is { } pip && !float.IsNaN(shown.Level))
 				{
 					float level = Mathf.Clamp(shown.Level, 0f, 1f);
 					pip.Position = new Vector3((level * _layout.PipSpan) - _layout.PipOrigin, pip.Position.Y, pip.Position.Z);
 				}
 			}
 
-			if ((pick ? slot.Pick : slot.Slider) is { } value)
+			if ((pick ? slot.Pick : slider ? slot.Slider : null) is { } value)
 			{
 				Engine_UiSceneBuilder.RestateOpacity(value, model.StrengthOf(row));
 			}

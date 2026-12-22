@@ -80,7 +80,7 @@ public partial class UiStudioModalsView : VBoxContainer
 		fields.AddChild(ModStudioUiStyles.Field("Kind", _kind, "query: confirm and cancel; message: one dismiss code"));
 		_confirm = new SpinBox { MinValue = 0, MaxValue = 100000, Step = 1, AllowGreater = true };
 		_confirm.ValueChanged += _ => WriteRecord();
-		fields.AddChild(ModStudioUiStyles.Field("Confirm", _confirm, "The code A answers with (36 accept, 46 the shop and saving confirms, 39 fast travel's Y)"));
+		fields.AddChild(ModStudioUiStyles.Field("Confirm", _confirm, "The code the confirm answers with (36 accept, 46 the shop and saving confirms, 39 fast travel's Y). The confirm is A, or Y where the record states confirm_button y"));
 		_hasCancel = new CheckBox { Text = "B answers" };
 		_hasCancel.Toggled += _ => WriteRecord();
 		_cancel = new SpinBox { MinValue = 0, MaxValue = 100000, Step = 1, AllowGreater = true };
@@ -242,6 +242,12 @@ public partial class UiStudioModalsView : VBoxContainer
 		else
 		{
 			record.Remove("cancel");
+		}
+
+		// A message box has no confirm button of its own to state; the loader refuses the record.
+		if (message)
+		{
+			record.Remove("confirm_button");
 		}
 
 		Fill(key);

@@ -280,6 +280,15 @@ public partial class Engine_ModernDecals : Node3D
                     }
                     slot = new DrawnDecal { OracleSlot = -1 };
                 }
+                // A decal parented to an owner is freed with it: drop the dead node, so the decal is made again below.
+                if (slot.Node is { } gone && !IsInstanceValid(gone))
+                {
+                    if (slot.OracleSlot >= 0)
+                    {
+                        Refii.Core.Engine_VisibilityOracle.Unregister(slot.OracleSlot);
+                    }
+                    slot = new DrawnDecal { OracleSlot = -1 };
+                }
                 if (decal is null)
                 {
                     continue;
@@ -362,16 +371,16 @@ public partial class Engine_ModernDecals : Node3D
                                 }
                                 slot.Node.TopLevel = true;
                                 AddChild(slot.Node);
+                                Place(slot.Node, decal);
+                                if (slot.OracleSlot >= 0)
+                                {
+                                    Refii.Core.Engine_VisibilityOracle.UpdateBounds(
+                                        slot.OracleSlot, slot.Node.GlobalPosition, slot.HalfExtents, 1.5f, fadeTotal);
+                                }
                             }
                             slot.OwnerNode = null;
                             slot.Parented = false;
                             allOwnedParented = false;
-                            Place(slot.Node, decal);
-                            if (slot.OracleSlot >= 0)
-                            {
-                                Refii.Core.Engine_VisibilityOracle.UpdateBounds(
-                                    slot.OracleSlot, slot.Node.GlobalPosition, slot.HalfExtents, 1.5f, fadeTotal);
-                            }
                         }
                         else if (slot.OracleSlot >= 0)
                         {

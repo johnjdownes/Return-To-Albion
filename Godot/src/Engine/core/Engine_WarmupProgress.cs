@@ -15,9 +15,11 @@ namespace Refii.Core;
 /// the sweep's worker, the readers from the main thread; one lock covers both.</para>
 /// <para>THE ESTIMATE IS PER STEP. A later step's size is not known until it starts (its work list
 /// opens every model), so "time left" is the current step's, and the line also names the step
-/// ("2 of 3"). The rate is a smoothed items-per-second over the step so far: no estimate until the
-/// step has run <see cref="MinSecondsForEstimate"/> and done a little work, because the first
-/// seconds are enumeration and cache hits and would promise a time that is far too short.</para>
+/// ("2 of 3"). The rate is items per second over the last <see cref="RateWindowSeconds"/> (the whole
+/// step until it has run that long), measured up to the moment it is read, so a run of cheap items
+/// does not swing it for long and time spent on a slow item lowers it. No estimate until the step has
+/// run <see cref="MinSecondsForEstimate"/> and done a little work, because the first seconds are
+/// enumeration and cache hits and would promise a time that is far too short.</para>
 /// <para>SKIP IS ONE-WAY AND RACES THE FINISH SAFELY. The player may skip only a background step (the
 /// sweeps: their results are cache files the live path builds the same way on demand), never the
 /// shader compile (skipping that moves the compile stalls into the first minutes of play, which is
@@ -63,8 +65,14 @@ public sealed class Engine_WarmupProgress
 	/// <summary>Items a step must have done before an estimate is shown.</summary>
 	public const int MinItemsForEstimate = 8;
 
-	/// <summary>Weight of the newest rate sample in the smoothed rate (0..1).</summary>
-	public const double RateSmoothing = 0.25;
+	/// <summary>How far back the rate is measured.</summary>
+	public const double RateWindowSeconds = 30.0;
+
+	/// <summary>The least time between two samples, and the least span a rate is taken over.</summary>
+	private const double SampleSeconds = 0.5;
+
+	/// <summary>Samples kept: enough, at <see cref="SampleSeconds"/> apart, to reach past the window.</summary>
+	private const int SampleCapacity = (int)(RateWindowSeconds / SampleSeconds) + 4;
 
 	private readonly Func<double> _clockSeconds;
 	private readonly object _gate = new();
@@ -76,16 +84,18 @@ public sealed class Engine_WarmupProgress
 	private int _done;
 	private int _total;
 	private double _stepStarted;
-	private double _lastSampleAt;
-	private int _lastSampleDone;
-	private double _rate;
+
+	// A ring of (time, done), oldest at _sampleHead; preallocated so a report allocates nothing.
+	private readonly double[] _sampleAt = new double[SampleCapacity];
+	private readonly int[] _sampleDone = new int[SampleCapacity];
+	private int _sampleHead;
+	private int _sampleCount;
 
 	/// <summary>A tracker reading time from <paramref name="clockSeconds"/> (a monotonic clock in seconds).</summary>
 	public Engine_WarmupProgress(Func<double> clockSeconds)
 	{
 		_clockSeconds = clockSeconds ?? throw new ArgumentNullException(nameof(clockSeconds));
 		_stepStarted = clockSeconds();
-		_lastSampleAt = _stepStarted;
 	}
 
 	/// <summary>A tracker on the process's monotonic clock.</summary>
@@ -121,13 +131,15 @@ public sealed class Engine_WarmupProgress
 			_done = 0;
 			_total = 0;
 			_stepStarted = _clockSeconds();
-			_lastSampleAt = _stepStarted;
-			_lastSampleDone = 0;
-			_rate = 0.0;
+			_sampleHead = 0;
+			_sampleCount = 0;
 		}
 	}
 
-	/// <summary>The step's work so far. Any thread. A count that goes backwards is ignored.</summary>
+	/// <summary>
+	/// The step's work so far. Any thread. A count that goes backwards is ignored while the total is the
+	/// same; with a new total it is a recount, and the samples reset.
+	/// </summary>
 	public void Report(int done, int total)
 	{
 		lock (_gate)
@@ -139,19 +151,74 @@ public sealed class Engine_WarmupProgress
 				return;
 			}
 
-			_total = total;
-			double now = _clockSeconds();
-			double span = now - _lastSampleAt;
-			if (span >= 0.5 && done > _lastSampleDone)
+			if (done < _done)
 			{
-				double sample = (done - _lastSampleDone) / span;
-				_rate = _rate <= 0.0 ? sample : _rate + RateSmoothing * (sample - _rate);
-				_lastSampleAt = now;
-				_lastSampleDone = done;
+				_sampleCount = 0;   // a recounted step: the old samples measure nothing
 			}
 
+			_total = total;
 			_done = done;
+			if (total > 0)
+			{
+				Sample(_clockSeconds(), done);
+			}
 		}
+	}
+
+	/// <summary>
+	/// Keeps a sample, unless the newest one is too recent or holds the same count: reports without
+	/// progress must not push the samples with progress out of the ring during a stall.
+	/// </summary>
+	private void Sample(double now, int done)
+	{
+		if (_sampleCount > 0)
+		{
+			int newest = (_sampleHead + _sampleCount - 1) % SampleCapacity;
+			if (done == _sampleDone[newest] || now - _sampleAt[newest] < SampleSeconds)
+			{
+				return;
+			}
+		}
+
+		int slot = (_sampleHead + _sampleCount) % SampleCapacity;
+		_sampleAt[slot] = now;
+		_sampleDone[slot] = done;
+		if (_sampleCount < SampleCapacity)
+		{
+			_sampleCount++;
+		}
+		else
+		{
+			_sampleHead = (_sampleHead + 1) % SampleCapacity;
+		}
+	}
+
+	/// <summary>
+	/// Items per second from the start of the window (or the step's first report) to <paramref name="now"/>;
+	/// 0 while there is nothing to measure. A stall longer than the window reaches back to the last
+	/// sample with work since it, so the estimate keeps rising instead of vanishing.
+	/// </summary>
+	private double Rate(double now)
+	{
+		if (_sampleCount == 0)
+		{
+			return 0.0;
+		}
+
+		int from = _sampleHead;
+		for (int i = 1; i < _sampleCount; ++i)
+		{
+			int next = (_sampleHead + i) % SampleCapacity;
+			if (_sampleAt[next] > now - RateWindowSeconds || _sampleDone[next] >= _done)
+			{
+				break;
+			}
+
+			from = next;
+		}
+
+		double span = now - _sampleAt[from];
+		return span < SampleSeconds ? 0.0 : (_done - _sampleDone[from]) / span;
 	}
 
 	/// <summary>The step's share done, 0..1 (0 while its size is unknown).</summary>
@@ -167,7 +234,7 @@ public sealed class Engine_WarmupProgress
 	}
 
 	/// <summary>
-	/// Seconds the step has left at its smoothed rate, or null while there is too little to go on (the
+	/// Seconds the step has left at its recent rate, or null while there is too little to go on (the
 	/// first <see cref="MinSecondsForEstimate"/> seconds, fewer than <see cref="MinItemsForEstimate"/>
 	/// items, or no measured rate yet).
 	/// </summary>
@@ -177,14 +244,19 @@ public sealed class Engine_WarmupProgress
 		{
 			lock (_gate)
 			{
-				double ran = _clockSeconds() - _stepStarted;
-				if (_total <= 0 || _done >= _total || ran < MinSecondsForEstimate ||
-					_done < MinItemsForEstimate || _rate <= 0.0)
+				double now = _clockSeconds();
+				if (_total > 0 && _done >= _total)
 				{
-					return _total > 0 && _done >= _total ? 0.0 : null;
+					return 0.0;
 				}
 
-				return (_total - _done) / _rate;
+				if (_total <= 0 || now - _stepStarted < MinSecondsForEstimate || _done < MinItemsForEstimate)
+				{
+					return null;
+				}
+
+				double rate = Rate(now);
+				return rate > 0.0 ? (_total - _done) / rate : null;
 			}
 		}
 	}

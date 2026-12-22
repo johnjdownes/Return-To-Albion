@@ -3561,6 +3561,42 @@ public sealed partial class Engine_UiOwnedBook : Node3D
 		return top;
 	}
 
+	/// <summary>The highest drawn edge, in global space, of everything a block draws (text and rules alike), or null.</summary>
+	private static float? DrawnTop(Node node)
+	{
+		if (node is Node3D { Visible: false })
+		{
+			return null;
+		}
+
+		float? top = node is MeshInstance3D { Mesh: not null } mesh && mesh.Layers != 0u
+			? (mesh.GlobalTransform * mesh.GetAabb()).End.Y
+			: null;
+		for (int i = 0, count = node.GetChildCount(); i < count; ++i)
+		{
+			if (DrawnTop(node.GetChild(i)) is { } child && (top is null || child > top))
+			{
+				top = child;
+			}
+		}
+
+		return top;
+	}
+
+	/// <summary>The space kept between a text and a block pushed down under it, in canvas units.</summary>
+	internal const float FlowGap = 8f;
+
+	/// <summary>
+	/// How far a block authored under a text moves, in its parent's units (y up, so never positive): nothing while its
+	/// top stands <paramref name="gap"/> below the text's bottom or lower, else down to there. Both edges are global.
+	/// </summary>
+	/// <param name="textBottom">The measured text's drawn bottom.</param>
+	/// <param name="blockTop">The block's drawn top.</param>
+	/// <param name="gap">The space to keep.</param>
+	/// <param name="parentScale">The block's parent's global y scale.</param>
+	internal static float FlowPush(float textBottom, float blockTop, float gap, float parentScale) =>
+		parentScale > 1e-6f ? Mathf.Min(0f, (textBottom - gap - blockTop) / parentScale) : 0f;
+
 	/// <summary>The bound clone for a template path, through the same trailing-segment match
 	/// every host channel uses.</summary>
 	private Node3D? NodeByPath(string path) =>
@@ -3610,7 +3646,24 @@ public sealed partial class Engine_UiOwnedBook : Node3D
 		}
 
 		float delta;
-		if (template.FlowMoved.Count == 1 && template.FlowMoved[0] == template.FlowBase &&
+		if (template.FlowDownOnly)
+		{
+			if (template.FlowMoved.Count != 1 || template.FlowMoved[0] != template.FlowBase || measured.Mesh is null ||
+				!measured.Visible || NodeByPath(template.FlowBase) is not { } under || under.GetParent() is not Node3D host ||
+				DrawnTop(under) is not { } underTop)
+			{
+				return;
+			}
+
+			delta = FlowPush(
+				(measured.GlobalTransform * measured.GetAabb()).Position.Y, underTop, FlowGap,
+				host.GlobalTransform.Basis.Scale.Y);
+			if (delta == 0f)
+			{
+				return;
+			}
+		}
+		else if (template.FlowMoved.Count == 1 && template.FlowMoved[0] == template.FlowBase &&
 			measured.Mesh is not null && measured.Visible &&
 			NodeByPath(template.FlowBase) is { } block && block.GetParent() is Node3D frame &&
 			DrawnTextTop(block) is { } blockTop)

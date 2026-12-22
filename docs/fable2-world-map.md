@@ -243,9 +243,9 @@ Feedback on the full-screen map, built as:
   places' leather face whether a place or a stop (`LockedRowsSlate`; only a ghosted stop wears the slate) and the row
   art's rating strip is hidden (`HideRatingStrip`). Up/down go through the widget's own navigation and repeat clock; the
   highlighted root is the selected place. Left/right still jump between medallions. The mouse is the widget's own
-  (`PointerList`: wheel as a pad step, scroll bar, click = highlight then A). The column width comes from the row art
+  (`PointerList`: wheel as a pad step, scroll bar, click = highlight then A; pointing at a row also selects it). The column width comes from the row art
   as drawn (measured once from the highlighted row; the authored 424 x 1.025 until then) plus the carousel's bow (56)
-  and the stops' indent (20): `Engine_UiWorldMapPicture.Full(canvas, design, panelHeight, listWidth)`. The view's
+  and the stops' indent (20): `Engine_UiWorldMapPicture.Full(canvas, design, listWidth)`. The view's
   `ClipRect` is the list rectangle (whole rows only).
 - **The list is drawn at 0.8.** `Engine_FrontEndMenuView.RowsScale` scales the whole list uniformly (the world map's
   `WorldListScale`), so the column is about 410 units wide and the map takes the full height beside it.
@@ -280,3 +280,13 @@ reached. The map is now only a row of the Quests/Maps list:
 - B on the map closes it and returns to the `Map` row.
 - The `world_map_picture_first` setting is gone (its cvar, metadata, Gameplay page row and text), and so is the
   "B on the opening map goes back to the pause menu" leave, which only that opening used.
+
+## Fixes after the test PC (22 Dec 2026)
+
+- The list uses still rows on every device (`StillRowsOnEveryDevice`): it scrolls only when the highlight would leave
+  it, and an open place stays above its stops while they fit (`KeepOpenGroupInView`).
+- The info panel has a fixed share of the column (`PanelShare`) and states a place only once the guest's region
+  statement has landed (the name alone until then). If it cannot hold every line at the smallest text size, the least important
+  lines are left out (`Engine_UiWorldMapCard.FitBody`).
+- Pointing at a list row selects it, as a medallion does.
+- The Bowerstone Market and Old Town medallions stand clear of the name banners painted into the art.

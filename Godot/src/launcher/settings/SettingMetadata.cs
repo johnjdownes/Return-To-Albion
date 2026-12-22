@@ -1041,11 +1041,11 @@ public static partial class SettingMetadata
             ["max_fps"] = new(
                 SettingsTab.Display, "Frame Rate & Sync", SettingTier.Essential, "Frame Rate Limit",
                 "The most frames drawn each second. A lower limit saves power and heat; the game itself runs at the same speed.",
-                new NumericRange(0, 240, 5, " FPS", "Uncapped"), Order: 60),
+                new NumericRange(0, 240, 1, " FPS", "Uncapped"), Order: 60),
             ["unfocused_max_fps"] = new(
                 SettingsTab.Display, "Frame Rate & Sync", SettingTier.Essential, "Background Frame Rate Limit",
                 "Caps rendered FPS while the game window is unfocused (0 = Uncapped).",
-                new NumericRange(0, 120, 5, " FPS", "Uncapped"), Order: 61),
+                new NumericRange(0, 120, 1, " FPS", "Uncapped"), Order: 61),
             [Refii.Game.GameFpsCounter.Key] = new(
                 SettingsTab.Display, "Frame Rate & Sync", SettingTier.Essential, "FPS Counter",
                 "Shows the frame rate, small, in the top left corner of the screen.",
@@ -1069,7 +1069,7 @@ public static partial class SettingMetadata
                 new NumericRange(30, 200, 1, "%"), Order: 80),
             [Refii.Core.Engine_DynamicResolution.EnabledKey] = new(
                 SettingsTab.Display, "Upscaling & Anti-Aliasing", SettingTier.Essential, "Dynamic Resolution",
-                "Lowers the 3D render scale when the GPU falls behind the target frame rate and raises it again when there is room.",
+                "Lowers the 3D render scale when the GPU falls behind the target frame rate and raises it again when there is room. MSAA is turned off while it is on.",
                 Order: 82),
             [Refii.Core.Engine_DynamicResolution.TargetKey] = new(
                 SettingsTab.Display, "Upscaling & Anti-Aliasing", SettingTier.Advanced, "Dynamic Resolution Target",
@@ -1727,6 +1727,11 @@ public static partial class SettingMetadata
                 SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Pause When Controller Disconnects",
                 "Opens the pause menu if player one's controller is unplugged or runs out of battery during play.",
                 Order: 122),
+            ["wheel_freeze_time"] = new(
+                SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Freeze time on the spell wheel",
+                "Stops the world while the spell wheel is open, so you can choose without being hit. "
+                + "Off in online co-op.",
+                Order: 123),
             ["glyph_style"] = new(
                 SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Button Prompt Style",
                 "Auto-detects Xbox, PlayStation, or Switch controllers, or locks one icon set.",

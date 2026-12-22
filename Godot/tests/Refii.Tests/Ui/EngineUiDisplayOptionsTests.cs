@@ -10,8 +10,8 @@ using static Refii.Ui.Engine_UiSettingsPage;
 
 /// <summary>
 /// The Display rows in game (9B-1a AAA-25) read and write the launcher's own keys: the window mode
-/// is the launcher's composite of `fullscreen` and `borderless`, the frame limits are its 0..240
-/// and 0..120 by 5, a stored value no list offers is kept, a commit writes the keys the launcher
+/// is the launcher's composite of `fullscreen` and `borderless`, the frame limits step through
+/// common rates (and the monitor's own), a stored value no list offers is kept, a commit writes the keys the launcher
 /// reads back, and the low latency row offers Ultra only where the platform does. One page for
 /// every title.
 /// </summary>
@@ -35,10 +35,10 @@ public class EngineUiDisplayOptionsTests
 		AssertThat(Chosen(RowOf(rows, "vsync_mode"))).IsEqual("off");
 		AssertThat(Chosen(RowOf(rows, "max_fps"))).IsEqual("120");
 		AssertThat(RowOf(rows, "max_fps").Choices.Count)
-			.IsEqual(Engine_UiDisplayOptions.FrameLimitTop / Engine_UiDisplayOptions.FrameLimitStep + 1);
+			.IsEqual(Engine_UiDisplayOptions.FrameLimitSteps.Count + 1);
 		AssertThat(Chosen(RowOf(rows, "unfocused_max_fps"))).IsEqual("30");
 		AssertThat(RowOf(rows, "unfocused_max_fps").Choices.Count)
-			.IsEqual(Engine_UiDisplayOptions.BackgroundFrameLimitTop / Engine_UiDisplayOptions.FrameLimitStep + 1);
+			.IsEqual(Engine_UiDisplayOptions.BackgroundFrameLimitSteps.Count + 1);
 		AssertThat(Chosen(RowOf(rows, "fps_counter"))).IsEqual("false");
 		AssertThat(Chosen(RowOf(rows, Refii.Game.GamePerfOverlay.ModeKey))).IsEqual(Refii.Game.GamePerfOverlay.Detailed);
 		AssertThat(Chosen(RowOf(rows, Refii.Game.GamePerfOverlay.CornerKey))).IsEqual(Refii.Game.GamePerfOverlay.TopLeft);
@@ -51,11 +51,69 @@ public class EngineUiDisplayOptionsTests
 	[TestCase]
 	public void AStoredValueNoListOffersIsKept()
 	{
-		var values = new Dictionary<string, string> { ["max_fps"] = "144" };
+		var values = new Dictionary<string, string> { ["max_fps"] = "37" };
 		Row limit = RowOf(Build(Engine_UiDisplayOptions.PageRows(), values), "max_fps");
-		AssertThat(Chosen(limit)).IsEqual("144");
+		AssertThat(Chosen(limit)).IsEqual("37");
 		AssertThat(limit.Index).IsEqual(limit.Choices.Count - 1);
-		AssertThat(limit.Choices.Count).IsEqual(Engine_UiDisplayOptions.FrameLimitTop / Engine_UiDisplayOptions.FrameLimitStep + 2);
+		AssertThat(limit.Choices.Count).IsEqual(Engine_UiDisplayOptions.FrameLimitSteps.Count + 2);
+
+		// A stored rate the list offers is chosen where it stands.
+		values["max_fps"] = "144";
+		Row listed = RowOf(Build(Engine_UiDisplayOptions.PageRows(), values), "max_fps");
+		AssertThat(Chosen(listed)).IsEqual("144");
+		AssertThat(listed.Choices.Count).IsEqual(Engine_UiDisplayOptions.FrameLimitSteps.Count + 1);
+	}
+
+	private static string[] Limits(IReadOnlyList<int> steps, int refreshHz) =>
+		Engine_UiDisplayOptions.FrameLimits(steps, refreshHz).Select(choice => choice.Value).ToArray();
+
+	[TestCase]
+	public void TheFrameLimitsStartAtThirtyNotFive()
+	{
+		string[] limits = Limits(Engine_UiDisplayOptions.FrameLimitSteps, 0);
+		AssertThat(limits[0]).IsEqual("0");
+		AssertThat(limits[1]).IsEqual("30");
+		AssertThat(System.Array.IndexOf(limits, "60")).IsLessEqual(5);
+		AssertThat(limits.Length).IsEqual(Engine_UiDisplayOptions.FrameLimitSteps.Count + 1);
+		AssertThat(Limits(Engine_UiDisplayOptions.BackgroundFrameLimitSteps, 0)[1]).IsEqual("5");
+	}
+
+	[TestCase]
+	public void TheMonitorsRefreshRateJoinsTheFrameLimits()
+	{
+		IReadOnlyList<int> steps = Engine_UiDisplayOptions.FrameLimitSteps;
+		string[] plain = Limits(steps, 0);
+		AssertThat(Limits(steps, 144)).IsEqual(plain);
+		AssertThat(Limits(steps, 165)).IsEqual(plain);
+		AssertThat(Limits(steps, -1)).IsEqual(plain);
+		AssertThat(Limits(steps, 19)).IsEqual(plain);
+		AssertThat(Limits(steps, 1001)).IsEqual(plain);
+
+		string[] slow = Limits(steps, 59);
+		int at = System.Array.IndexOf(slow, "59");
+		AssertThat(slow[at - 1]).IsEqual("50");
+		AssertThat(slow[at + 1]).IsEqual("60");
+		AssertThat(Limits(steps, 360)[^1]).IsEqual("360");
+
+		// The steps themselves are left as they are.
+		AssertThat(steps.Count + 1).IsEqual(plain.Length);
+	}
+
+	[TestCase]
+	public void TheFrameLimitRowAsksTheMonitorAndTheBackgroundRowDoesNot()
+	{
+		System.Func<int> before = Engine_UiDisplayOptions.RefreshRate;
+		try
+		{
+			Engine_UiDisplayOptions.RefreshRate = () => 59;
+			List<Row> rows = Build(Engine_UiDisplayOptions.PageRows(), new Dictionary<string, string>());
+			AssertThat(RowOf(rows, "max_fps").Choices.Any(choice => choice.Value == "59")).IsTrue();
+			AssertThat(RowOf(rows, "unfocused_max_fps").Choices.Any(choice => choice.Value == "59")).IsFalse();
+		}
+		finally
+		{
+			Engine_UiDisplayOptions.RefreshRate = before;
+		}
 	}
 
 	[TestCase]

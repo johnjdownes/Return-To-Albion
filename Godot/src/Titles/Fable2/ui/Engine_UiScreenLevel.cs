@@ -118,13 +118,27 @@ public sealed class Engine_UiScreenLevel
 		// The wheel walks the cursor on a host page, and on a guest page anywhere but over a value
 		// row (which it steps): the only way a mouse reaches a row below the window, as the Game
 		// page's fifth while its description takes the last slot.
-		if (wheel != 0 && (Engine_UiHostOptionsPage.Current is not null || row < 0))
+		Engine_UiHostOptionsPage? host = Engine_UiHostOptionsPage.Current;
+		if (wheel != 0 && host is not null)
+		{
+			// A press a notch, so the cursor passes over headers as it does under the keys.
+			_walkTarget = -1;
+			for (int i = 0; i < System.Math.Abs(wheel); ++i)
+			{
+				Send(wheel > 0 ? Engine_UiScreenInput.Up : Engine_UiScreenInput.Down);
+			}
+
+			return;
+		}
+
+		if (wheel != 0 && row < 0)
 		{
 			WalkTo(WheelRow(Engine_UiOptionsPending.Row, wheel, Engine_UiOptionsPending.Rows));
 			return;
 		}
 
-		if (row < 0)
+		// A header takes no hover and no click.
+		if (row < 0 || (host is not null && host.IsHeader(row)))
 		{
 			return;
 		}
@@ -184,10 +198,17 @@ public sealed class Engine_UiScreenLevel
 		for (int i = 0; i < 32 && _walkTarget >= 0 && Engine_UiOptionsPending.Row != _walkTarget; ++i)
 		{
 			int before = Engine_UiOptionsPending.Row;
-			Send(_walkTarget < before ? Engine_UiScreenInput.Up : Engine_UiScreenInput.Down);
+			bool up = _walkTarget < before;
+			Send(up ? Engine_UiScreenInput.Up : Engine_UiScreenInput.Down);
 			if (Engine_UiOptionsPending.Row == before)
 			{
 				return;
+			}
+
+			// Stepped past it (a header): stop rather than walk back and forth.
+			if (up ? Engine_UiOptionsPending.Row < _walkTarget : Engine_UiOptionsPending.Row > _walkTarget)
+			{
+				break;
 			}
 		}
 

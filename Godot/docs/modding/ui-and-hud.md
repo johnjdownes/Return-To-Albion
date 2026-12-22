@@ -542,14 +542,14 @@ takes `player = 0`. An argument written `= value` may be left off, from the righ
 ## Modals: who answers the game's boxes
 
 `ui/templates.json` takes a `"modals"` block: the answer table for the game's query and message
-boxes — which input codes A and B send back through the game's own router — one whole record per
+boxes — which input codes A (or Y), B and X send back through the game's own router — one whole record per
 box:
 
 ```json
 {
   "modals": {
-    "13":   { "kind": "query", "confirm": 39, "cancel": 37 },
-    "20":   { "kind": "query", "confirm": 36 },
+    "13":   { "kind": "query", "confirm": 39, "cancel": 37, "confirm_button": "y" },
+    "20":   { "kind": "query", "confirm": 36, "alternate": 75 },
     "0@22": { "kind": "message", "confirm": 36 },
     "42":   null
   }
@@ -560,6 +560,9 @@ box:
   (a screen-specific row wins over the any-screen one).
 - `kind` is `query` (A `confirm`, B `cancel`; no `cancel` means B does nothing) or `message` (one
   dismiss code). `null` removes the row: the box is still drawn, but keeps the game's own input.
+- A query's `alternate` is the code X answers, if any (the shop's "Equip and continue").
+- A query's `confirm_button` is `a` (the default) or `y`. On `y`, Y confirms and A does nothing
+  (the fast travel reload box). A record replaces the row whole, so keep it when overriding box 13.
 - The table decides who ANSWERS a box, never whether it is drawn. The shipped rows, and every row
   as it ran, are in `user://ui/templates.snapshot.json` under `"modals"`.
 - Editor: `RefiiModApi.SetModal(key, record)`, `ReleaseModal(key)`, `RemoveModal`, `GetModals`,
@@ -692,6 +695,10 @@ record says how:
 - `"flowWhenDrawn": true` limits a screen's measured reflow (`flowMeasured` / `flowBase` /
   `flowMoved`) to when the measured element is on screen — the pause legend moves under the quest
   objective only while there is an objective.
+- `"flowDownOnly": true` makes the reflow push down only: the block named by `flowBase` and
+  `flowMoved` (one block, the same path in both) stays where the file puts it until the measured
+  text reaches it, then stands 8 canvas units under the text. It never moves up. The spell page's
+  stats use it under the description.
 - **The GUI registries come for free.** An element the file binds by `TextName`,
   `SlideToggleName`, `SlideFaderName`, `SlideFader2Name`, `SlideSetName`, `MeterName` or
   `ImageName` draws what the game publishes under that name — the text, the slide, the meter

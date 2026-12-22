@@ -562,12 +562,10 @@ public partial class GameDebugServer
 		System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
 		Image image = window.GetTexture().GetImage();
 		// AN HDR-2D VIEWPORT HOLDS LINEAR LIGHT, whatever the display: the PNG takes the sRGB
-		// encode (values past 1 clip). Skipped on an HDR display before, every shot there was
-		// linear bytes read as sRGB, ~6x too dark at night. A non-HDR viewport is sRGB already.
-		if (window.UseHdr2D && image.GetFormat() is Image.Format.Rgbah or Image.Format.Rgbaf or Image.Format.Rgba8)
-		{
-			image.LinearToSrgb();
-		}
+		// encode (values past 1 clip). Godot's encode only works on eight bits and does nothing to
+		// a float read-back, so the image is converted first (GameScreenshot.ToSrgb8), or the
+		// PNG is linear bytes read as sRGB, far too dark.
+		GameScreenshot.ToSrgb8(image, GameScreenshot.HoldsLinearLight(window, image));
 
 		Error error = image.SavePng(path);
 		return new Dictionary<string, object?>

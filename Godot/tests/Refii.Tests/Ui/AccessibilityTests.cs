@@ -1,6 +1,8 @@
 namespace Refii.Tests.Ui;
 
+using System;
 using System.Collections.Generic;
+using System.IO;
 using GdUnit4;
 using Godot;
 using Refii.Core;
@@ -108,6 +110,64 @@ public class AccessibilityTests
 		// A grey stays grey: the correction only moves what a deficiency loses.
 		Vector3 grey = new(0.4f, 0.4f, 0.4f);
 		AssertThat(Correct(ColorblindMatrix(Colorblind.Deuteranopia, 1f), grey).DistanceTo(grey) < 0.02f).IsTrue();
+	}
+
+	[TestCase]
+	public void TheTritanCorrectionSeparatesHudColoursForATritanViewer()
+	{
+		Vector3 blue = Linear(0.25f, 0.45f, 0.95f);
+		Vector3 green = Linear(0.25f, 0.70f, 0.25f);
+		Vector3 yellow = Linear(0.95f, 0.80f, 0.15f);
+		float lightness = (0.2126f * yellow.X) + (0.7152f * yellow.Y) + (0.0722f * yellow.Z);
+		Vector3 grey = new(lightness, lightness, lightness);
+		float blueLightness = (0.2126f * blue.X) + (0.7152f * blue.Y) + (0.0722f * blue.Z);
+		Vector3 blueGrey = new(blueLightness, blueLightness, blueLightness);
+		Basis matrix = ColorblindMatrix(Colorblind.Tritanopia, 1f);
+
+		Vector3 Seen(Vector3 c) => Lab(Clip(Simulate(Colorblind.Tritanopia, c)));
+		Vector3 Shown(Vector3 c) => Clip(Correct(matrix, c));
+		foreach ((string pair, Vector3 a, Vector3 b) in new[] { ("blue/green", blue, green), ("yellow/grey", yellow, grey), ("blue/grey", blue, blueGrey) })
+		{
+			float before = Seen(a).DistanceTo(Seen(b));
+			float after = Seen(Shown(a)).DistanceTo(Seen(Shown(b)));
+			AssertThat(after > before).OverrideFailureMessage($"{pair}: {before} -> {after}").IsTrue();
+		}
+
+		foreach (float level in new[] { 0.05f, 0.2f, 0.5f, 0.9f })
+		{
+			Vector3 lab = Lab(Shown(new Vector3(level, level, level)));
+			AssertThat(new Vector2(lab.Y, lab.Z).Length() < 2f).OverrideFailureMessage($"grey {level}: {lab}").IsTrue();
+		}
+	}
+
+	[TestCase]
+	public void TheCorrectionNeverPushesAChannelPastPaperWhiteOrItsSource()
+	{
+		Basis matrix = ColorblindMatrix(Colorblind.Tritanopia, 1f);
+		AssertThat(Correct(matrix, new Vector3(1f, 1f, 0f)).X).IsEqual(1f);
+		var highlight = new Vector3(3f, 3f, 0f);
+		AssertThat(Correct(matrix, highlight).X).IsLessEqual(3f);
+
+		string shader = File.ReadAllText(Path.Combine(RepoSourceHelper.RepoRoot, "Godot", "src/Engine/ui/colorblind_filter.gdshader"));
+		AssertThat(shader.Contains("corrected = min(corrected, max(c, vec3(1.0)));", StringComparison.Ordinal)).IsTrue();
+	}
+
+	private static Vector3 Clip(Vector3 c) => c.Clamp(Vector3.Zero, Vector3.One);
+
+	private static Vector3 Linear(float r, float g, float b)
+	{
+		static float Channel(float v) => v <= 0.04045f ? v / 12.92f : MathF.Pow((v + 0.055f) / 1.055f, 2.4f);
+		return new Vector3(Channel(r), Channel(g), Channel(b));
+	}
+
+	/// <summary>CIELAB (L, a, b) of a linear sRGB colour, D65 white.</summary>
+	private static Vector3 Lab(Vector3 c)
+	{
+		static float F(float t) => t > 0.008856f ? MathF.Cbrt(t) : (7.787f * t) + (16f / 116f);
+		float x = F(((0.4124f * c.X) + (0.3576f * c.Y) + (0.1805f * c.Z)) / 0.95047f);
+		float y = F((0.2126f * c.X) + (0.7152f * c.Y) + (0.0722f * c.Z));
+		float z = F(((0.0193f * c.X) + (0.1192f * c.Y) + (0.9505f * c.Z)) / 1.08883f);
+		return new Vector3((116f * y) - 16f, 500f * (x - y), 200f * (y - z));
 	}
 
 	[TestCase]

@@ -809,7 +809,7 @@ public static class SettingHelpText
 		["unfocused_max_fps"] = new("Caps FPS when you Alt-Tab out of the window to reduce GPU usage while the game runs in the background."),
 		[Refii.Game.GameFpsCounter.Key] = new("Displays a small live frame-rate readout in the top-left corner."),
 		["render_scale_percent"] = new("Controls the internal 3D rendering resolution as a percentage of window size while keeping all HUD and menu text razor-sharp."),
-		[Refii.Core.Engine_DynamicResolution.EnabledKey] = new("Automatically steps 3D render scale down when the GPU falls below your target FPS and raises it back up when headroom returns."),
+		[Refii.Core.Engine_DynamicResolution.EnabledKey] = new("Automatically steps 3D render scale down when the GPU falls below your target FPS and raises it back up when headroom returns. MSAA is turned off while it is on."),
 		[Refii.Core.Engine_DynamicResolution.MinKey] = new("Sets the lowest 3D resolution percentage Dynamic Resolution is allowed to drop to."),
 		[Refii.Core.Engine_DynamicResolution.MaxKey] = new("Sets the highest 3D resolution percentage Dynamic Resolution starts at and returns to when GPU headroom is available."),
 		["fsr_sharpness"] = new("Controls AMD FSR sharpening intensity (0.0 is sharpest; higher values soften the sharpening pass)."),

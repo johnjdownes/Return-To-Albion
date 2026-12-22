@@ -12,7 +12,18 @@ namespace Refii.Core;
 /// <para>STEADY RATHER THAN FAST. Godot rebuilds the 3D buffers when the scale changes (and TAA / FSR 2
 /// lose their history), so every change costs a little: the scale moves in <see cref="StepPercent"/> steps,
 /// at most once every <see cref="MinSecondsBetweenChanges"/> s, and only on the average of the frames since
-/// the last decision, the first <see cref="SettleSeconds"/> after a change left out (they carry the rebuild).</para>
+/// the last decision.</para>
+/// <para>SETTLING BY FRAMES AS WELL AS TIME. A rebuild at a large size stalls a few frames for longer than any
+/// fixed time, and those frames would ask for another step, which stalls again. So every frame after a change
+/// is left out until <see cref="SettleSeconds"/> have passed AND <see cref="SettleFrames"/> frames have been fed.</para>
+/// <para>HITCHES ARE NOT LOAD. A frame costing more than <see cref="HitchFactor"/> budgets (a shader compile, a
+/// collection, a save) is left out of the average, up to <see cref="MaxHitchRun"/> in a row; a longer run is a
+/// GPU that really is that slow and counts, so the scale can still drop. So do hitches that keep coming
+/// between good frames: more of them in one window than two, or than one in twenty, are all put back.</para>
+/// <para>RISE HOLD. After a drop from a scale, no rise back to it (or above) for <see cref="RiseHoldSeconds"/>:
+/// <see cref="RiseHoldStart"/> s, doubled each time a rise is followed by a drop within
+/// <see cref="RiseProbationSeconds"/> s (at most <see cref="RiseHoldMax"/>), and back to the start after
+/// <see cref="QuietSeconds"/> s with no change and no hold running.</para>
 /// <para>HYSTERESIS: it drops a step when the frames use more than <see cref="DropAbove"/> of the budget,
 /// and rises a step only when the frame cost predicted at the higher scale (cost grows with the pixel
 /// count, the scale squared) stays under <see cref="RiseBelow"/> of it. The gap between the two keeps a
@@ -31,7 +42,25 @@ public sealed class Engine_DynamicResolution
 	public const double MinSecondsBetweenChanges = 2.0;
 
 	/// <summary>Frames this long after a change are left out of the average (the buffer rebuild).</summary>
-	public const double SettleSeconds = 0.25;
+	public const double SettleSeconds = 0.5;
+
+	/// <summary>And at least this many frames after a change are left out, however long they took.</summary>
+	public const int SettleFrames = 10;
+
+	/// <summary>A frame costing more than this many budgets is a hitch, not load.</summary>
+	public const double HitchFactor = 3.0;
+
+	/// <summary>Hitches in a row beyond this many are load: the GPU really is that slow.</summary>
+	public const int MaxHitchRun = 5;
+
+	/// <summary>The rise hold after a drop: its start and its cap, in seconds.</summary>
+	public const double RiseHoldStart = 10.0, RiseHoldMax = 120.0;
+
+	/// <summary>A drop this soon after a rise doubles the rise hold.</summary>
+	public const double RiseProbationSeconds = 10.0;
+
+	/// <summary>This long with no change (and no hold running) puts the rise hold back to its start.</summary>
+	public const double QuietSeconds = 60.0;
 
 	/// <summary>Drop a step when the average frame cost is above this share of the budget.</summary>
 	public const double DropAbove = 0.95;
@@ -55,6 +84,15 @@ public sealed class Engine_DynamicResolution
 	private double _windowStart = double.NaN;
 	private double _sum;
 	private int _count;
+	private int _framesSinceChange = SettleFrames;
+	private int _hitches;
+	private int _hitchRun;
+	private int _windowHitches;
+	private double _hitchSum;
+	private double _lastScaleChange = double.NegativeInfinity;
+	private double _lastRise = double.NegativeInfinity;
+	private double _riseBlockedUntil = double.NegativeInfinity;
+	private int _riseBlockedPercent = int.MaxValue;
 
 	/// <summary>A controller between <paramref name="minPercent"/> and <paramref name="maxPercent"/> holding <paramref name="targetFps"/>; it starts at the top.</summary>
 	public Engine_DynamicResolution(int targetFps, int minPercent, int maxPercent)
@@ -75,6 +113,15 @@ public sealed class Engine_DynamicResolution
 
 	/// <summary>The scale now, in percent of the screen.</summary>
 	public int Percent { get; private set; }
+
+	/// <summary>Frames left out of the average as hitches, since this controller was made.</summary>
+	public int Hitches => _hitches;
+
+	/// <summary>The average frame cost the last decision was made on, in ms.</summary>
+	public double LastAverageMs { get; private set; }
+
+	/// <summary>How long the next drop will hold off a rise back, in seconds.</summary>
+	public double RiseHoldSeconds { get; private set; } = RiseHoldStart;
 
 	/// <summary>The frame budget in ms.</summary>
 	public double BudgetMs => 1000.0 / TargetFps;
@@ -129,10 +176,26 @@ public sealed class Engine_DynamicResolution
 			_windowStart = nowSeconds;
 		}
 
-		if (nowSeconds - _lastChange >= SettleSeconds)
+		if (_framesSinceChange <= SettleFrames)
 		{
-			_sum += cost;
-			++_count;
+			++_framesSinceChange;
+		}
+
+		bool hitch = cost > BudgetMs * HitchFactor;
+		_hitchRun = hitch ? Math.Min(_hitchRun + 1, MaxHitchRun + 1) : 0;
+		if (nowSeconds - _lastChange >= SettleSeconds && _framesSinceChange > SettleFrames)
+		{
+			if (hitch && _hitchRun <= MaxHitchRun)
+			{
+				++_hitches;
+				++_windowHitches;
+				_hitchSum += cost;
+			}
+			else
+			{
+				_sum += cost;
+				++_count;
+			}
 		}
 
 		if (nowSeconds - _windowStart < MinSecondsBetweenChanges || _count < MinFrames)
@@ -140,25 +203,59 @@ public sealed class Engine_DynamicResolution
 			return false;
 		}
 
+		// One-offs stay out; heavy frames that keep coming are what the GPU costs.
+		if (_windowHitches > Math.Max(2, _count / 20))
+		{
+			_sum += _hitchSum;
+			_count += _windowHitches;
+			_hitches -= _windowHitches;
+		}
+
 		double average = _sum / _count;
 		_sum = 0.0;
 		_count = 0;
+		_windowHitches = 0;
+		_hitchSum = 0.0;
 		_windowStart = nowSeconds;
+		LastAverageMs = average;
+
+		if (nowSeconds - Math.Max(_lastScaleChange, _riseBlockedUntil) >= QuietSeconds)
+		{
+			RiseHoldSeconds = RiseHoldStart;
+		}
 
 		int next = Decide(average);
-		if (next == Percent)
+		if (next == Percent || (next > Percent && next >= _riseBlockedPercent && nowSeconds < _riseBlockedUntil))
 		{
 			return false;
 		}
 
+		if (next < Percent)
+		{
+			if (nowSeconds - _lastRise <= RiseProbationSeconds)
+			{
+				RiseHoldSeconds = Math.Min(RiseHoldMax, RiseHoldSeconds * 2.0);
+				_lastRise = double.NegativeInfinity;
+			}
+
+			_riseBlockedPercent = Percent;
+			_riseBlockedUntil = nowSeconds + RiseHoldSeconds;
+		}
+		else
+		{
+			_lastRise = nowSeconds;
+		}
+
 		Percent = next;
 		_lastChange = nowSeconds;
+		_lastScaleChange = nowSeconds;
+		_framesSinceChange = 0;
 		return true;
 	}
 
 	/// <summary>
-	/// Starts the measuring afresh at <paramref name="nowSeconds"/>, the next <see cref="SettleSeconds"/> left
-	/// out: after a stretch without a world (a load, a menu) whose frames say nothing about the world's cost.
+	/// Starts the measuring afresh at <paramref name="nowSeconds"/>, the next <see cref="SettleSeconds"/> and
+	/// <see cref="SettleFrames"/> frames left out: after a stretch without a world (a load, a menu) whose frames say nothing about the world's cost.
 	/// The scale stays where it was.
 	/// </summary>
 	public void Hold(double nowSeconds)
@@ -167,6 +264,10 @@ public sealed class Engine_DynamicResolution
 		_count = 0;
 		_windowStart = nowSeconds;
 		_lastChange = nowSeconds;
+		_framesSinceChange = 0;
+		_hitchRun = 0;
+		_windowHitches = 0;
+		_hitchSum = 0.0;
 	}
 
 	/// <summary>The scale an average frame cost of <paramref name="averageMs"/> at the current scale asks for.</summary>

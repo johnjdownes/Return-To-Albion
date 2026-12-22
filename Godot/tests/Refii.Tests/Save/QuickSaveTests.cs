@@ -120,6 +120,41 @@ public class QuickSaveTests
 	}
 
 	[TestCase]
+	public void ACopyOrAWaitingLoadThatFailsLaterIsReported()
+	{
+		var host = new FakeHost { Snapshot = 5 };
+		var machine = new Engine_QuickSave(host);
+		machine.CopyFailed("other.key");
+		machine.LoadFailed(Engine_QuickSave.SnapshotKey);
+		AssertThat(host.Notices).IsEmpty();
+		machine.CopyFailed(Engine_QuickSave.SnapshotKey);
+		machine.PressLoad(0);
+		machine.LoadFailed(Engine_QuickSave.SnapshotKey);
+		AssertThat(machine.State).IsEqual(Engine_QuickSave.Phase.Idle);
+		AssertThat(host.Notices).ContainsExactly("REFII_QUICKSAVE_NOT_KEPT", "REFII_QUICKSAVE_LOAD_FAILED");
+	}
+
+	[TestCase]
+	public void ALateLoadFailureIsSaidUnlessSomethingNewerStarted()
+	{
+		var host = new FakeHost { Snapshot = 5 };
+		var machine = new Engine_QuickSave(host);
+		machine.PressLoad(0);
+		machine.Tick(Engine_QuickSave.LoadTimeoutSeconds + 1);
+		AssertThat(machine.State).IsEqual(Engine_QuickSave.Phase.Idle);
+		machine.LoadFailed(Engine_QuickSave.SnapshotKey);
+		AssertThat(host.Notices).ContainsExactly("REFII_QUICKSAVE_LOAD_FAILED");
+
+		host.Notices.Clear();
+		machine.PressLoad(100);
+		machine.Tick(100 + Engine_QuickSave.LoadTimeoutSeconds + 1);
+		machine.PressSave(200);
+		machine.LoadFailed(Engine_QuickSave.SnapshotKey);
+		AssertThat(host.Notices).IsEmpty();
+		AssertThat(machine.State).IsEqual(Engine_QuickSave.Phase.Asking);
+	}
+
+	[TestCase]
 	public void OutOfPlayOrInCoopNothingHappens()
 	{
 		var host = new FakeHost { InPlay = false };

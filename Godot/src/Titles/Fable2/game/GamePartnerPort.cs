@@ -8,16 +8,16 @@ using Refii.Ui;
 namespace Refii.Titles.Fable2;
 
 /// <summary>
-/// GO TO PARTNER on the controller's mod wheel: the player who chooses it is brought beside their co-op
+/// GO TO PARTNER, an entry of the pause list's Extras: the player who chooses it is brought beside their co-op
 /// partner by the game's own teleport (<c>refii_mod_go_to_partner</c>, mod_partner_port.cpp; the mods'
-/// <c>go_to_partner</c> on every surface). It stands on each player's own wheel while a partner is in the
+/// <c>go_to_partner</c> on every surface). It stands in each player's Extras while a partner is in the
 /// game, and moves only the player who chose it: player two goes as the henchman's shipped teleport goes,
 /// player one through the same placement. Never a level change — only the host moves the party between
 /// regions.
 /// </summary>
 /// <remarks>
 /// WHO MOVES, AND WHERE. The machine that simulates a body moves it (<c>sub_82214AF8</c>): in local co-op
-/// one machine has both — player one's wheel moves the hero, player two's wheel the partner; online each
+/// one machine has both — player one's choice moves the hero, player two's the partner; online each
 /// machine's own player is its wheel's (an online joiner's seat 1 is player two), so a host's wheel moves
 /// the host's hero to the joiner and a joiner's moves the joiner's body to the host. No relay: the moved
 /// body replicates as every move does. A refusal is told to the player who chose, in our own words.

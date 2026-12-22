@@ -58,6 +58,61 @@ public class PartnerBadgeClearTests
 	private static readonly Piece[] Stacked = { ReadoutStacked, DpadStacked, HotbarStacked, MapStacked, TopBoxStacked };
 
 	[TestCase]
+	public void ABoxInsideTheBoundsLeavesItsPoint()
+	{
+		var bounds = new Rect2(-100f, -50f, 200f, 100f);
+		var point = new Vector2(10f, -5f);
+		AssertThat(Engine_HudMarkerClear.KeepBoxInside(point, Box, bounds)).IsEqual(point);
+	}
+
+	[TestCase]
+	public void ABoxPokingOutIsShiftedByTheOverhang()
+	{
+		var bounds = new Rect2(-100f, -50f, 200f, 100f);
+		// Box spans x -13..13 and y 8..42 about its point.
+		AssertThat(Engine_HudMarkerClear.KeepBoxInside(new Vector2(-95f, -20f), Box, bounds)).IsEqual(new Vector2(-87f, -20f));
+		AssertThat(Engine_HudMarkerClear.KeepBoxInside(new Vector2(100f, 30f), Box, bounds)).IsEqual(new Vector2(87f, 8f));
+	}
+
+	[TestCase]
+	public void ABoxLargerThanTheBoundsIsCentred()
+	{
+		var bounds = new Rect2(0f, 0f, 20f, 10f);
+		Vector2 point = Engine_HudMarkerClear.KeepBoxInside(new Vector2(500f, -500f), Box, bounds);
+		AssertThat((point + Box.GetCenter()).IsEqualApprox(bounds.GetCenter())).IsTrue();
+	}
+
+	[TestCase]
+	public void OnlyFirstPersonIconSlotsOnTheCanvasArePinned()
+	{
+		var points = new Dictionary<int, Vector2>
+		{
+			[3] = new Vector2(900f, 0f),
+			[5] = new Vector2(Engine_HudSpriteView.Parked, Engine_HudSpriteView.Parked),
+			[16] = new Vector2(0f, 900f),
+			[17] = new Vector2(1f, 1f),
+		};
+		int[] keys = new int[17];
+		AssertThat(Engine_HudMarkerClear.Pinnable(points, false, keys)).IsEqual(0);
+		int count = Engine_HudMarkerClear.Pinnable(points, true, keys);
+		AssertThat(count).IsEqual(2);
+		AssertThat(new[] { keys[0], keys[1] }).ContainsExactlyInAnyOrder(3, 16);
+	}
+
+	[TestCase]
+	public void APinnedIconKeepsItsBoxInsideAndStaysClearOfThePieces()
+	{
+		var bounds = new Rect2(-500f, -300f, 1000f, 600f);
+		// A piece under the top-left corner, where keeping the box inside would otherwise put it.
+		var pieces = new List<Rect2> { new(-520f, 220f, 200f, 100f) };
+		Engine_UiSeats.Frame frame = Engine_UiSeats.Of(Windows[0], Engine_UiSeats.Seat.Whole);
+		Vector2 point = new Engine_HudMarkerClear().PlaceInside(new Vector2(-900f, 900f), Box, bounds, pieces, 1.0, frame);
+		var drawn = new Rect2(point + Box.Position, Box.Size);
+		AssertThat(bounds.Grow(0.01f).Encloses(drawn)).OverrideFailureMessage($"{drawn}").IsTrue();
+		AssertThat(Engine_HudMarkerClear.Overlaps(point, Box, pieces)).OverrideFailureMessage($"{point}").IsFalse();
+	}
+
+	[TestCase]
 	public void TheFixturesSitWhereTheShotsHaveThem()
 	{
 		// Player two's half side by side: the point is held to x 629..1028, y 64..582 of the shot.

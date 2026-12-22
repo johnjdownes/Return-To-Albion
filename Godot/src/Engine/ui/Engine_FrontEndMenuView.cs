@@ -636,12 +636,23 @@ public partial class Engine_FrontEndMenuView : Node3D
 	/// </summary>
 	public bool StillRowsOnKeyboardMouse { get; set; }
 
+	/// <summary>
+	/// STILL ROWS ON THE PAD TOO, with the labels fitted as in the carousel's highlight slot (unlike
+	/// <see cref="StillRows"/>, whose labels run to <see cref="LabelRight"/>). The window moves only
+	/// when the highlight would leave it, so a list that fits shows every row. For the world map list.
+	/// </summary>
+	public bool StillRowsOnEveryDevice { get; set; }
+
+	/// <summary>In a still list, keep the highlighted row's open folder and its children in the window together while they fit.</summary>
+	public bool KeepOpenGroupInView { get; set; }
+
 	/// <summary>The effective still-rows rule: always still, or still for the keyboard and mouse only.</summary>
-	internal static bool StillLayoutFor(bool stillRows, bool stillRowsOnKeyboardMouse, bool keycaps) =>
-		stillRows || (stillRowsOnKeyboardMouse && keycaps);
+	internal static bool StillLayoutFor(bool stillRows, bool stillRowsOnKeyboardMouse, bool everyDevice, bool keycaps) =>
+		stillRows || everyDevice || (stillRowsOnKeyboardMouse && keycaps);
 
 	/// <summary>Whether the rows stand still now: every read of the still layout goes through here.</summary>
-	private bool StillLayout => StillLayoutFor(StillRows, StillRowsOnKeyboardMouse, Engine_UiInputMode.Keycaps);
+	private bool StillLayout =>
+		StillLayoutFor(StillRows, StillRowsOnKeyboardMouse, StillRowsOnEveryDevice, Engine_UiInputMode.Keycaps);
 
 	/// <summary>
 	/// The still layout's even spacing: the highlight slot's distance to the next slot down. The
@@ -1839,7 +1850,8 @@ public partial class Engine_FrontEndMenuView : Node3D
 			}
 			StillTopSlotShown = topSlot;
 			StillRowsShown = rows;
-			WindowTop = Engine_UiExpandableMenu.StillTop(WindowTop, highlight, Menu.Visible.Count, rows);
+			(int groupFirst, int groupLast) = KeepOpenGroupInView ? OpenGroup() : (0, 0);
+			WindowTop = Engine_UiExpandableMenu.StillTop(WindowTop, highlight, Menu.Visible.Count, rows, groupFirst, groupLast);
 			centre = Engine_UiExpandableMenu.StillCentre(WindowTop, topSlot);
 			(first, last) = (WindowTop, System.Math.Min(Menu.Visible.Count, WindowTop + rows - 1));
 		}
@@ -2122,6 +2134,22 @@ public partial class Engine_FrontEndMenuView : Node3D
 		// so a plain cursor move never blocks A; only `AnimateComponentIn`/`Out` passes a delay.
 		Animating = cascade;
 		ApplyPoses();
+	}
+
+	/// <summary>
+	/// The highlighted row's open folder and its children as 1-based display rows: the folder when the highlight is in it
+	/// (or on it, open); (0, 0) for none. Top-level entries have no folder.
+	/// </summary>
+	private (int First, int Last) OpenGroup()
+	{
+		if (Menu?.Highlighted is not { } highlighted)
+		{
+			return (0, 0);
+		}
+
+		Engine_UiExpandableMenu.Item folder = highlighted.Depth > 1 && highlighted.Parent is { } parent ? parent : highlighted;
+		int first = Menu.Model.VisibleIndexOf(folder);
+		return first == 0 || !folder.IsOpen || folder.Children.Count == 0 ? (0, 0) : (first, first + folder.Children.Count);
 	}
 
 	/// <summary>

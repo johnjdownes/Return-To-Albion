@@ -12,6 +12,25 @@ namespace Refii.Tests.Launcher;
 [TestSuite]
 public sealed class LauncherSettingsFixTests
 {
+	[TestCase]
+	public void UnattendedModeStartsTheGameOnceAndNeverAfterItCloses()
+	{
+		bool seen = false;
+		// Busy installing or building: wait. Idle with no game yet: press.
+		AssertThat(Refii.Launcher.LauncherApp.UnattendedShouldPress(gameOpen: false, busy: true, ref seen)).IsFalse();
+		AssertThat(Refii.Launcher.LauncherApp.UnattendedShouldPress(gameOpen: false, busy: false, ref seen)).IsTrue();
+		AssertThat(seen).IsFalse();
+
+		AssertThat(Refii.Launcher.LauncherApp.UnattendedShouldPress(gameOpen: true, busy: false, ref seen)).IsFalse();
+		AssertThat(seen).IsTrue();
+
+		// The player closed it: no press, then or ever after.
+		for (int i = 0; i < 3; i++)
+		{
+			AssertThat(Refii.Launcher.LauncherApp.UnattendedShouldPress(gameOpen: false, busy: false, ref seen)).IsFalse();
+		}
+	}
+
 	[BeforeTest]
 	public void OnADesktop() => SettingMetadata.CapabilitiesOverride = SettingMetadata.DesktopForwardPlus;
 
