@@ -1727,6 +1727,11 @@ public static partial class SettingMetadata
                 SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Pause When Controller Disconnects",
                 "Opens the pause menu if player one's controller is unplugged or runs out of battery during play.",
                 Order: 122),
+            ["wheel_freeze_time"] = new(
+                SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Freeze time on the spell wheel",
+                "Stops the world while the spell wheel is open, so you can choose without being hit. "
+                + "Off in online co-op.",
+                Order: 123),
             ["glyph_style"] = new(
                 SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Button Prompt Style",
                 "Auto-detects Xbox, PlayStation, or Switch controllers, or locks one icon set.",

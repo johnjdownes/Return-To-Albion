@@ -644,9 +644,9 @@ public static class ModInput
 			// the same button or key is held (ModInputClaims.PlainSuppressed).
 			bool keys = keyboard && KeysDown(action) && KeyChordHeld(action) &&
 				!ModInputClaims.PlainSuppressed(action, actions, KeyChordHeld, keyboard: true);
-			bool pad1 = PadDown(action, joypad1) && PadModifierHeld(action, joypad1) &&
+			bool pad1 = PadDown(action, joypad1, 1) && PadModifierHeld(action, joypad1) && !TitleHidesChord(action, 1) &&
 				!ModInputClaims.PlainSuppressed(action, actions, a => PadModifierHeld(a, joypad1), keyboard: false);
-			bool pad2 = PadDown(action, joypad2) && PadModifierHeld(action, joypad2) &&
+			bool pad2 = PadDown(action, joypad2, 2) && PadModifierHeld(action, joypad2) && !TitleHidesChord(action, 2) &&
 				!ModInputClaims.PlainSuppressed(action, actions, a => PadModifierHeld(a, joypad2), keyboard: false);
 			// The touchscreen is player one's: a pill, an area, or the on-screen pad's buttons.
 			bool screen = devices && ModInputTouch.Down(action);
@@ -722,7 +722,15 @@ public static class ModInput
 		return false;
 	}
 
-	private static bool PadDown(Action action, int joypad)
+	/// <summary>Whether the title has the bumper that is <paramref name="action"/>'s chord modifier (<see cref="Refii.Game.GameTitleInput.ModButton"/>).</summary>
+	private static bool TitleHidesChord(Action action, int seat) => action.ChordModifier switch
+	{
+		ModInputClaims.Modifier.LB => Refii.Core.Engine_TitleGame.Active.Input.ModButton(seat, JoyButton.LeftShoulder) == false,
+		ModInputClaims.Modifier.RB => Refii.Core.Engine_TitleGame.Active.Input.ModButton(seat, JoyButton.RightShoulder) == false,
+		_ => false,
+	};
+
+	private static bool PadDown(Action action, int joypad, int seat)
 	{
 		if (joypad < 0)
 		{
@@ -734,6 +742,17 @@ public static class ModInput
 		// use for (Guide, a paddle) is read as itself.
 		foreach (JoyButton button in buttons)
 		{
+			// The title's say first: a button it has a use for of its own.
+			if (Refii.Core.Engine_TitleGame.Active.Input.ModButton(seat, button) is { } stated)
+			{
+				if (stated)
+				{
+					return true;
+				}
+
+				continue;
+			}
+
 			if (Refii.Game.GameInput.PadInputOf(button) is null
 				? Input.IsJoyButtonPressed(joypad, button)
 				: Refii.Game.GameInput.GameButtonHeld(joypad, button))

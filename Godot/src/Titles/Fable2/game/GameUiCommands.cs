@@ -105,6 +105,15 @@ public partial class GameUi
 			return Engine_UiCommandResult.Done;
 		});
 
+		// An Extras row: the book closes first (Photo Mode refuses under a menu), then the entry runs (SyncWheels).
+		Engine_UiCommands.Register(Fable2UiVerbs.Extras, (choice, context) =>
+		{
+			Fable2Extras.Choose(choice, Fable2Extras.SeatOf(context.Player, CoopSession.LocalCoop),
+				System.Environment.TickCount64);
+			PostScreenButton(Fable2PortedScreens.PauseRoot, Engine_UiScreenInput.Back);
+			return Engine_UiCommandResult.Done;
+		});
+
 		Engine_UiCommands.Register(Fable2UiVerbs.PauseOwned, Engine_UiHostScreens.Open);
 
 		// THE MINIGAME TALLY'S A: the first press snaps Godot's count-ups (the handler's own rule,

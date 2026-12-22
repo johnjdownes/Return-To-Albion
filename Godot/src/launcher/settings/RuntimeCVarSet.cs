@@ -266,6 +266,10 @@ public static partial class RuntimeCVarsGodot
                 "On a Nintendo controller, the button printed A confirms (the game reads the south button by default)."),
             new(Refii.Core.Engine_ControllerOptions.PauseOnDisconnectKey, ControlsCategory, RuntimeCVarType.Bool, "true",
                 "Opens the pause menu when player one's controller goes away during play."),
+            new("wheel_freeze_time", ControlsCategory, RuntimeCVarType.Bool, "true",
+                "Freeze time while the spell wheel is open. Off in online co-op.",
+                // Fable2WheelFreeze: Fable 2's spell wheel and world hold, read only there.
+                OwnerTitle: Refii.Core.Engine_Title.Fable2.Folder),
             new(Refii.Game.GameInput.GamepadHostCameraKey, ControlsCategory, RuntimeCVarType.Bool, "true",
                 "Turn the camera with the controller's right stick at the display's frame rate, the "
                 + "way the mouse turns it: the turn shows the frame you push the stick, with no easing. "

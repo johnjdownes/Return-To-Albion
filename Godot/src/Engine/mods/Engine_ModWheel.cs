@@ -147,11 +147,14 @@ public static class ModWheel
 	/// offered to the player the seat plays (<see cref="ModInput.Action.OnWheelOf"/>; an online joiner's seat 1 is
 	/// player two), so a page closes up over an entry the mod would not act on for that player.
 	/// </summary>
-	public static List<ModInput.Action> Entries(int seat)
+	public static List<ModInput.Action> Entries(int seat) => Entries(seat, ModInput.All);
+
+	/// <summary>As <see cref="Entries(int)"/>, out of <paramref name="declared"/>.</summary>
+	public static List<ModInput.Action> Entries(int seat, IReadOnlyList<ModInput.Action> declared)
 	{
 		int player = ModInput.PadPlayer(seat == 2 ? 2 : 1);
 		var entries = new List<ModInput.Action>();
-		foreach (ModInput.Action action in ModInput.All)
+		foreach (ModInput.Action action in declared)
 		{
 			if (action.Wheel.Length != 0 && action.OnWheelOf(player))
 			{

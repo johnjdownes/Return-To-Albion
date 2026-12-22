@@ -11,8 +11,8 @@ namespace Refii.Game;
 
 /// <summary>
 /// Photo mode: F11, or a controller's way in, holds the world and hands the camera to the player. A
-/// controller reaches it from the mod wheel's top wedge where the title has one (Fable 2: Back,
-/// <see cref="Refii.Mods.ModWheel.Top"/>) and nowhere else; a title without one keeps L3 + R3
+/// controller reaches it from the shared list's top entry where the title has one
+/// (<see cref="Refii.Mods.ModWheel.Top"/>: Fable 2's pause list, Extras) and nowhere else; a title without one keeps L3 + R3
 /// (<see cref="PadComboOpens"/>). B leaves it. The hold is the
 /// engine's own pause latch (<see cref="Engine_StatedPause.HostHold"/>) beside
 /// <see cref="GameSession.Paused"/>, so the drawn world stands exactly as it does under the guest's
@@ -36,8 +36,8 @@ public partial class GamePhotoMode : Node
     public static bool Active { get; private set; }
 
     /// <summary>
-    /// Whether L3 + R3 opens and closes photo mode: only where no wheel carries it. With photo mode on
-    /// the mod wheel (<see cref="Refii.Mods.ModWheel.Top"/>) the wheel is the controller's only way in.
+    /// Whether L3 + R3 opens and closes photo mode: only where no list carries it. With photo mode on
+    /// the shared list (<see cref="Refii.Mods.ModWheel.Top"/>) its entry is the controller's only way in.
     /// </summary>
     public static bool PadComboOpens => !Refii.Mods.ModWheel.TopTaken;
 

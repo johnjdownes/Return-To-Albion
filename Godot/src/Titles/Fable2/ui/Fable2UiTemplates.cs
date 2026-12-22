@@ -681,6 +681,14 @@ public static class Fable2UiTemplates
 				Tab("Logbook", "GUI_SCREEN_PAUSE_LOGBOOK", Engine_PauseMenu.TabLogbook, hero),
 				HostTab("Logbook", "GUI_SCREEN_PAUSE_LOGBOOK", Engine_PauseMenu.TabLogbook, playerTwoHero),
 
+				// EXTRAS — a fold of ours, both players': Photo Mode, First Person, Go to Partner and the mods'
+				// entries (Fable2Extras).
+				new Engine_UiMenuEntry
+				{
+					Name = "Extras", Tag = "REFII_F2_EXTRAS", HostOnly = true, Counted = false,
+					Source = Fable2Extras.SourceName,
+				},
+
 				// ACHIEVEMENTS — a host tab, sitting between Logbook and Options because THIS
 				// LIST IS THE ORDER. `HostOnly` keeps the entry out of the label join against the
 				// guest's button pool and out of the availability mask, neither of which has a row

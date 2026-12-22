@@ -12,8 +12,7 @@ using static GdUnit4.Assertions;
 /// A refused wheel is an event (wheel_refused, 172) on every surface, and a handler that ended the cause has the core
 /// ask the game again (MA11). The game refuses the wheel while a look-at or target lock holds
 /// (CanPlayerOpenQuickMenu) and drops its TARGET_LOCK mode only on every eighth targeting update
-/// (CECTargetingPlayer_vf14 0x8218203c..0x821822a4), so the asks again run for ten guest ticks, inside the mods'
-/// wheel's grace (counted in guest ticks). Souls Combat ends its sticky lock on the refusal. Read from the code; no
+/// (CECTargetingPlayer_vf14 0x8218203c..0x821822a4), so the asks again run for ten guest ticks. Souls Combat ends its sticky lock on the refusal. Read from the code; no
 /// Godot runtime object is made.
 /// </summary>
 [TestSuite]
@@ -35,7 +34,7 @@ public class WheelRefusedTests
     }
 
     [TestCase]
-    public void ThePumpRaisesItAtBothLeversAndAsksAgainInsideTheWheelsGrace()
+    public void ThePumpRaisesItAtBothLeversAndAsksAgain()
     {
         if (GodotModScripts.RepoRoot() is not { } root)
         {
@@ -55,13 +54,6 @@ public class WheelRefusedTests
         AssertThat(asks.Success).IsTrue();
         int askTicks = int.Parse(asks.Groups[1].Value);
         AssertThat(askTicks >= 9).OverrideFailureMessage("eight targeting updates and the refusing tick").IsTrue();
-
-        string wheel = Read(root, "Godot", "src", "Titles", "Fable2", "game", "GameUi.ModWheel.cs");
-        Match grace = Regex.Match(wheel, @"public const ulong ModWheelOpenGraceTicks = (\d+);");
-        AssertThat(grace.Success).IsTrue();
-        AssertThat(int.Parse(grace.Groups[1].Value) > askTicks + 1).OverrideFailureMessage("the mods' wheel closes before the asks again end").IsTrue();
-        AssertThat(wheel).Contains("ulong ticks = HostBridge.GuestTickPump().Ticks;");
-        AssertThat(wheel.Contains("ModWheelOpenGrace)", StringComparison.Ordinal)).OverrideFailureMessage("a frame-counted grace is back").IsFalse();
 
         // The bus sends the field and takes it back (the gate and the writer pinned in ModApiTests).
         string bus = Read(root, "Fable2", "src", "vfs", "src", "hooks", "mod_events.cpp");

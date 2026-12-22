@@ -51,6 +51,20 @@ public static class Engine_UiAbilitySource
 		(14, "AbilityDeadRisingBase", Will),
 	};
 
+	/// <summary>The ability Type of the row named <paramref name="record"/>, or 0 for a name that is not one of the fourteen.</summary>
+	public static int TypeOf(string record)
+	{
+		foreach ((int type, string name, _) in Abilities)
+		{
+			if (string.Equals(name, record, System.StringComparison.Ordinal))
+			{
+				return type;
+			}
+		}
+
+		return 0;
+	}
+
 	/// <summary>The three category rows' internal names, as `sub_829A45A0` spawns them.</summary>
 	public const string Strength = "Strength";
 

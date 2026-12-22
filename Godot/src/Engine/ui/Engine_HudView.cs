@@ -97,6 +97,9 @@ public sealed partial class Engine_HudView : Node3D, IEvaluatedExpressionHud
     /// </summary>
     public Engine_UiSeats.Seat Seat { get; set; }
 
+    /// <summary>A view beside the HUD (Fable 2's spell wheel), never the one <see cref="Current"/> names.</summary>
+    public bool Secondary { get; init; }
+
     /// <summary>
     /// Every piece is the seat's: a presentation the guest runs for ONE player at a time (Fable 3's
     /// interaction mode), whole in that player's half while split (<see cref="Seat"/> PlayerOne or
@@ -319,6 +322,12 @@ public sealed partial class Engine_HudView : Node3D, IEvaluatedExpressionHud
 
     /// <summary>Resolves a stated texture hash to a loaded texture, for the pieces' own art.</summary>
     public System.Func<uint, Texture2D?>? ResolveTexture { get; set; }
+
+    /// <summary>
+    /// Walks the pieces again on the next frame, though no guest frame has passed: for a view whose feed the host
+    /// states itself (Fable 2's spell wheel), which changes while the world is held.
+    /// </summary>
+    public void Restate() => _refreshed = false;
 
     /// <summary>The element pipeline for `hud.bgf`, supplied by the owner each sample.</summary>
     public Engine_UiElementResolve? Resolve { get; set; }
@@ -3761,7 +3770,7 @@ public sealed partial class Engine_HudView : Node3D, IEvaluatedExpressionHud
     public override void _Process(double delta)
     {
         // Player one's view is the one the debug channel reads.
-        if (Seat != Engine_UiSeats.Seat.PlayerTwo)
+        if (Seat != Engine_UiSeats.Seat.PlayerTwo && !Secondary)
         {
             Current = this;
         }

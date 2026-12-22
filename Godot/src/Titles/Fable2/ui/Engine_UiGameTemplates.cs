@@ -850,6 +850,13 @@ public static class Engine_UiGameTemplates
           "hostOnly": true
         },
         {
+          "name": "Extras",
+          "tag": "REFII_F2_EXTRAS",
+          "source": "extras",
+          "hostOnly": true,
+          "counted": false
+        },
+        {
           "name": "Achievements",
           "tag": "REFII_ACHIEVEMENTS",
           "command": "Screen:open:1013",

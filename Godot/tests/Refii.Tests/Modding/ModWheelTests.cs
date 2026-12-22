@@ -347,9 +347,9 @@ public class ModWheelTests
         AssertThat(File.ReadAllText(Path.Combine(mods, "Engine_ModValidate.cs"))).Contains("wheel.ValueKind == System.Text.Json.JsonValueKind.True");
     }
 
-    /// <summary>The expression wheel gives Back up to the mods' wheel, and A chooses without the wheel's own select.</summary>
+    /// <summary>Fable 2's controller Back is the spell wheel's: no mods' wheel is followed or driven there.</summary>
     [TestCase]
-    public void BackDrivesTheModWheelInsteadOfHoldingTheExpressionWheel()
+    public void Fable2sBackOpensNoModWheel()
     {
         string? root = GodotModScripts.RepoRoot();
         if (root == null)
@@ -358,11 +358,8 @@ public class ModWheelTests
         }
 
         string game = Path.Combine(root, "Godot", "src", "Titles", "Fable2", "game");
-        AssertThat(File.ReadAllText(Path.Combine(game, "Fable2Input.cs")))
-            .Contains("Refii.Mods.ModWheel.Follow(wheel, Instance.WorldHasInput, out bool held)");
-        string ui = File.ReadAllText(Path.Combine(game, "GameUi.cs"));
-        AssertThat(ui).Contains("if (modWheel)\n\t\t\t\t{\n\t\t\t\t\tFollowModWheelButtons();");
-        AssertThat(ui).Contains("if (clicked && !modWheel)");
+        AssertThat(File.ReadAllText(Path.Combine(game, "Fable2Input.cs"))).NotContains("ModWheel.Follow(");
+        AssertThat(File.ReadAllText(Path.Combine(game, "GameUi.cs"))).NotContains("ModWheel.Choose(");
     }
 
     /// <summary>
@@ -408,15 +405,15 @@ public class ModWheelTests
         AssertThat(wheel).Contains("int player = ModInput.PadPlayer(seat == 2 ? 2 : 1);");
         AssertThat(wheel).Contains("action.Wheel.Length != 0 && action.OnWheelOf(player)");
         AssertThat(wheel.Contains("Entries()", System.StringComparison.Ordinal)).IsFalse();
-        foreach (string drawn in new[]
+        foreach ((string listed, string call) in new[]
                  {
-                     Path.Combine(root, "Godot", "src", "Titles", "Fable2", "game", "GameUi.ModWheel.cs"),
-                     Path.Combine(root, "Godot", "src", "Titles", "Fable3", "Fable3BoxesModWheel.cs"),
+                     (Path.Combine(root, "Godot", "src", "Titles", "Fable2", "game", "Fable2Extras.cs"), "ModWheel.Entries(seat"),
+                     (Path.Combine(root, "Godot", "src", "Titles", "Fable3", "Fable3BoxesModWheel.cs"), "ModWheel.Entries(player)"),
                  })
         {
-            string text = File.ReadAllText(drawn);
+            string text = File.ReadAllText(listed);
             AssertThat(text.Contains("ModWheel.Entries()", System.StringComparison.Ordinal)).IsFalse();
-            AssertThat(text).Contains("ModWheel.Entries(player)");
+            AssertThat(text).Contains(call);
         }
 
         string input = Read(root, "quicksave", "input.json");

@@ -1917,7 +1917,7 @@ public static class ModApi
 				F("player", "int32_t", "the holder, 1 or 2"),
 			}),
 		new ModApiEvent("WheelRefused", "wheel_refused", 172, "the guest-tick pump's wheel levers (Back's QuickWheel:open, RB's QuickWheel:rb:press): rex_lhGuiManager_CanPlayerOpenQuickMenu (r3 the quick menu, r4 the player record) answering 0, or rex_lhGuiManager_OpenExpressionWheel leaving the menu's open byte clear; after the refusal",
-			"A player asked for the expression wheel (Back, which the mods' wheel stands on, or RB) and the game refused it. " + WheelRefusedMeaning,
+			"A player asked for the expression wheel (the keyboard's Back, or RB) and the game refused it. " + WheelRefusedMeaning,
 			string.Empty,
 			new[]
 			{

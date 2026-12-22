@@ -21,12 +21,27 @@ public sealed class Fable2Input : GameTitleInput
 
 	public override Published PublishPad(int pad, bool connected, PadState seen, PadState guest)
 	{
+		// THE SPELL WHEEL takes Back before the masks are built, so the guest never sees the press that opened it.
+		int spellSeat = SpellSeat(pad);
+		if (spellSeat != 0)
+		{
+			// Every pad's wheel reads it as folded before the mods withhold: pads 1-3 are handed the withheld state
+			// as `seen`, so a mod's claim on Back or LB would otherwise take player two's wheel.
+			PadState raw = pad == 0 ? seen : GameInput.Seen(pad);
+			Fable2SpellWheelGame.Follow(spellSeat, pad, raw.PhysicalButtons, raw.LeftX, raw.LeftY, raw.RightX, raw.RightY,
+				WorldHasInput && GameUi.WorldInteractionAllowed && !GameWorld.CoverHeld && !GamePhotoMode.Active &&
+				!Engine_UiPlatformKeyboard.IsOpen && !GameDevMenu.BlocksInput);
+		}
+
 		if (pad == 0)
 		{
 			// THE SPELLS MENU'S HOLD — GameAction 42 on press, 43 on release, which the shipped
 			// scheme binds to XboxButton 16: the RIGHT TRIGGER. The 30/255 threshold is the XInput
-			// convention. Read after the mods withhold theirs.
-			SpellsMenuHeld = guest.RightTrigger > 30;
+			// convention. Read after the mods withhold theirs. A trigger held over the spell wheel is not one,
+			// until let go.
+			bool held = guest.RightTrigger > 30;
+			_triggerOverSpellWheel = held && (_triggerOverSpellWheel || Fable2SpellWheel.IsOpen(1));
+			SpellsMenuHeld = held && !_triggerOverSpellWheel;
 		}
 
 		Published published = SetMasked(pad, connected, guest);
@@ -39,7 +54,8 @@ public sealed class Fable2Input : GameTitleInput
 
 		if (pad == 0)
 		{
-			PublishHolds(seen.Buttons);
+			// The keyboard's Back holds the expression wheel; the controller's is the spell wheel's.
+			PublishHolds(seen.Buttons & ~(seen.PhysicalButtons & Back));
 			published = TurnCameraWithPad(published);
 			published = TurnAimedViewWithPad(published);
 		}
@@ -66,6 +82,16 @@ public sealed class Fable2Input : GameTitleInput
 
 		return published;
 	}
+
+	/// <summary>The player seat (1 or 2) whose spell wheel <paramref name="pad"/> drives; 0 for none.</summary>
+	private static int SpellSeat(int pad) => pad == 0 ? 1 : pad == PlayerTwoPad && PlayerTwoPad >= 1 ? 2 : 0;
+
+	/// <summary><paramref name="bit"/> while the wheel has <paramref name="button"/>, else nothing (one kept held is the game's).</summary>
+	private static uint SpellWheelBit(int seat, Fable2SpellWheel.Button button, uint bit) =>
+		Fable2SpellWheel.ModSees(seat, button) == false ? bit : 0u;
+
+	/// <summary>Player one's right trigger went down while their spell wheel stood.</summary>
+	private static bool _triggerOverSpellWheel;
 
 	private readonly Engine_PadHostCamera _padCamera = new();
 
@@ -146,6 +172,17 @@ public sealed class Fable2Input : GameTitleInput
 			pause?.ScreenId ?? uint.MaxValue, pause?.ModalId ?? 0, pause?.ModalMode ?? 0,
 			pause?.CurrentTab ?? 0, flags);
 	}
+
+	/// <summary>The spell wheel's buttons are hidden from the mods while it has them (<see cref="Fable2SpellWheel.ModSees"/>).</summary>
+	public override bool? ModButton(int seat, JoyButton button) => button switch
+	{
+		JoyButton.Back => Fable2SpellWheel.ModSees(seat, Fable2SpellWheel.Button.Back),
+		JoyButton.B => Fable2SpellWheel.ModSees(seat, Fable2SpellWheel.Button.Cancel),
+		JoyButton.LeftShoulder => Fable2SpellWheel.ModSees(seat, Fable2SpellWheel.Button.Previous),
+		JoyButton.RightShoulder => Fable2SpellWheel.ModSees(seat, Fable2SpellWheel.Button.Next),
+		JoyButton.Y => Fable2SpellWheel.ModSees(seat, Fable2SpellWheel.Button.View),
+		_ => null,
+	};
 
 	/// <summary>Pad 0 is player one's; local player two's own pad is theirs.</summary>
 	public override int ModPlayer(int pad) => pad == 0 ? 1 : pad == PlayerTwoPad ? 2 : 0;
@@ -263,6 +300,9 @@ public sealed class Fable2Input : GameTitleInput
 	/// guest until released. See <see cref="SetMasked"/>.</summary>
 	private static readonly uint[] _heldAcrossUnmask = new uint[MaxControllers];
 
+	/// <summary>Each pad's buttons as last sent to the guest: what the spell wheel keeps held as it opens.</summary>
+	private static readonly uint[] _spellSent = new uint[MaxControllers];
+
 	/// <summary>Each pad's trigger held since a surface masked it (SetMasked); published as 0 until let go.</summary>
 	private static readonly bool[] _leftTriggerAcross = new bool[MaxControllers];
 
@@ -327,22 +367,40 @@ public sealed class Fable2Input : GameTitleInput
 			? (ButtonX | ButtonY)
 			: 0u;
 
-		// PLAYER TWO'S BACK IS THE HOST'S: it opens their wheel (local player two's: the pump's
-		// QuickWheel:2: levers; an online joiner's own pad 0: PublishHolds) and nothing else. The
+		// PLAYER TWO'S BACK IS THE HOST'S: it opens their spell wheel (local player two's own pad, or an
+		// online joiner's pad 0) and nothing else. The
 		// guest's only arm for it is the henchman teleport — GUI input code 0xD, button 6, of player
 		// two's pad (`sub_82403920` TU1 0x8240393C / disc `sub_823B4B60` 0x823B4B7C) — which the
-		// wheel's Go to Partner runs on choice (GamePartnerPort); a press reaching the guest as well
+		// pause list's Go to Partner runs on choice (GamePartnerPort); a press reaching the guest as well
 		// would teleport on Back alone (B12, the joiner).
 		if (PartnerPortRule.BackIsTheWheels(pad, PlayerTwoPad, CoopSession.IsClient, HostBridge.IsInGame))
 		{
 			wheelBits |= Back;
 		}
-		// The mods' wheel takes the face buttons and bumpers of the player whose wheel stands open.
-		if ((pad == 0 && Refii.Mods.ModWheel.Open) ||
-			(pad == PlayerTwoPad && PlayerTwoPad >= 1 && Refii.Mods.ModWheel.IsOpen(2)))
+		// THE SPELL WHEEL takes Back, B, the bumpers, Y and the triggers while it is open (and each button until
+		// let go after it closes), and the right stick points at its wedges instead of turning the camera (and
+		// stays off it, after the wheel closes, until centred). Start is the host's while the wheel holds the
+		// world: a pause book opened over the hold would have it popped from under it.
+		int spellSeat = SpellSeat(pad);
+		bool spellOpen = spellSeat != 0 && Fable2SpellWheel.IsOpen(spellSeat);
+		bool spellStick = spellOpen || (spellSeat != 0 && Fable2SpellWheel.SwallowsStick(spellSeat));
+		if (spellSeat != 0)
 		{
-			wheelBits |= ButtonA | ButtonB | ButtonX | ButtonY | LeftShoulder | RightShoulder;
+			wheelBits |= SpellWheelBit(spellSeat, Fable2SpellWheel.Button.Back, Back) |
+				SpellWheelBit(spellSeat, Fable2SpellWheel.Button.Cancel, ButtonB) |
+				SpellWheelBit(spellSeat, Fable2SpellWheel.Button.Previous, LeftShoulder) |
+				SpellWheelBit(spellSeat, Fable2SpellWheel.Button.Next, RightShoulder) |
+				SpellWheelBit(spellSeat, Fable2SpellWheel.Button.View, ButtonY);
 		}
+
+		if (Fable2WheelFreeze.Held)
+		{
+			wheelBits |= Start;
+		}
+
+		// Southpaw publishes the physical right stick, the one that points, as the left one.
+		(bool spellLeftStick, bool spellRightStick) = Fable2SpellWheel.StickZeroes(spellOpen,
+			spellStick && !spellOpen, Fable2WheelFreeze.Held, Refii.Core.Engine_ControllerOptions.Current.Southpaw);
 
 		// IN PLAY: RB, the WHEEL AND THE BLADE (S8). RB's only bindings are the wheel's open and close
 		// (GameActions 40 RB press / 41 RB release, 73) — Godot holds the wheel on it as on Back
@@ -457,18 +515,23 @@ public sealed class Fable2Input : GameTitleInput
 		// values against the 30/255 threshold, so a trigger held while a surface masks it stays hidden
 		// after the mask lifts until it is let go.
 		bool triggersMasked = goldenMenu || wholePad;
-		_leftTriggerAcross[pad] = state.LeftTrigger > 30 && (triggersMasked || _leftTriggerAcross[pad]);
-		_rightTriggerAcross[pad] = state.RightTrigger > 30 && (triggersMasked || _rightTriggerAcross[pad]);
+		(uint leftTrigger, uint rightTrigger) = Fable2SpellWheel.Triggers(spellOpen, triggersMasked,
+			state.LeftTrigger, state.RightTrigger, ref _leftTriggerAcross[pad], ref _rightTriggerAcross[pad]);
+
+		// What was held as the wheel opened stays held for the game while it stands.
+		uint kept = spellSeat != 0 ? Fable2SpellWheel.KeptBits(spellSeat, _spellSent[pad]) : 0u;
+		uint sent = (filter(buttons) & ~wheelBits & ~_heldAcrossUnmask[pad]) | kept;
+		_spellSent[pad] = sent;
 
 		// The shell publishes it (GameInput.Deliver): the transport is the shell's, the mask the title's.
 		return new Published(new GameControllerPacket(
 			pad, connected,
-			filter(buttons) & ~wheelBits & ~_heldAcrossUnmask[pad],
-			_leftTriggerAcross[pad] ? (byte)0 : state.LeftTrigger, _rightTriggerAcross[pad] ? (byte)0 : state.RightTrigger,
+			sent,
+			(byte)leftTrigger, (byte)rightTrigger,
 			// The stick is masked with the buttons: `sub_826E39C0` dead-zones the left stick
 			// against ±0.75 and emits the same codes the D-pad does — 28/29 for Y at
 			// 0x826E3C04/0x826E3C58, 30/31 for X at 0x826E3B50/0x826E3BAC.
-			menuMask || playStick ? 0 : leftX, menuMask || playStick ? 0 : state.LeftY,
+			menuMask || playStick || spellLeftStick ? 0 : leftX, menuMask || playStick || spellLeftStick ? 0 : state.LeftY,
 			// The card takes the right stick — it turns the model on the front and scrolls the
 			// description on the back — so the camera does not swing under it. The left stick
 			// stays live: the card does not pause the game.
@@ -476,11 +539,11 @@ public sealed class Fable2Input : GameTitleInput
 			// Invert X is ours: the guest has a vertical invert (CameraLookInverted, record33+0x2A,
 			// negated at 0x825ADD28) and nothing for the horizontal. Applied only while the stick
 			// is the camera's — never under a menu, which reads it as a direction.
-			goldenMenu || cardMasked || wholePad ? 0 : (InvertCameraX && !menuMask ? -state.RightX : state.RightX),
-			goldenMenu || cardMasked || wholePad ? 0 : state.RightY),
+			goldenMenu || cardMasked || wholePad || spellRightStick ? 0 : (InvertCameraX && !menuMask ? -state.RightX : state.RightX),
+			goldenMenu || cardMasked || wholePad || spellRightStick ? 0 : state.RightY),
 			maskBits,
-			filter(state.PhysicalButtons) & ~wheelBits & ~_heldAcrossUnmask[pad],
-			filter(state.OtherButtons) & ~wheelBits & ~_heldAcrossUnmask[pad]);
+			(filter(state.PhysicalButtons) & ~wheelBits & ~_heldAcrossUnmask[pad]) | kept,
+			(filter(state.OtherButtons) & ~wheelBits & ~_heldAcrossUnmask[pad]) | kept);
 	}
 
 	/// <summary>
@@ -925,13 +988,7 @@ public sealed class Fable2Input : GameTitleInput
 	/// </summary>
 	private static void PublishHolds(uint buttons)
 	{
-		bool wheel = (buttons & Back) != 0;
-
-		// With a controller and mods on it, Back opens and closes the mods' wheel instead of holding this one.
-		if (Refii.Mods.ModWheel.Follow(wheel, Instance.WorldHasInput, out bool held))
-		{
-			wheel = held;
-		}
+		bool wheel = (buttons & Back) != 0 && Fable2SpellWheel.OpenPlayer == 0;
 
 		// The keyboard's Go to Partner (as F11 is its Photo Mode): the wheel's entry, without the wheel.
 		GamePartnerPort.FollowKey(GoToPartnerKeyHeld, Instance.WorldHasInput);
@@ -941,7 +998,8 @@ public sealed class Fable2Input : GameTitleInput
 		// them as the guest's dispatcher does, its toggle option deciding hold or toggle. A press counts
 		// from the world; its release follows whatever its press did.
 		bool rb = (buttons & RightShoulder) != 0;
-		RbWheelPressed = rb && !_rbWheel && Instance.WorldHasInput && !Refii.Mods.ModWheel.Open;
+		RbWheelPressed = rb && !_rbWheel && Instance.WorldHasInput &&
+			Fable2SpellWheel.ModSees(1, Fable2SpellWheel.Button.Next) is null;
 		RbWheelReleased = !rb && _rbWheelDown;
 		_rbWheelDown = rb && (_rbWheelDown || RbWheelPressed);
 		_rbWheel = rb;
@@ -953,52 +1011,32 @@ public sealed class Fable2Input : GameTitleInput
 	}
 
 	/// <summary>
-	/// Local player two's expression-wheel levers, edge-detected off their own pad: Back holds
-	/// the wheel, A selects (its release ends a held expression), B backs out, the left stick
-	/// points. The pump's <c>QuickWheel:2:</c> levers open it for player two.
+	/// Local player two's expression-wheel levers, edge-detected off their own pad: RB opens the
+	/// wheel, A selects (its release ends a held expression), B backs out, the left stick
+	/// points. Their Back is the spell wheel's (<see cref="Fable2SpellWheelGame"/>).
 	/// </summary>
 	private static void PublishWheelTwo(uint buttons, int leftX, int leftY)
 	{
-		bool wheel = (buttons & Back) != 0;
-
-		// Player two's own mods' wheel, as player one's (PublishHolds): Back opens and closes it.
-		if (Refii.Mods.ModWheel.Follow(2, wheel, Instance.WorldHasInput, out bool held))
-		{
-			wheel = held;
-		}
-
 		bool rbTwo = (buttons & RightShoulder) != 0;
-		RbWheelTwoPressed = rbTwo && !_rbWheelTwo && Instance.WorldHasInput && !Refii.Mods.ModWheel.IsOpen(2);
+		RbWheelTwoPressed = rbTwo && !_rbWheelTwo && Instance.WorldHasInput &&
+			Fable2SpellWheel.ModSees(2, Fable2SpellWheel.Button.Next) is null;
 		RbWheelTwoReleased = !rbTwo && _rbWheelTwoDown;
 		_rbWheelTwoDown = rbTwo && (_rbWheelTwoDown || RbWheelTwoPressed);
 		_rbWheelTwo = rbTwo;
 
-		bool lb = (buttons & LeftShoulder) != 0;
-		bool rb = (buttons & RightShoulder) != 0;
-		WheelTwoPrevPressed = lb && !_lbTwoWasDown;
-		WheelTwoNextPressed = rb && !_rbTwoWasDown;
-		_lbTwoWasDown = lb;
-		_rbTwoWasDown = rb;
 		bool a = (buttons & ButtonA) != 0;
 		bool b = (buttons & ButtonB) != 0;
-		QuickWheelTwoPressed = wheel && !_wheelTwoWasDown;
-		QuickWheelTwoReleased = !wheel && _wheelTwoWasDown;
-		QuickWheelTwoHeld = wheel;
 		WheelTwoAcceptPressed = a && !_acceptTwoWasDown;
 		WheelTwoAcceptReleased = !a && _acceptTwoWasDown;
 		WheelTwoBackPressed = b && !_backTwoWasDown;
 		bool x = (buttons & ButtonX) != 0;
 		XTwoPressed = x && !_xTwoWasDown;
 		LeftStickTwo = new Vector2(leftX / 32767f, leftY / 32767f);
-		_wheelTwoWasDown = wheel;
 		_acceptTwoWasDown = a;
 		_backTwoWasDown = b;
 		_xTwoWasDown = x;
 	}
 
-	private static bool _wheelTwoWasDown;
-	private static bool _lbTwoWasDown;
-	private static bool _rbTwoWasDown;
 	private static bool _acceptTwoWasDown;
 	private static bool _backTwoWasDown;
 	private static bool _xTwoWasDown;
@@ -1006,16 +1044,10 @@ public sealed class Fable2Input : GameTitleInput
 	/// <summary>True on the frame local player two's X went down — their hero toggle on the co-op screen.</summary>
 	public static bool XTwoPressed { get; private set; }
 
-	public static bool QuickWheelTwoPressed { get; private set; }
-	public static bool QuickWheelTwoReleased { get; private set; }
-	public static bool QuickWheelTwoHeld { get; private set; }
 	public static bool WheelTwoAcceptPressed { get; private set; }
 	public static bool WheelTwoAcceptReleased { get; private set; }
 	public static bool WheelTwoBackPressed { get; private set; }
 
-	/// <summary>Local player two's LB / RB went down: their mods' wheel turns its page.</summary>
-	public static bool WheelTwoPrevPressed { get; private set; }
-	public static bool WheelTwoNextPressed { get; private set; }
 	public static Vector2 LeftStickTwo { get; private set; }
 
 	/// <summary>

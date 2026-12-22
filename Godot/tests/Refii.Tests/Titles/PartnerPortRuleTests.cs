@@ -99,8 +99,8 @@ public class PartnerPortRuleTests
                 .OverrideFailureMessage($"{input} binds P").IsFalse();
         }
 
-        string ui = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "Godot", "src", "Titles", "Fable2", "game", "GameUi.cs"));
-        AssertThat(ui).Contains("Refii.Mods.ModWheel.Choose(_wheelSector);");
+        string extras = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "Godot", "src", "Titles", "Fable2", "game", "Fable2Extras.cs"));
+        AssertThat(extras).Contains("chooseFor(seat);");
         string input2 = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "Godot", "src", "Titles", "Fable2", "game", "Fable2Input.cs"));
         AssertThat(input2).Contains("GamePartnerPort.FollowKey(GoToPartnerKeyHeld, Instance.WorldHasInput);");
     }
@@ -158,17 +158,13 @@ public class PartnerPortRuleTests
         }
 
         // The chain in source: E is interact, interact presses A (TheKeyboardHasItsOwnKeyAndTheWheelsSelect); the
-        // keyboard joins pad 0 only under the focus gate; pad 0's A edge is MenuAcceptPressed; on the mods' wheel
-        // both the A edge and the click are ModWheel.Choose of the pointed sector.
+        // keyboard joins pad 0 only under the focus gate; pad 0's A edge is MenuAcceptPressed.
         string Read(params string[] parts) => System.IO.File.ReadAllText(System.IO.Path.Combine(root, System.IO.Path.Combine(parts)));
         string input = Read("Godot", "src", "game", "GameInput.cs");
         AssertThat(input).Contains("KeyboardLive = devices || GameDebugServer.KeyboardScripted;");
         AssertThat(input).Contains("KeyboardMouseState(ref own);");
         AssertThat(Read("Godot", "src", "game", "GameInput.KeyboardMouse.cs")).Contains("GoToPartnerKeyHeld => KeyboardLive && Down(\"go_to_partner\")");
         AssertThat(Read("Godot", "src", "Titles", "Fable2", "game", "Fable2Input.cs")).Contains("MenuAcceptPressed = a && !_acceptWasDown;");
-        string wheel = Read("Godot", "src", "Titles", "Fable2", "game", "GameUi.ModWheel.cs");
-        AssertThat(wheel).Contains("if (Fable2Input.MenuAcceptPressed)\n\t\t{\n\t\t\tModWheel.Choose(_wheelSector);");
-        AssertThat(Read("Godot", "src", "Titles", "Fable2", "game", "GameUi.cs")).Contains("Refii.Mods.ModWheel.Choose(_wheelSector);");
     }
 
     [TestCase]
