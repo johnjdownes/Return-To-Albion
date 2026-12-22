@@ -8,7 +8,7 @@
     xvfb-run -a dotnet test Godot/tests/Refii.Tests/Refii.Tests.csproj --no-restore -p:TreatWarningsAsErrors=true --logger "console;verbosity=minimal"
   ```
 
-Legend: `[ ]` Pending · `[~]` In Progress · `[x]` Done (with commit hash) · `[-]` Deferred / Needs User Decision
+Legend: `[~]` = code committed, verification pending · `[ ]` Pending · `[~]` In Progress · `[x]` Done (with commit hash) · `[-]` Deferred / Needs User Decision
 
 ---
 
@@ -40,11 +40,11 @@ Legend: `[ ]` Pending · `[~]` In Progress · `[x]` Done (with commit hash) · `
 
 ## Batch 4 — Launcher Setting Conflict Rules & Dialogs
 > **WIP (committed unfinished):** code for H2/M9/M10/M11/M13 is in, new regression tests pass, but `SettingConflictsAndInfoTests.HdrAndLightingDialogsDetectConflictsCancelAndResolve` fails (no conflict dialog opens after `whiteSpin.Value = 500` — likely the M11 drag-deferral in `HdrSettingsDialog.cs`). Fix, rerun `--filter "FullyQualifiedName~SettingConflictsAndInfoTests|FullyQualifiedName~LauncherSettingsFixTests"`, then tick the items below.
-- [ ] **H2** (`SettingConflictRules.cs`): Guard all 24 unguarded `else` branches with `else if (IsChanged(...))` so "Override Anyway" is not re-triggered by unrelated edits.
-- [ ] **M9** (`SettingConflictRules.cs`): Guard Section 29 sub-option rules so turning sub-options OFF / 0 does not suggest turning parents ON.
-- [ ] **M10** (`SettingConflictRules.cs`, `SettingConflictsAndInfoTests.cs`): Require `dynSky && surfaceWeather` in Rule 17 (`lite_vs_surface_weather`).
-- [ ] **M11** (`SettingsPanel.cs`, `HdrSettingsDialog.cs`, `LightingSettingsDialog.cs`): Preserve pre-drag value on slider Cancel; evaluate `HdrSettingsDialog` conflicts against effective displayed values.
-- [ ] **M13** (`SettingConflictRules.cs`): Prevent secondary conflicts on Windows `d3d12 + hdr_output` vs `vsync_mode = adaptive` and `lite_shadowless`.
+- [~] **H2** (`SettingConflictRules.cs`): Guard all 24 unguarded `else` branches with `else if (IsChanged(...))` so "Override Anyway" is not re-triggered by unrelated edits.
+- [~] **M9** (`SettingConflictRules.cs`): Guard Section 29 sub-option rules so turning sub-options OFF / 0 does not suggest turning parents ON.
+- [~] **M10** (`SettingConflictRules.cs`, `SettingConflictsAndInfoTests.cs`): Require `dynSky && surfaceWeather` in Rule 17 (`lite_vs_surface_weather`).
+- [~] **M11** (`SettingsPanel.cs`, `HdrSettingsDialog.cs`, `LightingSettingsDialog.cs`): Preserve pre-drag value on slider Cancel; evaluate `HdrSettingsDialog` conflicts against effective displayed values.
+- [~] **M13** (`SettingConflictRules.cs`): Prevent secondary conflicts on Windows `d3d12 + hdr_output` vs `vsync_mode = adaptive` and `lite_shadowless`.
 
 ## Batch 5 — World Map, Spell Wheel, Photo/DRS/Window, Core/Graphics Mediums & Lows
 - [ ] **M1** (`Engine_FrontEndMenuView.cs`): Cache `_cursorLeft` as offset relative to `LayoutOrigin.X`.
@@ -72,3 +72,4 @@ Legend: `[ ]` Pending · `[~]` In Progress · `[x]` Done (with commit hash) · `
 
 ## Session Activity Log
 - **2026-12-22:** Branch `fix/review-last-8-days` created from `main` (`56959626`). Baseline `Refii.Tests`: 5,456/5,456 passed. Starting Batch 1.
+- **2026-12-22:** Batches 1–3 committed (`bc8e36f1`, `3c3edb8d`, `9c152f88`), tests green. Batch 4 committed as WIP (1 failing dialog test: HDR cancel/resolve; M11 drag-deferral suspected). Branch pushed to `origin/fix/review-last-8-days`. Batch 5 not started.
