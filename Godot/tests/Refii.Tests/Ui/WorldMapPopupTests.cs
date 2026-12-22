@@ -224,6 +224,45 @@ public sealed class WorldMapPopupTests
 	}
 
 	[TestCase]
+	public void TheClockIsReadyAgainOnlyOnceItHasRunOut()
+	{
+		WithSource(source =>
+		{
+			var cursor = new Engine_UiMenuChooser.Cursor();
+			Engine_UiModel.MenuBoxState box = Box(3, 0);
+			AssertThat(cursor.Ready).IsTrue();
+			cursor.Click(1, box);
+			AssertThat(cursor.Ready).IsFalse();
+			cursor.Route(Press(delta: 0.1), box);
+			AssertThat(cursor.Ready).IsFalse();
+			cursor.Route(Press(delta: Engine_UiMenuChooser.Cursor.StepInterval), box);
+			AssertThat(cursor.Ready).IsTrue();
+		});
+	}
+
+	[TestCase]
+	public void TheRepairBadgeSaysItWhenThePropertyLinesLeaveItOut()
+	{
+		var totals = new Engine_UiWorldMapCard.PropertyTotals(2, 500, 10, 1, 40, 0);
+		static string Say(string key, params object[] args) => key;
+		var property = new List<string> { "name" };
+		var ranks = new List<int>();
+
+		// The guest states three buildings, we count two: no property line, so the badge's line is the only word of it.
+		Engine_UiWorldMapCard.PropertyLines(totals, 3, property, Say);
+		Engine_UiWorldMapCard.AddBadgeLines(false, true, false, Say, property, ranks);
+		AssertThat(string.Join(",", property)).IsEqual("name,REFII_WORLDMAP_BADGE_REPAIR");
+		AssertThat(string.Join(",", ranks)).IsEqual(Engine_UiWorldMapCard.RankBadge.ToString());
+
+		// With the repair line on the card already, it is not said twice.
+		var stated = new List<string> { "name", "owned", "repair" };
+		var statedRanks = new List<int> { Engine_UiWorldMapCard.RankProperty, Engine_UiWorldMapCard.RankRepair };
+		Engine_UiWorldMapCard.AddBadgeLines(false, true, true, Say, stated, statedRanks);
+		AssertThat(string.Join(",", stated)).IsEqual("name,owned,repair,REFII_WORLDMAP_BADGE_FAMILY");
+		AssertThat(statedRanks.Count).IsEqual(3);
+	}
+
+	[TestCase]
 	public void AClickOnBackIsTheGuestsCancel()
 	{
 		WithSource(source =>

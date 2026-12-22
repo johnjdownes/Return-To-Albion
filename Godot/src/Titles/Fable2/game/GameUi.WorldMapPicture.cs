@@ -291,8 +291,8 @@ public partial class GameUi
 	}
 
 	/// <summary>
-	/// A host or mod screen took the frame over the open map: the view stands down (its state kept, the next list
-	/// frame shows it again).
+	/// A host or mod screen, a mod's menu or a box drawn as a screen took the frame over the open map: the view
+	/// stands down (its state kept, the next list frame shows it again).
 	/// </summary>
 	private void HideWorldMapUnderHostScreen() => HideWorldView();
 
@@ -393,6 +393,9 @@ public partial class GameUi
 		_worldBook = null;
 		if (!wasOpen && !_worldViewShown)
 		{
+			// The view may have been hidden with asks still pending (a screen left while something stood over it).
+			ForgetWorldMapPointer();
+			_worldUnfolded = false;
 			return;
 		}
 
@@ -405,14 +408,23 @@ public partial class GameUi
 		ForgetWorldMapPointer();
 		if (backToMapRow && wasOpen && _screenMenu is { } menu && _screenMenuView is not null)
 		{
-			if (_worldUnfolded && Engine_UiWorldMapPage.RegionOf(menu.Script.Highlighted) >= 0)
+			// Shut wherever the highlight stands: B may come before it has landed on a region row.
+			bool folded = _worldUnfolded &&
+				(Engine_UiWorldMapPicture.RegionFolder(menu.Script.Highlighted) ?? _worldBindingFolder) is { } folder &&
+				menu.Fold(folder);
+
+			// The move comes before any redraw: it redraws the list itself, while a redraw of the folded list first
+			// starts the rows sliding, and a move is refused mid-slide, which leaves the list on the folder's header.
+			// When there is no move (the highlight is on the `Map` row already) the folded list is redrawn here.
+			bool moved = _worldMapRow is { } mapRow && _screenMenuView.PointAt(mapRow);
+			if (folded && !moved)
 			{
-				menu.Collapse();
+				_screenMenuView.Refresh();
 			}
 
-			if (_worldMapRow is { } mapRow && !_screenMenuView.PointAt(mapRow))
+			if (!moved && _worldMapRow is { } wanted)
 			{
-				_worldReturnRow = mapRow;
+				_worldReturnRow = wanted;
 				_worldReturnAt = Time.GetTicksMsec();
 			}
 		}
@@ -425,6 +437,7 @@ public partial class GameUi
 	{
 		_worldWant = -1;
 		_worldAcceptRow = null;
+		_worldReturnRow = null;
 	}
 
 	/// <summary>Keeps trying to put the highlight on the `Map` row B returned to, until it is there (or it has waited long enough).</summary>
@@ -1568,14 +1581,11 @@ public partial class GameUi
 		{
 			// The badges the list used to carry, as lines where the statement does not already say them.
 			Engine_UiWorldMapPictureView.Badge badges = BadgesOf(item, props);
-			Engine_UiWorldMapCard.BadgeLines(
-				(badges & Engine_UiWorldMapPictureView.Badge.Quest) != 0, 0,
-				(badges & Engine_UiWorldMapPictureView.Badge.Repair) != 0, owned is { NeedRepair: > 0 },
-				(badges & Engine_UiWorldMapPictureView.Badge.Family) != 0, Refii.Text.Engine_OwnWords.Say, lines);
-			while (_worldCardRanks.Count < lines.Count - 1)
-			{
-				_worldCardRanks.Add(Engine_UiWorldMapCard.RankBadge);
-			}
+			Engine_UiWorldMapCard.AddBadgeLines(
+				(badges & Engine_UiWorldMapPictureView.Badge.Quest) != 0,
+				(badges & Engine_UiWorldMapPictureView.Badge.Repair) != 0,
+				(badges & Engine_UiWorldMapPictureView.Badge.Family) != 0,
+				Refii.Text.Engine_OwnWords.Say, lines, _worldCardRanks);
 		}
 
 		_worldCardText = string.Join("\n", lines);

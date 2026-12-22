@@ -1535,8 +1535,9 @@ public partial class GameUi : Node, IGameTitleUi
 		if (screenId != WorldMapScreenId)
 		{
 			Engine_UiMinimapPage.Reset();
-			Engine_UiWorldMapPicture.Reset();
+			// Closed before the reset, which forgets that the map was open.
 			CloseWorldMapFull(false);
+			Engine_UiWorldMapPicture.Reset();
 			Engine_UiMenuChooser.RowAt = null;
 			Engine_UiMenuChooser.ClickRowAt = null;
 			_worldChooserArmed = false;
@@ -8165,6 +8166,8 @@ public partial class GameUi : Node, IGameTitleUi
 			// Leaving the world map for another screen shuts the map and arms the next opening.
 			if (_pageScreen == WorldMapScreenId)
 			{
+				// Closed before the reset, which forgets that the map was open.
+				CloseWorldMapFull(false);
 				Engine_UiWorldMapPicture.Reset();
 			}
 
@@ -8202,6 +8205,7 @@ public partial class GameUi : Node, IGameTitleUi
 		// (the front end's dialog), then a mod's menu opened with no list up. See GameUiHostSurfaces.
 		if (DriveFrontEndHostBox(delta) || DriveHostModMenu(delta))
 		{
+			HideWorldMapUnderHostScreen();
 			return;
 		}
 
@@ -8214,6 +8218,7 @@ public partial class GameUi : Node, IGameTitleUi
 			Fable2Input.ModalBoxOwnsInput = true;
 			Engine_UiScreenActions.RunRevealed(
 				boxScreen, Fable2Input.MenuAcceptPressed, Fable2Input.MenuBackPressed);
+			HideWorldMapUnderHostScreen();
 			return;
 		}
 
