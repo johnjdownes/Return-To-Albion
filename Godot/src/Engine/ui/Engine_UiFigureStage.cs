@@ -76,8 +76,42 @@ public partial class Engine_UiFigureStage : Node3D
 
 	private Vector2I _desiredSize = ParkedViewportSize;
 
-	internal static Vector2I ResolveViewportSize(bool anyVisible, Vector2I desiredSize) =>
-		anyVisible && desiredSize.X >= 2 && desiredSize.Y >= 2 ? desiredSize : ParkedViewportSize;
+	/// <summary>
+	/// How long no figure must be visible before the stage gives its render target back. A preview's model
+	/// loads with the panel empty; parking at once would free and reallocate a full-size multisampled
+	/// target on every item.
+	/// </summary>
+	internal const double ParkAfterSeconds = 3.0;
+
+	/// <summary>
+	/// The stage viewport's size: <paramref name="desired"/> while a figure shows; else
+	/// <paramref name="current"/> while the figures have been hidden for under <see cref="ParkAfterSeconds"/>
+	/// (and it is not parked already); else parked. Pure.
+	/// </summary>
+	internal static Vector2I ResolveViewportSize(bool anyVisible, Vector2I desired, Vector2I current, double hiddenSeconds)
+	{
+		if (anyVisible)
+		{
+			return desired.X >= 2 && desired.Y >= 2 ? desired : ParkedViewportSize;
+		}
+
+		return hiddenSeconds < ParkAfterSeconds ? current : ParkedViewportSize;
+	}
+
+	/// <summary>When the last figure went, in ticks (ms); meaningful while <see cref="_parkPending"/>.</summary>
+	private ulong _hiddenSince;
+
+	/// <summary>The figures are hidden and the render target is still held.</summary>
+	private bool _parkPending;
+
+	/// <summary>The render target is the parked one.</summary>
+	private bool _parked = true;
+
+	/// <summary>Materials shared between the figures dressed here (Engine_UiStageMaterial); they go with the stage.</summary>
+	private readonly Dictionary<Engine_UiStageMaterial.StageKey, StandardMaterial3D> _materials = new();
+
+	/// <summary>The stage's viewport, for the pipeline warm-up (<see cref="Engine_UiStageWarmup"/>).</summary>
+	internal SubViewport View => _view;
 
 	/// <summary>Said once per change of outcome, per slot — what the caller prints.</summary>
 	public string LastReport { get; private set; } = string.Empty;
@@ -134,6 +168,46 @@ public partial class Engine_UiFigureStage : Node3D
 		};
 		AddChild(_screen);
 		Visible = false;
+		// The park timer must run whatever the tree's pause state is.
+		ProcessMode = ProcessModeEnum.Always;
+		SetProcess(_parkPending);
+	}
+
+	/// <summary>The shared materials hold item textures: let them go with the stage.</summary>
+	public override void _ExitTree() => _materials.Clear();
+
+	/// <summary>Runs only while a park is pending (<see cref="SetProcess"/>).</summary>
+	public override void _Process(double delta)
+	{
+		if (!_parkPending)
+		{
+			SetProcess(false);
+			return;
+		}
+
+		double hidden = (Time.GetTicksMsec() - _hiddenSince) / 1000.0;
+		if (hidden >= ParkAfterSeconds)
+		{
+			Resize(ResolveViewportSize(false, _desiredSize, _view.Size, hidden));
+			_parkPending = false;
+			SetProcess(false);
+		}
+	}
+
+	/// <summary>Sizes the render target, saying so when it parks or comes back.</summary>
+	private void Resize(Vector2I size)
+	{
+		if (_view.Size != size)
+		{
+			_view.Size = size;
+		}
+
+		bool parked = size == ParkedViewportSize;
+		if (parked != _parked)
+		{
+			_parked = parked;
+			GD.Print(parked ? $"[ui-stage] {Name} parked" : $"[ui-stage] {Name} unparked at {size.X}x{size.Y}");
+		}
 	}
 
 	/// <summary>
@@ -265,29 +339,31 @@ public partial class Engine_UiFigureStage : Node3D
 			any |= figure.Body.Visible;
 		}
 
-		Vector2I targetSize = ResolveViewportSize(any, _desiredSize);
 		if (any)
 		{
-			if (_view.Size != targetSize)
-			{
-				_view.Size = targetSize;
-			}
+			_parkPending = false;
+			SetProcess(false);
+			Resize(ResolveViewportSize(true, _desiredSize, _view.Size, 0.0));
 			Visible = true;
 			_view.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
 		}
 		else
 		{
+			// Hidden costs no GPU time at once; the memory is kept through the grace.
 			Visible = false;
 			_view.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
-			if (_view.Size != targetSize)
+			if (!_parkPending && _view.Size != ParkedViewportSize)
 			{
-				_view.Size = targetSize;
+				_parkPending = true;
+				_hiddenSince = Time.GetTicksMsec();
+				SetProcess(true);
 			}
 		}
 	}
 
 	/// <summary>Each surface of a figure dressed for the stage (Engine_UiStageMaterial).</summary>
-	private static int Dress(MeshInstance3D body, Mesh mesh) => Engine_UiStageMaterial.Dress(body, mesh);
+	private int Dress(MeshInstance3D body, Mesh mesh, List<string>? notes = null) =>
+		Engine_UiStageMaterial.Dress(body, mesh, notes, _materials);
 
 	/// <summary>
 	/// A canvas transform (Godot's axes, canvas units — Engine_UiTheme.CanvasTransform) in the
@@ -326,7 +402,7 @@ public partial class Engine_UiFigureStage : Node3D
 		{
 			figure.Body.Mesh = mesh;
 			var notes = new List<string>();
-			int textured = Engine_UiStageMaterial.Dress(figure.Body, mesh, notes);
+			int textured = Dress(figure.Body, mesh, notes);
 			report = $"{textured}/{mesh.GetSurfaceCount()} surface(s) textured [{string.Join(" ", notes)}]";
 		}
 

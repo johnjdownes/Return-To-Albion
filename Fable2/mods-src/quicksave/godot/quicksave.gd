@@ -22,6 +22,10 @@ var host: Object
 var asked := false                  # init.lua asked to save, its answer not yet in
 var saving := false                 # the game is saving, its save_written not yet in
 var quickloading := false           # a quickload's level not yet up
+var quickload_since := 0            # when it was asked, ms
+var load_awaited := false           # its level or its failure not yet in; a newer save or load clears it
+
+const LOAD_TIMEOUT_MS := 60000      # a level that never comes lets the keys go
 
 
 func _ready() -> void:
@@ -29,6 +33,8 @@ func _ready() -> void:
 	host.input_action.connect(_on_input_action)
 	host.mod_signal.connect(_on_mod_signal)
 	host.save_written.connect(_on_save_written)
+	host.snapshot_failed.connect(_on_snapshot_failed)
+	host.snapshot_load_failed.connect(_on_snapshot_load_failed)
 	host.level_loaded.connect(_on_level_loaded)
 
 
@@ -53,6 +59,8 @@ func _on_input_action(e: Dictionary) -> void:
 
 
 func _busy() -> bool:
+	if quickloading and Time.get_ticks_msec() - quickload_since > LOAD_TIMEOUT_MS:
+		quickloading = false
 	return asked or saving or quickloading or not host.in_play(1)
 
 
@@ -63,6 +71,8 @@ func _quicksave() -> void:
 		_notice("QUICKSAVE_SAVE_ALONE_ONLY")
 		return
 	asked = host.run_lua("Quicksave.save(1)")
+	if asked:
+		load_awaited = false
 
 
 func _quickload() -> void:
@@ -80,6 +90,8 @@ func _quickload() -> void:
 		return
 	if host.load_snapshot(KEY):
 		quickloading = true
+		quickload_since = Time.get_ticks_msec()
+		load_awaited = true
 	else:
 		_notice("QUICKSAVE_LOAD_FAILED")
 
@@ -106,10 +118,25 @@ func _on_save_written(e: Dictionary) -> void:
 		_notice("QUICKSAVE_NOT_KEPT")
 
 
+# The copy is made in the background: it can fail after the quicksave said it was saved.
+func _on_snapshot_failed(key: String, _error: String) -> void:
+	if key == KEY:
+		_notice("QUICKSAVE_NOT_KEPT")
+
+
+# A quickload that waited for the copy could not start.
+func _on_snapshot_load_failed(key: String) -> void:
+	if key == KEY and load_awaited:
+		load_awaited = false
+		quickloading = false
+		_notice("QUICKSAVE_LOAD_FAILED")
+
+
 # A new level: nothing asked before it is still coming.
 func _on_level_loaded(_e: Dictionary) -> void:
 	asked = false
 	saving = false
+	load_awaited = false
 	if not quickloading:
 		return
 	quickloading = false

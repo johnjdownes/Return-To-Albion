@@ -81,6 +81,9 @@ public sealed class Engine_QuickSave
 	private readonly IQuickSaveHost _host;
 	private double _since;
 
+	/// <summary>A quickload was started and neither its level nor its failure has arrived; a newer save or load clears it.</summary>
+	private bool _loadAwaited;
+
 	public Engine_QuickSave(IQuickSaveHost host) => _host = host;
 
 	public Phase State { get; private set; } = Phase.Idle;
@@ -103,6 +106,7 @@ public sealed class Engine_QuickSave
 		{
 			State = Phase.Asking;
 			_since = now;
+			_loadAwaited = false;
 		}
 		else
 		{
@@ -149,6 +153,35 @@ public sealed class Engine_QuickSave
 		}
 	}
 
+	/// <summary>A copy that was queued under <paramref name="key"/> failed after all.</summary>
+	public void CopyFailed(string key)
+	{
+		if (key == SnapshotKey)
+		{
+			_host.Notice("REFII_QUICKSAVE_NOT_KEPT");
+		}
+	}
+
+	/// <summary>
+	/// A quickload that was waiting for its copy could not start: said even after the wait for its level timed
+	/// out, unless a newer save or load has started since.
+	/// </summary>
+	public void LoadFailed(string key)
+	{
+		if (key != SnapshotKey || !_loadAwaited)
+		{
+			return;
+		}
+
+		_loadAwaited = false;
+		if (State == Phase.Loading)
+		{
+			State = Phase.Idle;
+		}
+
+		_host.Notice("REFII_QUICKSAVE_LOAD_FAILED");
+	}
+
 	/// <summary>The quickload key went down.</summary>
 	public void PressLoad() => PressLoad(double.NaN);
 
@@ -182,6 +215,7 @@ public sealed class Engine_QuickSave
 		{
 			State = Phase.Loading;
 			_since = now;
+			_loadAwaited = true;
 		}
 		else
 		{
@@ -197,6 +231,7 @@ public sealed class Engine_QuickSave
 	{
 		Phase was = State;
 		State = Phase.Idle;
+		_loadAwaited = false;
 		if (was == Phase.Loading)
 		{
 			_host.Notice("REFII_QUICKSAVE_LOADED", clock(_host.SnapshotTime(SnapshotKey)));

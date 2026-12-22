@@ -4,6 +4,8 @@ using System.Globalization;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using Godot;
 using Refii.Host;
 using Refii.Save;
@@ -236,6 +238,12 @@ public partial class RefiiHost : Node
 	/// so a <see cref="save_snapshot"/> of the new save can be taken from it.
 	/// </summary>
 	[Signal] public delegate void save_writtenEventHandler(Godot.Collections.Dictionary e);
+
+	/// <summary>A <see cref="save_snapshot"/> that was queued could not be copied: the older snapshot, if any, stands.</summary>
+	[Signal] public delegate void snapshot_failedEventHandler(string key, string error);
+
+	/// <summary>A <see cref="load_snapshot"/> that was waiting for a copy to finish could not start after all.</summary>
+	[Signal] public delegate void snapshot_load_failedEventHandler(string key);
 
 	/// <summary>
 	/// A mod's SIGNAL on this machine (<c>Refii.signal(name, payload)</c>, <c>refii_mod_signal</c>): the
@@ -740,6 +748,12 @@ public partial class RefiiHost : Node
 
 	public override void _ExitTree()
 	{
+		// A quicksave followed at once by a quit must not lose its copy: the process ends after the tree.
+		if (!WaitForSnapshots(ShutdownWaitMs))
+		{
+			GD.PushWarning("[mods] a snapshot was still being copied at exit");
+		}
+
 		ClearVerdicts();
 		ModHostQueries.Clear();
 		_clock.Clear();
@@ -767,7 +781,11 @@ public partial class RefiiHost : Node
 		}
 
 		// A quickload whose level never stood (a load the guest refused): the folder goes back anyway.
-		if (_staged is not null && Time.GetTicksMsec() - _stagedAt > StagedTimeoutMs)
+		if (_restoreOwed is { } owed)
+		{
+			FinishSnapshotLoad(owed);
+		}
+		else if (_staged is not null && Time.GetTicksMsec() - _stagedAt > StagedTimeoutMs)
 		{
 			FinishSnapshotLoad($"no level in {StagedTimeoutMs / 1000} s");
 		}
@@ -1724,6 +1742,18 @@ public partial class RefiiHost : Node
 		GC.KeepAlive(e);
 	}
 
+	/// <summary>Counts the game VMs that said hello.</summary>
+	private int _luaGeneration;
+
+	/// <summary>Hands an ask's answer to Lua's callback; nil when the value cannot be posted.</summary>
+	private void ReplyToLua(long id, object? answer)
+	{
+		if (id > 0 && !PostLua(ModLuaLane.ReplyChunk(id, answer)))
+		{
+			PostLua(ModLuaLane.ReplyChunk(id, null));
+		}
+	}
+
 	// ---- the Lua lane (ModLuaLane): Lua's asks of the host, Godot's calls into the game VM ----------
 
 	/// <summary>A record of the core's own signal scope: an ask, an answer, a watch, a new VM's hello.</summary>
@@ -1733,12 +1763,25 @@ public partial class RefiiHost : Node
 		{
 			case ModLuaLane.Ask when ModLuaLane.ParseAsk(payload) is { } ask:
 			{
-				object? answer = HostCall(ask.What, ask.Args, ask.Mod);
-				if (ask.Id > 0 && !PostLua(ModLuaLane.ReplyChunk(ask.Id, answer)))
+				// The snapshot actions answer when they are done, not when they are asked.
+				if (ask.What is "save_snapshot" or "load_snapshot")
 				{
-					PostLua(ModLuaLane.ReplyChunk(ask.Id, null));
+					long id = ask.Id;
+					int vm = _luaGeneration;
+					string key = ask.Args.Length > 0 ? ask.Args[0] as string ?? string.Empty : string.Empty;
+					Action<bool> answer = ok =>
+					{
+						// A new VM numbers its asks afresh: an old answer is not its.
+						if (SnapshotFlow.AnswersVm(vm, _luaGeneration))
+						{
+							ReplyToLua(id, ok);
+						}
+					};
+					_ = ask.What == "save_snapshot" ? SaveSnapshot(key, answer) : LoadSnapshot(key, answer);
+					break;
 				}
 
+				ReplyToLua(ask.Id, HostCall(ask.What, ask.Args, ask.Mod));
 				break;
 			}
 			case ModLuaLane.Answer when ModLuaLane.ParseAnswer(payload) is { } reply:
@@ -1752,6 +1795,7 @@ public partial class RefiiHost : Node
 				_luaWatchesValues = true;
 				break;
 			case ModLuaLane.Hello:
+				++_luaGeneration;
 				ModScreen.ReleaseLua(this);
 				RestateToLua();
 				break;
@@ -2285,8 +2329,125 @@ public partial class RefiiHost : Node
 
 	private static readonly object SnapshotLock = new();
 
+	/// <summary>The snapshot copies in flight, one after another, off the main thread.</summary>
+	private static Task _snapshotChain = Task.CompletedTask;
+
+	private static readonly object SnapshotChainLock = new();
+
+	/// <summary>The snapshots queued and not yet copied: when each was asked for, and which request it is.</summary>
+	private static readonly Dictionary<(string Directory, string Key), (long Seconds, long Request)> _queuedSnapshots = new();
+
+	private static long _snapshotRequests;
+
+	/// <summary>How long a restore of the save folder waits for the copies in flight.</summary>
+	private const int SnapshotWaitMs = 5000;
+
+	/// <summary>How long leaving the tree waits for them.</summary>
+	private const int ShutdownWaitMs = 15000;
+
+	/// <summary>Runs <paramref name="copy"/> on a worker once every copy queued before it is done.</summary>
+	internal static Task QueueSnapshot(Action copy)
+	{
+		lock (SnapshotChainLock)
+		{
+			_snapshotChain = _snapshotChain.ContinueWith(
+				_ => copy(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+			return _snapshotChain;
+		}
+	}
+
+	/// <summary>
+	/// Queues <see cref="SaveSnapshots.Take"/>. Until it is done <see cref="SnapshotTimeOf"/> answers
+	/// <paramref name="now"/>; after a failure, the older snapshot's time again.
+	/// <paramref name="done"/> runs on the worker with the outcome.
+	/// </summary>
+	internal static Task QueueTake(string directory, string key, DateTime now, Action<bool, string> done)
+	{
+		(string, string) entry = (directory, key);
+		lock (SnapshotChainLock)
+		{
+			long request = ++_snapshotRequests;
+			_queuedSnapshots[entry] = (new DateTimeOffset(DateTime.SpecifyKind(now, DateTimeKind.Utc)).ToUnixTimeSeconds(), request);
+			return QueueSnapshot(() =>
+			{
+				bool ok = false;
+				string error = string.Empty;
+				try
+				{
+					ok = SaveSnapshots.Take(directory, key, now, out error);
+				}
+				catch (Exception e)
+				{
+					error = e.Message;
+				}
+
+				lock (SnapshotChainLock)
+				{
+					if (_queuedSnapshots.TryGetValue(entry, out var queued) && queued.Request == request)
+					{
+						_queuedSnapshots.Remove(entry);
+					}
+				}
+
+				done(ok, error);
+			});
+		}
+	}
+
+	/// <summary>A snapshot's time, unix seconds: the queued one while it is being copied, else the disk's; 0 for none. Never waits.</summary>
+	internal static long SnapshotTimeOf(string directory, string key)
+	{
+		lock (SnapshotChainLock)
+		{
+			if (_queuedSnapshots.TryGetValue((directory, key), out var queued))
+			{
+				return queued.Seconds;
+			}
+		}
+
+		return SaveSnapshots.Taken(directory, key) is { } taken ? new DateTimeOffset(taken).ToUnixTimeSeconds() : 0;
+	}
+
+	/// <summary>True while a queued copy is not done.</summary>
+	private static bool SnapshotsBusy()
+	{
+		lock (SnapshotChainLock)
+		{
+			return !_snapshotChain.IsCompleted;
+		}
+	}
+
+	/// <summary>
+	/// Waits for the queued snapshot copies, so a snapshot or the save folder is never read or rewritten under
+	/// one. False when they are still running after <paramref name="timeoutMs"/>.
+	/// </summary>
+	internal static bool WaitForSnapshots(int timeoutMs = SnapshotWaitMs)
+	{
+		Task chain;
+		lock (SnapshotChainLock)
+		{
+			chain = _snapshotChain;
+		}
+
+		try
+		{
+			return chain.Wait(timeoutMs);
+		}
+		catch (AggregateException)
+		{
+			// A copy that threw is over, and said so itself.
+			return true;
+		}
+	}
+
 	/// <summary>Player one's save as the game last started or wrote it (its folder name); empty before either.</summary>
 	private static string _currentSave = string.Empty;
+
+	/// <summary>Why a finished quickload's folder is still to be put back (a copy was reading it); null when nothing is owed.</summary>
+	private static string? _restoreOwed;
+
+	/// <summary>A quickload is waiting for the copies in flight before it stages.</summary>
+	private bool _loadQueued;
 
 	/// <summary>The save folder a quickload has staged, until its level stands; null when none is in flight.</summary>
 	private static string? _staged;
@@ -2296,53 +2457,132 @@ public partial class RefiiHost : Node
 	/// Copies this machine's player-one save, as it stands on disk, to the snapshot under
 	/// <paramref name="key"/> (<c>"&lt;mod&gt;.&lt;name&gt;"</c>), replacing the last one. Kept beside
 	/// the save, never in the load list. Take it on <c>save_written</c>, after the game's own save.
-	/// False before the session has started or written a save, for a bad key, or when the copy fails.
+	/// The copy is made in the background (the game does not wait for it). True when the copy is queued;
+	/// false before the session has started or written a save, or for a bad key. A copy that then fails
+	/// raises <c>snapshot_failed</c>.
 	/// </summary>
-	public bool save_snapshot(string key)
+	public bool save_snapshot(string key) => SaveSnapshot(key, null);
+
+	/// <summary><see cref="save_snapshot"/>; <paramref name="done"/> hears the outcome once, on the main thread when the copy was queued.</summary>
+	private bool SaveSnapshot(string key, Action<bool>? done)
 	{
 		if (CurrentSaveDirectory() is not { } directory)
 		{
 			GD.PushWarning($"[mods] save_snapshot('{key}'): no save started or written yet");
+			done?.Invoke(false);
 			return false;
 		}
 
-		if (!SaveSnapshots.Take(directory, key, DateTime.UtcNow, out string error))
+		if (!SaveSnapshots.ValidKey(key))
 		{
-			GD.PushWarning($"[mods] save_snapshot('{key}'): {error}");
+			GD.PushWarning($"[mods] save_snapshot('{key}'): not a snapshot key");
+			done?.Invoke(false);
 			return false;
 		}
 
-		GD.Print($"[mods] snapshot '{key}' of save '{System.IO.Path.GetFileName(directory)}' taken");
+		QueueTake(directory, key, DateTime.UtcNow, (ok, error) =>
+			Callable.From(() => SnapshotTaken(directory, key, ok, error, done)).CallDeferred());
 		return true;
 	}
 
-	/// <summary>When the current save's snapshot under <paramref name="key"/> was taken, unix seconds; 0 when there is none.</summary>
+	private void SnapshotTaken(string directory, string key, bool ok, string error, Action<bool>? done)
+	{
+		if (ok)
+		{
+			GD.Print($"[mods] snapshot '{key}' of save '{System.IO.Path.GetFileName(directory)}' taken");
+		}
+		else
+		{
+			GD.PushWarning($"[mods] save_snapshot('{key}'): {error}");
+		}
+
+		if (!GodotObject.IsInstanceValid(this))
+		{
+			return;
+		}
+
+		if (!ok)
+		{
+			EmitSignal(SignalName.snapshot_failed, key, error);
+		}
+
+		done?.Invoke(ok);
+	}
+
+	/// <summary>
+	/// When the current save's snapshot under <paramref name="key"/> was taken (or asked for, while it is still
+	/// being copied), unix seconds; 0 when there is none.
+	/// </summary>
 	public long snapshot_time(string key) =>
-		CurrentSaveDirectory() is { } directory && SaveSnapshots.Taken(directory, key) is { } taken
-			? new DateTimeOffset(taken).ToUnixTimeSeconds()
-			: 0;
+		CurrentSaveDirectory() is { } directory ? SnapshotTimeOf(directory, key) : 0;
 
 	/// <summary>
 	/// Loads the current save's snapshot under <paramref name="key"/> back into the running game:
 	/// the guest's own in-game reload (<c>LoadFailQuestSave</c>), loading screen and all, with the
 	/// save folder's own files put back once the level stands — the player's main save and the
 	/// quest's fail-quest save are left as they were. False in co-op, with no snapshot, or while a
-	/// load is in flight.
+	/// load is in flight. While a snapshot is still being copied the load starts once it is done
+	/// (true); if it cannot start then, <c>snapshot_load_failed</c> is raised.
 	/// </summary>
-	public bool load_snapshot(string key)
+	public bool load_snapshot(string key) => LoadSnapshot(key, null);
+
+	/// <summary><see cref="load_snapshot"/>; <paramref name="done"/> hears once whether the load started.</summary>
+	private bool LoadSnapshot(string key, Action<bool>? done)
 	{
-		if (_coopMode != 0)
+		bool coop = _coopMode != 0;
+		string? directory = coop ? null : CurrentSaveDirectory();
+		bool copying = SnapshotsBusy();
+		// NEVER BLOCK ON A COPY, and never stage beside one: staging rewrites the folder it reads, whatever its key.
+		switch (SnapshotFlow.ForLoad(coop, directory is not null, _loadQueued || _staged is not null, copying,
+			copying && directory is not null && SnapshotTimeOf(directory, key) != 0))
 		{
-			GD.PushWarning($"[mods] load_snapshot('{key}'): not in co-op");
-			return false;
+			case SnapshotFlow.Load.Run when directory is not null:
+				bool started = StageAndLoad(key, directory);
+				done?.Invoke(started);
+				return started;
+			case SnapshotFlow.Load.Wait when directory is not null:
+				_loadQueued = true;
+				QueueSnapshot(() => Callable.From(() => LoadQueuedSnapshot(key, directory, done)).CallDeferred());
+				return true;
+			case SnapshotFlow.Load.NoSnapshot:
+				GD.PushWarning($"[mods] load_snapshot('{key}'): no snapshot");
+				break;
+			default:
+				if (coop || directory is null)
+				{
+					GD.PushWarning($"[mods] load_snapshot('{key}'): {(coop ? "not in co-op" : "no save started or written yet")}");
+				}
+
+				break;
 		}
 
-		if (CurrentSaveDirectory() is not { } directory)
+		done?.Invoke(false);
+		return false;
+	}
+
+	private void LoadQueuedSnapshot(string key, string directory, Action<bool>? done)
+	{
+		bool current = GodotObject.IsInstanceValid(this) && ReferenceEquals(ModGodot.Host, this);
+		_loadQueued = false;
+		bool started = false;
+		if (SnapshotFlow.WaitingLoadStands(current, directory, current ? CurrentSaveDirectory() : null))
 		{
-			GD.PushWarning($"[mods] load_snapshot('{key}'): no save started or written yet");
-			return false;
+			started = LoadSnapshot(key, done);
+		}
+		else
+		{
+			done?.Invoke(false);
 		}
 
+		// A replaced host's listeners have moved to the new one: it is told there.
+		if (!started)
+		{
+			(current ? this : ModGodot.Host)?.EmitSignal(SignalName.snapshot_load_failed, key);
+		}
+	}
+
+	private bool StageAndLoad(string key, string directory)
+	{
 		// THE LOCK SPANS THE STAGE. start_game, on the guest thread, puts back a hold it finds
 		// unless a load is in flight: released between the check and the stage, it could put back
 		// the folder this stage is filling.
@@ -2419,6 +2659,23 @@ public partial class RefiiHost : Node
 	/// <summary>A quickload is over (its level stands, or it never will): the save folder gets its own files back.</summary>
 	private static void FinishSnapshotLoad(string reason)
 	{
+		switch (SnapshotFlow.ForRestore(_staged is not null, SnapshotsBusy()))
+		{
+			case SnapshotFlow.Restore.None:
+				_restoreOwed = null;
+				return;
+			case SnapshotFlow.Restore.Owe:
+				// Never rewrite a folder a copy may still be reading, and never wait here: _Process finishes it.
+				if (_restoreOwed is null)
+				{
+					GD.Print($"[mods] snapshot load over ({reason}): the save folder is put back once a running copy is done");
+				}
+
+				_restoreOwed = reason;
+				return;
+		}
+
+		_restoreOwed = null;
 		string? directory;
 		lock (SnapshotLock)
 		{
@@ -2470,14 +2727,25 @@ public partial class RefiiHost : Node
 			return;
 		}
 
-		try
+		// The guest's thread may wait; the lock then keeps a new copy from starting under the restore.
+		WaitForSnapshots();
+		lock (SnapshotChainLock)
 		{
-			int restored = SaveSnapshots.Restore(directory);
-			GD.Print($"[mods] save '{save}': a quickload's hold left by an earlier session put back ({restored} file(s))");
-		}
-		catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
-		{
-			GD.PushWarning($"[mods] save '{save}': a quickload's hold could not be put back: {e.Message}");
+			if (!_snapshotChain.IsCompleted)
+			{
+				GD.PushWarning($"[mods] save '{save}': a copy is still running, a quickload's hold is left for the next start");
+				return;
+			}
+
+			try
+			{
+				int restored = SaveSnapshots.Restore(directory);
+				GD.Print($"[mods] save '{save}': a quickload's hold left by an earlier session put back ({restored} file(s))");
+			}
+			catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
+			{
+				GD.PushWarning($"[mods] save '{save}': a quickload's hold could not be put back: {e.Message}");
+			}
 		}
 	}
 

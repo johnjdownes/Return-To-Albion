@@ -238,7 +238,9 @@ built on them.
   `player` 1 and `ok`, `save_snapshot("<mod>.<name>")` copies every file of the
   save folder to `user_data_root/<xuid>/refii-snapshots/<save>/<mod>.<name>/`, beside the title's
   own `4D5307F1/`, so the Load Game list never shows it. A key holds one copy; taking it again
-  replaces it once the new copy is whole.
+  replaces it once the new copy is whole. The copy is made in the background: `true` means it is
+  queued. `snapshot_time` answers at once, `load_snapshot` starts after the copy, and a copy that
+  fails raises `snapshot_failed(key, error)` (the older copy, if any, stands).
 - **Loading one.** `load_snapshot(key)` loads it through the game's own fail-quest reload
   (`LoadFailQuestSave`, the region-lock box's "reload"): the same load-from-save a Continue runs,
   with the loading screen, in the running game. The snapshot's files go into the save folder for

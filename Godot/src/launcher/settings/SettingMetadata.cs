@@ -1069,7 +1069,7 @@ public static partial class SettingMetadata
                 new NumericRange(30, 200, 1, "%"), Order: 80),
             [Refii.Core.Engine_DynamicResolution.EnabledKey] = new(
                 SettingsTab.Display, "Upscaling & Anti-Aliasing", SettingTier.Essential, "Dynamic Resolution",
-                "Lowers the 3D render scale when the GPU falls behind the target frame rate and raises it again when there is room.",
+                "Lowers the 3D render scale when the GPU falls behind the target frame rate and raises it again when there is room. MSAA is turned off while it is on.",
                 Order: 82),
             [Refii.Core.Engine_DynamicResolution.TargetKey] = new(
                 SettingsTab.Display, "Upscaling & Anti-Aliasing", SettingTier.Advanced, "Dynamic Resolution Target",

@@ -1036,7 +1036,7 @@ public partial class Engine_ShaderWarmup : Node
 	{
 		Refii.Game.GameWindowSettings settings = Refii.Game.GameWindowSettings.Load();
 		bool mobile = Refii.Core.Engine_Platform.IsMobileRenderer;
-		view.Msaa3D = settings.MsaaInWorld;
+		view.Msaa3D = settings.MsaaInWorld(mobile);
 		view.UseTaa = settings.TemporalInWorld(mobile);
 	}
 

@@ -527,7 +527,7 @@ public sealed class Dx12AndMemoryOptimizationTests
 		AssertThat(Refii.Game.GameWorld.ShouldEnableSceneRendering(
 			hasActiveWorld: false, coverHeld: true, readyForWarmupAndSettle: true)).IsFalse();
 		AssertThat(Refii.Game.GameWorld.ShouldEnableWorldQualityAndEffects(
-			hasActiveWorld: false, coverHeld: true, readyForWarmupAndSettle: true)).IsFalse();
+			hasActiveWorld: false, coverHeld: true, readyForWarmupAndSettle: true, latched: false)).IsFalse();
 		AssertThat(Refii.Game.GameWorld.ShouldRunRenderEffects(
 			hasActiveWorld: false, coverHeld: true, readyForWarmupAndSettle: true, settleFrames: 10, requiredSettleFrames: 1)).IsFalse();
 
@@ -536,7 +536,7 @@ public sealed class Dx12AndMemoryOptimizationTests
 		AssertThat(Refii.Game.GameWorld.ShouldEnableSceneRendering(
 			hasActiveWorld: true, coverHeld: true, readyForWarmupAndSettle: false)).IsTrue();
 		AssertThat(Refii.Game.GameWorld.ShouldEnableWorldQualityAndEffects(
-			hasActiveWorld: true, coverHeld: true, readyForWarmupAndSettle: false)).IsFalse();
+			hasActiveWorld: true, coverHeld: true, readyForWarmupAndSettle: false, latched: false)).IsFalse();
 		AssertThat(Refii.Game.GameWorld.ShouldRunRenderEffects(
 			hasActiveWorld: true, coverHeld: true, readyForWarmupAndSettle: false, settleFrames: 10, requiredSettleFrames: Refii.Fx.Engine_FxDepthCaptureEffect.RequiredSettleFrames)).IsFalse();
 		AssertThat(Refii.Game.GameWorld.ShouldRunRenderEffects(
@@ -545,7 +545,7 @@ public sealed class Dx12AndMemoryOptimizationTests
 		// Streaming & worker uploads finished -> quality turns on immediately at settle,
 		// DepthCapture at frame 3, PostFX at frame 5.
 		AssertThat(Refii.Game.GameWorld.ShouldEnableWorldQualityAndEffects(
-			hasActiveWorld: true, coverHeld: true, readyForWarmupAndSettle: true)).IsTrue();
+			hasActiveWorld: true, coverHeld: true, readyForWarmupAndSettle: true, latched: false)).IsTrue();
 		AssertThat(Refii.Game.GameWorld.ShouldRunRenderEffects(
 			hasActiveWorld: true, coverHeld: true, readyForWarmupAndSettle: true, settleFrames: 2, requiredSettleFrames: Refii.Fx.Engine_FxDepthCaptureEffect.RequiredSettleFrames)).IsFalse();
 		AssertThat(Refii.Game.GameWorld.ShouldRunRenderEffects(
@@ -559,9 +559,41 @@ public sealed class Dx12AndMemoryOptimizationTests
 		AssertThat(Refii.Game.GameWorld.ShouldEnableSceneRendering(
 			hasActiveWorld: true, coverHeld: false, readyForWarmupAndSettle: false)).IsTrue();
 		AssertThat(Refii.Game.GameWorld.ShouldEnableWorldQualityAndEffects(
-			hasActiveWorld: true, coverHeld: false, readyForWarmupAndSettle: false)).IsTrue();
+			hasActiveWorld: true, coverHeld: false, readyForWarmupAndSettle: false, latched: false)).IsTrue();
 		AssertThat(Refii.Game.GameWorld.ShouldRunRenderEffects(
 			hasActiveWorld: true, coverHeld: false, readyForWarmupAndSettle: false, settleFrames: 0, requiredSettleFrames: Refii.Lighting.Engine_PostFxEffect.RequiredSettleFrames)).IsTrue();
+	}
+
+	/// <summary>
+	/// Once a world has been ready, its quality stays on under the cover: one "not ready" frame during the
+	/// settle must not rebuild every 3D buffer. The GPU wait before the release, and the collector's mode.
+	/// </summary>
+	[TestCase]
+	public void TheWorldQualityLatchHoldsAndTheReleaseWaitsForASteadyGpu()
+	{
+		foreach (bool active in new[] { false, true })
+		{
+			foreach (bool cover in new[] { false, true })
+			{
+				foreach (bool ready in new[] { false, true })
+				{
+					foreach (bool latched in new[] { false, true })
+					{
+						AssertThat(Refii.Game.GameWorld.ShouldEnableWorldQualityAndEffects(active, cover, ready, latched))
+							.IsEqual(active && (!cover || ready || latched));
+					}
+				}
+			}
+		}
+
+		AssertThat(Refii.Game.GameWorld.GpuSteady(steadyFrames: 2, waitedMs: 0)).IsFalse();
+		AssertThat(Refii.Game.GameWorld.GpuSteady(steadyFrames: 3, waitedMs: 0)).IsTrue();
+		AssertThat(Refii.Game.GameWorld.GpuSteady(steadyFrames: 0, waitedMs: 1499)).IsFalse();
+		AssertThat(Refii.Game.GameWorld.GpuSteady(steadyFrames: 0, waitedMs: 1500)).IsTrue();
+
+		AssertThat(Refii.Game.GameWindow.WantsLowLatencyGc(hasActiveWorld: true, coverHeld: false)).IsTrue();
+		AssertThat(Refii.Game.GameWindow.WantsLowLatencyGc(hasActiveWorld: true, coverHeld: true)).IsFalse();
+		AssertThat(Refii.Game.GameWindow.WantsLowLatencyGc(hasActiveWorld: false, coverHeld: false)).IsFalse();
 	}
 
 	/// <summary>

@@ -165,7 +165,10 @@ public static class VramEstimate
         }
 
         // Render targets.
-        int msaa = (int)Math.Clamp(Number(values, "msaa", 0), 0, 8);
+        // Dynamic resolution turns the world's MSAA off (GameWindowSettings.MsaaInWorld), Forward+ only.
+        bool msaaOff = !Refii.Core.Engine_Platform.IsMobileRenderer &&
+            Bool(values, Refii.Core.Engine_DynamicResolution.EnabledKey, false);
+        int msaa = msaaOff ? 0 : (int)Math.Clamp(Number(values, "msaa", 0), 0, 8);
         long perScenePixel = SceneBytesPerPixel + (msaa > 1 ? (msaa - 1) * MultisampledBytesPerPixel : 0);
         if (Bool(values, "taa", false))
         {

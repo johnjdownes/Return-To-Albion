@@ -402,6 +402,7 @@ public partial class GameWorld
 				Refii.Core.Engine_FramePhases.ArmDrawTrace("warmup-ready", 2);
 			}
 			ReadyForWarmupAndSettle = true;
+			WorldQualityLatched = true;
 			System.Threading.Interlocked.Increment(ref _settleFrames);
 		}
 		else
@@ -410,7 +411,9 @@ public partial class GameWorld
 			System.Threading.Interlocked.Exchange(ref _settleFrames, 0);
 		}
 		string pipelineWait = Refii.Models.Engine_PipelineWarmup.Pump(this, worldReady);
-		bool pending = !worldReady || pipelineWait.Length != 0;
+		// The item previews' stage has its own world and MSAA, so its pipelines are warmed apart, once a session.
+		bool stageWarming = Refii.Ui.Engine_UiStageWarmup.Pump(this);
+		bool pending = !worldReady || pipelineWait.Length != 0 || stageWarming;
 		Refii.Lighting.Engine_GiRefresh.HoldForWorldLoad = pending;
 		// A warm-up frame draws the whole world too, so it counts towards the settle.
 		_readyFrames = worldReady ? _readyFrames + 1 : 0;
@@ -446,6 +449,18 @@ public partial class GameWorld
 
 		++_propHoldFrames;
 
+		if (worldReady)
+		{
+			Viewport? root = _cachedRootViewport;
+			Refii.Core.Engine_RenderStats.Sample render = root is null ? default : Refii.Core.Engine_RenderStats.Of(root);
+			double cost = render.Sampled && render.GpuMs > 0.0 ? render.GpuMs : GetProcessDeltaTime() * 1000.0;
+			_gpuSteadyFrames = cost < GpuSteadyMs ? System.Math.Min(_gpuSteadyFrames + 1, GpuSteadyFramesNeeded) : 0;
+		}
+		else
+		{
+			_gpuSteadyFrames = 0;
+		}
+
 		if (pending)
 		{
 			// A HOLD THAT NEVER RELEASES IS A HUNG GAME, so it reports itself and then gives up.
@@ -476,11 +491,32 @@ public partial class GameWorld
 				"anyway. A world that fills in late is worse than one the player cannot leave.");
 		}
 
+		// EVERYTHING IS IN, BUT THE GPU MAY STILL BE CATCHING UP: the first frames drawn at full quality are
+		// slow, and releasing into them hands the player a stutter. Not after a timed-out hold.
+		if (!pending)
+		{
+			ulong now = Time.GetTicksMsec();
+			if (_gpuWaitSince == 0)
+			{
+				_gpuWaitSince = now;
+			}
+
+			if (!GpuSteady(_gpuSteadyFrames, now - _gpuWaitSince))
+			{
+				++_gpuExtraFrames;
+				Refii.Lighting.Engine_GiRefresh.HoldForWorldLoad = true;
+				return;
+			}
+
+			GD.Print($"[game-world] release waited {_gpuExtraFrames} frame(s) ({now - _gpuWaitSince} ms) for the GPU to settle");
+		}
+
 		_holdingForProps = false;
 		Refii.Lighting.Engine_GiRefresh.HoldForWorldLoad = false;
 		Refii.Core.Engine_LoadTimeline.Released();
 		Refii.Models.Engine_ClassicLoad.End();
 		Refii.Models.Engine_PipelineWarmup.End();
+		Refii.Ui.Engine_UiStageWarmup.End();
 		_entities?.ReportLoadBuilds();
 		Refii.Core.Engine_FramePhases.ArmDrawTrace("cover-release", 3);
 		// Wait to free build-time CPU mesh copies and compact LOH fragmentation WHILE the loading screen
@@ -1219,6 +1255,7 @@ public partial class GameWorld
 
 		_loaded = true;
 		ReadyForWarmupAndSettle = false;
+		WorldQualityLatched = false;
 		System.Threading.Interlocked.Exchange(ref _activeWorldFrames, 0);
 		System.Threading.Interlocked.Exchange(ref _settleFrames, 0);
 		HasActiveWorld = true;
@@ -1229,6 +1266,9 @@ public partial class GameWorld
 		_holdingForProps = true;
 		_propHoldFrames = 0;
 		_readyFrames = 0;
+		_gpuSteadyFrames = 0;
+		_gpuExtraFrames = 0;
+		_gpuWaitSince = 0;
 		long mountFrom = System.Diagnostics.Stopwatch.GetTimestamp();
 		System.TimeSpan mountPause = System.GC.GetTotalPauseDuration();
 		Dx12Skip3dMask skip3d = ResolveDx12Skip3d();
@@ -1403,6 +1443,7 @@ public partial class GameWorld
 		_loaded = false;
 		HasActiveWorld = false;
 		ReadyForWarmupAndSettle = false;
+		WorldQualityLatched = false;
 		System.Threading.Interlocked.Exchange(ref _activeWorldFrames, 0);
 		System.Threading.Interlocked.Exchange(ref _settleFrames, 0);
 		_standing = string.Empty;
@@ -1412,6 +1453,7 @@ public partial class GameWorld
 		Refii.Lighting.Engine_GiRefresh.HoldForWorldLoad = false;
 		Refii.Models.Engine_ClassicLoad.End();
 		Refii.Models.Engine_PipelineWarmup.End();
+		Refii.Ui.Engine_UiStageWarmup.End();
 		Refii.Models.Engine_ClassicVertexBakes.Clear();
 		Refii.Models.Engine_ClassicPrtRows.Clear();
 		Refii.Level.Engine_ModernMist.SetLevelVolumes(null);

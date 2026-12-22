@@ -304,6 +304,113 @@ public class SaveSnapshotsTests
 	}
 
 	[TestCase]
+	public void QueuedCopiesRunOneAfterAnotherAndTheSecondsFilesStand()
+	{
+		string save = NewSave(out string root);
+		using var gate = new System.Threading.ManualResetEventSlim();
+		try
+		{
+			RefiiHost.QueueSnapshot(() =>
+			{
+				gate.Wait(5000);
+				Write(save, "mainsave.bin", "first");
+				SaveSnapshots.Take(save, Key, DateTime.UtcNow, out _);
+			});
+			RefiiHost.QueueSnapshot(() =>
+			{
+				Write(save, "mainsave.bin", "second");
+				SaveSnapshots.Take(save, Key, DateTime.UtcNow, out _);
+			});
+
+			// The first is held: a reader that will not wait is told so.
+			AssertThat(RefiiHost.WaitForSnapshots(20)).IsFalse();
+			gate.Set();
+			AssertThat(RefiiHost.WaitForSnapshots()).IsTrue();
+			AssertThat(Read(SaveSnapshots.SnapshotDirectory(save, Key)!, "mainsave.bin")).IsEqual("second");
+
+			// A copy that throws does not stop the next one, or the wait.
+			RefiiHost.QueueSnapshot(() => throw new IOException("disk"));
+			bool ran = false;
+			RefiiHost.QueueSnapshot(() => ran = true);
+			AssertThat(RefiiHost.WaitForSnapshots()).IsTrue();
+			AssertThat(ran).IsTrue();
+		}
+		finally
+		{
+			gate.Set();
+			RefiiHost.WaitForSnapshots();
+			Directory.Delete(root, true);
+		}
+	}
+
+	[TestCase]
+	public void AQueuedSnapshotAnswersItsTimeAtOnceAndAFailedOneTheOldAgain()
+	{
+		string save = NewSave(out string root);
+		using var gate = new System.Threading.ManualResetEventSlim();
+		try
+		{
+			DateTime first = new(2026, 1, 1, 10, 0, 0, DateTimeKind.Utc);
+			long firstSeconds = new DateTimeOffset(first).ToUnixTimeSeconds();
+			RefiiHost.QueueSnapshot(() => gate.Wait(5000));
+			bool taken = false;
+			RefiiHost.QueueTake(save, Key, first, (ok, _) => taken = ok);
+
+			// Not copied yet, and the time is answered without waiting for it.
+			AssertThat(RefiiHost.SnapshotTimeOf(save, Key)).IsEqual(firstSeconds);
+			AssertThat(SaveSnapshots.Taken(save, Key)).IsNull();
+			gate.Set();
+			AssertThat(RefiiHost.WaitForSnapshots()).IsTrue();
+			AssertThat(taken).IsTrue();
+			AssertThat(RefiiHost.SnapshotTimeOf(save, Key)).IsEqual(firstSeconds);
+
+			File.Delete(Path.Combine(save, "mainsave.bin"));
+			bool second = true;
+			RefiiHost.QueueTake(save, Key, first.AddHours(1), (ok, _) => second = ok);
+			AssertThat(RefiiHost.WaitForSnapshots()).IsTrue();
+			AssertThat(second).IsFalse();
+			AssertThat(RefiiHost.SnapshotTimeOf(save, Key)).IsEqual(firstSeconds);
+		}
+		finally
+		{
+			gate.Set();
+			RefiiHost.WaitForSnapshots();
+			Directory.Delete(root, true);
+		}
+	}
+
+	[TestCase]
+	public void ASnapshotACrashLeftAsideIsStillReadAndTheNextTakeClearsIt()
+	{
+		string save = NewSave(out string root);
+		try
+		{
+			DateTime when = new(2026, 1, 1, 10, 0, 0, DateTimeKind.Utc);
+			AssertThat(SaveSnapshots.Take(save, Key, when, out _)).IsTrue();
+			string directory = SaveSnapshots.SnapshotDirectory(save, Key)!;
+			string aside = directory + SaveSnapshots.AsideSuffix;
+			// No key can name the folder set aside.
+			AssertThat(SaveSnapshots.ValidKey(Key + SaveSnapshots.AsideSuffix)).IsFalse();
+
+			// A crash after the old one was moved aside and before the new one moved in.
+			Directory.Move(directory, aside);
+			AssertThat(SaveSnapshots.Taken(save, Key)).IsEqual(when);
+			Write(save, "mainsave.bin", "main-2");
+			AssertThat(SaveSnapshots.Stage(save, Key, out _)).IsTrue();
+			AssertThat(Read(save, "mainsave.bin")).IsEqual("main-1");
+			SaveSnapshots.Restore(save);
+
+			AssertThat(SaveSnapshots.Take(save, Key, when.AddMinutes(1), out _)).IsTrue();
+			AssertThat(Read(directory, "mainsave.bin")).IsEqual("main-2");
+			AssertThat(Directory.Exists(aside)).IsFalse();
+		}
+		finally
+		{
+			Directory.Delete(root, true);
+		}
+	}
+
+	[TestCase]
 	public void SaveWrittenCarriesTheSaveAndThePlayer()
 	{
 		AssertThat(RefiiHost.ParseSaveWritten("player=1,name='Hero000'")).IsEqual(("Hero000", 1));
