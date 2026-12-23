@@ -99,6 +99,22 @@ uniform samplerCube envmap_tex : filter_linear_mipmap;
 #define FABLE_TRACED_REFLECTIONS
 /// Whether the engine finds reflections by rays (ray_traced_reflections). It reads each surface's ROUGHNESS to do so.
 global uniform bool fable_traced_reflections;
+
+/// How much a raw specular texel is metal: bright AND coloured, as gold, copper and brass are. The same sum as
+/// Engine_TexOrm.Metallic, done here because not every surface has a packed texture and it must work without HD textures.
+float fable_metal(vec3 specular) {
+    float high = max(specular.r, max(specular.g, specular.b));
+    float low = min(specular.r, min(specular.g, specular.b));
+    return smoothstep(0.06, 0.35, high - low) * smoothstep(0.20, 0.60, dot(specular, vec3(0.2126, 0.7152, 0.0722)));
+}
+
+/// How much of the traced reflection a surface shows where the original painted none. Metal shows all of it. Steel is
+/// grey, and only its brightness tells it from the highlight that skin, cloth and wood have too, so a grey surface needs
+/// a strong and tight one. The exponent alone sorts nothing: nearly every shipped surface has the same one, 100.
+float fable_traced_gloss(vec3 specular, float power) {
+    float grey = smoothstep(0.45, 0.80, dot(specular, vec3(0.2126, 0.7152, 0.0722))) * smoothstep(24.0, 64.0, power);
+    return max(fable_metal(specular), grey);
+}
 #endif
 
 uniform bool has_normal = false;
@@ -942,13 +958,13 @@ void fragment() {
 #endif
     v_combined_ao = clamp(combined_ao, 0.0, 1.0);
 #ifdef FABLE_TRACED_REFLECTIONS
-    // How much of the traced reflection this surface shows: all of it where the original painted one, else only where
-    // the highlight is tight enough to be polish. Skin, cloth and wood have a highlight too and must not turn to glass.
+    // How much of the traced reflection this surface shows: all of it where the original painted one, else as much as
+    // the highlight says that it is metal or polished. spec_colour is the texel squared.
     float traced_gloss = 0.0;
     float traced_wet = 0.0;
     if (fable_traced_reflections) {
         if (has_specular) {
-            traced_gloss = has_envmap ? 1.0 : smoothstep(24.0, 64.0, spec_power);
+            traced_gloss = has_envmap ? 1.0 : fable_traced_gloss(sqrt(spec_colour), spec_power);
         }
         if (FABLE_IS_PBR) {
             traced_gloss = max(traced_gloss, 1.0 - smoothstep(0.35, 0.6, ROUGHNESS));

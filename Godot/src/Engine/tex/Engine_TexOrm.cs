@@ -254,6 +254,8 @@ public static class Engine_TexOrm
 	/// dielectric highlight and there is a great deal of that; a bright coloured one is metal.
 	/// Requiring both is what separates them.
 	///
+	/// THE SHADER HAS THE SAME SUM for ray-traced reflections (<c>fable_metal</c>); a change here belongs there too.
+	///
 	/// MEASURED BEFORE IT WAS WRITTEN, by <c>src/tools/SpecularCensus.cs</c> over the 1,193
 	/// distinct specular textures the material records actually name:
 	///

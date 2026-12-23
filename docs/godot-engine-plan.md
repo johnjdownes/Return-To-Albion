@@ -11,7 +11,7 @@ the pictures have only been seen in small test rooms.
 | | Before | Now |
 |---|---|---|
 | Lamps, torches, fires, spells | Characters cast live shadows from the nearest 2 by default, 16 at most | Optional traced shadows of people and creatures from more of the lights near you |
-| Metal, polished and wet surfaces | One fixed picture of surroundings | Optional traced reflections |
+| Metal, polished and wet surfaces | One fixed picture of surroundings | Optional traced reflections. Metal is known by its bright, coloured or very bright highlight |
 | Water | A second drawing of the scene, plus what is on screen | Optional traced reflections with things that are off screen. The mirror stays where it is off |
 | Corners and creases | A screen effect with halos, plus baked shading | Optional traced shading |
 | Bounced light | SDFGI | Optional traced light that reacts at once. SDFGI now takes in late geometry without starting over |
@@ -31,7 +31,7 @@ Do the play test in `dlss-plan.md` first, starting with everything off. Then one
 | All off | Frame time and picture against the last release; loading; an hour of play | A development version of Godot under a whole game |
 | Ambient occlusion | Interiors, under furniture | Too dark where shading is baked in as well |
 | Lamp shadows | Taverns, caves, a fight with fire spells | A lamp's own casing blocks its light; noise |
-| Reflections | Armour, swords, wet streets | Changes the original look; noise when moving |
+| Reflections | Armour, swords, wet streets; that wood, cloth and skin do not mirror | Bright painted wood taken for steel; noise when moving |
 | Water reflections | Bower Lake, rivers | Worse than the mirror on a flat lake |
 | Bounced light | Doorways, rooms with a fire | Shifts the mood of every scene |
 | Leaf shadows, light shafts | Woods at noon; lamps in fog | Cost of dense foliage |
@@ -40,6 +40,9 @@ Keep an effect only if it looks better and you would accept its cost.
 
 ## Still open
 
+- **Surfaces with cut-out holes** (leaves, fences, grilles, trim) get no traced reflections and no traced ambient occlusion.
+  Godot draws them in its transparent pass, where our engine does not hand those two out. While traced ambient occlusion is on
+  they have no screen-space shade at all. Needs a change in the engine and a new build of it.
 - **Android** cannot be exported from this version until its patches are moved to 4.9. `android.md` has the details.
 - **No engine release is published**, so the builds on GitHub fail until one is. The `Engine` workflow makes it.
 - **Not planned:** full path tracing (the game's baked light and colours are not physical, so it would mean relighting the

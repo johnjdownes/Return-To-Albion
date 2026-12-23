@@ -237,4 +237,25 @@ public sealed class EngineRtxTests
 		var hdr = Settings((Engine_Rtx.FrameGenerationKey, "2x"), ("hdr_output", "true"));
 		AssertThat(Engine_Rtx.StatusLines(hdr, "on", 0, "on", "off", "off").Single()).Contains("not running, needs").EndsWith("Off");
 	}
+
+	/// <summary>
+	/// Reflections take a surface for metal by the sum that packs the metallic map, and never by the exponent alone: the
+	/// shipped materials all state the same one, so that made mirrors of skin, cloth and wood.
+	/// </summary>
+	[TestCase]
+	public void ReflectionsKnowMetalAsTheTexturePackerDoes()
+	{
+		string Source(string file) => System.IO.File.ReadAllText(System.IO.Path.Combine(RepoSourceHelper.RepoRoot, "Godot", "src", "Engine", file));
+		static (string, string)[] Ramps(string text) => System.Text.RegularExpressions.Regex
+			.Matches(text, @"[sS]moothstep\((0\.\d+)f?, (0\.\d+)f?,").Select(m => (m.Groups[1].Value, m.Groups[2].Value)).ToArray();
+		static string Body(string text, string start) => text[text.IndexOf(start, System.StringComparison.Ordinal)..] is var rest
+			? rest[..rest.IndexOf("\n}", System.StringComparison.Ordinal)] : string.Empty;
+
+		string shader = Source("material/standard_material_body.gdshaderinc").Replace("\r\n", "\n");
+		string packer = Source("tex/Engine_TexOrm.cs").Replace("\r\n", "\n");
+		packer = packer[packer.IndexOf("byte Metallic(", System.StringComparison.Ordinal)..packer.IndexOf("float Smoothstep(", System.StringComparison.Ordinal)];
+		AssertThat(Ramps(packer).Length).IsEqual(2);
+		AssertThat(Ramps(Body(shader, "float fable_metal("))).IsEqual(Ramps(packer));
+		AssertThat(shader).Contains("has_envmap ? 1.0 : fable_traced_gloss(sqrt(spec_colour), spec_power)");
+	}
 }
