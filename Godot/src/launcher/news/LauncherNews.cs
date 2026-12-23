@@ -55,6 +55,18 @@ public sealed class LauncherNews
 		}
 	}
 
+	/// <summary>Adds NVIDIA's credit (<see cref="Refii.Core.Engine_Rtx.Attribution"/>) under a page, as one small line.</summary>
+	public static void WriteAttribution(RichTextLabel body)
+	{
+		body.Newline();
+		body.Newline();
+		body.PushFontSize(DetailSize);
+		body.PushColor(LauncherTokens.SepiaInk);
+		body.AddText(Refii.Core.Engine_Rtx.Attribution + "   © NVIDIA Corporation");
+		body.Pop();
+		body.Pop();
+	}
+
 	/// <summary>
 	/// The Change Log: each commit's title, then its date, author, pull request and hash on one
 	/// small line, with a hairline between commits.

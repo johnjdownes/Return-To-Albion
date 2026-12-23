@@ -100,7 +100,9 @@ If something does not run, the log line that starts with `[rtx]` says why.
 
 This is a reading of the terms, not legal advice.
 
-- NVIDIA requires its marks on the splash screen, in the about box and in the credits. These are not in the game yet.
+- NVIDIA requires its marks on the splash screen, in the about box and in the credits. A small line of text with its names
+  is on the startup screen and in the launcher's Credits and About, only in packages with NVIDIA's files. NVIDIA wants to
+  see a sample and approve it at least two weeks before a public release: send it pictures of the three places.
 - NVIDIA forbids any use that would put its SDK under an open-source licence. The recompiler library contains GPL code
   (the binutils disassembler). It is a separate library; confirm that this separation is enough.
 - NVIDIA must be told before a commercial release. Confirm whether a free release needs anything.

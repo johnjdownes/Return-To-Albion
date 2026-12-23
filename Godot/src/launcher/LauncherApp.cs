@@ -2481,6 +2481,11 @@ public partial class LauncherApp : Control
 				_infoBody.Text = tab.Text;
 				break;
 		}
+
+		if (tab.Source != LauncherInfoSource.ProjectChangeLog && Refii.Core.Engine_Rtx.EngineBuilt)
+		{
+			LauncherNews.WriteAttribution(_infoBody);
+		}
 	}
 
 	private void WriteChangeLog()

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using Godot;
 
 namespace Refii.Core;
@@ -116,7 +117,16 @@ public static class Engine_Rtx
 	private static ulong _reportedAt;
 	private static string _reported = string.Empty;
 
-	/// <summary>Whether this is the patched Windows engine, whatever the graphics card can do.</summary>
+	/// <summary>
+	/// The credit NVIDIA's licence asks for wherever its files come with the game: on the startup screen, in the
+	/// launcher's Credits and in its About. Only names, so it reads the same in every language.
+	/// </summary>
+	public const string Attribution = "NVIDIA RTX™ · DLSS · Reflex";
+
+	/// <summary>
+	/// Whether this is our Windows engine with NVIDIA's files beside it, whatever the graphics card can do. A package
+	/// without them offers no DLSS and shows no <see cref="Attribution"/>.
+	/// </summary>
 	public static bool EngineBuilt => Streamline.Value is not null;
 
 	/// <summary>Whether this engine can trace rays at all, whatever the graphics card can do. True on every system our engine runs on.</summary>
@@ -438,7 +448,8 @@ public static class Engine_Rtx
 
 	/// <summary>The engine's own object, which only the patched engine registers; it does its work on Windows alone.</summary>
 	private static GodotObject? FindStreamline() =>
-		!Engine_AppRoot.IsTestHost && OperatingSystem.IsWindows() && Engine.HasSingleton("Streamline")
+		!Engine_AppRoot.IsTestHost && OperatingSystem.IsWindows() && Engine.HasSingleton("Streamline") &&
+		File.Exists(Path.Combine(Path.GetDirectoryName(OS.GetExecutablePath()) ?? string.Empty, "sl.interposer.dll"))
 			? Engine.GetSingleton("Streamline")
 			: null;
 

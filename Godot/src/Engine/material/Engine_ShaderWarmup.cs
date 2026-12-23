@@ -1223,6 +1223,26 @@ public partial class Engine_ShaderWarmup : Node
 		}
 	}
 
+	/// <summary>NVIDIA's credit (<see cref="Refii.Core.Engine_Rtx.Attribution"/>), small and muted in the lower left.</summary>
+	private static Label BuildAttribution()
+	{
+		var credit = new Label
+		{
+			Name = "Attribution",
+			Text = Refii.Core.Engine_Rtx.Attribution,
+			VerticalAlignment = VerticalAlignment.Center,
+			AnchorTop = 1.0f,
+			AnchorBottom = 1.0f,
+			OffsetLeft = 40,
+			OffsetTop = -96,
+			OffsetBottom = -40,
+			MouseFilter = Control.MouseFilterEnum.Ignore,
+		};
+		credit.AddThemeColorOverride("font_color", new Color(Gold, 0.6f));
+		credit.AddThemeFontSizeOverride("font_size", 14);
+		return credit;
+	}
+
 	/// <summary>Builds the startup screen and its music without compiling pipelines; marks warm-up done.</summary>
 	private bool ReadyStartupScreen()
 	{
@@ -1235,6 +1255,11 @@ public partial class Engine_ShaderWarmup : Node
 		BuildScreen();
 		_screen.Layer = StartupScreenLayer;
 		_label.Text = _startupStatus;
+		if (Refii.Core.Engine_Rtx.EngineBuilt)
+		{
+			_screen.AddChild(BuildAttribution());
+		}
+
 		TryRequestWarmupMusic();
 		return true;
 	}
