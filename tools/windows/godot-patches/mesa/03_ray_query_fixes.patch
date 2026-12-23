@@ -1,0 +1,38 @@
+diff --git a/godot-mesa/src/microsoft/compiler/nir_to_dxil.c b/godot-mesa/src/microsoft/compiler/nir_to_dxil.c
+--- a/godot-mesa/src/microsoft/compiler/nir_to_dxil.c
++++ b/godot-mesa/src/microsoft/compiler/nir_to_dxil.c
+@@ -5518,15 +5518,16 @@
+       SCALAR,
+       DXIL_F32
+    },
++   /* The application's own value is the instance ID in DXR, and the position in the TLAS is the instance index. */
+    [nir_ray_query_value_intersection_instance_custom_index] = {
+-      DXIL_INTR_RAY_QUERY_CANDIDATE_INSTANCE_INDEX,
+-      DXIL_INTR_RAY_QUERY_COMMITTED_INSTANCE_INDEX,
++      DXIL_INTR_RAY_QUERY_CANDIDATE_INSTANCE_ID,
++      DXIL_INTR_RAY_QUERY_COMMITTED_INSTANCE_ID,
+       SCALAR,
+       DXIL_I32
+    },
+    [nir_ray_query_value_intersection_instance_id] = {
+-      DXIL_INTR_RAY_QUERY_CANDIDATE_INSTANCE_ID,
+-      DXIL_INTR_RAY_QUERY_COMMITTED_INSTANCE_ID,
++      DXIL_INTR_RAY_QUERY_CANDIDATE_INSTANCE_INDEX,
++      DXIL_INTR_RAY_QUERY_COMMITTED_INSTANCE_INDEX,
+       SCALAR,
+       DXIL_I32
+    },
+@@ -5645,6 +5646,13 @@
+       if (!val)
+          return false;
+ 
++      if (ray_query_value == nir_ray_query_value_intersection_candidate_aabb_opaque) {
++         /* DXR reports the opposite: whether the candidate is not opaque. */
++         val = dxil_emit_binop(&ctx->mod, DXIL_BINOP_XOR, val, dxil_module_get_int1_const(&ctx->mod, true), 0);
++         if (!val)
++            return false;
++      }
++
+       store_def(ctx, &intr->def, 0, val);
+    } break;
+    case VECTOR: {
