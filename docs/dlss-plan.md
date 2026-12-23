@@ -49,8 +49,8 @@ With Vulkan none of the three runs. The launcher warns about that; the in-game p
    cmake --build --preset win-amd64-release-netplay
    ```
 
-   This downloads NVIDIA's files (276 MB, checked against a fixed hash) and puts eight DLLs beside the game. The zip's name ends in `-rtx`, so it cannot be
-   mistaken for the ordinary one.
+   This downloads NVIDIA's files (276 MB, checked against a fixed hash) and puts eight DLLs beside the game. The zip's
+   name ends in `-rtx`, so it cannot be mistaken for the ordinary one.
 3. In Windows, turn on Settings > System > Display > Graphics > Hardware-accelerated GPU scheduling. Frame Generation
    needs it.
 
@@ -111,5 +111,4 @@ This is a reading of the terms, not legal advice.
 
 - **Godot itself:** Direct3D 12 ray tracing was not in Godot 4.7.1, 4.8 or the 4.9 development code of 22 Dec 2026.
   godotengine/godot#118654 would add it; our patch is that work with its faults fixed.
-- **What to trace next:** not the whole picture. Much of the game's lighting is baked and written as `EMISSION`, which a path
-  tracer reads as a light source. Ambient occlusion leaves the baked light alone, so it is the next candidate.
+- **What to trace next**, and other engine work: `godot-engine-plan.md`.
