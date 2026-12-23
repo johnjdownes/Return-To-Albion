@@ -467,6 +467,49 @@ public static class SettingConflictRules
 						? Adj(Refii.Core.Engine_Rtx.SunShadowsKey, "medium")
 						: Adj(Refii.Core.Engine_Rtx.LeafShadowsKey, "false"));
 			}
+
+			// What an effect builds on: turning the effect on asks for it, taking it away (also by a preset) asks to
+			// turn the effect off.
+			void Builds(string ruleId, string rayKey, string title, string explanation, params SettingAdjustment[] needs)
+			{
+				if (!classicLighting && Traces(rayKey) && (IsChanged(rayKey) || Array.Exists(needs, need => IsChanged(need.Key))))
+				{
+					AddConflict(ruleId, title, explanation,
+						IsChanged(rayKey) ? needs : [Adj(rayKey, Get(rayKey) is "true" ? "false" : "off")]);
+				}
+			}
+
+			if (!sunShadows || sunShadowDist <= 0.001)
+			{
+				Builds("ray_traced_sun_needs_sun_shadows", Refii.Core.Engine_Rtx.SunShadowsKey,
+					"Ray-Traced Sun Shadows Need Sun Shadows",
+					"Rays only replace the shadows the sun already casts. With Directional Sun & Moon Shadows off, or their distance at 0, there are none to replace in most places.",
+					Adj("sun_shadows", "true"), Adj("sun_shadow_distance", sunShadowDist <= 0.001 ? "200" : Get("sun_shadow_distance")));
+			}
+
+			if (!placedShadows)
+			{
+				Builds("ray_traced_lamps_need_lamp_shadows", Refii.Core.Engine_Rtx.LampShadowsKey,
+					"Ray-Traced Lamp Shadows Need Lamp Shadows",
+					"Rays only replace the shadows lamps already cast. With Dynamic Torch & Lamp Shadows off, only a few of the original lamps cast any.",
+					Adj("placed_light_shadows", "true"));
+			}
+
+			if (!GetBool("volumetric_fog"))
+			{
+				Builds("ray_traced_shafts_need_fog", Refii.Core.Engine_Rtx.LightShaftsKey,
+					"Ray-Traced Lamp Shafts Need Volumetric Fog",
+					"The glow in the air around lamps is part of 3D Volumetric Fog & Light Rays. With that off, there is nothing for rays to cut into.",
+					Adj("volumetric_fog", "true"));
+			}
+
+			if (liteShaders)
+			{
+				Builds("ray_traced_reflections_need_full_shaders", Refii.Core.Engine_Rtx.ReflectionsKey,
+					"Ray-Traced Reflections Need Full Surface Shaders",
+					"The Lite and Ultra Low surface shaders leave reflections out, so rays have nothing to show them on.",
+					Adj(Refii.Models.Engine_ShaderVariant.Key, "full"));
+			}
 		}
 
 		// 5. FSR 1.0 vs FSR Native Quality

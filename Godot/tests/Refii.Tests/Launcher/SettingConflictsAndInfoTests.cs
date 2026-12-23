@@ -108,6 +108,49 @@ public class SettingConflictsAndInfoTests
 		AssertThat(SettingConflictRules.DetectConflicts(DefaultMap((sun, "low")), leaves, "true", true, false).Count).IsEqual(0);
 	}
 
+	/// <summary>
+	/// A ray tracing effect that builds on an ordinary setting says so from both sides: turning it on asks for that
+	/// setting, and turning that setting off, alone or by a preset, asks to turn the effect off.
+	/// </summary>
+	[TestCase]
+	public void RayTracingNamesTheSettingsItBuildsOn()
+	{
+		(string Rule, string Ray, string On, string Off, string Need, string Missing, string Wanted)[] cases =
+		[
+			("ray_traced_sun_needs_sun_shadows", Refii.Core.Engine_Rtx.SunShadowsKey, "high", "off", "sun_shadows", "false", "true"),
+			("ray_traced_sun_needs_sun_shadows", Refii.Core.Engine_Rtx.SunShadowsKey, "low", "off", "sun_shadow_distance", "0", "200"),
+			("ray_traced_lamps_need_lamp_shadows", Refii.Core.Engine_Rtx.LampShadowsKey, "low", "off", "placed_light_shadows", "false", "true"),
+			("ray_traced_shafts_need_fog", Refii.Core.Engine_Rtx.LightShaftsKey, "true", "false", "volumetric_fog", "false", "true"),
+			("ray_traced_reflections_need_full_shaders", Refii.Core.Engine_Rtx.ReflectionsKey, "medium", "off", Refii.Models.Engine_ShaderVariant.Key, "lite", "full"),
+		];
+
+		static string[] Suggested(IReadOnlyList<SettingConflict> found, string rule)
+		{
+			AssertHasRule(found, rule);
+			return found.First(c => c.RuleId == rule).ConflictingSettings.Select(a => $"{a.Key}={a.SuggestedValue}").ToArray();
+		}
+
+		foreach (var c in cases)
+		{
+			AssertThat(Suggested(SettingConflictRules.DetectConflicts(DefaultMap((c.Need, c.Missing)), c.Ray, c.On, true, false), c.Rule))
+				.IsEqual(new[] { $"{c.Need}={c.Wanted}" });
+			AssertThat(Suggested(SettingConflictRules.DetectConflicts(DefaultMap((c.Ray, c.On)), c.Need, c.Missing, true, false), c.Rule))
+				.IsEqual(new[] { $"{c.Ray}={c.Off}" });
+
+			// Nothing to say while the effect is off, both are there, or the edit has nothing to do with them.
+			AssertThat(SettingConflictRules.DetectConflicts(DefaultMap(), c.Need, c.Missing, true, false).Any(f => f.RuleId == c.Rule)).IsFalse();
+			AssertThat(SettingConflictRules.DetectConflicts(DefaultMap(), c.Ray, c.On, true, false).Any(f => f.RuleId == c.Rule)).IsFalse();
+			AssertThat(SettingConflictRules.DetectConflicts(DefaultMap((c.Ray, c.On), (c.Need, c.Missing)), "bloom_scale", "0.5", true, false).Count).IsEqual(0);
+		}
+
+		var all = DefaultMap(cases.Where(c => c.Need != "sun_shadow_distance").Select(c => (c.Ray, c.On)).ToArray());
+		string[] Rules(string preset) => SettingConflictRules.DetectBatchConflicts(
+			all, GraphicsPresets.Writes(preset, new Dictionary<string, string>(all, StringComparer.Ordinal))!, true, false).Select(c => c.RuleId).Order().ToArray();
+		AssertThat(Rules(GraphicsPresets.UltraLow)).IsEqual(cases.Select(c => c.Rule).Distinct().Order().ToArray());
+		AssertThat(Rules(GraphicsPresets.Low)).IsEqual(new[] { "ray_traced_reflections_need_full_shaders", "ray_traced_shafts_need_fog" });
+		AssertThat(Rules(GraphicsPresets.High).Length).IsEqual(0);
+	}
+
 	[TestCase]
 	public void Fsr2ConflictsWithTaaMsaaAndSsaaBidirectionally()
 	{
