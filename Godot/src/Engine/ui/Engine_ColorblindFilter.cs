@@ -53,6 +53,9 @@ public partial class Engine_ColorblindFilter : CanvasLayer
 		tree.Root.CallDeferred(Node.MethodName.AddChild, _instance);
 	}
 
+	/// <summary>Whether the filter covers the window now.</summary>
+	public static bool Active { get; private set; }
+
 	public override void _Ready()
 	{
 		ProcessMode = ProcessModeEnum.Always;
@@ -97,6 +100,7 @@ public partial class Engine_ColorblindFilter : CanvasLayer
 		if (Visible != on)
 		{
 			Visible = on;
+			Active = on;
 			GD.Print(on
 				? $"[accessibility] colour-blind correction on: {settings.ColorblindMode} at {settings.ColorblindStrength:P0}"
 				: "[accessibility] colour-blind correction off");
@@ -108,6 +112,7 @@ public partial class Engine_ColorblindFilter : CanvasLayer
 		if (ReferenceEquals(_instance, this))
 		{
 			_instance = null;
+			Active = false;
 		}
 	}
 }

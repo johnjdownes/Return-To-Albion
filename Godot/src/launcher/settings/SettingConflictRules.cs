@@ -384,6 +384,76 @@ public static class SettingConflictRules
 			}
 		}
 
+		// 4b. DLSS, frame generation and ray-traced sun shadows (Forward+ only)
+		if (!isMobileRenderer)
+		{
+			bool dlss = scaler == Refii.Core.Engine_Rtx.DlssScaler;
+			bool generates = Refii.Core.Engine_Rtx.ParseGeneratedFrames(Get(Refii.Core.Engine_Rtx.FrameGenerationKey)) > 0;
+			bool tracesSun = Refii.Core.Engine_Rtx.ParseSunShadows(Get(Refii.Core.Engine_Rtx.SunShadowsKey)) > 0;
+			bool rtxChanged = IsChanged("render_scaler") || IsChanged(Refii.Core.Engine_Rtx.FrameGenerationKey);
+			string what = dlss ? "DLSS" : "Frame Generation";
+
+			if (dlss && (taa || msaa > 0 || ssaa is "fxaa" or "smaa") &&
+				(IsChanged("render_scaler") || IsChanged("taa") || IsChanged("msaa") || IsChanged("screen_space_aa")))
+			{
+				AddConflict(
+					"dlss_vs_aa",
+					"DLSS Already Smooths Edges",
+					"DLSS is anti-aliasing as well as upscaling, so Temporal AA, MSAA, FXAA and SMAA are not used while it is on.",
+					Adj("taa", "false"), Adj("msaa", "0"), Adj("screen_space_aa", "off"));
+			}
+
+			if (dlss && !drsEnabled && fsrQuality == "custom" && renderScale > 100 && scalerOrScaleChanged)
+			{
+				AddConflict(
+					"dlss_vs_supersample",
+					"DLSS Requires Render Scale At or Below 100%",
+					"DLSS cannot shrink a larger picture, so above 100% scaling falls back to Bilinear.",
+					Adj("render_scale_percent", "100"));
+			}
+
+			if ((dlss || generates) && drsEnabled &&
+				(rtxChanged || IsChanged(Refii.Core.Engine_DynamicResolution.EnabledKey)))
+			{
+				AddConflict(
+					"rtx_vs_drs",
+					$"{what} Turns Dynamic Resolution Off",
+					$"Every change of resolution makes {what} start over, so Dynamic Resolution does nothing while it is on.",
+					Adj(Refii.Core.Engine_DynamicResolution.EnabledKey, "false"));
+			}
+
+			if ((dlss || generates) && driver == "vulkan" && (rtxChanged || IsChanged("rendering_driver")))
+			{
+				AddConflict(
+					"rtx_vs_vulkan",
+					$"{what} Needs Direct3D 12",
+					$"{what} only works with the Direct3D 12 renderer. With Vulkan it stays off.",
+					Adj("rendering_driver", "d3d12"));
+			}
+
+			if (generates && hdrOutput &&
+				(IsChanged(Refii.Core.Engine_Rtx.FrameGenerationKey) || IsChanged("hdr_output")))
+			{
+				AddConflict(
+					"frame_generation_vs_hdr",
+					"Frame Generation Does Not Work with HDR Output",
+					"Frame Generation cannot use the game's HDR picture, so no extra frames are made while HDR Output is on.",
+					IsChanged("hdr_output")
+						? Adj(Refii.Core.Engine_Rtx.FrameGenerationKey, "off")
+						: Adj("hdr_output", "false"));
+			}
+
+			if (tracesSun && classicLighting &&
+				(IsChanged(Refii.Core.Engine_Rtx.SunShadowsKey) || IsChanged("lighting_model")))
+			{
+				AddConflict(
+					"ray_traced_sun_vs_classic",
+					"Ray-Traced Shadows Need the Modern Lighting",
+					"The Classic look keeps the original game's shadows, so Ray-Traced Sun Shadows does nothing with it.",
+					Adj(Refii.Core.Engine_Rtx.SunShadowsKey, "off"));
+			}
+		}
+
 		// 5. FSR 1.0 vs FSR Native Quality
 		if (!isMobileRenderer && scaler == "fsr" && fsrQuality == "native")
 		{
@@ -1243,7 +1313,7 @@ public static class SettingConflictRules
 			}
 
 			if (!isMobileRenderer && scaler is not ("fsr" or "fsr2") &&
-				((SingleEdit("fsr_quality") && fsrQuality != "custom") ||
+				((SingleEdit("fsr_quality") && fsrQuality != "custom" && scaler != Refii.Core.Engine_Rtx.DlssScaler) ||
 				 (SingleEdit("fsr_sharpness") && GetDouble("fsr_sharpness", 0.0) > 0.001)))
 			{
 				AddConflict(

@@ -18,6 +18,74 @@ using static GdUnit4.Assertions;
 public sealed class BuildCacheFeatureTests
 {
     /// <summary>
+    /// A package on the patched engine has NVIDIA's DLLs beside the executable and their licences; the next
+    /// ordinary package has neither.
+    /// </summary>
+    [TestCase]
+    public void NvidiaFilesShipOnlyWithThePatchedEngine()
+    {
+        string sandbox = Path.Combine(TestTemp.Root, $"pkg-rtx-{Guid.NewGuid():N}");
+        string repoRoot = Path.Combine(sandbox, "repo");
+        string projectDir = Path.Combine(repoRoot, "Godot");
+        string stagingRoot = Path.Combine(projectDir, "build", "x86_64");
+        string streamline = Path.Combine(sandbox, "streamline");
+        string appDir = Path.Combine(sandbox, "work", "App");
+        Directory.CreateDirectory(Path.Combine(stagingRoot, "bin"));
+        Directory.CreateDirectory(streamline);
+        Directory.CreateDirectory(appDir);
+        try
+        {
+            File.WriteAllText(Path.Combine(repoRoot, "LICENSE"), "MIT License\n");
+            File.WriteAllText(Path.Combine(repoRoot, "THIRD_PARTY_NOTICES.txt"), "Notices\n");
+            File.WriteAllText(Path.Combine(projectDir, "project.godot"), "config_version=5\n");
+            File.WriteAllText(Path.Combine(stagingRoot, "bin", "refii_core.dll"), "core");
+            File.WriteAllText(Path.Combine(appDir, "App.exe"), "exe");
+            File.WriteAllText(Path.Combine(streamline, "sl.interposer.dll"), "dll");
+            File.WriteAllText(Path.Combine(streamline, "nvngx_dlss.license.txt"), "terms");
+
+            StagePackageOptions Options(string streamlineDir) => new(
+                RepoRoot: repoRoot,
+                ProjectDir: projectDir,
+                StagingRoot: stagingRoot,
+                WorkDir: Path.GetDirectoryName(appDir)!,
+                AppName: "App",
+                OutBinary: "App.exe",
+                ToolPlatform: "windows",
+                ToolArch: "x86_64",
+                BundleZig: false,
+                ZigUnpackedDir: string.Empty,
+                CrtDirs: Array.Empty<string>(),
+                ObjdumpPath: string.Empty,
+                StripPath: string.Empty,
+                GodotFloor: "4.7",
+                GodotFlavour: "mono",
+                DotnetMajor: "8",
+                CacheDir: Path.Combine(sandbox, "cache"),
+                PreservedExportFiles: new HashSet<string>(StringComparer.Ordinal) { "App.exe" },
+                StreamlineDir: streamlineDir);
+
+            string dll = Path.Combine(appDir, "sl.interposer.dll");
+            string licence = Path.Combine(appDir, "licenses", "nvidia", "nvngx_dlss.license.txt");
+            var hashIndex = new FileHashIndex();
+
+            AssertThat(StagePackageCommand.Execute(Options(streamline), hashIndex, out _)).IsEqual(0);
+            AssertThat(File.Exists(dll)).IsTrue();
+            AssertThat(File.Exists(licence)).IsTrue();
+
+            AssertThat(StagePackageCommand.Execute(Options(string.Empty), hashIndex, out _)).IsEqual(0);
+            AssertThat(File.Exists(dll)).IsFalse();
+            AssertThat(File.Exists(licence)).IsFalse();
+            AssertThat(File.Exists(Path.Combine(appDir, "App.exe"))).IsTrue();
+
+            AssertThat(StagePackageCommand.Execute(Options(Path.Combine(sandbox, "none")), hashIndex, out _)).IsEqual(1);
+        }
+        finally
+        {
+            Directory.Delete(sandbox, recursive: true);
+        }
+    }
+
+    /// <summary>
     /// Exercises a realistic 5-stage build iteration lifecycle and verifies byte-for-byte archive
     /// integrity at every transition.
     /// </summary>

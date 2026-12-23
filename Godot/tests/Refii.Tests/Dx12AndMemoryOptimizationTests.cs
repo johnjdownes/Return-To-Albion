@@ -1317,6 +1317,43 @@ public sealed class Dx12AndMemoryOptimizationTests
 		AssertThat(content.Contains("lights_and_shadows/directional_shadow/soft_shadow_filter_quality=0", StringComparison.Ordinal)).IsTrue();
 	}
 
+	/// <summary>The engine loads NVIDIA's files and prepares for tracing rays only for a player who chose one of them.</summary>
+	[TestCase]
+	public void RendererSettingsSwitchTheRtxFeaturesOnOnlyWhenChosen()
+	{
+		string Content(params (string Key, string Value)[] pairs)
+		{
+			var config = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+			foreach ((string key, string value) in pairs)
+			{
+				config[key] = value;
+			}
+
+			return GameChildProcess.BuildRendererSettingsContent(config, envOverrides: new Dictionary<string, string?>());
+		}
+
+		const string Streamline = "streamline/enabled=true";
+		const string Rays = "ray_traced/enabled=true";
+		foreach (string plain in new[]
+		{
+			Content(), Content(("render_scaler", "fsr2"), ("frame_generation", "off"), ("ray_traced_sun_shadows", "off")),
+		})
+		{
+			AssertThat(plain.Contains("streamline", StringComparison.Ordinal)).IsFalse();
+			AssertThat(plain.Contains("ray_traced", StringComparison.Ordinal)).IsFalse();
+		}
+
+		AssertThat(Content(("render_scaler", "dlss")).Contains(Streamline, StringComparison.Ordinal)).IsTrue();
+		AssertThat(Content(("render_scaler", "dlss")).Contains(Rays, StringComparison.Ordinal)).IsFalse();
+		AssertThat(Content(("frame_generation", "2x")).Contains(Streamline, StringComparison.Ordinal)).IsTrue();
+		string traced = Content(("ray_traced_sun_shadows", "high"));
+		AssertThat(traced.Contains(Rays, StringComparison.Ordinal)).IsTrue();
+		AssertThat(traced.Contains("ray_traced/quality=3", StringComparison.Ordinal)).IsTrue();
+		AssertThat(traced.Contains(Streamline, StringComparison.Ordinal)).IsFalse();
+		AssertThat(Content(("ray_traced_sun_shadows", "high"), ("lighting_model", "classic"))
+			.Contains(Rays, StringComparison.Ordinal)).IsFalse();
+	}
+
 	/// <summary>
 	/// Verifies DRY gating of <see cref="Engine_ArrayMeshes.ShouldStripSurfaceLodsForD3d12"/>,
 	/// <see cref="Refii.Lighting.Engine_PostFxParams.RequiresSaturationMask"/>,

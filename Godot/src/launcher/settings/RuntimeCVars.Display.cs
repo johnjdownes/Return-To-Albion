@@ -200,13 +200,13 @@ public static partial class RuntimeCVarsGodot
             + "sharpens each frame on its own; FSR 2.2 accumulates detail over frames and, at "
             + "Native, is anti-aliasing at full resolution. Nearest is a crisp pixel scale. "
             + "Off by default: the game reaches its frame rate at native resolution.",
-            "bilinear|Bilinear,fsr|FSR 1.0,fsr2|FSR 2.2,nearest|Nearest",
+            "bilinear|Bilinear,fsr|FSR 1.0,fsr2|FSR 2.2,dlss|NVIDIA DLSS,nearest|Nearest",
             Capabilities: SettingCapabilities.ForwardPlus),
 
         new("fsr_quality", DisplayCategory, RuntimeCVarType.String, "custom",
-            "FSR's quality mode: the resolution the 3D world renders at before FSR scales "
-            + "it up, as AMD defines each mode. Custom uses render_scale_percent. Only read "
-            + "when render_scaler is FSR 1.0 or FSR 2.2; FSR 1.0 at Native does nothing.",
+            "The upscaler's quality mode: the resolution the 3D world renders at before the "
+            + "upscaler enlarges it. Custom uses render_scale_percent. Bilinear and Nearest do not "
+            + "read it. FSR 1.0 at Native does nothing; the others smooth edges at full resolution.",
             "custom|Custom (render_scale_percent),native|Native (100%),"
             + "ultra_quality|Ultra Quality (77%),quality|Quality (67%),"
             + "balanced|Balanced (59%),performance|Performance (50%),"
@@ -217,6 +217,16 @@ public static partial class RuntimeCVarsGodot
             "Sharpening for FSR 1.0 and FSR 2.2: 0 is the sharpest, and sharpness halves "
             + "with each whole step up to 2. 0.2 is Godot's default.",
             Capabilities: SettingCapabilities.ForwardPlus),
+
+        new(Refii.Core.Engine_Rtx.FrameGenerationKey, DisplayCategory, RuntimeCVarType.String, "off",
+            "DLSS Frame Generation: the graphics card makes 1, 2 or 3 extra frames between two drawn "
+            + "ones, which smooths motion. The game does not answer the controls any faster, and it "
+            + "looks best from about 60 drawn frames a second. 2x needs an RTX 40 card, 3x and 4x an "
+            + "RTX 50 card; the game never makes more than the card can. It pauses in menus, loading "
+            + "screens, videos and split screen, and does not work with HDR output. max_fps counts the "
+            + "drawn frames, before the extra ones.",
+            "off|Off,2x|2x,3x|3x,4x|4x",
+            Capabilities: SettingCapabilities.ForwardPlus | SettingCapabilities.RtxEngine),
 
         new("texture_mipmap_bias", DisplayCategory, RuntimeCVarType.Double, "0",
             "Texture sharpness at a distance. Below 100% render scale the bias already "

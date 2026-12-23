@@ -40,7 +40,7 @@ public static class GameCrashContext
 			$"(textures {Mb(Performance.Monitor.RenderTextureMemUsed)}, buffers {Mb(Performance.Monitor.RenderBufferMemUsed)}); " +
 			$"managed {GC.GetTotalMemory(false) / Megabyte:0} MB; " +
 			$"window {window.X}x{window.Y} mode {DisplayServer.WindowGetMode()}; view {view.X:0}x{view.Y:0} " +
-			$"scale {viewport.Scaling3DScale:0.##} {viewport.Scaling3DMode}; msaa {viewport.Msaa3D}; " +
+			$"scale {viewport.Scaling3DScale:0.##} {Refii.Core.Engine_Rtx.ModeName(viewport.Scaling3DMode)}; msaa {viewport.Msaa3D}; " +
 			$"objects {Performance.GetMonitor(Performance.Monitor.RenderTotalObjectsInFrame):0}; " +
 			$"up {Time.GetTicksMsec() / 1000.0:0} s");
 		Refii.Host.HostBridge.NoteEngineState(line);

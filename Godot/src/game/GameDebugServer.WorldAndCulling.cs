@@ -1134,7 +1134,7 @@ public partial class GameDebugServer
 					["skyRadianceHeld"] = Refii.Level.Engine_SkyCosts.LeanRadianceState,
 					["skyRadianceInputs"] = Refii.Level.Engine_SkyCosts.LastInputs,
 					["meshLodThreshold"] = GetViewport().MeshLodThreshold,
-					["scaling3dMode"] = GetViewport().Scaling3DMode.ToString(),
+					["scaling3dMode"] = Refii.Core.Engine_Rtx.ModeName(GetViewport().Scaling3DMode),
 					["scaling3dScale"] = GetViewport().Scaling3DScale,
 					["internal3dSize"] = new
 					{

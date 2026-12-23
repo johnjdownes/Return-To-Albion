@@ -175,6 +175,11 @@ public class Engine_UiSettingsPage : Engine_UiHostOptionsPage
 		{
 			foreach (RuntimeCVarOption option in options)
 			{
+				if (!SettingMetadata.OffersOption(definition.Name, option.Value))
+				{
+					continue;
+				}
+
 				choices.Add(new Choice(option.Value, CaptionFor(spec.Key, option.Value, option.Label)));
 			}
 

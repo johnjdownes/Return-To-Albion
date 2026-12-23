@@ -499,7 +499,7 @@ public partial class Engine_ScreenSpaceAoEffect : CompositorEffect
 		WriteVec4(_traceFloats, ref tAt, 1.0f / traceSize.X, 1.0f / traceSize.Y, 1.0f / fullSize.X, 1.0f / fullSize.Y);
 		WriteVec4(_traceFloats, ref tAt, 0.24f, 0.95f, 55.0f, 85.0f);
 		WriteVec4(_traceFloats, ref tAt, numDirs, numSteps, 0.035f, 1.15f);
-		Vector2 turn = NoiseRotation(Refii.Models.Engine_TreeMotion.Temporal, _traceFrame++);
+		Vector2 turn = NoiseRotation(Accumulates, _traceFrame++);
 		WriteVec4(_traceFloats, ref tAt, turn.X, turn.Y, 0f, 0f);
 		Buffer.BlockCopy(_traceFloats, 0, _traceBytes, 0, TraceParamsBytes);
 		if (!_traceParamsUploaded || !_traceBytes.AsSpan().SequenceEqual(_lastTraceBytes))
@@ -706,8 +706,14 @@ public partial class Engine_ScreenSpaceAoEffect : CompositorEffect
 	private uint _traceFrame;
 
 	/// <summary>
+	/// Whether the world's picture is averaged over frames (TAA, FSR 2 or DLSS), which the turning noise needs.
+	/// Written on the main thread where the root's 3D quality is applied, read when the effect draws.
+	/// </summary>
+	public static bool Accumulates { get; set; }
+
+	/// <summary>
 	/// The turn of the trace's noise this frame: none without temporal AA, where a moving pattern
-	/// would flicker; under TAA or FSR 2 an R2 sequence over 16 frames, which the resolve averages
+	/// would flicker; under TAA, FSR 2 or DLSS an R2 sequence over 16 frames, which the resolve averages
 	/// into more directions and steps than one frame traces. Pure.
 	/// </summary>
 	internal static Vector2 NoiseRotation(bool temporal, uint frame)

@@ -262,3 +262,12 @@ function(refii_fetch_godot host_platform host_arch
         "release template")
     set(${out_binary} "${_binary}" PARENT_SCOPE)
 endfunction()
+
+# Puts <template> in place of the official release template in an editor staged at <dest>. Copied only when it
+# differs, so an unchanged template keeps its time stamp and the export stays cached.
+function(refii_use_godot_template template target_platform target_arch dest)
+    _refii_godot_template_name("${target_platform}" "${target_arch}" _name)
+    file(COPY_FILE "${template}"
+         "${dest}/editor_data/export_templates/${REFII_GODOT_TEMPLATE_DIR}/${_name}" ONLY_IF_DIFFERENT)
+    message(STATUS "Exporting with the patched template ${template}")
+endfunction()

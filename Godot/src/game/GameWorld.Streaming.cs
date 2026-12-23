@@ -191,7 +191,13 @@ public partial class GameWorld
 			LastMouseLook = lookAfter;
 		}
 
-		bool snap = camera.Flag || drawnManager!.Cuts != _cameraCutsSeen;
+		bool cut = drawnManager!.Cuts != _cameraCutsSeen;
+		if (cut)
+		{
+			Refii.Core.Engine_Rtx.DropPictureHistory(_split.OwnView ?? GetViewport());
+		}
+
+		bool snap = camera.Flag || cut;
 		bool stepComplete = Refii.Core.Engine_GuestFrame.Changed;
 		if (stepComplete)
 		{

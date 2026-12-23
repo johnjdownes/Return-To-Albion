@@ -68,6 +68,9 @@ public partial class GameSplitView : CanvasLayer
 	public static HybridDecision? LastDecision { get; private set; }
 
 	private readonly SubViewport?[] _views = new SubViewport?[2];
+
+	/// <summary>The view that draws player one's camera while the screen is split, else null: the window draws it.</summary>
+	public Viewport? OwnView => Active ? _views[0] : null;
 	private readonly Camera3D?[] _cameras = new Camera3D?[2];
 	private readonly SubViewportContainer?[] _containers = new SubViewportContainer?[2];
 	private readonly Refii.Camera.Engine_CameraSwap.Frustum?[] _swapFrustums =

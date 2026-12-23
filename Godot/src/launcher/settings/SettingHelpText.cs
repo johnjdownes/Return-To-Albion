@@ -200,7 +200,8 @@ public static class SettingHelpText
 	{
 		if (OptionTables.TryGetValue(definition.Name, out OptionHelp[]? explicitList))
 		{
-			return explicitList;
+			// The ones this engine offers, as the setting's own list does.
+			return Array.FindAll(explicitList, option => SettingMetadata.OffersOption(definition.Name, option.Value));
 		}
 
 		if (definition.Name == "display_resolution")
@@ -361,18 +362,35 @@ public static class SettingHelpText
 			O("bilinear", "Bilinear", "Standard smooth hardware scaling; also used for native 100% and supersampling (>100%)."),
 			O("fsr", "FSR 1.0", "AMD spatial upscaling with edge sharpening (works only when rendering below 100%)."),
 			O("fsr2", "FSR 2.2", "AMD temporal upscaling and reconstruction across frames (also acts as temporal AA at 100% Native)."),
+			O("dlss", "NVIDIA DLSS", "NVIDIA's trained upscaler for RTX cards (Native is DLAA). Uses FSR 2.2 where the card or driver cannot."),
 			O("nearest", "Nearest", "Sharp pixel-duplicated scaling without blurring (works only below 100%)."),
 		},
 
 		["fsr_quality"] = new[]
 		{
 			O("custom", "Custom (render_scale_percent)", "Follows whatever percentage is set on the 3D Render Scale slider."),
-			O("native", "Native (100%)", "Runs FSR 2.2 at 100% internal scale solely for temporal anti-aliasing (no effect under FSR 1.0)."),
-			O("ultra_quality", "Ultra Quality (77%)", "Highest-fidelity sub-native FSR preset (1.3x upscale)."),
+			O("native", "Native (100%)", "Full resolution: the upscaler only smooths edges (no effect under FSR 1.0)."),
+			O("ultra_quality", "Ultra Quality (77%)", "Highest-fidelity sub-native preset (1.3x upscale)."),
 			O("quality", "Quality (67%)", "Balanced quality preset (1.5x upscale)."),
 			O("balanced", "Balanced (59%)", "Performance-oriented preset (1.7x upscale)."),
 			O("performance", "Performance (50%)", "Half-axis internal resolution (2x upscale) for big FPS gains."),
 			O("ultra_performance", "Ultra Performance (33%)", "Lowest internal resolution (3x upscale) for high-DPI/4K screens on slower GPUs."),
+		},
+
+		[Refii.Core.Engine_Rtx.FrameGenerationKey] = new[]
+		{
+			O("off", "Off", "Shows only the frames the game draws."),
+			O("2x", "2x", "One generated frame after each drawn one (RTX 40 cards and newer)."),
+			O("3x", "3x", "Two generated frames after each drawn one (RTX 50 cards)."),
+			O("4x", "4x", "Three generated frames after each drawn one (RTX 50 cards), for very fast displays."),
+		},
+
+		[Refii.Core.Engine_Rtx.SunShadowsKey] = new[]
+		{
+			O("off", "Off", "The sun's shadows come from shadow maps, as before."),
+			O("low", "Low", "Fewest rays: grainier soft edges, cheapest."),
+			O("medium", "Medium", "Smoother soft edges at a moderate cost."),
+			O("high", "High", "Most rays: the cleanest soft edges."),
 		},
 
 		["anisotropic_filtering"] = new[]

@@ -112,6 +112,8 @@ public static partial class SettingMetadata
         ["render_scaler"] = new(N, M, L),
         ["fsr_quality"] = new(N, M, L),
         ["fsr_sharpness"] = new(N, L, N),
+        [Refii.Core.Engine_Rtx.FrameGenerationKey] = new(L, M, M),
+        [Refii.Core.Engine_Rtx.SunShadowsKey] = new(L, H, M),
         ["msaa"] = new(N, H, H),
         ["screen_space_aa"] = new(N, L, L),
         ["taa"] = new(N, L, M),

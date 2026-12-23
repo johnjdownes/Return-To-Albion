@@ -39,7 +39,7 @@ public static class Engine_TreeMotion
 	private static bool _haveClock;
 	private static bool _publishedActive;
 
-	/// <summary>Whether the root view resolves with TAA or FSR 2. Set where the root's 3D quality is applied. Main thread.</summary>
+	/// <summary>Whether the world is drawn with motion vectors: TAA, FSR 2, DLSS or frame generation. Set where the root's 3D quality is applied. Main thread.</summary>
 	public static bool Temporal { get; set; }
 
 	/// <summary>Whether trees built now take the motion-vector build.</summary>

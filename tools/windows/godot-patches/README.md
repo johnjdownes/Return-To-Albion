@@ -2,7 +2,8 @@
 
 Ray tracing on Direct3D 12, ray-traced sun shadows, and NVIDIA DLSS with Frame Generation. Stock Godot 4.7.1 has
 none of these. All of them are off until a project setting turns them on, and only the export template changes:
-the editor stays the official one. The normal build still ships the official template.
+the editor stays the official one. The normal build still ships the official template; the CMake option
+`REFII_RTX_TEMPLATE` packages with this one.
 
 | Patch | What it does | Source |
 |---|---|---|
@@ -61,6 +62,8 @@ only casts and declares `uniform bool ray_traced_solid_caster`.
 - The `Streamline` engine singleton has the rest: `is_dlss_available()`, `get_status()`, `generated_frames` (0 to 3, so
   up to 4x), `frame_generation_paused`, `hud_layer`, `dlss_preset`, `get_frame_generation_max()`,
   `get_frame_generation_status()`, `is_frame_generation_vsync_supported()` and `get_displayed_frames()`.
+- The singleton is registered as an internal class, because the official C# assemblies do not know it and fail on an
+  exposed one. C# reaches it with `Engine.GetSingleton("Streamline").Call(...)`.
 - `RenderingServer.viewport_drop_temporal_history(viewport)` starts the picture's history over after a cut.
 - Frame Generation follows one 3D view of the main window. It pauses while no 3D is drawn, and it needs Reflex, which
   is switched on with it.
@@ -80,6 +83,10 @@ Run each from its own folder with a patched engine: `<engine> --rendering-driver
 `test-dlss/stand-in/` is a replacement for NVIDIA's library, for a machine without an RTX card. It is not signed, so the
 engine has to be built with the signature check in `streamline.cpp` taken out to load it.
 
+`test-dlss/` also passes with `--render-thread separate`, which the game uses. With all of it off, 4.7.1 and the patched
+engine drew the same picture to the pixel (Vulkan, six scaling and anti-aliasing modes), and the game's launcher,
+exported by the official editor, ran on the template.
+
 On 23 Dec 2026 all three passed with and without enhanced barriers, and Microsoft's validator (`dxv`, DXC 1.8.2505)
 accepted every shader. NVIDIA's real library was loaded too, found no RTX card, and the engine used FSR 2. That was
 in software: Wine, vkd3d-proton 3.2 and Mesa's CPU renderer. **None of it has run on a graphics card or on Windows, so
@@ -88,7 +95,16 @@ to `VirtualProtect` where Godot passes null, which Wine 9 does not accept; the c
 
 ## Building
 
-`build-templates.py` builds the template; its header lists what it needs.
+`build-templates.py` builds the template; its header lists what it needs. A first build takes a while: 11 minutes for the
+engine on a 4-core Linux machine with MinGW, plus Mesa. Then package the game with it:
+
+```
+cmake --preset win-amd64-release-netplay -DREFII_RTX_TEMPLATE=<path to the template>
+```
+
+The package gets the pinned official editor in a folder of its own (`tools/godot-rtx`), this template, and NVIDIA's DLLs
+with their licences (`cmake/refii_fetch_streamline.cmake`). `docs/dlss-plan.md` has the play test and what must be settled
+before a public release.
 
 ## On a Godot upgrade
 

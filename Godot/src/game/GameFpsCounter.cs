@@ -75,7 +75,30 @@ public partial class GameFpsCounter : CanvasLayer
         if (_clock > 0.0) return;
         _clock = Every;
         _label.Position = Corner();
-        _label.Text = $"{Engine.GetFramesPerSecond():0}";
+        _label.Text = Count(Engine.GetFramesPerSecond(), Shown());
+    }
+
+    /// <summary>The count's text: the drawn frames, and with frame generation every frame shown as well.</summary>
+    internal static string Count(double drawn, double shown) =>
+        shown > 0.0 ? $"{drawn:0} ({shown:0})" : $"{drawn:0}";
+
+    private ulong _shownFrames, _shownAt;
+
+    /// <summary>The frames shown each second since the last count, or 0 while none are generated.</summary>
+    private double Shown()
+    {
+        if (Engine_Rtx.GeneratedFrames == 0)
+        {
+            _shownAt = 0;
+            return 0.0;
+        }
+
+        ulong frames = Engine_Rtx.DisplayedFrames;
+        ulong now = Time.GetTicksUsec();
+        double rate = _shownAt == 0 || now == _shownAt ? 0.0 : (frames - _shownFrames) * 1_000_000.0 / (now - _shownAt);
+        _shownFrames = frames;
+        _shownAt = now;
+        return rate;
     }
 
     private void RefreshFromConfig()

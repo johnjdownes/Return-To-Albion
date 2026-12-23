@@ -26,6 +26,34 @@ endforeach()
 
 get_filename_component(_repo_root "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 
+# A PACKAGE ON THE PATCHED ENGINE (REFII_RTX_TEMPLATE, tools/windows/godot-patches): the pinned editor with our
+# own release template, plus NVIDIA's files. The editor gets a directory of its own, so the official template
+# in GODOT_DIR is never replaced and the next ordinary package cannot pick ours up.
+set(_streamline_dir "")
+if(RTX_TEMPLATE)
+    if(NOT TOOL_PLATFORM STREQUAL "windows" OR NOT TOOL_ARCH STREQUAL "x86_64")
+        message(FATAL_ERROR "REFII_RTX_TEMPLATE is for Windows x86_64 packages only")
+    endif()
+    if(GODOT)
+        message(FATAL_ERROR
+            "REFII_RTX_TEMPLATE needs the pinned Godot editor: leave REFII_GODOT_EXECUTABLE unset")
+    endif()
+    if(NOT EXISTS "${RTX_TEMPLATE}")
+        message(FATAL_ERROR
+            "No patched template at '${RTX_TEMPLATE}'. tools/windows/godot-patches/README.md says how to build it.")
+    endif()
+
+    set(GODOT_DIR "${GODOT_DIR}-rtx")
+    include("${GODOT_SCRIPT}")
+    refii_fetch_godot("${HOST_PLATFORM}" "${HOST_ARCH}"
+                      "${TOOL_PLATFORM}" "${TOOL_ARCH}"
+                      "${GODOT_DIR}" "${TOOL_CACHE}" GODOT)
+    refii_use_godot_template("${RTX_TEMPLATE}" "${TOOL_PLATFORM}" "${TOOL_ARCH}" "${GODOT_DIR}")
+
+    include("${CMAKE_CURRENT_LIST_DIR}/refii_fetch_streamline.cmake")
+    refii_fetch_streamline("${TOOL_CACHE}" _streamline_dir)
+endif()
+
 # Fetch the pinned Godot editor on demand if REFII_GODOT_EXECUTABLE was left empty.
 if(NOT GODOT AND GODOT_SCRIPT AND EXISTS "${GODOT_SCRIPT}")
     include("${GODOT_SCRIPT}")
@@ -137,6 +165,7 @@ execute_process(
             "--crt-dirs=${CRT_DIRS}"
             "--objdump=${OBJDUMP}"
             "--strip=${_strip_tool}"
+            "--streamline-dir=${_streamline_dir}"
             "--godot-floor=${REFII_GODOT_FLOOR}"
             "--godot-flavour=${REFII_GODOT_FLAVOUR}"
             "--dotnet-major=${REFII_DOTNET_MAJOR}"

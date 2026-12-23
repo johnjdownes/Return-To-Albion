@@ -257,6 +257,8 @@ public static class GameChildProcess
 	/// Optional environment overrides (<c>REFII_D3D12_SOFT_SHADOW_QUALITY</c>,
 	/// <c>REFII_D3D12_MAX_RESOURCE_DESCRIPTORS</c>, <c>REFII_D3D12_MAX_RESOURCE_DESCRIPTORS_PER_FRAME</c>)
 	/// permit single-run D3D12 isolation without editing <c>project.godot</c>.
+	/// DLSS, frame generation and ray-traced sun shadows add their engine switches only when chosen
+	/// (<see cref="Refii.Core.Engine_Rtx.LaunchSettings"/>).
 	/// </summary>
 	public static string BuildRendererSettingsContent(
 		IReadOnlyDictionary<string, string> config,
@@ -298,6 +300,7 @@ public static class GameChildProcess
 		{
 			sb.Append("driver/depth_prepass/enable=false\n");
 		}
+		sb.Append(Refii.Core.Engine_Rtx.LaunchSettings(config, classic));
 		return sb.ToString();
 	}
 

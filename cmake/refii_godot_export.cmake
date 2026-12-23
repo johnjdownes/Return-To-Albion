@@ -35,6 +35,12 @@ include_guard(GLOBAL)
 set(REFII_GODOT_EXECUTABLE "" CACHE FILEPATH
     "Godot 4 editor binary (MONO/.NET build) used to export the game")
 
+# The patched Windows template (tools/windows/godot-patches/build-templates.py makes it): DLSS, Frame Generation and
+# ray-traced sun shadows. The package then also carries NVIDIA's DLLs, fetched at package time. Empty: the official
+# template and none of these.
+set(REFII_RTX_TEMPLATE "" CACHE FILEPATH
+    "Patched Godot release template to package with instead of the official one (Windows x86_64)")
+
 # Outside the build tree on purpose: it is ~200 MB, it does not vary by build configuration,
 # and re-configuring or wiping a build directory should not mean fetching it again.
 set(REFII_GODOT_DIR "${CMAKE_SOURCE_DIR}/tools/godot" CACHE PATH
@@ -152,7 +158,12 @@ function(refii_define_godot_export_target)
     endif()
 
     set(_work "${REFII_RELEASE_PACKAGE_DIR}/${_platform}-${REFII_GODOT_ARCH}")
-    set(_zip "${REFII_RELEASE_PACKAGE_DIR}/${REFII_PACKAGE_NAME}-${_platform}-${REFII_GODOT_ARCH}.zip")
+    # A package with NVIDIA's DLLs has a name of its own: it must not be released in place of the ordinary one.
+    set(_zip_suffix "")
+    if(REFII_RTX_TEMPLATE)
+        set(_zip_suffix "-rtx")
+    endif()
+    set(_zip "${REFII_RELEASE_PACKAGE_DIR}/${REFII_PACKAGE_NAME}-${_platform}-${REFII_GODOT_ARCH}${_zip_suffix}.zip")
 
     # The HOST runs the editor; the target above is what gets packaged. They are usually the
     # same machine, but not necessarily — the zig fetch below already exists because
@@ -217,6 +228,7 @@ function(refii_define_godot_export_target)
             -DWORK_DIR=${_work}
             -DAPP_NAME=${REFII_PACKAGE_NAME}
             -DOUT_BINARY=${_binary}
+            -DRTX_TEMPLATE=${REFII_RTX_TEMPLATE}
             -DREFII_GODOT_FLOOR=${REFII_GODOT_FLOOR}
             -DREFII_GODOT_FLAVOUR=${REFII_GODOT_FLAVOUR}
             -DREFII_DOTNET_MAJOR=${REFII_DOTNET_MAJOR}

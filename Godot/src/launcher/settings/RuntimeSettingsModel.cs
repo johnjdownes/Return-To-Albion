@@ -1051,7 +1051,9 @@ public sealed class RuntimeSettingsModel
 
         if (definition.Name != "display_resolution")
         {
-            return ParseAllowedValues(definition.AllowedValues);
+            return ParseAllowedValues(definition.AllowedValues)
+                .Where(option => SettingMetadata.OffersOption(definition.Name, option.Value))
+                .ToList();
         }
 
         string aspect = values.TryGetValue("display_aspect", out string? chosen) && chosen.Length != 0

@@ -4,10 +4,10 @@ namespace Refii.Ui;
 
 /// <summary>
 /// THE GRAPHICS ROWS IN GAME (9B-1a AAA-25): the launcher's graphics preset and the settings a
-/// player reaches for most, on <see cref="Engine_UiSettingsPage"/> — the upscaler, its FSR quality
-/// and the 3D render scale, dynamic resolution with its target and range (9B-4 AAA-29), temporal, post-process and multisample anti-aliasing, anisotropic
+/// player reaches for most, on <see cref="Engine_UiSettingsPage"/> — the upscaler, its quality,
+/// frame generation and the 3D render scale, dynamic resolution with its target and range (9B-4 AAA-29), temporal, post-process and multisample anti-aliasing, anisotropic
 /// filtering, skin scattering, parallax quality, screen-space ambient occlusion and its quality, global illumination (SDFGI),
-/// volumetric fog, sun and lamp shadows and how many lamps cast them, water quality, bloom, colour grading
+/// volumetric fog, sun shadows, traced or not, lamp shadows and how many lamps cast them, water quality, bloom, colour grading
 /// and HDR output. One page for every title; a row the renderer cannot use (TAA, MSAA, SDFGI on the Mobile
 /// renderer) is not shown. A preset changes its members as the launcher's does, and a changed
 /// member makes the preset Custom. HDR output asks "Keep these changes?" for 15 s. Opened from
@@ -35,6 +35,7 @@ public sealed class Engine_UiGraphicsOptions : Engine_UiSettingsPage
 		Spec(Refii.Launcher.Core.GraphicsPresets.Key),
 		Spec("render_scaler"),
 		Spec("fsr_quality"),
+		Spec(Refii.Core.Engine_Rtx.FrameGenerationKey),
 		Spec("render_scale_percent") with { Step = 5 },
 		Spec(Refii.Core.Engine_DynamicResolution.EnabledKey),
 		Spec(Refii.Core.Engine_DynamicResolution.TargetKey),
@@ -51,6 +52,7 @@ public sealed class Engine_UiGraphicsOptions : Engine_UiSettingsPage
 		Spec("sdfgi_enabled"),
 		Spec("volumetric_fog"),
 		Spec("sun_shadows"),
+		Spec(Refii.Core.Engine_Rtx.SunShadowsKey),
 		Spec("placed_light_shadows"),
 		Spec("placed_shadow_limit"),
 		Spec("water_quality"),

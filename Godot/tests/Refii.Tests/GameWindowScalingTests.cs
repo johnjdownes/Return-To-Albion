@@ -65,6 +65,83 @@ public sealed class GameWindowScalingTests
 		AssertThat(Mathf.Abs(scale - (1.0f / 1.3f)) < 1e-4f).IsTrue();
 	}
 
+	/// <summary>DLSS where the card has it, FSR 2.2 where not: a stock engine never gets a mode it does not know.</summary>
+	[TestCase]
+	public void DlssFallsBackToFsr2WhereItIsNotAvailable()
+	{
+		var asked = GameWindowSettings.FromValues(new Dictionary<string, string>
+		{
+			["display_resolution"] = "2560x1440",
+			["render_scaler"] = "dlss",
+			["fsr_quality"] = "quality",
+			["taa"] = "true",
+			["msaa"] = "4",
+			["screen_space_aa"] = "smaa",
+			["drs_enabled"] = "true",
+		}, "refii.toml");
+
+		var with = asked.ForEngine(dlssAvailable: true, generatedFramesMax: 3)
+			.ResolveRoot3DQuality(new Vector2I(2560, 1440), activeWorld: true, isMobileRenderer: false);
+		AssertThat(with.ScalingMode).IsEqual(Refii.Core.Engine_Rtx.DlssMode);
+		AssertThat(Mathf.Abs(with.ScalingScale - (1f / 1.5f)) < 1e-4f).IsTrue();
+		AssertThat(with.MsaaMode).IsEqual(Viewport.Msaa.Disabled);
+		AssertThat(with.SsaaMode).IsEqual(Viewport.ScreenSpaceAAEnum.Disabled);
+		AssertThat(with.UseTaa).IsFalse();
+		AssertThat(asked.ForEngine(true, 3).DrsEnabled).IsFalse();
+
+		GameWindowSettings without = asked.ForEngine(dlssAvailable: false, generatedFramesMax: 0);
+		var fallback = without.ResolveRoot3DQuality(new Vector2I(2560, 1440), activeWorld: true, isMobileRenderer: false);
+		AssertThat(fallback.ScalingMode).IsEqual(Viewport.Scaling3DModeEnum.Fsr2);
+		AssertThat(fallback.UseTaa).IsFalse();
+		AssertThat(without.DrsEnabled).IsTrue();
+		AssertThat(without.TemporalInWorld(isMobileRenderer: false)).IsTrue();
+
+		var phone = asked.ForEngine(false, 0).ResolveRoot3DQuality(new Vector2I(2560, 1440), true, isMobileRenderer: true);
+		AssertThat(phone.ScalingMode).IsEqual(Viewport.Scaling3DModeEnum.Bilinear);
+	}
+
+	/// <summary>Native is DLAA, and above 100% there is nothing to upscale.</summary>
+	[TestCase]
+	public void DlssAtNativeStaysOnAndSupersamplingIsBilinear()
+	{
+		var native = GameWindowSettings.FromValues(new Dictionary<string, string>
+		{
+			["display_resolution"] = "native", ["render_scaler"] = "dlss", ["fsr_quality"] = "native",
+		}, "refii.toml").ForEngine(true, 0).ResolveRoot3DQuality(new Vector2I(1920, 1080), true, false);
+		AssertThat(native.ScalingMode).IsEqual(Refii.Core.Engine_Rtx.DlssMode);
+		AssertThat(native.ScalingScale).IsEqual(1f);
+
+		var larger = GameWindowSettings.FromValues(new Dictionary<string, string>
+		{
+			["display_resolution"] = "native", ["render_scaler"] = "dlss", ["render_scale_percent"] = "150",
+		}, "refii.toml").ForEngine(true, 0).ResolveRoot3DQuality(new Vector2I(1920, 1080), true, false);
+		AssertThat(larger.ScalingMode).IsEqual(Viewport.Scaling3DModeEnum.Bilinear);
+
+		AssertThat(GameWindowSettings.ResolveTextureMipmapBias(0f, 0.5f, Refii.Core.Engine_Rtx.DlssMode, useTaa: false)).IsEqual(0f);
+	}
+
+	/// <summary>Never more frames than the card makes, and dynamic resolution only gives way when some are made.</summary>
+	[TestCase]
+	public void FrameGenerationIsLimitedToTheCard()
+	{
+		var asked = GameWindowSettings.FromValues(new Dictionary<string, string>
+		{
+			["frame_generation"] = "4x", ["drs_enabled"] = "true",
+		}, "refii.toml");
+		AssertThat(asked.GeneratedFrames).IsEqual(3);
+		AssertThat(asked.ForEngine(true, 3).GeneratedFrames).IsEqual(3);
+		AssertThat(asked.ForEngine(true, 1).GeneratedFrames).IsEqual(1);
+		AssertThat(asked.ForEngine(true, 1).DrsEnabled).IsFalse();
+		AssertThat(asked.ForEngine(false, 1).TemporalInWorld(false)).IsTrue();
+		AssertThat(asked.ForEngine(false, 1).AccumulatesInWorld(false)).IsFalse();
+		AssertThat((asked with { Hdr = true }).ForEngine(true, 3).GeneratedFrames).IsEqual(0);
+		AssertThat((asked with { Hdr = true }).ForEngine(true, 3).DrsEnabled).IsTrue();
+		AssertThat(asked.ForEngine(true, 1).GeneratedFramesAsked).IsEqual(3);
+		AssertThat(asked.ForEngine(false, 0).GeneratedFrames).IsEqual(0);
+		AssertThat(asked.ForEngine(false, 0).DrsEnabled).IsTrue();
+		AssertThat(asked.ForEngine(false, 0).TemporalInWorld(false)).IsFalse();
+	}
+
 	[TestCase]
 	public void WindowSmallerThanTargetResolution_DoesNotSupersampleAccidentally()
 	{

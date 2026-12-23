@@ -24,6 +24,7 @@ namespace Refii.Lighting;
 /// (renderer_viewport.cpp: <c>viewport->fsr_sharpness = p_sharpness; _configure_3d_render_buffers</c>), set
 /// to the value the view already has. That frees every buffer of the view, SDFGI and fog included, so an
 /// SDFGI user sees that view's GI settle again after a merge.</para>
+/// <para>DLSS. The patched engine has a call for it (<see cref="Refii.Core.Engine_Rtx.DropPictureHistory"/>).</para>
 /// <para>Godot source read: the 4.8-beta tree on disk (the 4.7.1 sources are not); the calls used are bound
 /// in GodotSharp 4.7.1.</para>
 /// </remarks>
@@ -83,11 +84,17 @@ public partial class Engine_TemporalHistoryEffect : CompositorEffect
 			}
 		}
 
-		if (!buffersFresh && camera.GetViewport() is { } view &&
-			view.Scaling3DMode == Viewport.Scaling3DModeEnum.Fsr2)
+		if (camera.GetViewport() is not { } view)
+		{
+			return;
+		}
+
+		if (!buffersFresh && view.Scaling3DMode == Viewport.Scaling3DModeEnum.Fsr2)
 		{
 			RenderingServer.ViewportSetFsrSharpness(view.GetViewportRid(), view.FsrSharpness);
 		}
+
+		Refii.Core.Engine_Rtx.DropPictureHistory(view);
 	}
 
 	/// <summary>Main thread, each co-op frame: disables every effect again once its drop was taken.</summary>

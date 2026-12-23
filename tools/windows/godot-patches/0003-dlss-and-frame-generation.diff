@@ -416,10 +416,10 @@ index 0000000..5dba968
 +#endif
 diff --git a/drivers/streamline/streamline.cpp b/drivers/streamline/streamline.cpp
 new file mode 100644
-index 0000000..f472caa
+index 0000000..0072eb2
 --- /dev/null
 +++ b/drivers/streamline/streamline.cpp
-@@ -0,0 +1,1110 @@
+@@ -0,0 +1,1112 @@
 +/**************************************************************************/
 +/*  streamline.cpp                                                        */
 +/**************************************************************************/
@@ -658,7 +658,9 @@ index 0000000..f472caa
 +void Streamline::create() {
 +	ERR_FAIL_COND(singleton != nullptr);
 +	GLOBAL_DEF_RST("rendering/streamline/enabled", false);
-+	GDREGISTER_ABSTRACT_CLASS(Streamline);
++	// Internal, so that C# can use the object: the official C# assemblies have no Streamline class, and they fail on an
++	// exposed class they do not know. An internal one is handed to them as a plain GodotObject, whose Call() works.
++	GDREGISTER_INTERNAL_CLASS(Streamline);
 +	memnew(Streamline);
 +	Engine::get_singleton()->add_singleton(Engine::Singleton("Streamline", singleton));
 +}

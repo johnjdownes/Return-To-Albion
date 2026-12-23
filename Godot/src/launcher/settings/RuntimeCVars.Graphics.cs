@@ -196,6 +196,14 @@ public static partial class RuntimeCVarsGodot
             + "baked into the lightmaps instead. On is the remastered default; off follows "
             + "the shipped theme exactly."),
 
+        new(Refii.Core.Engine_Rtx.SunShadowsKey, LightingCategory, RuntimeCVarType.String, "off",
+            "Finds the sun's shadow by tracing rays instead of reading shadow maps: exact where things "
+            + "touch the ground, softer with distance, and no stripes or missing contact. Needs a card with "
+            + "ray tracing and Direct3D 12, and the modern lighting. Leaves, glass and fog keep their "
+            + "shadow-map shadow. Higher settings trace more rays.",
+            "off|Off,low|Low,medium|Medium,high|High",
+            Capabilities: SettingCapabilities.ForwardPlus | SettingCapabilities.RtxEngine),
+
         new("tree_shadow_reach", LightingCategory, RuntimeCVarType.String, "full",
             "How far a tree casts its shadow. 'full' casts it as far as the sun's shadow "
             + "cascades reach; 'stated' stops it at the tree's own shadow distance from the "

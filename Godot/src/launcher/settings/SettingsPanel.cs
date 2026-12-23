@@ -1934,7 +1934,7 @@ public partial class SettingsPanel : VBoxContainer
 
 		double val = RuntimeSettingsModel.ParseDouble(current, definition.DefaultValue);
 		bool isFsrFixedScale = definition.Name == "render_scale_percent" &&
-			_model.GetValueOrDefault("render_scaler", "bilinear").Trim().Trim('"') is "fsr" or "fsr2" &&
+			_model.GetValueOrDefault("render_scaler", "bilinear").Trim().Trim('"') is "fsr" or "fsr2" or Refii.Core.Engine_Rtx.DlssScaler &&
 			_model.GetValueOrDefault("fsr_quality", "custom").Trim().Trim('"') != "custom";
 
 		var slider = new HSlider

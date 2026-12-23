@@ -20,6 +20,9 @@ public enum SettingCapabilities
     MobileRenderer = 1 << 2,
     Touch = 1 << 3,
     AndroidOs = 1 << 4,
+
+    /// <summary>The patched Windows engine with DLSS and ray-traced shadows (<see cref="Refii.Core.Engine_Rtx"/>).</summary>
+    RtxEngine = 1 << 5,
 }
 
 /// <summary>When a changed setting takes effect.</summary>

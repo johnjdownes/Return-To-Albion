@@ -177,21 +177,22 @@ public static partial class Engine_OwnWords
 			"3D世界を小さく描画したときにウィンドウの大きさへ拡大する方法です。FSR 1.0は各フレームを鮮明にし、FSR 2.2は複数フレームから細部を集めて輪郭も滑らかにします。",
 			"3D 세계를 작게 그렸을 때 창 크기로 확대하는 방식입니다. FSR 1.0은 각 프레임을 선명하게 하고, FSR 2.2는 여러 프레임에서 세부를 모으며 가장자리도 매끄럽게 합니다.",
 			"3D 世界以較小尺寸繪製時放大至視窗的方式。FSR 1.0 會銳化每個畫面；FSR 2.2 會從多個畫面累積細節，並同時平滑邊緣。")
-		.Add("REFII_SET_FSR_QUALITY", "FSR Quality", "Qualité FSR", "FSR-Qualität", "Qualità FSR", "Calidad de FSR",
-			"Качество FSR", "Jakość FSR", "Kvalita FSR", "FSR-minőség", "FSR品質", "FSR 품질", "FSR 品質")
+		.Add("REFII_SET_FSR_QUALITY", "Upscaler Quality", "Qualité de la mise à l'échelle", "Hochskalierungsqualität",
+			"Qualità upscaler", "Calidad del reescalado", "Качество масштабирования", "Jakość skalowania",
+			"Kvalita škálování", "Felskálázás minősége", "アップスケール品質", "업스케일링 품질", "升頻品質")
 		.Add("REFII_SET_FSR_QUALITY_DESC",
-			"The size the 3D world is drawn at before FSR enlarges it. Smaller is faster and softer. Custom uses the 3D Render Scale below.",
-			"La taille à laquelle le monde 3D est rendu avant que FSR l'agrandisse. Plus petit est plus rapide et plus flou. Personnalisé utilise l'échelle de rendu 3D ci-dessous.",
-			"Die Größe, in der die 3D-Welt gerendert wird, bevor FSR sie vergrößert. Kleiner ist schneller und weicher. Benutzerdefiniert nutzt die 3D-Renderskalierung unten.",
-			"La dimensione a cui il mondo 3D viene disegnato prima che FSR lo ingrandisca. Più piccola è più veloce e morbida. Personalizzata usa la scala di rendering 3D qui sotto.",
-			"El tamaño al que se dibuja el mundo 3D antes de que FSR lo amplíe. Más pequeño es más rápido y suave. Personalizado usa la escala de renderizado 3D de abajo.",
-			"Размер, в котором рисуется 3D-мир до увеличения FSR. Меньше — быстрее и мягче. «Своё» использует масштаб 3D-рендеринга ниже.",
-			"Rozmiar, w jakim rysowany jest świat 3D, zanim FSR go powiększy. Mniejszy jest szybszy i bardziej miękki. Własne używa skali renderowania 3D poniżej.",
-			"Velikost, ve které se 3D svět vykreslí, než ho FSR zvětší. Menší je rychlejší a měkčí. Vlastní použije měřítko vykreslování 3D níže.",
-			"A méret, amelyben a 3D világ rajzolódik, mielőtt az FSR felnagyítja. A kisebb gyorsabb és lágyabb. Az Egyéni az alábbi 3D renderelési méretet használja.",
-			"FSRで拡大する前に3D世界を描画する大きさです。小さいほど速く、柔らかくなります。カスタムでは下の3D描画スケールを使います。",
-			"FSR로 확대하기 전에 3D 세계를 그리는 크기입니다. 작을수록 빠르고 부드러워집니다. 사용자 지정은 아래 3D 렌더링 배율을 사용합니다.",
-			"FSR 放大前 3D 世界的繪製尺寸。越小越快也越柔和。自訂會使用下方的 3D 算繪比例。")
+			"The size the 3D world is drawn at before FSR or DLSS enlarges it. Smaller is faster and softer. Custom uses the 3D Render Scale below.",
+			"La taille à laquelle le monde 3D est rendu avant que FSR ou DLSS l'agrandisse. Plus petit est plus rapide et plus flou. Personnalisé utilise l'échelle de rendu 3D ci-dessous.",
+			"Die Größe, in der die 3D-Welt gerendert wird, bevor FSR oder DLSS sie vergrößert. Kleiner ist schneller und weicher. Benutzerdefiniert nutzt die 3D-Renderskalierung unten.",
+			"La dimensione a cui il mondo 3D viene disegnato prima che FSR o DLSS lo ingrandisca. Più piccola è più veloce e morbida. Personalizzata usa la scala di rendering 3D qui sotto.",
+			"El tamaño al que se dibuja el mundo 3D antes de que FSR o DLSS lo amplíe. Más pequeño es más rápido y suave. Personalizado usa la escala de renderizado 3D de abajo.",
+			"Размер, в котором рисуется 3D-мир до увеличения FSR или DLSS. Меньше — быстрее и мягче. «Своё» использует масштаб 3D-рендеринга ниже.",
+			"Rozmiar, w jakim rysowany jest świat 3D, zanim FSR lub DLSS go powiększy. Mniejszy jest szybszy i bardziej miękki. Własne używa skali renderowania 3D poniżej.",
+			"Velikost, ve které se 3D svět vykreslí, než ho FSR nebo DLSS zvětší. Menší je rychlejší a měkčí. Vlastní použije měřítko vykreslování 3D níže.",
+			"A méret, amelyben a 3D világ rajzolódik, mielőtt az FSR vagy a DLSS felnagyítja. A kisebb gyorsabb és lágyabb. Az Egyéni az alábbi 3D renderelési méretet használja.",
+			"FSRやDLSSで拡大する前に3D世界を描画する大きさです。小さいほど速く、柔らかくなります。カスタムでは下の3D描画スケールを使います。",
+			"FSR 또는 DLSS로 확대하기 전에 3D 세계를 그리는 크기입니다. 작을수록 빠르고 부드러워집니다. 사용자 지정은 아래 3D 렌더링 배율을 사용합니다.",
+			"FSR 或 DLSS 放大前 3D 世界的繪製尺寸。越小越快也越柔和。自訂會使用下方的 3D 算繪比例。")
 		.Add("REFII_SET_RENDER_SCALE_PERCENT", "3D Render Scale", "Échelle de rendu 3D", "3D-Renderskalierung",
 			"Scala di rendering 3D", "Escala de renderizado 3D", "Масштаб 3D-рендеринга", "Skala renderowania 3D",
 			"Měřítko vykreslování 3D", "3D renderelési méret", "3D描画スケール", "3D 렌더링 배율", "3D 算繪比例")

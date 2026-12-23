@@ -76,6 +76,32 @@ public class SettingConflictsAndInfoTests
 	}
 
 	[TestCase]
+	public void RtxSettingsNameWhatTheyCannotRunWith()
+	{
+		string frames = Refii.Core.Engine_Rtx.FrameGenerationKey;
+		string sun = Refii.Core.Engine_Rtx.SunShadowsKey;
+		var smooth = DefaultMap(("taa", "true"), ("msaa", "4"), ("screen_space_aa", "fxaa"));
+		AssertHasRule(SettingConflictRules.DetectConflicts(smooth, "render_scaler", "dlss", true, false), "dlss_vs_aa");
+		var dlss = DefaultMap(("render_scaler", "dlss"), ("rendering_driver", "d3d12"), ("taa", "false"), ("msaa", "0"), ("screen_space_aa", "off"));
+		AssertThat(SettingConflictRules.DetectConflicts(dlss, "fsr_quality", "quality", true, false).Count).IsEqual(0);
+		AssertHasRule(SettingConflictRules.DetectConflicts(dlss, "taa", "true", true, false), "dlss_vs_aa");
+		AssertHasRule(SettingConflictRules.DetectConflicts(dlss, "render_scale_percent", "150", true, false), "dlss_vs_supersample");
+		AssertHasRule(SettingConflictRules.DetectConflicts(dlss, "drs_enabled", "true", true, false), "rtx_vs_drs");
+		AssertHasRule(SettingConflictRules.DetectConflicts(dlss, "rendering_driver", "vulkan", true, false), "rtx_vs_vulkan");
+
+		var hdr = DefaultMap(("hdr_output", "true"), ("drs_enabled", "false"));
+		IReadOnlyList<SettingConflict> found = SettingConflictRules.DetectConflicts(hdr, frames, "2x", true, false);
+		AssertHasRule(found, "frame_generation_vs_hdr");
+		AssertThat(found.First(c => c.RuleId == "frame_generation_vs_hdr").ConflictingSettings[0].Key).IsEqual("hdr_output");
+		var generates = DefaultMap((frames, "3x"));
+		found = SettingConflictRules.DetectConflicts(generates, "hdr_output", "true", true, false);
+		AssertThat(found.First(c => c.RuleId == "frame_generation_vs_hdr").ConflictingSettings[0].Key).IsEqual(frames);
+
+		AssertHasRule(SettingConflictRules.DetectConflicts(DefaultMap(("lighting_model", "classic")), sun, "high", true, false),
+			"ray_traced_sun_vs_classic");
+	}
+
+	[TestCase]
 	public void Fsr2ConflictsWithTaaMsaaAndSsaaBidirectionally()
 	{
 		// Multiple conflicts returned individually when enabling FSR 2 with TAA + MSAA + FXAA active.

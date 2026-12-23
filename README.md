@@ -93,6 +93,7 @@ Rendering is scene-referred HDR with physically based materials. Lighting follow
 
 There are five presets (Ultra Low, Low, Balanced, High and Ultra), and you can change any setting on its own after picking one. Among the options:
 
+- FSR 1.0 and FSR 2.2 upscaling
 - TAA with specular anti-aliasing (on by default at High and Ultra)
 - GTAO ambient occlusion
 - SDFGI global illumination, with a separate quality setting for its probe rays and convergence speed
@@ -104,6 +105,20 @@ There are five presets (Ultra Low, Low, Balanced, High and Ultra), and you can c
 Game textures can be upscaled with Real-ESRGAN models (not yet in the Windows ARM64 build). You add or remove models from Manage Models in the launcher's settings. On Ultra the upscaled textures are compressed to BC7.
 
 Shaders are compiled on a warm-up screen before you reach the world, so there's less stutter the first time an effect appears. The built-in benchmark records frame times along with the settings that produced them.
+
+#### DLSS, Frame Generation and ray-traced shadows (experimental)
+
+Three more graphics options need a patched version of the Godot engine. The normal downloads don't have them, and they're all off by default:
+
+| Option | What it does | Needs |
+| :--- | :--- | :--- |
+| NVIDIA DLSS | Upscaling, or anti-aliasing at full resolution (DLAA) | An RTX card |
+| Frame Generation | Adds 1, 2 or 3 generated frames for every drawn one (2x, 3x, 4x) | RTX 40 series for 2x, RTX 50 series for 3x and 4x |
+| Ray-traced sun shadows | Finds the sun's shadows by tracing rays, at three quality levels | A card with ray tracing, any make |
+
+They only work on Windows x86_64 with Direct3D 12. Without the right card, the game falls back to FSR 2.2 and ordinary shadows.
+
+So far they've only been tested in software, never on a real graphics card, and NVIDIA's licence terms still have to be settled before a public release. To try them, see [Building with the patched engine](#building-with-the-patched-engine).
 
 ### Photo mode
 
@@ -220,6 +235,20 @@ cmake --build --preset win-amd64-debug-netplay
 
 A preset build compiles the native libraries, stages the Godot runtime into `Godot/build/x86_64/`, runs the tests and writes the distributable zip to `out/package/`.
 
+### Building with the patched engine
+
+The game runs on the official Godot 4.7.1 (.NET). For DLSS, Frame Generation and ray-traced shadows, only the Windows export template is swapped for one built from the same Godot version with our patches; the editor stays the official one.
+
+1. Build the template with `tools/windows/godot-patches/build-templates.py`. The [README beside it](tools/windows/godot-patches/README.md) lists the patches and what the script needs.
+2. Package the game with it:
+
+   ```powershell
+   cmake --preset win-amd64-release-netplay -DREFII_RTX_TEMPLATE=C:/path/to/windows_release_x86_64.exe
+   cmake --build --preset win-amd64-release-netplay
+   ```
+
+The build downloads NVIDIA's DLLs, checks them against a fixed hash and puts them beside the game. They're never committed to this repository. What to test, and the open licence questions, are in [docs/dlss-plan.md](docs/dlss-plan.md).
+
 ---
 
 ## Build settings
@@ -233,6 +262,7 @@ Builds go through a content-addressed cache in `tools/build_cache`, so a rebuild
 | `-DREFII_PACKAGE=OFF` | `ON` | Skips the Godot release export and the zip. This cuts an iteration from about 15 minutes to about 4 seconds, which is what you want while editing C++ hooks or host bridge code. |
 | `-DREFII_STAGE_GODOT_BUILD=ON` | `ON` | Copies the built `.dll` / `.so` libraries into `Godot/build/<arch>/bin`, where the Godot editor and the launcher pick them up straight away. |
 | `-DREFII_CHECK_SHADERS=ON` | `OFF` | Compiles every `.gdshader` file during the build, so shader errors fail the build instead of showing up in game. |
+| `-DREFII_RTX_TEMPLATE=<path>` | empty | Packages with a patched Godot export template and NVIDIA's DLLs (Windows x86_64 only). See [Building with the patched engine](#building-with-the-patched-engine). |
 | `-DREFII_BUILD_TRACY_CAPTURE=ON` | `OFF` | Builds the standalone `tracy-capture` tool for CPU and GPU timeline profiling. |
 | `-DREFII_DEV_SKIP_GAMECODE_REBUILD=ON` | `OFF` | For developers. Lets the launcher reuse a game build you already have instead of recompiling the game code. |
 

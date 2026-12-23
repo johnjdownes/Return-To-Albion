@@ -127,9 +127,24 @@ public static partial class SettingMetadata
             return SettingCapabilities.DesktopWindow
                 | (Refii.Core.Engine_Platform.IsMobileRenderer
                     ? SettingCapabilities.MobileRenderer
-                    : SettingCapabilities.ForwardPlus);
+                    : SettingCapabilities.ForwardPlus)
+                | (Refii.Core.Engine_Rtx.EngineBuilt ? SettingCapabilities.RtxEngine : SettingCapabilities.None);
         }
     }
+
+    /// <summary>
+    /// Whether <paramref name="key"/> offers <paramref name="value"/> here: DLSS only on the engine that has it, and
+    /// no more generated frames than the graphics card makes, once the card has been asked. A value already in the
+    /// file still shows.
+    /// </summary>
+    public static bool OffersOption(string key, string value) => key switch
+    {
+        "render_scaler" => value != Refii.Core.Engine_Rtx.DlssScaler ||
+            (ActiveCapabilities & SettingCapabilities.RtxEngine) != 0,
+        Refii.Core.Engine_Rtx.FrameGenerationKey => Refii.Core.Engine_Rtx.GeneratedFramesMax is var most &&
+            (most == 0 || Refii.Core.Engine_Rtx.ParseGeneratedFrames(value) <= most),
+        _ => true,
+    };
 
     /// <summary>True when touch controls and handheld progressive disclosure are active.</summary>
     public static bool IsTouchLayout => (ActiveCapabilities & SettingCapabilities.Touch) != 0;
@@ -258,18 +273,21 @@ public static partial class SettingMetadata
     /// <summary>
     /// Whether changing <paramref name="key"/> from <paramref name="before"/> to <paramref name="after"/>
     /// waits until the next launch: a next-launch setting always, and `low_latency_mode` (otherwise
-    /// live) when the change enters or leaves Ultra, whose main-thread drawing starts at the next launch.
+    /// live) when the change enters or leaves Ultra, whose main-thread drawing starts at the next launch;
+    /// and DLSS, frame generation and ray-traced shadows when the game started without them.
     /// </summary>
     public static bool NeedsRestart(string key, string? before, string? after) =>
         NeedsRestart(key) ||
         (key == Refii.Core.Engine_LowLatency.Key &&
-            Refii.Core.Engine_LowLatency.ChangesRenderThread(before, after));
+            Refii.Core.Engine_LowLatency.ChangesRenderThread(before, after)) ||
+        Refii.Core.Engine_Rtx.WaitsForLaunch(key, after);
 
     /// <summary>Whether <paramref name="key"/> at <paramref name="value"/> carries the restart note.</summary>
     public static bool NeedsRestartAt(string key, string value) =>
         NeedsRestart(key) ||
         (key == Refii.Core.Engine_LowLatency.Key &&
-            Refii.Core.Engine_LowLatency.Normalize(value) == Refii.Core.Engine_LowLatency.Ultra);
+            Refii.Core.Engine_LowLatency.Normalize(value) == Refii.Core.Engine_LowLatency.Ultra) ||
+        Refii.Core.Engine_Rtx.WaitsForLaunch(key, value);
 
     /// <summary>Whether changing <paramref name="key"/> waits until the next launch in <paramref name="definitions"/>.</summary>
     public static bool NeedsRestart(string key, IEnumerable<RuntimeCVarDefinition> definitions) =>
@@ -515,7 +533,8 @@ public static partial class SettingMetadata
         if (meta.ContextualParentKey == "render_scaler")
         {
             string scaler = values.TryGetValue("render_scaler", out string? s) ? s.Trim().Trim('"') : "bilinear";
-            return scaler is "fsr" or "fsr2";
+            return scaler is "fsr" or "fsr2" ||
+                (scaler == Refii.Core.Engine_Rtx.DlssScaler && definition.Name != "fsr_sharpness");
         }
 
         if (meta.ContextualParentKey == "dynamic_sky_and_weather")
@@ -1053,12 +1072,16 @@ public static partial class SettingMetadata
 
             ["render_scaler"] = new(
                 SettingsTab.Display, "Upscaling & Anti-Aliasing", SettingTier.Essential, "Upscaler",
-                "FSR 1.0 & FSR 2.2 boost frame rate on high-DPI displays while keeping UI razor-sharp.",
+                "Upscaling boosts frame rate on high-DPI displays while keeping UI razor-sharp.",
                 Order: 70),
             ["fsr_quality"] = new(
-                SettingsTab.Display, "Upscaling & Anti-Aliasing", SettingTier.Essential, "FSR Quality Mode",
-                "Internal 3D resolution used by FSR before sharpening up to your window.",
+                SettingsTab.Display, "Upscaling & Anti-Aliasing", SettingTier.Essential, "Upscaler Quality",
+                "Internal 3D resolution the upscaler starts from before scaling up to your window.",
                 Order: 75, ContextualParentKey: "render_scaler"),
+            [Refii.Core.Engine_Rtx.FrameGenerationKey] = new(
+                SettingsTab.Display, "Upscaling & Anti-Aliasing", SettingTier.Essential, "Frame Generation",
+                "DLSS puts 1, 2 or 3 extra frames between drawn ones for smoother motion. Needs an RTX 40 card for 2x or an RTX 50 card for up to 4x.",
+                Order: 77),
             ["fsr_sharpness"] = new(
                 SettingsTab.Display, "Upscaling & Anti-Aliasing", SettingTier.Essential, "FSR Sharpness",
                 "0.0 is sharpest; 0.2 is the balanced default; higher values soften sharpening.",
@@ -1155,6 +1178,10 @@ public static partial class SettingMetadata
                 SettingsTab.Graphics, "Lighting & Shadows", SettingTier.Essential, "Directional Sun & Moon Shadows",
                 "Real-time cascading shadows from the sun and moon.",
                 Order: 40),
+            [Refii.Core.Engine_Rtx.SunShadowsKey] = new(
+                SettingsTab.Graphics, "Lighting & Shadows", SettingTier.Essential, "Ray-Traced Sun Shadows",
+                "Traces the sun's shadows instead of drawing them into a map: sharp at the foot, softer further away. Modern lighting only.",
+                Order: 41),
             ["placed_light_shadows"] = new(
                 SettingsTab.Graphics, "Lighting & Shadows", SettingTier.Essential, "Dynamic Torch & Lamp Shadows",
                 "Characters and creatures cast live shadows from nearby torches and street lamps.",

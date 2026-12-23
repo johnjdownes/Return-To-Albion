@@ -519,6 +519,11 @@ public partial class GameWindow : Node
 		PlatformHost?.OnWindowProcess(delta);
 		UpdateEffectiveMaxFps();
 		SyncRoot3DQualityWithWorldState();
+		Engine_Rtx.Follow(
+			_appliedActiveWorld && !GameWorld.CoverHeld && _video?.IsPlaying != true,
+			Engine_StatedPause.Latched || GamePhotoMode.Active,
+			GameSplitView.Active,
+			Engine_ColorblindFilter.Active);
 		SyncGcLatencyMode();
 		StepDynamicResolution(delta);
 		Refii.Level.Engine_PropFarShading.Tick(this);
@@ -904,6 +909,8 @@ public partial class GameWindow : Node
 			"render_scale_percent",
 			"msaa",
 			"render_scaler",
+			Engine_Rtx.FrameGenerationKey,
+			Engine_Rtx.SunShadowsKey,
 			"fsr_quality",
 			"fsr_sharpness",
 			"texture_mipmap_bias",
@@ -1033,6 +1040,14 @@ public partial class GameWindow : Node
 		Refii.Models.Engine_MobileOpaqueOrder.ApplyFrontToBack(
 			Engine_RefiiConfig.Bool(config, Refii.Models.Engine_MobileOpaqueOrder.FrontToBackKey, true));
 
+		Engine_Rtx.Apply(
+			settings.DlssAsked,
+			settings.GeneratedFramesAsked,
+			settings.GeneratedFrames,
+			settings.Hdr,
+			settings.RayTracedSunShadows,
+			Refii.Models.Engine_ClassicMaterial.Active);
+
 		bool canvasLayout = GameCanvasResolution.Apply(
 			root,
 			Engine_RefiiConfig.Bool(config, GameCanvasResolution.Key, false),
@@ -1079,6 +1094,11 @@ public partial class GameWindow : Node
 				.Contains("d3d12", System.StringComparison.OrdinalIgnoreCase);
 			DisplayServer.VSyncMode wanted = ResolveVsyncMode(settings, isD3d12,
 				RenderingServer.GetVideoAdapterName(), RenderingServer.GetVideoAdapterVendor());
+			if (wanted != DisplayServer.VSyncMode.Disabled && Engine_Rtx.NeedsVsyncOff)
+			{
+				GD.Print("[rtx] V-Sync off: this driver does not do it together with frame generation");
+				wanted = DisplayServer.VSyncMode.Disabled;
+			}
 			DisplayServer.WindowSetVsyncMode(wanted, (int)DisplayServer.MainWindowId);
 
 			if (scheduleMailboxSettle && wanted == DisplayServer.VSyncMode.Mailbox)
@@ -1296,6 +1316,8 @@ public partial class GameWindow : Node
 		// The world's AA, not the root's of this moment: a load cover turns AA off, and the trees
 		// built under it are the ones the world draws.
 		Refii.Models.Engine_TreeMotion.Temporal = settings.TemporalInWorld(Refii.Core.Engine_Platform.IsMobileRenderer);
+		Refii.Lighting.Engine_ScreenSpaceAoEffect.Accumulates =
+			settings.AccumulatesInWorld(Refii.Core.Engine_Platform.IsMobileRenderer);
 		float mipmapBias = GameWindowSettings.ResolveTextureMipmapBias(
 			settings.MipmapBias, scaling3D, scalingMode, useTaa);
 		if (System.MathF.Abs(view.TextureMipmapBias - mipmapBias) > 1e-4f)
