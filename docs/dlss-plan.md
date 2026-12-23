@@ -36,7 +36,8 @@ The three settings on the graphics page:
 
 Known limits: Frame Generation is off in menus, videos, loading screens and split screen, and with HDR output. Dynamic
 resolution is off with DLSS and with Frame Generation. The Classic lighting keeps its own shadows.
-With Vulkan none of the three runs. The launcher warns about that; the in-game page only says to restart.
+With Vulkan, DLSS and Frame Generation do not run; ray tracing does. The launcher warns about that; the in-game page only says
+to restart.
 
 ## Make a package to test
 
@@ -71,10 +72,12 @@ Change one thing at a time. Restart the game after turning a setting on for the 
 | 10 | Everything on, for half an hour | Crashes, memory growing |
 | 11 | Split screen, HDR output, photo mode | Falls back as the limits above say; no wrong brightness |
 
-Use the built-in benchmark for numbers. For proof on screen that frames are generated, NVIDIA's indicator can be turned on
+The **Compare...** button beside Ray Tracing in the launcher's settings measures all of it at once: it flies the benchmark's route without ray
+tracing, with each effect alone and with all of them, plus DLSS and Frame Generation if they are chosen, and writes one table
+to `benchmarks/`. That takes about 10 minutes (13 with DLSS and Frame Generation), and no setting is changed. For proof on screen that frames are generated, NVIDIA's indicator can be turned on
 in the registry: `HKLM\SOFTWARE\NVIDIA Corporation\Global\NGXCore`, dword `DLSSG_IndicatorText` = 2.
 
-If something does not run, the log line that starts with `[rtx]` says why.
+If something does not run, the detailed performance readout (F5) says why, and so does the log line that starts with `[rtx]`.
 
 ## Keep it or drop it
 

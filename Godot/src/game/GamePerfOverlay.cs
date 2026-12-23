@@ -8,7 +8,8 @@ namespace Refii.Game;
 /// <summary>
 /// The live performance readout, toggled with its key (<c>key_perf_overlay</c>, F5 by default): frame
 /// rate, frame time, the CPU and GPU clocks and their thermal caps where the platform publishes them,
-/// the main thread's own work, the render thread's CPU and GPU time, draw calls, video memory, GC, and
+/// the main thread's own work, the render thread's CPU and GPU time, draw calls, video memory, GC, what DLSS,
+/// frame generation and ray tracing do now or why they do nothing (<see cref="Engine_Rtx.StatusNow"/>), and
 /// Godot's per-pass GPU split when the engine is capturing it (`gpu_profile = true`).
 /// </summary>
 /// <remarks>
@@ -350,6 +351,11 @@ public partial class GamePerfOverlay : CanvasLayer
 		_text.Append(Bound(processMs, renderCpu, renderGpu)).Append('\n');
 		_text.Append($"draws {drawCalls:0}   prims {primitives / 1e6:0.0} M   vram {vram / 1024.0:0.00} GB (assets {assetVram / 1024.0:0.00})\n");
 		_text.Append($"gc gen2 {System.GC.CollectionCount(2)}   pause {System.GC.GetTotalPauseDuration().TotalMilliseconds / 1000.0:0.0} s total");
+
+		foreach (string line in Engine_Rtx.StatusNow())
+		{
+			_text.Append('\n').Append(line);
+		}
 
 		if (Engine_GpuPasses.Available &&
 			Engine_GpuPasses.Report().TryGetValue("passes", out object? value) &&

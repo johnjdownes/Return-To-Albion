@@ -263,6 +263,42 @@ public static class Engine_RefiiConfig
     private static IReadOnlyDictionary<string, string>? _mergedBase;
     private static int _mergedVersion = -1;
 
+    /// <summary>Laid over the file and the live overrides while a benchmark comparison runs (<see cref="SetTemporary"/>).</summary>
+    private static IReadOnlyDictionary<string, string>? _temporary;
+
+    /// <summary>
+    /// Lays <paramref name="values"/> over every other source of settings, in place of the ones laid over before, or with
+    /// null takes them away again. In memory only: the player's file and the live overrides stay as they are.
+    /// <see cref="OnConfigChanged"/> is raised for each key whose value in force changed.
+    /// </summary>
+    public static void SetTemporary(IReadOnlyDictionary<string, string>? values)
+    {
+        IReadOnlyDictionary<string, string> before = Read(out _);
+        IReadOnlyDictionary<string, string>? replaced;
+        lock (_cacheGate)
+        {
+            replaced = _temporary;
+            _temporary = values is { Count: > 0 }
+                ? new SortedDictionary<string, string>(new Dictionary<string, string>(values), StringComparer.OrdinalIgnoreCase)
+                : null;
+            ++_overridesVersion;
+        }
+
+        Engine_Switches.Invalidate();
+        IReadOnlyDictionary<string, string> now = Read(out _);
+        var keys = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        keys.UnionWith(replaced?.Keys ?? Array.Empty<string>());
+        keys.UnionWith(values?.Keys ?? Array.Empty<string>());
+        foreach (string key in keys)
+        {
+            string value = String(now, key, RuntimeCVarSet.DefaultOf(key));
+            if (value != String(before, key, RuntimeCVarSet.DefaultOf(key)))
+            {
+                OnConfigChanged?.Invoke(key, value);
+            }
+        }
+    }
+
     /// <remarks>
     /// The merge is kept for the same base and overrides: some readers ask every frame (the shadow
     /// reach scale), and once any live override existed each ask built a new merged dictionary of
@@ -272,7 +308,7 @@ public static class Engine_RefiiConfig
     {
         lock (_cacheGate)
         {
-            if (_overrides.Count == 0)
+            if (_overrides.Count == 0 && _temporary is null)
             {
                 return baseValues;
             }
@@ -290,6 +326,14 @@ public static class Engine_RefiiConfig
             foreach ((string k, string v) in _overrides)
             {
                 merged[k] = v;
+            }
+
+            if (_temporary is not null)
+            {
+                foreach ((string k, string v) in _temporary)
+                {
+                    merged[k] = v;
+                }
             }
 
             _merged = merged;

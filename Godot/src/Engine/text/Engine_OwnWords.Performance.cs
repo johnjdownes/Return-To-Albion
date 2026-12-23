@@ -115,6 +115,31 @@ public static partial class Engine_OwnWords
 			"Test byl zastaven. Žádná zpráva nebyla uložena.", "A teszt leállt. Nem készült jelentés.",
 			"ベンチマークを中止しました。結果は保存されていません。", "벤치마크가 중지되었습니다. 보고서는 저장되지 않았습니다.",
 			"效能測試已中止，未儲存報告。")
+		.Add("REFII_BENCHMARK_COMPARED_TEXT", "Finished. The comparison is in the benchmarks folder.",
+			"Terminé. La comparaison est dans le dossier benchmarks.", "Fertig. Der Vergleich liegt im Ordner benchmarks.",
+			"Terminato. Il confronto è nella cartella benchmarks.", "Terminado. La comparación está en la carpeta benchmarks.",
+			"Готово. Сравнение в папке benchmarks.", "Gotowe. Porównanie jest w folderze benchmarks.",
+			"Hotovo. Srovnání je ve složce benchmarks.", "Kész. Az összehasonlítás a benchmarks mappában van.",
+			"完了しました。比較結果は benchmarks フォルダーにあります。", "완료했습니다. 비교 결과는 benchmarks 폴더에 있습니다.",
+			"完成。比較結果位於 benchmarks 資料夾。")
+		.Add("REFII_BENCHMARK_COMPARE_STOPPED_TEXT", "Stopped early. What was measured is in the benchmarks folder.",
+			"Arrêté avant la fin. Les mesures faites sont dans le dossier benchmarks.",
+			"Vorzeitig beendet. Das bisher Gemessene liegt im Ordner benchmarks.",
+			"Interrotto prima della fine. Le misure fatte sono nella cartella benchmarks.",
+			"Detenido antes de terminar. Lo medido está en la carpeta benchmarks.",
+			"Прервано раньше времени. Измеренное сохранено в папке benchmarks.",
+			"Przerwano przed końcem. Dotychczasowe pomiary są w folderze benchmarks.",
+			"Předčasně ukončeno. Naměřené údaje jsou ve složce benchmarks.",
+			"Idő előtt leállt. Az eddigi mérések a benchmarks mappában vannak.",
+			"途中で終了しました。それまでの測定結果は benchmarks フォルダーにあります。",
+			"도중에 중지했습니다. 측정한 결과는 benchmarks 폴더에 있습니다.", "提前中止。已測量的結果位於 benchmarks 資料夾。")
+		.Add("REFII_BENCHMARK_COMPARE_NONE_TEXT", "Nothing to compare: ray tracing does not run here.",
+			"Rien à comparer : le ray tracing ne fonctionne pas ici.", "Nichts zu vergleichen: Raytracing läuft hier nicht.",
+			"Niente da confrontare: il ray tracing qui non funziona.", "Nada que comparar: el trazado de rayos no funciona aquí.",
+			"Сравнивать нечего: трассировка лучей здесь не работает.", "Nie ma czego porównać: śledzenie promieni tu nie działa.",
+			"Není co srovnávat: sledování paprsků zde neběží.", "Nincs mit összehasonlítani: a sugárkövetés itt nem működik.",
+			"比較できません：ここではレイトレーシングが動作しません。", "비교할 수 없습니다: 여기서는 레이 트레이싱이 작동하지 않습니다.",
+			"無可比較：光線追蹤在此無法運作。")
 		// AAA-29: the dynamic-resolution rows on the Graphics page.
 		.Add("REFII_SET_DRS_ENABLED", "Dynamic Resolution", "Résolution dynamique", "Dynamische Auflösung",
 			"Risoluzione dinamica", "Resolución dinámica", "Динамическое разрешение", "Rozdzielczość dynamiczna",

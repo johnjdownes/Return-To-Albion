@@ -230,9 +230,19 @@ public sealed class RuntimeSettingsModel
         return true;
     }
 
-    /// <summary>Updates <c>graphics_preset</c> when one of its member settings changes.</summary>
+    /// <summary>
+    /// Updates <c>graphics_preset</c> when one of its member settings changes, and answers whether it was one. A ray
+    /// tracing effect updates <c>ray_tracing_preset</c> in the same way.
+    /// </summary>
     public bool RefreshGraphicsPreset(string changedSetting)
     {
+        if (RayTracingPresets.IsMember(changedSetting))
+        {
+            Values[Refii.Core.Engine_Rtx.PresetKey] = RayTracingPresets.Current(Values);
+            Save();
+            return false;
+        }
+
         if (!GraphicsPresets.Members.Contains(changedSetting))
         {
             return false;
@@ -451,6 +461,7 @@ public sealed class RuntimeSettingsModel
         }
 
         Values["lighting_preset"] = CurrentLightingPreset();
+        Values[Refii.Core.Engine_Rtx.PresetKey] = RayTracingPresets.Current(Values);
         ReadGraphicsPreset();
         _loadedValues = new SortedDictionary<string, string>(Values, StringComparer.Ordinal);
     }
@@ -655,6 +666,7 @@ public sealed class RuntimeSettingsModel
 
         ApplyInitialPresetDefaults();
         Values["lighting_preset"] = CurrentLightingPreset();
+        Values[Refii.Core.Engine_Rtx.PresetKey] = RayTracingPresets.Current(Values);
         Save();
     }
 
@@ -702,6 +714,7 @@ public sealed class RuntimeSettingsModel
         }
 
         Values["lighting_preset"] = CurrentLightingPreset();
+        Values[Refii.Core.Engine_Rtx.PresetKey] = RayTracingPresets.Current(Values);
         ReadGraphicsPreset();
         Save();
     }

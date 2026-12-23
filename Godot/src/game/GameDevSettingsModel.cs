@@ -180,6 +180,7 @@ public static class GameDevSettingsModel
 				or GraphicsPresets.BaseKey
 				or GraphicsPresets.LegacyDesktopKey
 				or GraphicsPresets.LegacyDesktopRevisionKey
+				or Engine_Rtx.PresetKey
 				or "lighting_preset";
 
 			bool isRetired = isBookkeeping

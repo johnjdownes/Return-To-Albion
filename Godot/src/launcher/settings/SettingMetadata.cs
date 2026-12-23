@@ -1183,36 +1183,40 @@ public static partial class SettingMetadata
                 SettingsTab.Graphics, "Lighting & Shadows", SettingTier.Essential, "Directional Sun & Moon Shadows",
                 "Real-time cascading shadows from the sun and moon.",
                 Order: 40),
+            [Refii.Core.Engine_Rtx.PresetKey] = new(
+                SettingsTab.Graphics, "Lighting & Shadows", SettingTier.Essential, "Ray Tracing",
+                "Sets all ray tracing effects at once. The single effects are under Advanced. Modern lighting only.",
+                Order: 41),
             [Refii.Core.Engine_Rtx.SunShadowsKey] = new(
-                SettingsTab.Graphics, "Lighting & Shadows", SettingTier.Essential, "Ray-Traced Sun Shadows",
+                SettingsTab.Graphics, "Ray Tracing Effects", SettingTier.Advanced, "Ray-Traced Sun Shadows",
                 "Traces the sun's shadows instead of drawing them into a map: sharp at the foot, softer further away. Modern lighting only.",
                 Order: 41),
             [Refii.Core.Engine_Rtx.LeafShadowsKey] = new(
-                SettingsTab.Graphics, "Lighting & Shadows", SettingTier.Essential, "Ray-Traced Leaf Shadows",
+                SettingsTab.Graphics, "Ray Tracing Effects", SettingTier.Advanced, "Ray-Traced Leaf Shadows",
                 "Traces the sun's shadow of leaves, grass and fences near you too. Works together with Ray-Traced Sun Shadows.",
                 Order: 42),
             [Refii.Core.Engine_Rtx.LampShadowsKey] = new(
-                SettingsTab.Graphics, "Lighting & Shadows", SettingTier.Essential, "Ray-Traced Lamp Shadows",
+                SettingsTab.Graphics, "Ray Tracing Effects", SettingTier.Advanced, "Ray-Traced Lamp Shadows",
                 "Lamps, torches and spells cast live shadows by tracing rays, up to eight lights at once. Modern lighting only.",
                 Order: 43),
             [Refii.Core.Engine_Rtx.LightShaftsKey] = new(
-                SettingsTab.Graphics, "Lighting & Shadows", SettingTier.Essential, "Ray-Traced Lamp Shafts",
+                SettingsTab.Graphics, "Ray Tracing Effects", SettingTier.Advanced, "Ray-Traced Lamp Shafts",
                 "People, doors and props cut into the glow in the air around lamps. Modern lighting only.",
                 Order: 44),
             [Refii.Core.Engine_Rtx.AmbientOcclusionKey] = new(
-                SettingsTab.Graphics, "Lighting & Shadows", SettingTier.Essential, "Ray-Traced Ambient Occlusion",
+                SettingsTab.Graphics, "Ray Tracing Effects", SettingTier.Advanced, "Ray-Traced Ambient Occlusion",
                 "Finds the soft shade in corners and under things by tracing rays, also from what is off screen. Modern lighting only.",
                 Order: 45),
             [Refii.Core.Engine_Rtx.BouncedLightKey] = new(
-                SettingsTab.Graphics, "Lighting & Shadows", SettingTier.Essential, "Ray-Traced Bounced Light",
+                SettingsTab.Graphics, "Ray Tracing Effects", SettingTier.Advanced, "Ray-Traced Bounced Light",
                 "Light picks up the colour of what it hits and carries it on to walls and floors nearby. Modern lighting only.",
                 Order: 46),
             [Refii.Core.Engine_Rtx.ReflectionsKey] = new(
-                SettingsTab.Graphics, "Lighting & Shadows", SettingTier.Essential, "Ray-Traced Reflections",
+                SettingsTab.Graphics, "Ray Tracing Effects", SettingTier.Advanced, "Ray-Traced Reflections",
                 "Metal, polished and wet surfaces reflect the world around them, also what is off screen. Modern lighting only.",
                 Order: 47),
             [Refii.Core.Engine_Rtx.WaterKey] = new(
-                SettingsTab.Graphics, "Lighting & Shadows", SettingTier.Essential, "Ray-Traced Water Reflections",
+                SettingsTab.Graphics, "Ray Tracing Effects", SettingTier.Advanced, "Ray-Traced Water Reflections",
                 "Water reflects the world by tracing rays, without the gaps at the edge of the screen. Modern lighting only.",
                 Order: 48),
             ["placed_light_shadows"] = new(

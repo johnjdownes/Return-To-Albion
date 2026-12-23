@@ -122,6 +122,7 @@ public class SettingConflictsAndInfoTests
 			("ray_traced_lamps_need_lamp_shadows", Refii.Core.Engine_Rtx.LampShadowsKey, "low", "off", "placed_light_shadows", "false", "true"),
 			("ray_traced_shafts_need_fog", Refii.Core.Engine_Rtx.LightShaftsKey, "true", "false", "volumetric_fog", "false", "true"),
 			("ray_traced_reflections_need_full_shaders", Refii.Core.Engine_Rtx.ReflectionsKey, "medium", "off", Refii.Models.Engine_ShaderVariant.Key, "lite", "full"),
+			("ray_traced_water_needs_water_quality", Refii.Core.Engine_Rtx.WaterKey, "true", "false", "water_quality", "low", "balanced"),
 		];
 
 		static string[] Suggested(IReadOnlyList<SettingConflict> found, string rule)
@@ -147,8 +148,28 @@ public class SettingConflictsAndInfoTests
 		string[] Rules(string preset) => SettingConflictRules.DetectBatchConflicts(
 			all, GraphicsPresets.Writes(preset, new Dictionary<string, string>(all, StringComparer.Ordinal))!, true, false).Select(c => c.RuleId).Order().ToArray();
 		AssertThat(Rules(GraphicsPresets.UltraLow)).IsEqual(cases.Select(c => c.Rule).Distinct().Order().ToArray());
-		AssertThat(Rules(GraphicsPresets.Low)).IsEqual(new[] { "ray_traced_reflections_need_full_shaders", "ray_traced_shafts_need_fog" });
+		AssertThat(Rules(GraphicsPresets.Low)).IsEqual(new[]
+		{
+			"ray_traced_reflections_need_full_shaders", "ray_traced_shafts_need_fog", "ray_traced_water_needs_water_quality",
+		});
 		AssertThat(Rules(GraphicsPresets.High).Length).IsEqual(0);
+	}
+
+	/// <summary>The one ray tracing setting asks for everything its effects build on, the modern lighting first of all.</summary>
+	[TestCase]
+	public void TheRayTracingPresetNamesTheSettingsItBuildsOn()
+	{
+		string[] Rules(string preset, params (string, string)[] values) => SettingConflictRules.DetectBatchConflicts(
+			DefaultMap(values), RayTracingPresets.Values(preset)!, true, false).Select(c => c.RuleId).Order().ToArray();
+		AssertThat(Rules("high").Length).IsEqual(0);
+		AssertThat(Rules("off", ("lighting_model", "classic")).Length).IsEqual(0);
+		AssertThat(Rules("low", ("volumetric_fog", "false")).Length).IsEqual(0);
+		AssertThat(Rules("medium", ("volumetric_fog", "false"), ("water_quality", "low")))
+			.IsEqual(new[] { "ray_traced_shafts_need_fog", "ray_traced_water_needs_water_quality" });
+
+		SettingConflict classic = SettingConflictRules.DetectBatchConflicts(
+			DefaultMap(("lighting_model", "classic")), RayTracingPresets.Values("low")!, true, false).Single(c => c.RuleId == "ray_tracing_vs_classic");
+		AssertThat(classic.ConflictingSettings.Select(a => $"{a.Key}={a.SuggestedValue}").ToArray()).IsEqual(new[] { "lighting_model=modern" });
 	}
 
 	[TestCase]

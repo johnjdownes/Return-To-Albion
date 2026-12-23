@@ -121,6 +121,8 @@ These are all off by default:
 | NVIDIA DLSS | Upscaling, or anti-aliasing at full resolution (DLAA) | An RTX card, Windows x86_64, Direct3D 12 |
 | Frame Generation | Adds 1, 2 or 3 generated frames for every drawn one (2x, 3x, 4x) | RTX 40 series for 2x, RTX 50 series for 3x and 4x, Windows x86_64, Direct3D 12 |
 
+One setting, **Ray Tracing**, turns all of its effects on at Low, Medium or High; each can also be set by itself under Advanced. The **Compare...** button beside it in the launcher runs the benchmark once per effect and writes a table of what each one costs on your computer. The detailed performance readout (F5) shows what is running, and why something isn't.
+
 Without the right card, the game uses its ordinary shadows, reflections and lighting, and FSR 2.2.
 
 So far these have only been tested in software, never on a real graphics card. NVIDIA's files don't come with the game. For DLSS and Frame Generation, press **Install DLSS Files...** next to the Upscaler setting in the launcher: it downloads them from NVIDIA's own release page (36 MB), checks them and puts them beside the game.

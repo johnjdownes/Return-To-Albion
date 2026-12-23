@@ -49,6 +49,7 @@ public static partial class LauncherText
         ["section.Hold to Toggle"] = "Hold to Toggle",
         ["section.Interface"] = "Interface",
         ["section.Lighting & Shadows"] = "Lighting & Shadows",
+        ["section.Ray Tracing Effects"] = "Ray Tracing Effects",
         ["section.Lighting & Shadows (Fine-Tuning)"] = "Lighting & Shadows (Fine-Tuning)",
         ["section.Log File & Rotation"] = "Log File & Rotation",
         ["section.Logging & Trace Diagnostics"] = "Logging & Trace Diagnostics",
@@ -183,6 +184,7 @@ public static partial class LauncherText
         ["settings.hero.auto_detect"] = "Auto-detect",
         ["settings.hero.auto_detect_tip"] = "Pick the preset that suits your graphics card's memory and your screen.",
         ["settings.hero.benchmark"] = "Benchmark",
+        ["settings.ray_tracing.compare"] = "Compare...",
 
         // Launch dock cards: the primary button and the status line of each state.
         ["launcher.dock.working"] = "Working…",
@@ -225,6 +227,7 @@ public static partial class LauncherText
         ["settings.look.classic_item_tip"] = "Experimental: {0}",
         ["settings.preset.tooltip"] = "Adjusts shader tier, resolution scaling, GI, sun & lamp shadows, volumetric fog, and LOD distances together.\nDoes NOT alter your Visual Look or HD Enhanced Textures.",
         ["settings.hero.benchmark_tip"] = "Start the game and run the built-in benchmark once a save is loaded: the camera flies around the hero for 45 seconds and the frame rate, frame times and memory pauses are written to the benchmarks folder.",
+        ["settings.ray_tracing.compare_tip"] = "Start the game and find out what each ray tracing effect costs. Load a save, stand outdoors somewhere safe and leave the controls alone for about 10 minutes: the benchmark runs once without ray tracing, once per effect and once with all of them, plus DLSS and frame generation if you have chosen them. The table goes to the benchmarks folder. Your settings are not changed. Needs modern lighting.",
         ["settings.preset_warning.title"] = "WARNING",
         ["settings.preset_warning.ok"] = "Use anyway",
         ["settings.preset_warning.cancel"] = "Cancel",

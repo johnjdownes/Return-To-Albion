@@ -24,6 +24,21 @@ public static partial class Engine_OwnWords
 			"描画したフレームの間に、グラフィックカードが1、2、3枚のフレームを追加します。動きは滑らかになりますが、操作の反応は速くなりません。2xにはRTX 40、3xと4xにはRTX 50のカードが必要です。メニュー、ムービー、画面分割、HDR出力では働きません。",
 			"그래픽 카드가 그려진 프레임 사이에 1, 2 또는 3개의 프레임을 추가합니다. 움직임은 더 부드러워지지만 조작 반응이 빨라지지는 않습니다. 2x는 RTX 40, 3x와 4x는 RTX 50 카드가 필요합니다. 메뉴, 영상, 화면 분할, HDR 출력에서는 꺼집니다.",
 			"顯示卡會在繪製的畫格之間加入 1、2 或 3 個額外畫格。動作更流暢，但操作反應不會變快。2x 需要 RTX 40 顯示卡；3x 和 4x 需要 RTX 50 顯示卡。在選單、影片、分割畫面及 HDR 輸出時不會作用。")
+		.Add("REFII_SET_RAY_TRACING_PRESET", "Ray Tracing", "Ray tracing", "Raytracing", "Ray tracing", "Trazado de rayos",
+			"Трассировка лучей", "Śledzenie promieni", "Sledování paprsků", "Sugárkövetés", "レイトレーシング", "레이 트레이싱", "光線追蹤")
+		.Add("REFII_SET_RAY_TRACING_PRESET_DESC",
+			"Sets all the ray tracing rows below at once. Low: sun and lamp shadows and shaded corners. Medium adds reflections, water, leaves and lamp shafts. High adds bounced light. Needs a graphics card with ray tracing.",
+			"Règle d'un coup les lignes de ray tracing ci-dessous. Faible : ombres du soleil, des lampes, des recoins. Moyenne : plus reflets, eau, feuilles, rais. Élevée : plus lumière rebondie. Demande une carte compatible.",
+			"Stellt alle Raytracing-Zeilen darunter ein. Niedrig: Schatten von Sonne, Lampen und Ecken. Mittel: dazu Spiegelungen, Wasser, Blätter, Lampenstrahlen. Hoch: dazu reflektiertes Licht. Braucht eine Raytracing-Karte.",
+			"Imposta insieme tutte le righe di ray tracing qui sotto. Bassa: ombre di sole, lampade e angoli. Media: aggiunge riflessi, acqua, foglie e fasci. Alta: aggiunge la luce riflessa. Richiede una scheda con ray tracing.",
+			"Ajusta a la vez todas las filas de trazado de rayos de abajo. Baja: sombras del sol, lámparas y rincones. Media: añade reflejos, agua, hojas y haces. Alta: añade luz rebotada. Necesita una tarjeta con trazado de rayos.",
+			"Задаёт сразу все строки трассировки ниже. Низкое: тени от солнца, ламп и в углах. Среднее: ещё отражения, вода, листва, лучи ламп. Высокое: ещё отражённый свет. Нужна видеокарта с трассировкой лучей.",
+			"Ustawia naraz wszystkie wiersze śledzenia promieni poniżej. Niskie: cienie słońca, lamp i kątów. Średnie: też odbicia, woda, liście i smugi. Wysokie: też światło odbite. Wymaga karty ze śledzeniem promieni.",
+			"Nastaví najednou všechny řádky sledování paprsků níže. Nízké: stíny slunce, lamp a koutů. Střední: navíc odrazy, voda, listí a kužele lamp. Vysoké: navíc odražené světlo. Potřebuje kartu se sledováním paprsků.",
+			"Az összes lenti sugárkövetési sort egyszerre állítja. Alacsony: a nap, a lámpák és a sarkok árnyéka. Közepes: még tükröződés, víz, levelek, lámpasugarak. Magas: még visszavert fény. Sugárkövetésre képes kártyát igényel.",
+			"下のレイトレーシングの項目をまとめて設定します。低：太陽とランプの影、隅の陰。中：反射、水面、葉、ランプの光芒を追加。高：跳ね返る光を追加。レイトレーシング対応のグラフィックカードが必要です。",
+			"아래의 레이 트레이싱 항목을 한꺼번에 설정합니다. 낮음: 태양과 등불의 그림자, 구석의 음영. 중간: 반사, 물, 나뭇잎, 등불 빛줄기 추가. 높음: 반사된 빛 추가. 레이 트레이싱을 지원하는 그래픽 카드가 필요합니다.",
+			"一次設定下方所有光線追蹤項目。低：太陽與燈光的陰影、角落的陰影。中：加上反射、水面、樹葉和燈光光束。高：加上反彈光。需要支援光線追蹤的顯示卡。")
 		.Add("REFII_SET_RAY_TRACED_SUN_SHADOWS", "Ray-Traced Sun Shadows", "Ombres du soleil en ray tracing",
 			"Raytracing-Sonnenschatten", "Ombre del sole in ray tracing", "Sombras del sol con trazado de rayos",
 			"Тени от солнца с трассировкой лучей", "Cienie słońca ze śledzeniem promieni",

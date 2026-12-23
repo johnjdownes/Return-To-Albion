@@ -385,6 +385,15 @@ public static class SettingHelpText
 			O("4x", "4x", "Three generated frames after each drawn one (RTX 50 cards), for very fast displays."),
 		},
 
+		[Refii.Core.Engine_Rtx.PresetKey] = new[]
+		{
+			O("off", "Off", "Light, shadows and reflections are drawn without rays, as before."),
+			O("low", "Low", "Sun and lamp shadows and the shade in corners, with the fewest rays."),
+			O("medium", "Medium", "Adds reflections, water, leaf shadows and lamp shafts."),
+			O("high", "High", "Adds bounced light and traces the most rays for everything."),
+			O("custom", "Custom", "Shown automatically when the single effects are changed one by one."),
+		},
+
 		[Refii.Core.Engine_Rtx.SunShadowsKey] = new[]
 		{
 			O("off", "Off", "The sun's shadows come from shadow maps, as before."),

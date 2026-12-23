@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using GdUnit4;
 using Refii.Core;
@@ -179,5 +180,61 @@ public sealed class EngineRtxTests
 	{
 		AssertThat(Refii.Game.GameFpsCounter.Count(60.2, 0.0)).IsEqual("60");
 		AssertThat(Refii.Game.GameFpsCounter.Count(60.2, 240.4)).IsEqual("60 (240)");
+	}
+
+	/// <summary>Each preset sets every effect and is found again from what it set; anything else is Custom.</summary>
+	[TestCase]
+	public void TheOneRayTracingSettingFollowsItsEffects()
+	{
+		var values = new Dictionary<string, string>();
+		AssertThat(RayTracingPresets.Current(values)).IsEqual(RayTracingPresets.Off);
+		foreach (string preset in new[] { "low", "medium", "high", RayTracingPresets.Off })
+		{
+			AssertThat(RayTracingPresets.Values(preset)!.Keys.ToArray()).IsEqual(Engine_Rtx.RayTracingKeys);
+			AssertThat(RayTracingPresets.Apply(preset, values)).IsTrue();
+			AssertThat(values[Engine_Rtx.PresetKey]).IsEqual(preset);
+			AssertThat(RayTracingPresets.Current(values)).IsEqual(preset);
+			foreach ((string key, string value) in RayTracingPresets.Values(preset)!)
+			{
+				AssertThat(RuntimeCVarSet.TryGet(key, out RuntimeCVarDefinition? definition)).IsTrue();
+				AssertThat(RuntimeSettingsModel.OptionsFor(definition!, values).Any(option => option.Value == value) || value is "true" or "false")
+					.OverrideFailureMessage($"{preset}: {key}={value}").IsTrue();
+			}
+		}
+
+		values[Engine_Rtx.WaterKey] = "true";
+		AssertThat(RayTracingPresets.Current(values)).IsEqual(RayTracingPresets.Custom);
+		AssertThat(RayTracingPresets.Apply(RayTracingPresets.Custom, values)).IsFalse();
+		AssertThat(values[Engine_Rtx.WaterKey]).IsEqual("true");
+		AssertThat(Engine_Rtx.NeedsLaunchSwitch(Engine_Rtx.PresetKey, "low")).IsTrue();
+		AssertThat(Engine_Rtx.NeedsLaunchSwitch(Engine_Rtx.PresetKey, "off")).IsFalse();
+	}
+
+	private static System.Func<string, string> Settings(params (string Key, string Value)[] set) =>
+		key => set.Where(one => one.Key == key).Select(one => one.Value).FirstOrDefault() ?? RuntimeCVarSet.DefaultOf(key);
+
+	/// <summary>The readout names every feature that was chosen, and for one that does nothing the reason.</summary>
+	[TestCase]
+	public void TheReadoutSaysWhatRunsAndWhyNot()
+	{
+		AssertThat(Engine_Rtx.StatusLines(Settings(), "off", 0, "off", "off", "off").Count).IsEqual(0);
+
+		var all = Settings(("render_scaler", "dlss"), (Engine_Rtx.FrameGenerationKey, "4x"),
+			(Engine_Rtx.SunShadowsKey, "high"), (Engine_Rtx.WaterKey, "true"), ("water_quality", "low"));
+		string[] lines = Engine_Rtx.StatusLines(all, "on", 1, "on", "on", "on").ToArray();
+		AssertThat(lines.Length).IsEqual(4);
+		AssertThat(lines[0]).IsEqual("DLSS: on");
+		AssertThat(lines[1]).IsEqual("Frame Generation: 2x, the most this card does");
+		AssertThat(lines[2]).IsEqual($"{SettingConflictRules.LabelOf(Engine_Rtx.SunShadowsKey)}: high");
+		AssertThat(lines[3]).Contains("no effect, needs").Contains(SettingConflictRules.LabelOf("water_quality"));
+
+		lines = Engine_Rtx.StatusLines(all, "off", 0, "off", "unsupported: no ray queries", "off").ToArray();
+		AssertThat(lines[0]).IsEqual("DLSS: starts at the next launch, FSR 2.2 instead");
+		AssertThat(lines[1]).IsEqual("Frame Generation: 4x not running, starts at the next launch");
+		AssertThat(lines[2]).EndsWith("not running, unsupported: no ray queries");
+		AssertThat(lines[3]).EndsWith("not running, starts at the next launch");
+
+		var hdr = Settings((Engine_Rtx.FrameGenerationKey, "2x"), ("hdr_output", "true"));
+		AssertThat(Engine_Rtx.StatusLines(hdr, "on", 0, "on", "off", "off").Single()).Contains("not running, needs").EndsWith("Off");
 	}
 }

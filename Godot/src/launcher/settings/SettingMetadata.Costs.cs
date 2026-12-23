@@ -113,6 +113,7 @@ public static partial class SettingMetadata
         ["fsr_quality"] = new(N, M, L),
         ["fsr_sharpness"] = new(N, L, N),
         [Refii.Core.Engine_Rtx.FrameGenerationKey] = new(L, M, M),
+        [Refii.Core.Engine_Rtx.PresetKey] = new(L, H, M),
         [Refii.Core.Engine_Rtx.SunShadowsKey] = new(L, H, M),
         [Refii.Core.Engine_Rtx.LeafShadowsKey] = new(L, H, M),
         [Refii.Core.Engine_Rtx.LampShadowsKey] = new(L, H, M),

@@ -66,6 +66,32 @@ public class EngineUiSettingsPageTests
 	}
 
 	[TestCase]
+	public void TheRayTracingRowSetsTheRowsBelowItAndFollowsThem()
+	{
+		Dictionary<string, string> values = Defaults();
+		List<Row> rows = Build(Engine_UiGraphicsOptions.PageRows(), values);
+		int preset = rows.FindIndex(row => row.Spec.Key == Refii.Core.Engine_Rtx.PresetKey);
+		int medium = rows[preset].Choices.ToList().FindIndex(choice => choice.Value == "medium");
+		AssertThat(rows[preset].Choices[rows[preset].Index].Value).IsEqual(RayTracingPresets.Off);
+		string graphics = GraphicsPresets.Current(values);
+
+		Dictionary<string, string> changed = Apply(rows, row => row == preset ? medium : rows[row].Index, values);
+		AssertThat(RayTracingPresets.Current(values)).IsEqual("medium");
+		AssertThat(changed.ContainsKey(Refii.Core.Engine_Rtx.WaterKey)).IsTrue();
+		AssertThat(GraphicsPresets.Current(values)).IsEqual(graphics);
+
+		// One effect changed afterwards makes it Custom; changed back, it is Medium again.
+		foreach ((string choice, string expected) in new[] { ("high", RayTracingPresets.Custom), ("medium", "medium") })
+		{
+			rows = Build(Engine_UiGraphicsOptions.PageRows(), values);
+			int sun = rows.FindIndex(row => row.Spec.Key == Refii.Core.Engine_Rtx.SunShadowsKey);
+			int other = rows[sun].Choices.ToList().FindIndex(one => one.Value == choice);
+			Apply(rows, row => row == sun ? other : rows[row].Index, values);
+			AssertThat(values[Refii.Core.Engine_Rtx.PresetKey]).IsEqual(expected);
+		}
+	}
+
+	[TestCase]
 	public void ARowChangedWithThePresetWinsOverIt()
 	{
 		Dictionary<string, string> values = Defaults();
@@ -196,6 +222,8 @@ public class EngineUiSettingsPageTests
 		[Engine_AchievementToastMode.Key] = ("src/Engine/ui/Engine_AchievementToast.cs", new[] { "OnConfigChanged", "Engine_AchievementToastMode.Key" }),
 		[Engine_UiGameplayOptions.AutoRepairKey] = ("src/Titles/Fable2/game/Fable2AutoRepair.cs", new[] { "OnConfigChanged", "Fable2AutoRepairRule.Key" }),
 		[Refii.Net.Engine_CoopChat.Key] = ("src/Engine/net/Engine_CoopNet.cs", new[] { "OnConfigChanged", "Engine_CoopChat.Key" }),
+		// The ray tracing preset only sets the rows below it, which are the window's.
+		[Refii.Core.Engine_Rtx.PresetKey] = ("src/Engine/ui/Engine_UiSettingsPage.cs", new[] { "Engine_Rtx.PresetKey", "RayTracingPresets.Apply(chosen, values)" }),
 		// The aspect only narrows the resolution list; the resolution it leads to is the window's.
 		["display_aspect"] = ("src/Engine/ui/Engine_UiDisplayOptions.cs", new[] { "\"display_aspect\"", "ResolutionChoices" }),
 	};

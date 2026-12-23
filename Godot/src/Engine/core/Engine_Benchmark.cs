@@ -284,12 +284,12 @@ public sealed class Engine_Benchmark
 	/// <summary>The command-line flag the launcher's Benchmark button passes to the game.</summary>
 	public const string CommandLineFlag = "--benchmark";
 
-	/// <summary>True when <paramref name="arguments"/> hold <see cref="CommandLineFlag"/> exactly.</summary>
-	public static bool RequestedOnCommandLine(IReadOnlyList<string> arguments)
+	/// <summary>True when <paramref name="arguments"/> hold <paramref name="flag"/> (<see cref="CommandLineFlag"/> by default) exactly.</summary>
+	public static bool RequestedOnCommandLine(IReadOnlyList<string> arguments, string flag = CommandLineFlag)
 	{
 		foreach (string argument in arguments)
 		{
-			if (string.Equals(argument, CommandLineFlag, StringComparison.Ordinal))
+			if (string.Equals(argument, flag, StringComparison.Ordinal))
 			{
 				return true;
 			}

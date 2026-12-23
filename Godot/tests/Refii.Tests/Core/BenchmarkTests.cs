@@ -342,6 +342,168 @@ public class BenchmarkTests
 			new[] { "--rendering-driver", "vulkan", Engine_Benchmark.CommandLineFlag }, null, Array.Empty<string>(), false, out string reason);
 		AssertThat(reason).IsEqual(string.Empty);
 		AssertThat(kept).Contains(Engine_Benchmark.CommandLineFlag);
+
+		string compare = Engine_BenchmarkComparison.CommandLineFlag;
+		AssertThat(Engine_Benchmark.RequestedOnCommandLine(new[] { compare })).IsFalse();
+		AssertThat(Engine_Benchmark.RequestedOnCommandLine(new[] { compare }, compare)).IsTrue();
+		AssertThat(GameElevatedLaunch.SanitizeArguments(new[] { compare }, null, Array.Empty<string>(), false, out _)).Contains(compare);
+	}
+
+	private static Func<string, string> Settings(params (string Key, string Value)[] set) => key =>
+	{
+		foreach ((string one, string value) in set)
+		{
+			if (one == key)
+			{
+				return value;
+			}
+		}
+
+		return Refii.Launcher.Core.RuntimeCVarSet.DefaultOf(key);
+	};
+
+	private static readonly Engine_BenchmarkComparison.Abilities Everything = new("on", "on", true, 3);
+
+	/// <summary>The comparison flies the same route without ray tracing, with each effect alone, with all, and without again.</summary>
+	[TestCase]
+	public void TheComparisonMeasuresEachEffectAlone()
+	{
+		var plan = Engine_BenchmarkComparison.Plan(Settings((Engine_Rtx.LampShadowsKey, "high")), Everything);
+		AssertThat(plan.Skipped.Count).IsEqual(0);
+		AssertThat(plan.Steps.Count).IsEqual(1 + Engine_Rtx.RayTracingKeys.Length + 1 + 1);
+		foreach (Engine_BenchmarkComparison.Step step in plan.Steps)
+		{
+			AssertThat(step.Settings["vsync_mode"]).IsEqual("off");
+			AssertThat(step.Settings["max_fps"]).IsEqual("0");
+			AssertThat(step.Settings["drs_enabled"]).IsEqual("false");
+			AssertThat(Refii.Text.Engine_OwnWords.Shared.Get(step.LabelKey, "en-us")).IsNotEmpty();
+			foreach (string key in step.Settings.Keys)
+			{
+				AssertThat(Refii.Launcher.Core.RuntimeCVarSet.TryGet(key, out _)).OverrideFailureMessage(key).IsTrue();
+			}
+		}
+
+		int On(int step) => Array.FindAll(Engine_Rtx.RayTracingKeys, key => Engine_Rtx.NeedsLaunchSwitch(key, plan.Steps[step].Settings[key])).Length;
+		AssertThat(On(0)).IsEqual(0);
+		for (int i = 0; i < Engine_Rtx.RayTracingKeys.Length; ++i)
+		{
+			// The leaves need the sun's rays to show in.
+			AssertThat(On(i + 1)).IsEqual(Engine_Rtx.RayTracingKeys[i] == Engine_Rtx.LeafShadowsKey ? 2 : 1);
+			AssertThat(Engine_Rtx.NeedsLaunchSwitch(Engine_Rtx.RayTracingKeys[i], plan.Steps[i + 1].Settings[Engine_Rtx.RayTracingKeys[i]])).IsTrue();
+		}
+
+		AssertThat(plan.Steps[3].Settings[Engine_Rtx.LampShadowsKey]).IsEqual("high");
+		AssertThat(plan.Steps[1].Settings[Engine_Rtx.SunShadowsKey]).IsEqual("medium");
+		AssertThat(On(9)).IsEqual(8);
+		AssertThat(On(10)).IsEqual(0);
+	}
+
+	[TestCase]
+	public void TheComparisonAddsDlssAndFramesOnlyForThoseWhoUseThem()
+	{
+		var uses = Settings(("render_scaler", "dlss"), (Engine_Rtx.FrameGenerationKey, "2x"));
+		var plan = Engine_BenchmarkComparison.Plan(uses, Everything);
+		AssertThat(plan.Steps.Count).IsEqual(11 + 1 + 3);
+		AssertThat(plan.Steps[0].Settings["render_scaler"]).IsEqual("fsr2");
+		AssertThat(plan.Steps[10].Settings["render_scaler"]).IsEqual("dlss");
+		AssertThat(plan.Steps[10].Settings[Engine_Rtx.FrameGenerationKey]).IsEqual("off");
+		AssertThat(plan.Steps[13].Settings[Engine_Rtx.FrameGenerationKey]).IsEqual("4x");
+		AssertThat(Engine_BenchmarkComparison.Plan(Settings(), Everything).Steps[0].Settings.ContainsKey("render_scaler")).IsFalse();
+
+		plan = Engine_BenchmarkComparison.Plan(uses, new("on", "on", false, 0));
+		AssertThat(plan.Steps.Count).IsEqual(11);
+		AssertThat(plan.Skipped.Count).IsEqual(2);
+	}
+
+	[TestCase]
+	public void TheComparisonLeavesOutWhatCannotRunAndSaysWhy()
+	{
+		const string NoRays = "unsupported: no ray queries";
+		var plan = Engine_BenchmarkComparison.Plan(Settings(), new(NoRays, NoRays, false, 0));
+		AssertThat(plan.Steps.Count).IsEqual(0);
+		AssertThat(plan.Skipped.Count).IsEqual(8);
+		AssertThat(plan.Skipped[0].Value).IsEqual(NoRays);
+		AssertThat(Engine_BenchmarkComparison.Plan(Settings(("lighting_model", "classic")), Everything).Steps.Count).IsEqual(0);
+
+		plan = Engine_BenchmarkComparison.Plan(Settings(("water_quality", "low")), Everything);
+		AssertThat(plan.Steps.Count).IsEqual(10);
+		AssertThat(plan.Skipped.Count).IsEqual(1);
+		AssertThat(plan.Skipped[0].Value).StartsWith("needs ");
+	}
+
+	/// <summary>The costs are against the mean of the two runs without ray tracing, and the page says how far those were apart.</summary>
+	[TestCase]
+	public void TheComparisonsTableSaysWhatEachEffectCosts()
+	{
+		var plan = Engine_BenchmarkComparison.Plan(Settings(), Everything);
+		AssertThat(plan.ToText()).IsEqual(string.Empty);
+		Engine_BenchmarkReport At(double ms) => Sample() with { AverageFrameMs = ms, AverageFps = 1000.0 / ms };
+		plan.Add(At(10.0), 0.0);
+		plan.Add(At(12.5), 160.0);
+		AssertThat(double.IsNaN(plan.DriftMs)).IsTrue();
+		AssertThat(plan.ToText()).Contains($"Stopped after 2 of {plan.Steps.Count} runs").Contains("+2.50").Contains("-20%").Contains("160.0");
+		while (plan.Next is not null)
+		{
+			plan.Add(At(plan.Results.Count == plan.Steps.Count - 1 ? 11.0 : 12.5), 0.0);
+		}
+
+		AssertThat(plan.BaselineMs).IsEqual(10.5);
+		AssertThat(plan.DriftMs).IsEqual(1.0);
+		AssertThat(plan.ToText()).Contains("+2.00").Contains("1.00 ms apart").NotContains("Stopped after");
+
+		string folder = Path.Combine(Path.GetTempPath(), "refii-compare-" + Guid.NewGuid().ToString("N"));
+		try
+		{
+			string page = plan.Write(folder);
+			AssertThat(page).EndsWith("-comparison.txt");
+			AssertThat(File.ReadAllText(page)).IsEqual(plan.ToText());
+			using JsonDocument json = JsonDocument.Parse(File.ReadAllText(Path.ChangeExtension(page, ".json")));
+			AssertThat(json.RootElement.GetProperty("complete").GetBoolean()).IsTrue();
+			AssertThat(json.RootElement.GetProperty("runs").GetArrayLength()).IsEqual(plan.Steps.Count);
+			AssertThat(json.RootElement.GetProperty("runs")[1].GetProperty("cost_ms").GetDouble()).IsEqual(2.0);
+		}
+		finally
+		{
+			Directory.Delete(folder, recursive: true);
+		}
+	}
+
+	/// <summary>A run's settings lie over the player's in memory, listeners hear only real changes, and all go away again.</summary>
+	[TestCase]
+	public void ARunsSettingsAreOnlyLaidOverThePlayers()
+	{
+		const string Key = Engine_Rtx.BouncedLightKey;
+		string Now() => Engine_RefiiConfig.String(Engine_RefiiConfig.Read(out _), Key, "off");
+		string before = Now();
+		string other = before == "low" ? "high" : "low";
+		var heard = new List<string>();
+		void Hear(string key, string value) => heard.Add($"{key}={value}");
+		Engine_RefiiConfig.OnConfigChanged += Hear;
+		try
+		{
+			Engine_RefiiConfig.SetTemporary(new Dictionary<string, string> { [Key] = other });
+			AssertThat(Now()).IsEqual(other);
+			Engine_RefiiConfig.SetTemporary(new Dictionary<string, string> { [Key] = other });
+			Engine_RefiiConfig.SetTemporary(null);
+			AssertThat(Now()).IsEqual(before);
+			Engine_RefiiConfig.SetTemporary(null);
+			AssertThat(heard.FindAll(line => line.StartsWith(Key, StringComparison.Ordinal))).ContainsExactly($"{Key}={other}", $"{Key}={before}");
+		}
+		finally
+		{
+			Engine_RefiiConfig.OnConfigChanged -= Hear;
+			Engine_RefiiConfig.SetTemporary(null);
+		}
+	}
+
+	/// <summary>The engine takes its ray tracing switches only at launch, so a comparison starts with all of them.</summary>
+	[TestCase]
+	public void AComparisonStartsTheEngineWithEveryRay()
+	{
+		var config = new Dictionary<string, string> { ["taa"] = "true" };
+		string lines = Engine_Rtx.LaunchSettings(GameChildProcess.WithAllRays(config), classicLighting: false);
+		AssertThat(lines).Contains("ray_traced/enabled=true").Contains("ray_tracing/enabled=true").NotContains("streamline");
+		AssertThat(config.Count).IsEqual(1);
 	}
 
 	[TestCase]

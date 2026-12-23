@@ -169,22 +169,25 @@ public sealed record Engine_BenchmarkReport
 	/// missing) and answers the JSON file's path. A name already taken (two runs in one second) gets a
 	/// counter rather than overwriting the earlier report.
 	/// </summary>
-	public string Write(string directory)
+	public string Write(string directory) => WriteFiles(directory, FileStem, ToJson(), ToText());
+
+	/// <summary>Writes a report's two files as <see cref="Write"/> describes and answers the JSON file's path.</summary>
+	internal static string WriteFiles(string directory, string stem, string jsonText, string pageText)
 	{
 		Directory.CreateDirectory(directory);
-		string stem = FileStem;
 		string json = Path.Combine(directory, stem + ".json");
 		for (int n = 2; File.Exists(json) || File.Exists(Path.ChangeExtension(json, ".txt")); ++n)
 		{
 			json = Path.Combine(directory, $"{stem}-{n.ToString(CultureInfo.InvariantCulture)}.json");
 		}
 
-		File.WriteAllText(json, ToJson(), new UTF8Encoding(false));
-		File.WriteAllText(Path.ChangeExtension(json, ".txt"), ToText(), new UTF8Encoding(false));
+		File.WriteAllText(json, jsonText, new UTF8Encoding(false));
+		File.WriteAllText(Path.ChangeExtension(json, ".txt"), pageText, new UTF8Encoding(false));
 		return json;
 	}
 
-	private static void Number(Utf8JsonWriter json, string name, double value)
+	/// <summary>A number to three decimals, or null when it is not known.</summary>
+	internal static void Number(Utf8JsonWriter json, string name, double value)
 	{
 		if (double.IsFinite(value))
 		{
@@ -196,7 +199,8 @@ public sealed record Engine_BenchmarkReport
 		}
 	}
 
-	private static void Pairs(Utf8JsonWriter json, string name, IReadOnlyList<KeyValuePair<string, string>> pairs)
+	/// <summary>An object of strings, in the order given.</summary>
+	internal static void Pairs(Utf8JsonWriter json, string name, IReadOnlyList<KeyValuePair<string, string>> pairs)
 	{
 		json.WriteStartObject(name);
 		foreach (KeyValuePair<string, string> pair in pairs)
@@ -207,7 +211,8 @@ public sealed record Engine_BenchmarkReport
 		json.WriteEndObject();
 	}
 
-	private static void Section(StringBuilder text, string heading, IReadOnlyList<KeyValuePair<string, string>> pairs)
+	/// <summary>A heading and its "key = value" lines; nothing when there are none.</summary>
+	internal static void Section(StringBuilder text, string heading, IReadOnlyList<KeyValuePair<string, string>> pairs)
 	{
 		if (pairs.Count == 0)
 		{
@@ -221,7 +226,8 @@ public sealed record Engine_BenchmarkReport
 		}
 	}
 
-	private static string F(double value, int decimals) =>
+	/// <summary>A number for the text page, "n/a" when it is not known.</summary>
+	internal static string F(double value, int decimals) =>
 		double.IsFinite(value) ? value.ToString("F" + decimals.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture) : "n/a";
 
 	private static string Sanitise(string text)

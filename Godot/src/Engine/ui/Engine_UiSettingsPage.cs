@@ -299,7 +299,7 @@ public class Engine_UiSettingsPage : Engine_UiHostOptionsPage
 
 	/// <summary>
 	/// The rows that changed, written over <paramref name="values"/> in the order a commit takes them:
-	/// the graphics preset first (its members follow it), then every other changed row, so a row
+	/// the graphics and ray tracing presets first (their members follow them), then every other changed row, so a row
 	/// changed with the preset wins; then the preset is re-read, so a changed member makes it Custom.
 	/// Answers the keys whose values changed.
 	/// </summary>
@@ -315,7 +315,7 @@ public class Engine_UiSettingsPage : Engine_UiHostOptionsPage
 			}
 		}
 
-		foreach (int row in changedRows.OrderBy(r => rows[r].Spec.Key == GraphicsPresets.Key ? 0 : 1))
+		foreach (int row in changedRows.OrderBy(r => rows[r].Spec.Key is GraphicsPresets.Key or Refii.Core.Engine_Rtx.PresetKey ? 0 : 1))
 		{
 			Row one = rows[row];
 			string chosen = one.Choices[Math.Clamp(index(row), 0, one.Choices.Count - 1)].Value;
@@ -329,7 +329,11 @@ public class Engine_UiSettingsPage : Engine_UiHostOptionsPage
 				continue;
 			}
 
-			if (one.Spec.Write is { } write)
+			if (one.Spec.Key == Refii.Core.Engine_Rtx.PresetKey)
+			{
+				RayTracingPresets.Apply(chosen, values);
+			}
+			else if (one.Spec.Write is { } write)
 			{
 				write(chosen, values);
 			}
@@ -337,6 +341,11 @@ public class Engine_UiSettingsPage : Engine_UiHostOptionsPage
 			{
 				values[one.Spec.Key] = chosen;
 			}
+		}
+
+		if (changedRows.Exists(row => RayTracingPresets.IsMember(rows[row].Spec.Key)))
+		{
+			values[Refii.Core.Engine_Rtx.PresetKey] = RayTracingPresets.Current(new Dictionary<string, string>(values, StringComparer.Ordinal));
 		}
 
 		if (changedRows.Count != 0)

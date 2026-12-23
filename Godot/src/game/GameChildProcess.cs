@@ -50,14 +50,15 @@ public static class GameChildProcess
 	/// Starts <paramref name="title"/> as a child of this launcher process, passing its own
 	/// log path, runtime config settings, <c>REFII_TITLE</c>, and <c>REFII_PAYLOAD_MODULE</c>.
 	/// </summary>
-	/// <param name="benchmark">Pass <see cref="Refii.Core.Engine_Benchmark.CommandLineFlag"/> so the built-in benchmark runs once the
-	/// world is loaded (9B-4 AAA-15).</param>
+	/// <param name="benchmarkFlag"><see cref="Refii.Core.Engine_Benchmark.CommandLineFlag"/> runs the built-in benchmark once the
+	/// world is loaded (9B-4 AAA-15), <see cref="Refii.Core.Engine_BenchmarkComparison.CommandLineFlag"/> one run per ray tracing
+	/// effect; empty for neither.</param>
 	public static bool Spawn(
 		Refii.Core.Engine_Title title,
 		bool elevated,
 		out Refii.Launcher.Core.ProcessHandle handle,
 		out string error,
-		bool benchmark = false)
+		string benchmarkFlag = "")
 	{
 		var arguments = new List<string>();
 		if (OS.HasFeature("editor"))
@@ -80,7 +81,7 @@ public static class GameChildProcess
 		// line too. Direct3D 12 is Windows-only; everywhere else the driver is Vulkan whatever
 		// refii.toml says. HDR output on Windows requires Direct3D 12 (Godot's Windows display
 		// server does not support HDR swapchains under Vulkan).
-		WriteRendererSettings(config);
+		WriteRendererSettings(benchmarkFlag == Refii.Core.Engine_BenchmarkComparison.CommandLineFlag ? WithAllRays(config) : config);
 
 		string driver = ResolveRenderingDriver(config, System.OperatingSystem.IsWindows());
 		if (System.OperatingSystem.IsWindows()
@@ -103,9 +104,9 @@ public static class GameChildProcess
 		arguments.Add(driver);
 
 		// Not an engine flag: Godot hands it on to OS.GetCmdlineArgs, where GameBenchmark reads it.
-		if (benchmark)
+		if (benchmarkFlag.Length != 0)
 		{
-			arguments.Add(Refii.Core.Engine_Benchmark.CommandLineFlag);
+			arguments.Add(benchmarkFlag);
 		}
 
 		// Godot's per-pass GPU timestamps (`RENDER_TIMESTAMP`) are captured only under
@@ -212,6 +213,17 @@ public static class GameChildProcess
 			environment,
 			out handle,
 			out error);
+	}
+
+	/// <summary>
+	/// <paramref name="config"/> with every ray tracing effect on: the engine takes those switches only at launch, and a
+	/// comparison turns each effect on in turn. The player's file is not changed. Pure.
+	/// </summary>
+	internal static IReadOnlyDictionary<string, string> WithAllRays(IReadOnlyDictionary<string, string> config)
+	{
+		var all = new Dictionary<string, string>(config, System.StringComparer.OrdinalIgnoreCase);
+		Refii.Launcher.Core.RayTracingPresets.Apply("high", all);
+		return all;
 	}
 
 	/// <summary>Where `application/config/project_settings_override` points (project.godot).</summary>

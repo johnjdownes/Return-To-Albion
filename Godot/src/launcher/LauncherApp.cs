@@ -2662,27 +2662,27 @@ public partial class LauncherApp : Control
 	}
 
 	/// <summary>
-	/// The settings panel's Benchmark button (9B-4 AAA-15): the same start as Play, with <c>--benchmark</c> on
+	/// The settings panel's benchmark buttons (9B-4 AAA-15): the same start as Play, with <paramref name="flag"/> on
 	/// the game's command line so the run begins once the world is loaded.
 	/// </summary>
-	private void OnBenchmarkPressed()
+	private void OnBenchmarkPressed(string flag)
 	{
 		if (_phone != null || Engine.IsEditorHint())
 		{
 			return;
 		}
 
-		_benchmarkNextStart = true;
+		_benchmarkNextStart = flag;
 		ExecutePrimaryForTitle(Refii.Core.Engine_Title.Active, forceElevated: false);
 		// Whatever path the start took (an install, a code build, a dialog), only the start it made counts.
 		if (!_launch.GameIsRunning)
 		{
-			_benchmarkNextStart = false;
+			_benchmarkNextStart = string.Empty;
 		}
 	}
 
-	/// <summary>Set for the one start the Benchmark button asks for.</summary>
-	private bool _benchmarkNextStart;
+	/// <summary>The flag for the one start a benchmark button asks for, else empty.</summary>
+	private string _benchmarkNextStart = string.Empty;
 
 	private void ExecutePrimaryForTitle(Refii.Core.Engine_Title title, bool forceElevated)
 	{
@@ -2740,8 +2740,8 @@ public partial class LauncherApp : Control
 			return;
 		}
 
-		bool benchmark = _benchmarkNextStart;
-		_benchmarkNextStart = false;
+		string benchmark = _benchmarkNextStart;
+		_benchmarkNextStart = string.Empty;
 		if (!Refii.Game.GameChildProcess.Spawn(
 				title, elevated, out Refii.Launcher.Core.ProcessHandle handle, out string spawnError, benchmark))
 		{

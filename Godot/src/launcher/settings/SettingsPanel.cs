@@ -975,7 +975,7 @@ public partial class SettingsPanel : VBoxContainer
 			benchmark.Pressed += () =>
 			{
 				SaveIfDirty();
-				BenchmarkRequested?.Invoke();
+				BenchmarkRequested?.Invoke(Refii.Core.Engine_Benchmark.CommandLineFlag);
 			};
 			presetRow.AddChild(benchmark);
 		}
@@ -991,8 +991,8 @@ public partial class SettingsPanel : VBoxContainer
 		_list.AddChild(card);
 	}
 
-	/// <summary>The Benchmark button was pressed (9B-4 AAA-15): the launcher starts the game with <c>--benchmark</c>.</summary>
-	public event Action? BenchmarkRequested;
+	/// <summary>A benchmark button was pressed (9B-4 AAA-15): the launcher starts the game with this command-line flag.</summary>
+	public event Action<string>? BenchmarkRequested;
 
 	private void AutoDetectPreset()
 	{
@@ -1501,6 +1501,11 @@ public partial class SettingsPanel : VBoxContainer
 		}
 
 		List<RuntimeCVarOption> options = RuntimeSettingsModel.OptionsFor(definition, _model.Values);
+		if (definition.Name == Refii.Core.Engine_Rtx.PresetKey && current != RayTracingPresets.Custom)
+		{
+			options = options.Where(option => option.Value != RayTracingPresets.Custom).ToList();
+		}
+
 		Control editor = BuildModernEditor(definition, meta, current, options, resetBtn, baseline);
 
 		// The model manager sits in front of the weights name on desktop; phones and tablets
@@ -1513,6 +1518,16 @@ public partial class SettingsPanel : VBoxContainer
 			!DlssFiles.Installed(Refii.Core.Engine_Rtx.LibraryDirectory))
 		{
 			AddDlssFilesControls(row, editor);
+		}
+		else if (definition.Name == Refii.Core.Engine_Rtx.PresetKey && !SettingMetadata.IsTouchLayout &&
+			Refii.Core.Engine_TitleGame.Active.BenchmarkRoute is not null && _model.CurrentLook() != "classic")
+		{
+			AddEditorButton(row, editor, LauncherText.Get("settings.ray_tracing.compare"), LauncherText.Get("settings.ray_tracing.compare_tip"),
+				() =>
+				{
+					SaveIfDirty();
+					BenchmarkRequested?.Invoke(Refii.Core.Engine_BenchmarkComparison.CommandLineFlag);
+				});
 		}
 		else
 		{
@@ -1553,7 +1568,15 @@ public partial class SettingsPanel : VBoxContainer
 	/// <param name="text">The button's words.</param>
 	/// <param name="tip">Its tooltip.</param>
 	/// <param name="makeDialog">Makes the dialog when the button is pressed.</param>
-	private void AddDialogButton(HBoxContainer row, Control editor, string text, string tip, Func<Control> makeDialog)
+	private void AddDialogButton(HBoxContainer row, Control editor, string text, string tip, Func<Control> makeDialog) =>
+		AddEditorButton(row, editor, text, tip, () =>
+		{
+			Node top = (Node?)GetTree()?.Root.GetNodeOrNull("Launcher") ?? (Node?)GetWindow() ?? this;
+			top.AddChild(makeDialog());
+		});
+
+	/// <summary>A button in front of a row's editor, both within the control column's width.</summary>
+	private void AddEditorButton(HBoxContainer row, Control editor, string text, string tip, Action pressed)
 	{
 		var group = new HBoxContainer
 		{
@@ -1566,11 +1589,7 @@ public partial class SettingsPanel : VBoxContainer
 		var button = new Button { Text = text };
 		StyleCompactButton(button);
 		button.TooltipText = tip;
-		button.Pressed += () =>
-		{
-			Node top = (Node?)GetTree()?.Root.GetNodeOrNull("Launcher") ?? (Node?)GetWindow() ?? this;
-			top.AddChild(makeDialog());
-		};
+		button.Pressed += pressed;
 		group.AddChild(button);
 
 		// The editor shares the column with the button, so it gives up its own fixed width.
@@ -2355,12 +2374,20 @@ public partial class SettingsPanel : VBoxContainer
 		bool notify = true,
 		Action? onRevert = null)
 	{
-		IReadOnlyList<SettingConflict> conflicts = SettingConflictRules.DetectConflicts(
-			_model.Values,
-			definition.Name,
-			value,
-			OperatingSystem.IsWindows(),
-			SettingMetadata.IsMobileRenderer);
+		bool rayPreset = definition.Name == Refii.Core.Engine_Rtx.PresetKey;
+		IReadOnlyDictionary<string, string>? members = rayPreset ? RayTracingPresets.Values(value) : null;
+		if (rayPreset && members is null)
+		{
+			// Custom is what the single effects add up to, not something to choose.
+			Rebuild();
+			return;
+		}
+
+		IReadOnlyList<SettingConflict> conflicts = members is not null
+			? SettingConflictRules.DetectBatchConflicts(
+				_model.Values, members, OperatingSystem.IsWindows(), SettingMetadata.IsMobileRenderer)
+			: SettingConflictRules.DetectConflicts(
+				_model.Values, definition.Name, value, OperatingSystem.IsWindows(), SettingMetadata.IsMobileRenderer);
 
 		if (conflicts.Count == 0)
 		{
@@ -2372,7 +2399,7 @@ public partial class SettingsPanel : VBoxContainer
 		OpenConflictDialog(
 			summary,
 			conflicts,
-			isBatchChange: false,
+			isBatchChange: rayPreset,
 			resolutions =>
 			{
 				foreach ((string key, string val) in resolutions)
@@ -2414,6 +2441,7 @@ public partial class SettingsPanel : VBoxContainer
 	private void CommitDirect(RuntimeCVarDefinition definition, string value, bool forceRebuild = false, bool notify = true)
 	{
 		_model.Values[definition.Name] = value;
+		bool rayPreset = definition.Name == Refii.Core.Engine_Rtx.PresetKey && RayTracingPresets.Apply(value, _model.Values);
 		_model.Save();
 		if (_model.RefreshGraphicsPreset(definition.Name))
 		{
@@ -2429,7 +2457,7 @@ public partial class SettingsPanel : VBoxContainer
 
 		bool contextualTrigger = definition.Name is
 			"display_aspect" or "monitor" or "render_scaler" or "fsr_quality" or
-			"dynamic_sky_and_weather" or "placed_light_shadows";
+			"dynamic_sky_and_weather" or "placed_light_shadows" || rayPreset || RayTracingPresets.IsMember(definition.Name);
 		if (forceRebuild || contextualTrigger)
 		{
 			Rebuild();

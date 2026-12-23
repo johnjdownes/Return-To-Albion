@@ -196,6 +196,14 @@ public static partial class RuntimeCVarsGodot
             + "baked into the lightmaps instead. On is the remastered default; off follows "
             + "the shipped theme exactly."),
 
+        new(Refii.Core.Engine_Rtx.PresetKey, LightingCategory, RuntimeCVarType.String, RayTracingPresets.Off,
+            "Sets every ray tracing effect at once. Low traces the shadows of the sun and of lamps and the "
+            + "shade in corners; Medium adds reflections, water, leaves and lamp shafts; High adds bounced "
+            + "light and traces the most rays. Custom is any other mix of the single settings. Needs a card "
+            + "with ray tracing and the modern lighting.",
+            "off|Off,low|Low,medium|Medium,high|High,custom|Custom",
+            Capabilities: SettingCapabilities.ForwardPlus | SettingCapabilities.RayTracingEngine),
+
         new(Refii.Core.Engine_Rtx.SunShadowsKey, LightingCategory, RuntimeCVarType.String, "off",
             "Finds the sun's shadow by tracing rays instead of reading shadow maps: exact where things "
             + "touch the ground, softer with distance, and no stripes or missing contact. Needs a card with "

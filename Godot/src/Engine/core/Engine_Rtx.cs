@@ -15,7 +15,7 @@ namespace Refii.Core;
 /// these on in a game that started without it waits for the next launch (<see cref="WaitsForLaunch"/>). While
 /// they are off, the engine does not open NVIDIA's files.
 /// </remarks>
-public static class Engine_Rtx
+public static partial class Engine_Rtx
 {
 	/// <summary>The <c>render_scaler</c> value for NVIDIA DLSS.</summary>
 	public const string DlssScaler = "dlss";
@@ -53,7 +53,13 @@ public static class Engine_Rtx
 	/// <summary>The refii.toml key: whether rays find what blocks the light in the air around lamps.</summary>
 	public const string LightShaftsKey = "ray_traced_light_shafts";
 
-	/// <summary>Every ray tracing setting, in the order the pages show them.</summary>
+	/// <summary>
+	/// The refii.toml key of the one setting over all of these (<c>RayTracingPresets</c>). The settings pages keep it in
+	/// step with the eight below; the engine reads only those.
+	/// </summary>
+	public const string PresetKey = "ray_tracing_preset";
+
+	/// <summary>Every ray tracing effect's setting, in the order the pages show them.</summary>
 	public static readonly string[] RayTracingKeys =
 	{
 		SunShadowsKey, LeafShadowsKey, LampShadowsKey, LightShaftsKey, AmbientOcclusionKey, BouncedLightKey, ReflectionsKey, WaterKey,
@@ -199,12 +205,12 @@ public static class Engine_Rtx
 	{
 		"render_scaler" => Token(value) == DlssScaler,
 		FrameGenerationKey => ParseGeneratedFrames(value) > 0,
-		SunShadowsKey or LampShadowsKey or AmbientOcclusionKey or BouncedLightKey or ReflectionsKey => ParseRayQuality(value) > 0,
+		PresetKey or SunShadowsKey or LampShadowsKey or AmbientOcclusionKey or BouncedLightKey or ReflectionsKey => ParseRayQuality(value) > 0,
 		LeafShadowsKey or LightShaftsKey or WaterKey => Token(value) is "true" or "1" or "yes" or "on",
 		_ => false,
 	};
 
-	private static bool IsRayTracing(string key) => Array.IndexOf(RayTracingKeys, key) >= 0;
+	private static bool IsRayTracing(string key) => key == PresetKey || Array.IndexOf(RayTracingKeys, key) >= 0;
 
 	/// <summary>
 	/// Whether <paramref name="key"/> at <paramref name="value"/> only starts at the next launch: it needs a
@@ -216,7 +222,9 @@ public static class Engine_Rtx
 		(Launcher.Core.SettingMetadata.ActiveCapabilities & (IsRayTracing(key)
 			? Launcher.Core.SettingCapabilities.RayTracingEngine
 			: Launcher.Core.SettingCapabilities.RtxEngine)) != 0 &&
-		!(key == SunShadowsKey ? SunShadowsStarted : IsRayTracing(key) ? RaySceneStarted : StreamlineStarted);
+		!(key == SunShadowsKey ? SunShadowsStarted
+			: key == PresetKey ? SunShadowsStarted && RaySceneStarted
+			: IsRayTracing(key) ? RaySceneStarted : StreamlineStarted);
 
 	/// <summary>
 	/// The engine's launch switches for <paramref name="config"/>, as lines of the <c>[rendering]</c> section, or
