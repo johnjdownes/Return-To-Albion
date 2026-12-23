@@ -123,7 +123,7 @@ These are all off by default:
 
 Without the right card, the game uses its ordinary shadows, reflections and lighting, and FSR 2.2.
 
-So far these have only been tested in software, never on a real graphics card. NVIDIA's files are only in packages built with `REFII_NVIDIA_DLSS`, because its licence terms still have to be settled before a public release.
+So far these have only been tested in software, never on a real graphics card. NVIDIA's files don't come with the game. For DLSS and Frame Generation, press **Install DLSS Files...** next to the Upscaler setting in the launcher: it downloads them from NVIDIA's own release page (36 MB), checks them and puts them beside the game.
 
 ### Photo mode
 
@@ -258,7 +258,7 @@ A build looks for the engine in two places:
 
 2. Otherwise, a release of this repository. **No engine release has been published yet**, so for now you have to build it yourself.
 
-To add DLSS and Frame Generation to a Windows x86_64 package, configure with `-DREFII_NVIDIA_DLSS=ON`. The build downloads NVIDIA's DLLs, checks them against a fixed hash and puts them beside the game. They're never committed to this repository. What to test, and the open licence questions, are in [docs/dlss-plan.md](docs/dlss-plan.md).
+NVIDIA's DLLs for DLSS and Frame Generation are never in a package or in this repository. Players install them from the launcher. What to test is in [docs/dlss-plan.md](docs/dlss-plan.md).
 
 ---
 
@@ -274,7 +274,6 @@ Builds go through a content-addressed cache in `tools/build_cache`, so a rebuild
 | `-DREFII_STAGE_GODOT_BUILD=ON` | `ON` | Copies the built `.dll` / `.so` libraries into `Godot/build/<arch>/bin`, where the Godot editor and the launcher pick them up straight away. |
 | `-DREFII_CHECK_SHADERS=ON` | `OFF` | Compiles every `.gdshader` file during the build, so shader errors fail the build instead of showing up in game. |
 | `-DREFII_GODOT_ENGINE_DIR=<folder>` | empty | Uses the engine in this folder, as `tools/godot-engine/build.py` writes it. The environment variable of the same name does the same. See [The engine](#the-engine). |
-| `-DREFII_NVIDIA_DLSS=ON` | `OFF` | Adds NVIDIA's DLLs for DLSS and Frame Generation to the package (Windows x86_64 only). |
 | `-DREFII_BUILD_TRACY_CAPTURE=ON` | `OFF` | Builds the standalone `tracy-capture` tool for CPU and GPU timeline profiling. |
 | `-DREFII_DEV_SKIP_GAMECODE_REBUILD=ON` | `OFF` | For developers. Lets the launcher reuse a game build you already have instead of recompiling the game code. |
 

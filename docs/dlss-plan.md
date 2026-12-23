@@ -13,8 +13,7 @@ download), Ray Reconstruction, automatic downloads of newer DLSS versions, Linux
 |---|---|---|
 | Our engine, and the script that builds it | `tools/godot-engine/` | Built; tested in software |
 | Settings, fallback and restart notes | `Godot/src/Engine/core/Engine_Rtx.cs`, the launcher and in-game graphics pages | Built; unit tested |
-| Packaging with NVIDIA's DLLs | CMake option `REFII_NVIDIA_DLSS` | Built. No complete Windows package made yet |
-| A normal build | The same engine without NVIDIA's DLLs | No DLSS choice, no extra files |
+| NVIDIA's DLLs | The launcher's **Install DLSS Files...** button, beside the Upscaler setting (`DlssFiles.cs`) | Built; unit tested. No package has the DLLs, and without them there is no DLSS choice |
 
 The three settings on the graphics page:
 
@@ -32,8 +31,8 @@ The three settings on the graphics page:
 2. **Only what is used.** The engine loads DLSS, Frame Generation, Reflex (Frame Generation requires it) and nothing else.
 3. **Fall back, never fail.** Without a suitable card, driver or file, the game uses FSR 2.2, draws no extra frames, or
    keeps its shadow maps, and says why in one log line that starts with `[rtx]`.
-4. **NVIDIA's files load only from beside the executable, and only with NVIDIA's signature.** They are never committed.
-5. **No public release until the licence questions below are answered.**
+4. **NVIDIA's files load only from beside the executable, and only with NVIDIA's signature.** They are never committed
+   and never packaged: the launcher downloads them from NVIDIA's release page when the player asks.
 
 Known limits: Frame Generation is off in menus, videos, loading screens and split screen, and with HDR output. Dynamic
 resolution is off with DLSS and with Frame Generation. The Classic lighting keeps its own shadows.
@@ -43,18 +42,16 @@ With Vulkan none of the three runs. The launcher warns about that; the in-game p
 
 1. Build our engine, or use one that is already built, and set `REFII_GODOT_ENGINE_DIR` to its folder.
    `tools/godot-engine/README.md` has the steps.
-2. Configure and build with NVIDIA's files:
+2. Configure and build:
 
    ```powershell
-   cmake --preset win-amd64-release-netplay -DREFII_NVIDIA_DLSS=ON
+   cmake --preset win-amd64-release-netplay
    cmake --build --preset win-amd64-release-netplay
    ```
-
-   This downloads NVIDIA's files (276 MB, checked against a fixed hash) and puts eight DLLs beside the game.
-3. In Windows, turn on Settings > System > Display > Graphics > Hardware-accelerated GPU scheduling. Frame Generation
+3. Start the launcher, open Settings > Display and press **Install DLSS Files...** beside Upscaler. It downloads NVIDIA's
+   eight DLLs (36 MB, each checked against a fixed hash) and puts them beside the game. Delete them to undo it.
+4. In Windows, turn on Settings > System > Display > Graphics > Hardware-accelerated GPU scheduling. Frame Generation
    needs it.
-
-To go back to a normal package, configure again with `-DREFII_NVIDIA_DLSS=OFF`.
 
 ## The play test
 
@@ -95,19 +92,6 @@ If something does not run, the log line that starts with `[rtx]` says why.
 | With Streamline loaded, Godot skips its newer Direct3D 12 device setup (the Agility SDK) | Step 10 |
 | Every Godot update means moving our changes | The engine's README has the steps, and each part has its own test |
 | The engine is a development version of Godot with many changes nobody has tried together | Steps 1 and 10 |
-
-## Licence questions, before any public build
-
-This is a reading of the terms, not legal advice.
-
-- NVIDIA requires its marks on the splash screen, in the about box and in the credits. A small line of text with its names
-  is on the startup screen and in the launcher's Credits and About, only in packages with NVIDIA's files. NVIDIA wants to
-  see a sample and approve it at least two weeks before a public release: send it pictures of the three places.
-- NVIDIA forbids any use that would put its SDK under an open-source licence. The recompiler library contains GPL code
-  (the binutils disassembler). It is a separate library; confirm that this separation is enough.
-- NVIDIA must be told before a commercial release. Confirm whether a free release needs anything.
-- Streamline asks each application to identify itself. The patch sends its own project id; ask NVIDIA whether a
-  registered application id is needed.
 
 ## Ray tracing beyond the sun
 

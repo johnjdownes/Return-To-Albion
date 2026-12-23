@@ -7,6 +7,7 @@ using System.IO.Compression;
 using System.Text;
 using GdUnit4;
 using Refii.BuildCache;
+using Refii.Launcher.Core;
 using static GdUnit4.Assertions;
 
 /// <summary>
@@ -18,20 +19,18 @@ using static GdUnit4.Assertions;
 public sealed class BuildCacheFeatureTests
 {
     /// <summary>
-    /// A package on the patched engine has NVIDIA's DLLs beside the executable and their licences; the next
-    /// ordinary package has neither.
+    /// No package has NVIDIA's DLLs. The launcher puts them beside the executable when asked, so a developer who
+    /// tried DLSS in the staged folder has them there; the next package takes them out.
     /// </summary>
     [TestCase]
-    public void NvidiaFilesShipOnlyWithThePatchedEngine()
+    public void NvidiaFilesNeverShip()
     {
         string sandbox = Path.Combine(TestTemp.Root, $"pkg-rtx-{Guid.NewGuid():N}");
         string repoRoot = Path.Combine(sandbox, "repo");
         string projectDir = Path.Combine(repoRoot, "Godot");
         string stagingRoot = Path.Combine(projectDir, "build", "x86_64");
-        string streamline = Path.Combine(sandbox, "streamline");
         string appDir = Path.Combine(sandbox, "work", "App");
         Directory.CreateDirectory(Path.Combine(stagingRoot, "bin"));
-        Directory.CreateDirectory(streamline);
         Directory.CreateDirectory(appDir);
         try
         {
@@ -40,10 +39,12 @@ public sealed class BuildCacheFeatureTests
             File.WriteAllText(Path.Combine(projectDir, "project.godot"), "config_version=5\n");
             File.WriteAllText(Path.Combine(stagingRoot, "bin", "refii_core.dll"), "core");
             File.WriteAllText(Path.Combine(appDir, "App.exe"), "exe");
-            File.WriteAllText(Path.Combine(streamline, "sl.interposer.dll"), "dll");
-            File.WriteAllText(Path.Combine(streamline, "nvngx_dlss.license.txt"), "terms");
+            foreach (DlssFile file in DlssFiles.All)
+            {
+                File.WriteAllText(Path.Combine(appDir, file.Name), "dll");
+            }
 
-            StagePackageOptions Options(string streamlineDir) => new(
+            var options = new StagePackageOptions(
                 RepoRoot: repoRoot,
                 ProjectDir: projectDir,
                 StagingRoot: stagingRoot,
@@ -61,23 +62,15 @@ public sealed class BuildCacheFeatureTests
                 GodotFlavour: "mono",
                 DotnetMajor: "10",
                 CacheDir: Path.Combine(sandbox, "cache"),
-                PreservedExportFiles: new HashSet<string>(StringComparer.Ordinal) { "App.exe" },
-                StreamlineDir: streamlineDir);
+                PreservedExportFiles: new HashSet<string>(StringComparer.Ordinal) { "App.exe" });
 
-            string dll = Path.Combine(appDir, "sl.interposer.dll");
-            string licence = Path.Combine(appDir, "licenses", "nvidia", "nvngx_dlss.license.txt");
-            var hashIndex = new FileHashIndex();
+            AssertThat(StagePackageCommand.Execute(options, new FileHashIndex(), out _)).IsEqual(0);
+            foreach (DlssFile file in DlssFiles.All)
+            {
+                AssertThat(File.Exists(Path.Combine(appDir, file.Name))).OverrideFailureMessage(file.Name).IsFalse();
+            }
 
-            AssertThat(StagePackageCommand.Execute(Options(streamline), hashIndex, out _)).IsEqual(0);
-            AssertThat(File.Exists(dll)).IsTrue();
-            AssertThat(File.Exists(licence)).IsTrue();
-
-            AssertThat(StagePackageCommand.Execute(Options(string.Empty), hashIndex, out _)).IsEqual(0);
-            AssertThat(File.Exists(dll)).IsFalse();
-            AssertThat(File.Exists(licence)).IsFalse();
             AssertThat(File.Exists(Path.Combine(appDir, "App.exe"))).IsTrue();
-
-            AssertThat(StagePackageCommand.Execute(Options(Path.Combine(sandbox, "none")), hashIndex, out _)).IsEqual(1);
         }
         finally
         {

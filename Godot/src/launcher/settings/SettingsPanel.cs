@@ -1509,6 +1509,11 @@ public partial class SettingsPanel : VBoxContainer
 		{
 			AddUpscalerModelControls(row, editor);
 		}
+		else if (definition.Name == "render_scaler" && Refii.Core.Engine_Rtx.TakesLibrary &&
+			!DlssFiles.Installed(Refii.Core.Engine_Rtx.LibraryDirectory))
+		{
+			AddDlssFilesControls(row, editor);
+		}
 		else
 		{
 			row.AddChild(editor);
@@ -1522,7 +1527,33 @@ public partial class SettingsPanel : VBoxContainer
 	/// it opens <see cref="UpscalerModelsDialog"/>, which saves through the same model, so the page
 	/// is rebuilt when it reports a change.
 	/// </summary>
-	private void AddUpscalerModelControls(HBoxContainer row, Control editor)
+	private void AddUpscalerModelControls(HBoxContainer row, Control editor) =>
+		AddDialogButton(row, editor, LauncherText.Get("settings.models.button"), LauncherText.Get("settings.models.tip"),
+			() => new UpscalerModelsDialog(_model, _style, _font, _fontSize, () =>
+			{
+				UpdateStatusText(_model.StatusMessage);
+				Rebuild();
+			}));
+
+	/// <summary>
+	/// An "Install DLSS Files..." button in front of the Upscaler's editor, only while NVIDIA's files are missing.
+	/// Once <see cref="DlssFilesDialog"/> has them in place, the rebuilt page offers DLSS and Frame Generation.
+	/// </summary>
+	private void AddDlssFilesControls(HBoxContainer row, Control editor) =>
+		AddDialogButton(row, editor, LauncherText.Get("settings.dlss_files.button"), LauncherText.Get("settings.dlss_files.tip"),
+			() => new DlssFilesDialog(_style, _font, _fontSize, () =>
+			{
+				Refii.Core.Engine_Rtx.LibraryInstalled();
+				Rebuild();
+			}));
+
+	/// <summary>A button in front of <paramref name="editor"/>, sharing its column, that opens a dialog over the launcher.</summary>
+	/// <param name="row">The setting's row.</param>
+	/// <param name="editor">The setting's own control.</param>
+	/// <param name="text">The button's words.</param>
+	/// <param name="tip">Its tooltip.</param>
+	/// <param name="makeDialog">Makes the dialog when the button is pressed.</param>
+	private void AddDialogButton(HBoxContainer row, Control editor, string text, string tip, Func<Control> makeDialog)
 	{
 		var group = new HBoxContainer
 		{
@@ -1532,20 +1563,15 @@ public partial class SettingsPanel : VBoxContainer
 		group.AddThemeConstantOverride("separation", LauncherScale.Px(6));
 		row.AddChild(group);
 
-		var manageBtn = new Button { Text = LauncherText.Get("settings.models.button") };
-		StyleCompactButton(manageBtn);
-		manageBtn.TooltipText = LauncherText.Get("settings.models.tip");
-		manageBtn.Pressed += () =>
+		var button = new Button { Text = text };
+		StyleCompactButton(button);
+		button.TooltipText = tip;
+		button.Pressed += () =>
 		{
-			var dialog = new UpscalerModelsDialog(_model, _style, _font, _fontSize, () =>
-			{
-				UpdateStatusText(_model.StatusMessage);
-				Rebuild();
-			});
 			Node top = (Node?)GetTree()?.Root.GetNodeOrNull("Launcher") ?? (Node?)GetWindow() ?? this;
-			top.AddChild(dialog);
+			top.AddChild(makeDialog());
 		};
-		group.AddChild(manageBtn);
+		group.AddChild(button);
 
 		// The editor shares the column with the button, so it gives up its own fixed width.
 		editor.SizeFlagsHorizontal = SizeFlags.ExpandFill;

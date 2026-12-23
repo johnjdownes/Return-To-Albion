@@ -32,10 +32,6 @@ using System.Threading.Tasks;
 /// <param name="DotnetMajor">.NET major version written to <c>sdk/pins.json</c> (default <c>10</c>).</param>
 /// <param name="CacheDir">Shared build cache root (<c>&lt;repo&gt;/out/cache</c>).</param>
 /// <param name="PreservedExportFiles">Optional set of relative paths already synced by <see cref="GodotExportCommand"/>.</param>
-/// <param name="StreamlineDir">
-/// NVIDIA's DLLs and their licences, from <c>cmake/refii_fetch_streamline.cmake</c>, for a package built on the
-/// patched engine; empty for every other package.
-/// </param>
 public sealed record StagePackageOptions(
     string RepoRoot,
     string ProjectDir,
@@ -54,8 +50,7 @@ public sealed record StagePackageOptions(
     string GodotFlavour,
     string DotnetMajor,
     string CacheDir,
-    IReadOnlySet<string>? PreservedExportFiles = null,
-    string StreamlineDir = "");
+    IReadOnlySet<string>? PreservedExportFiles = null);
 
 /// <summary>
 /// Telemetry returned by <see cref="StagePackageCommand.Execute"/> for diagnostics and automated tests.
@@ -285,23 +280,6 @@ public static class StagePackageCommand
         // 7. Root license files.
         AddSingleFileToPlan(licensePath, "LICENSE", expectedPaths, copyPlan);
         AddSingleFileToPlan(noticesPath, "THIRD_PARTY_NOTICES.txt", expectedPaths, copyPlan);
-
-        // 7b. NVIDIA's DLLs beside the executable, the only place the patched engine loads them from.
-        if (options.StreamlineDir.Length > 0)
-        {
-            if (!Directory.Exists(options.StreamlineDir))
-            {
-                Console.Error.WriteLine($"No NVIDIA files at {options.StreamlineDir}.");
-                return 1;
-            }
-
-            foreach (string file in Directory.EnumerateFiles(options.StreamlineDir))
-            {
-                string name = Path.GetFileName(file);
-                bool isDll = name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase);
-                AddSingleFileToPlan(file, isDll ? name : $"licenses/nvidia/{name}", expectedPaths, copyPlan);
-            }
-        }
 
         // Ensure all destination parent directories exist before parallel file copies.
         var uniqueParentDirs = new HashSet<string>(pathComparer);

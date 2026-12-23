@@ -161,8 +161,7 @@ public static class Program
             GodotFlavour: GetOrDefault(flags, "godot-flavour", "mono"),
             DotnetMajor: GetOrDefault(flags, "dotnet-major", "10"),
             CacheDir: cacheDir,
-            PreservedExportFiles: preservedExportFiles,
-            StreamlineDir: GetOrDefault(flags, "streamline-dir", string.Empty));
+            PreservedExportFiles: preservedExportFiles);
 
         return StagePackageCommand.Execute(options, hashIndex, out _);
     }

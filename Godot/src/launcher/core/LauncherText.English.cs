@@ -237,6 +237,8 @@ public static partial class LauncherText
         ["settings.window_mode.tooltip"] = "Windowed opens a normal resizable desktop window.\nBorderless Windowed fills the screen with instant Alt-Tab.\nExclusive Fullscreen gives the display exclusively to the game.",
         ["settings.models.button"] = "Manage Models...",
         ["settings.models.tip"] = "Download, add or switch Real-ESRGAN models.",
+        ["settings.dlss_files.button"] = "Install DLSS Files...",
+        ["settings.dlss_files.tip"] = "Download NVIDIA's files for DLSS and Frame Generation. For GeForce RTX cards.",
         ["settings.finetune.button"] = "Fine-Tune...",
         ["settings.finetune.tip"] = "Open Advanced Lighting & Shadow Range tuning dialog.",
         ["settings.calibrate.button"] = "Calibrate...",

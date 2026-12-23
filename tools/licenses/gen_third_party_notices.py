@@ -122,6 +122,10 @@ NATIVE = [
     dict(name="Real-ESRGAN models realesr-general-x4v3, realesr-animevideov3 and RealESRGAN_x4plus_anime_6B (downloaded on request by the launcher; not in the release)",
          url="https://github.com/xinntao/Real-ESRGAN", spdx="BSD-3-Clause",
          files=["tools/licenses/texts/Real-ESRGAN-LICENSE.txt"]),
+    # Compiled into the Windows engine. The DLLs they talk to are not in any release: a player's launcher
+    # downloads those from NVIDIA.
+    dict(name="NVIDIA Streamline headers (in the Windows engine)", url="https://github.com/NVIDIA-RTX/Streamline", spdx="MIT",
+         files=["tools/licenses/texts/Streamline-LICENSE.txt"]),
     # --- the bundled C++ toolchain ---------------------------------------------------------------
     dict(name="GNU libstdc++ headers (bin/recompile/stdcxx)", url="https://gcc.gnu.org/onlinedocs/libstdc++/",
          spdx="GPL-3.0-or-later WITH GCC-exception-3.1",

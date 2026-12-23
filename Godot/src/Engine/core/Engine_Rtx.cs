@@ -103,7 +103,11 @@ public static class Engine_Rtx
 	/// <summary>The same while water reflects by rays: as far as its mirror draws on Balanced, for a lake's other shore.</summary>
 	private const float WaterRayMetres = 300f;
 
-	private static readonly Lazy<GodotObject?> Streamline = new(FindStreamline);
+	/// <summary>The library the engine loads first, and with it NVIDIA's other files beside it.</summary>
+	public const string LibraryName = "sl.interposer.dll";
+
+	private static Lazy<GodotObject?> Streamline = new(FindStreamline);
+	private static bool _filesJustInstalled;
 
 	private static int _generated;
 	private static bool _paused;
@@ -118,16 +122,26 @@ public static class Engine_Rtx
 	private static string _reported = string.Empty;
 
 	/// <summary>
-	/// The credit NVIDIA's licence asks for wherever its files come with the game: on the startup screen, in the
-	/// launcher's Credits and in its About. Only names, so it reads the same in every language.
-	/// </summary>
-	public const string Attribution = "NVIDIA RTX™ · DLSS · Reflex";
-
-	/// <summary>
-	/// Whether this is our Windows engine with NVIDIA's files beside it, whatever the graphics card can do. A package
-	/// without them offers no DLSS and shows no <see cref="Attribution"/>.
+	/// Whether this is our Windows engine with NVIDIA's files beside it, whatever the graphics card can do. No package
+	/// has them: a player installs them from the launcher (<c>DlssFiles</c>), and until then no DLSS is offered.
 	/// </summary>
 	public static bool EngineBuilt => Streamline.Value is not null;
+
+	/// <summary>Whether this engine runs DLSS once NVIDIA's files are there: ours, on Windows x86_64.</summary>
+	public static bool TakesLibrary =>
+		!Engine_AppRoot.IsTestHost && OperatingSystem.IsWindows() &&
+		System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.X64 &&
+		Engine.HasSingleton("Streamline");
+
+	/// <summary>The executable's folder, the only place the engine loads NVIDIA's files from.</summary>
+	public static string LibraryDirectory => Path.GetDirectoryName(OS.GetExecutablePath()) ?? string.Empty;
+
+	/// <summary>Looks for NVIDIA's files again after they were installed. This process started without them, so they start with the next one.</summary>
+	public static void LibraryInstalled()
+	{
+		Streamline = new(FindStreamline);
+		_filesJustInstalled = true;
+	}
 
 	/// <summary>Whether this engine can trace rays at all, whatever the graphics card can do. True on every system our engine runs on.</summary>
 	public static bool RayTracingBuilt => !Engine_AppRoot.IsTestHost && ProjectSettings.HasSetting(RaySettings + "enabled");
@@ -428,7 +442,7 @@ public static class Engine_Rtx
 	/// <summary>A scaling mode by name, for logs: the bindings print DLSS as a number.</summary>
 	public static string ModeName(Viewport.Scaling3DModeEnum mode) => mode == DlssMode ? "Dlss" : mode.ToString();
 
-	private static bool StreamlineStarted => Streamline.Value is { } engine && engine.Call(Names.GetStatus).AsString() != "off";
+	private static bool StreamlineStarted => !_filesJustInstalled && Streamline.Value is { } engine && engine.Call(Names.GetStatus).AsString() != "off";
 
 	private static bool SunShadowsStarted => RayTracingBuilt && ProjectSettings.GetSetting(SunShadowSettings + "enabled", false).AsBool();
 
@@ -448,8 +462,7 @@ public static class Engine_Rtx
 
 	/// <summary>The engine's own object, which only the patched engine registers; it does its work on Windows alone.</summary>
 	private static GodotObject? FindStreamline() =>
-		!Engine_AppRoot.IsTestHost && OperatingSystem.IsWindows() && Engine.HasSingleton("Streamline") &&
-		File.Exists(Path.Combine(Path.GetDirectoryName(OS.GetExecutablePath()) ?? string.Empty, "sl.interposer.dll"))
+		TakesLibrary && File.Exists(Path.Combine(LibraryDirectory, LibraryName))
 			? Engine.GetSingleton("Streamline")
 			: null;
 

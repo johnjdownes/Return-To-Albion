@@ -26,16 +26,6 @@ endforeach()
 
 get_filename_component(_repo_root "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 
-# A PACKAGE WITH NVIDIA'S FILES (REFII_NVIDIA_DLSS): what the engine loads for DLSS and Frame Generation.
-set(_streamline_dir "")
-if(NVIDIA_DLSS)
-    if(NOT TOOL_PLATFORM STREQUAL "windows" OR NOT TOOL_ARCH STREQUAL "x86_64")
-        message(FATAL_ERROR "REFII_NVIDIA_DLSS is for Windows x86_64 packages only")
-    endif()
-    include("${CMAKE_CURRENT_LIST_DIR}/refii_fetch_streamline.cmake")
-    refii_fetch_streamline("${TOOL_CACHE}" _streamline_dir)
-endif()
-
 # Fetch the pinned Godot editor on demand if REFII_GODOT_EXECUTABLE was left empty.
 if(NOT GODOT AND GODOT_SCRIPT AND EXISTS "${GODOT_SCRIPT}")
     include("${GODOT_SCRIPT}")
@@ -146,7 +136,6 @@ execute_process(
             "--crt-dirs=${CRT_DIRS}"
             "--objdump=${OBJDUMP}"
             "--strip=${_strip_tool}"
-            "--streamline-dir=${_streamline_dir}"
             "--godot-floor=${REFII_GODOT_FLOOR}"
             "--godot-flavour=${REFII_GODOT_FLAVOUR}"
             "--dotnet-major=${REFII_DOTNET_MAJOR}"
