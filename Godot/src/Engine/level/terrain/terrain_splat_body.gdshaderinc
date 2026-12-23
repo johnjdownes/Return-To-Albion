@@ -167,6 +167,11 @@ uniform vec4 weight_size;
 uniform vec2 cliff_blend = vec2(-8.0, 10.0);
 uniform vec4 material_params[32];
 
+/// For the engine's ray tracing: vertex() moves nothing, and the ground's colour where a ray meets a part of it that
+/// was never on screen, since a splat of many layers has no one texture. A mid grass and earth, linear.
+uniform bool ray_traced_exact_pose = true;
+uniform vec3 ray_traced_albedo = vec3(0.105, 0.098, 0.058);
+
 #ifdef FABLE_TERRAIN_LOCAL_VARYING
 varying vec3 v_local;
 #endif
@@ -825,7 +830,7 @@ void fragment() {
 #else
 	float terrain_contact_ao = mix(1.0, fable_sample_terrain_ao(fable_world), step(0.5, FABLE_UNIFIED));
 #endif
-	float combined_ao = mix(max(ao, 0.0), fable_apply_ao_strength(max(ao, 0.0) * fable_screen_ao_union(terrain_contact_ao, SCREEN_UV, CAMERA_VISIBLE_LAYERS)), step(0.5, FABLE_UNIFIED));
+	float combined_ao = mix(max(ao, 0.0), fable_apply_ao_strength(max(ao, 0.0) * fable_screen_ao_union(terrain_contact_ao, FABLE_SCREEN_AO(SCREEN_UV, CAMERA_VISIBLE_LAYERS))), step(0.5, FABLE_UNIFIED));
 	v_combined_ao = clamp(combined_ao, 0.0, 1.0);
 	AO_LIGHT_AFFECT = FABLE_UNIFIED * FABLE_AO_LIGHT_AFFECT;
 

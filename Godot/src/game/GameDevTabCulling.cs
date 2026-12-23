@@ -42,7 +42,7 @@ public partial class GameDevTabCulling : GameDevTab
         MaxValue = 300,
         Step = 5,
         Value = 30,
-        Suffix = " m",
+        Format = "%s m",
         CustomMinimumSize = new Vector2(86, 0),
     };
     private readonly Label _legend = new()

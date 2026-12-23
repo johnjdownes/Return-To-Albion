@@ -153,8 +153,8 @@ public partial class UiStudioPresentationsView : VBoxContainer
 		quad.AddChild(_quadName);
 		_quadTexture = new LineEdit { PlaceholderText = "art/gui/mymod/badge.tex  (a mod's badge.tex.png, or a shipped texture's path)", SizeFlagsHorizontal = SizeFlags.ExpandFill };
 		quad.AddChild(_quadTexture);
-		_quadW = new SpinBox { MinValue = 1, MaxValue = 4096, Value = 100, Step = 1, Prefix = "w", CustomMinimumSize = new Vector2(80, 0) };
-		_quadH = new SpinBox { MinValue = 1, MaxValue = 4096, Value = 100, Step = 1, Prefix = "h", CustomMinimumSize = new Vector2(80, 0) };
+		_quadW = new SpinBox { MinValue = 1, MaxValue = 4096, Value = 100, Step = 1, Format = "w %s", CustomMinimumSize = new Vector2(80, 0) };
+		_quadH = new SpinBox { MinValue = 1, MaxValue = 4096, Value = 100, Step = 1, Format = "h %s", CustomMinimumSize = new Vector2(80, 0) };
 		quad.AddChild(_quadW);
 		quad.AddChild(_quadH);
 		var quadButton = new Button { Text = "+ Add quad" };
@@ -163,10 +163,10 @@ public partial class UiStudioPresentationsView : VBoxContainer
 		body.AddChild(ModStudioUiStyles.Field("Quad", quad, "A textured quad under the picked element: its name, the texture it samples, its size in canvas units"));
 
 		var atlas = new HBoxContainer();
-		_quadU = new SpinBox { MinValue = 0, MaxValue = 1, Value = 0, Step = 0.001, Prefix = "u", CustomMinimumSize = new Vector2(90, 0) };
-		_quadV = new SpinBox { MinValue = 0, MaxValue = 1, Value = 0, Step = 0.001, Prefix = "v", CustomMinimumSize = new Vector2(90, 0) };
-		_quadDu = new SpinBox { MinValue = 0, MaxValue = 1, Value = 1, Step = 0.001, Prefix = "du", CustomMinimumSize = new Vector2(90, 0) };
-		_quadDv = new SpinBox { MinValue = 0, MaxValue = 1, Value = 1, Step = 0.001, Prefix = "dv", CustomMinimumSize = new Vector2(90, 0) };
+		_quadU = new SpinBox { MinValue = 0, MaxValue = 1, Value = 0, Step = 0.001, Format = "u %s", CustomMinimumSize = new Vector2(90, 0) };
+		_quadV = new SpinBox { MinValue = 0, MaxValue = 1, Value = 0, Step = 0.001, Format = "v %s", CustomMinimumSize = new Vector2(90, 0) };
+		_quadDu = new SpinBox { MinValue = 0, MaxValue = 1, Value = 1, Step = 0.001, Format = "du %s", CustomMinimumSize = new Vector2(90, 0) };
+		_quadDv = new SpinBox { MinValue = 0, MaxValue = 1, Value = 1, Step = 0.001, Format = "dv %s", CustomMinimumSize = new Vector2(90, 0) };
 		foreach (SpinBox box in new[] { _quadU, _quadV, _quadDu, _quadDv })
 		{
 			atlas.AddChild(box);

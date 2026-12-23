@@ -14,7 +14,7 @@ namespace Refii.Models;
 /// GODOT'S COUNTER UNDERCOUNTS BATCHES WITH LEVELS. `VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME` (the
 /// performance monitor's and meas.py's visible primitives) adds a surface's drawn indices once per
 /// instance, and multiplies by a MultiMesh's copies only on the path without levels
-/// (render_forward_mobile.cpp `_fill_render_list`, 4.7.1; Forward+ the same): a batch of 200 props
+/// (render_forward_mobile.cpp `_fill_render_list`, 4.9; Forward+ the same): a batch of 200 props
 /// with generated levels counts as one prop. `godotCounted` reproduces that, so the counter can be
 /// read against `triangles`, which counts every copy.
 /// </remarks>

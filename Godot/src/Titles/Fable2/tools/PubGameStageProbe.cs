@@ -29,7 +29,7 @@ namespace Refii.Titles.Fable2;
 /// why the authored clips are a failure and the run-time ones are only a report.
 ///
 /// <code>
-/// Godot_v4.7.1-stable_mono_linux.x86_64 --headless --path Godot \
+/// Godot_v4.9-refii_mono_linux.x86_64 --headless --path Godot \
 ///     --script res://src/Titles/Fable2/tools/PubGameStageProbe.cs
 /// </code>
 /// </remarks>

@@ -1145,7 +1145,6 @@ public partial class GameDebugServer
 					// Window's ViewportTexture accessor includes canvas stretch; not the RS or internal 3D extent.
 					["viewportTextureAccessorSize"] = new { width = GetViewport().GetTexture().GetWidth(), height = GetViewport().GetTexture().GetHeight() },
 					["viewportTextureAccessorScope"] = "raw Window ViewportTexture accessor, may include canvas stretch; not internal3D or RenderingServer extent",
-					["project3dScale"] = ProjectSettings.GetSetting("rendering/scaling_3d/scale", 1f).AsSingle(),
 					["cameraPose"] = CaptureCameraTelemetry(),
 					["shadowReach"] = Refii.Lighting.Engine_ShadowReach.Enabled,
 					["shadowSuppressed"] = Refii.Lighting.Engine_ShadowReach.Suppressed,

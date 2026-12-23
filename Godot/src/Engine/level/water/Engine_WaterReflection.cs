@@ -425,6 +425,7 @@ public sealed partial class Engine_WaterReflection : Node
             }
         }
         Refii.Core.Engine_Views.ViewsChanged += SyncViews;
+        Refii.Core.Engine_Rtx.TracedChanged += SyncQuality;
     }
 
     public override void _ExitTree()
@@ -434,6 +435,7 @@ public sealed partial class Engine_WaterReflection : Node
             ActiveInstances.Remove(this);
         }
         Refii.Core.Engine_Views.ViewsChanged -= SyncViews;
+        Refii.Core.Engine_Rtx.TracedChanged -= SyncQuality;
         foreach (Body body in _bodies)
         {
             for (int t = 0; t < body.Tiles.Count; t++)
@@ -725,7 +727,7 @@ public sealed partial class Engine_WaterReflection : Node
                 continue;
             }
 
-            if (!Enabled || !modernSpec.Enabled || !body.EligibleForModernMirror)
+            if (!Enabled || !modernSpec.Enabled || !body.EligibleForModernMirror || Refii.Core.Engine_Rtx.WaterTraced)
             {
                 DeactivateModernMirror(body);
                 continue;
@@ -756,7 +758,7 @@ public sealed partial class Engine_WaterReflection : Node
             }
         }
 
-        if (!modernSpec.Enabled)
+        if (!modernSpec.Enabled || Refii.Core.Engine_Rtx.WaterTraced)
         {
             ClearMirrorClipGlobalsOnly();
         }
@@ -778,7 +780,8 @@ public sealed partial class Engine_WaterReflection : Node
         foreach (Body body in _bodies)
         {
             WaterMirrorSpec spec = SpecFor(body.IsClassicOrGuest);
-            bool allowMirror = spec.Enabled && (body.IsClassicOrGuest || body.EligibleForModernMirror);
+            bool allowMirror = spec.Enabled && (body.IsClassicOrGuest ||
+                (body.EligibleForModernMirror && !Refii.Core.Engine_Rtx.WaterTraced));
             MirrorRig? second = body.Mirrors[1];
             if (open && allowMirror && second is null)
             {
@@ -1165,7 +1168,8 @@ public sealed partial class Engine_WaterReflection : Node
         {
             Body body = _bodies[(_turn[view] + i) % _bodies.Count];
             WaterMirrorSpec bodySpec = SpecFor(body.IsClassicOrGuest);
-            if (!bodySpec.Enabled || (!body.IsClassicOrGuest && !body.EligibleForModernMirror) ||
+            if (!bodySpec.Enabled ||
+                (!body.IsClassicOrGuest && (!body.EligibleForModernMirror || Refii.Core.Engine_Rtx.WaterTraced)) ||
                 body.Mirrors[view] is not { } mirror)
             {
                 continue;

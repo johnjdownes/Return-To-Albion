@@ -98,7 +98,14 @@ public class SettingConflictsAndInfoTests
 		AssertThat(found.First(c => c.RuleId == "frame_generation_vs_hdr").ConflictingSettings[0].Key).IsEqual(frames);
 
 		AssertHasRule(SettingConflictRules.DetectConflicts(DefaultMap(("lighting_model", "classic")), sun, "high", true, false),
-			"ray_traced_sun_vs_classic");
+			"ray_tracing_vs_classic");
+		string leaves = Refii.Core.Engine_Rtx.LeafShadowsKey;
+		var classicToBe = DefaultMap((Refii.Core.Engine_Rtx.WaterKey, "true"), (Refii.Core.Engine_Rtx.ReflectionsKey, "low"));
+		found = SettingConflictRules.DetectConflicts(classicToBe, "lighting_model", "classic", true, false);
+		AssertThat(found.First(c => c.RuleId == "ray_tracing_vs_classic").ConflictingSettings.Select(a => $"{a.Key}={a.SuggestedValue}").ToArray())
+			.IsEqual(new[] { "ray_traced_reflections=off", "ray_traced_water=false" });
+		AssertHasRule(SettingConflictRules.DetectConflicts(DefaultMap((sun, "off")), leaves, "true", true, false), "ray_traced_leaves_vs_sun");
+		AssertThat(SettingConflictRules.DetectConflicts(DefaultMap((sun, "low")), leaves, "true", true, false).Count).IsEqual(0);
 	}
 
 	[TestCase]
@@ -411,7 +418,7 @@ public class SettingConflictsAndInfoTests
 			AssertThat(collectedKeys.Contains(Refii.Audio.Engine_AudioSettings.MuteKey)).IsTrue();
 
 			SettingInfoIcon sample = CollectDescendants<SettingInfoIcon>(panel).First();
-			Control tooltipNode = sample._MakeCustomTooltip(sample.TooltipText);
+			var tooltipNode = (Control)sample._MakeCustomTooltip(sample.TooltipText);
 			try
 			{
 				AssertThat(tooltipNode is PanelContainer).IsTrue();

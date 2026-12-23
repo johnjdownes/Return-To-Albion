@@ -119,7 +119,7 @@ public class ShaftAndSdfgiQualityTests
 	public void TheShaftShaderTakesItsStepCountFromThePushConstant()
 	{
 		string source = File.ReadAllText(Path.Combine(RepoSourceHelper.RepoRoot,
-			"Godot", "src", "Engine", "Lighting", "fable_postfx_volumetric_shafts.glsl"));
+			"Godot", "src", "Engine", "Lighting", "fable_postfx_volumetric_shafts.glslinc"));
 		AssertThat(source).Contains("push.ray_steps");
 		AssertThat(source).Contains("int ray_steps;");
 		AssertThat(source).NotContains("const int RAY_STEPS = 8");

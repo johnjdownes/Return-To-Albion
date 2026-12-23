@@ -384,12 +384,12 @@ public static class SettingConflictRules
 			}
 		}
 
-		// 4b. DLSS, frame generation and ray-traced sun shadows (Forward+ only)
+		// 4b. DLSS, frame generation and ray tracing (Forward+ only)
 		if (!isMobileRenderer)
 		{
 			bool dlss = scaler == Refii.Core.Engine_Rtx.DlssScaler;
 			bool generates = Refii.Core.Engine_Rtx.ParseGeneratedFrames(Get(Refii.Core.Engine_Rtx.FrameGenerationKey)) > 0;
-			bool tracesSun = Refii.Core.Engine_Rtx.ParseSunShadows(Get(Refii.Core.Engine_Rtx.SunShadowsKey)) > 0;
+			bool Traces(string key) => Refii.Core.Engine_Rtx.NeedsLaunchSwitch(key, Get(key));
 			bool rtxChanged = IsChanged("render_scaler") || IsChanged(Refii.Core.Engine_Rtx.FrameGenerationKey);
 			string what = dlss ? "DLSS" : "Frame Generation";
 
@@ -443,14 +443,29 @@ public static class SettingConflictRules
 						: Adj("hdr_output", "false"));
 			}
 
-			if (tracesSun && classicLighting &&
-				(IsChanged(Refii.Core.Engine_Rtx.SunShadowsKey) || IsChanged("lighting_model")))
+			if (classicLighting)
+			{
+				string[] traced = Array.FindAll(
+					Refii.Core.Engine_Rtx.RayTracingKeys, key => Traces(key) && (IsChanged(key) || IsChanged("lighting_model")));
+				if (traced.Length > 0)
+				{
+					AddConflict(
+						"ray_tracing_vs_classic",
+						"Ray Tracing Needs the Modern Lighting",
+						"The Classic look keeps the original game's light and shadows, so ray tracing does nothing with it.",
+						Array.ConvertAll(traced, key => Adj(key, Get(key) is "true" ? "false" : "off")));
+				}
+			}
+			else if (Traces(Refii.Core.Engine_Rtx.LeafShadowsKey) && !Traces(Refii.Core.Engine_Rtx.SunShadowsKey) &&
+				(IsChanged(Refii.Core.Engine_Rtx.LeafShadowsKey) || IsChanged(Refii.Core.Engine_Rtx.SunShadowsKey)))
 			{
 				AddConflict(
-					"ray_traced_sun_vs_classic",
-					"Ray-Traced Shadows Need the Modern Lighting",
-					"The Classic look keeps the original game's shadows, so Ray-Traced Sun Shadows does nothing with it.",
-					Adj(Refii.Core.Engine_Rtx.SunShadowsKey, "off"));
+					"ray_traced_leaves_vs_sun",
+					"Ray-Traced Leaf Shadows Need Ray-Traced Sun Shadows",
+					"Leaf shadows are part of the sun's traced shadow, so they do nothing while Ray-Traced Sun Shadows is off.",
+					IsChanged(Refii.Core.Engine_Rtx.LeafShadowsKey)
+						? Adj(Refii.Core.Engine_Rtx.SunShadowsKey, "medium")
+						: Adj(Refii.Core.Engine_Rtx.LeafShadowsKey, "false"));
 			}
 		}
 

@@ -2055,7 +2055,7 @@ public partial class SettingsPanel : VBoxContainer
 				AllowGreater = true,
 				AllowLesser = allowNeg,
 				Step = definition.Type == RuntimeCVarType.Int ? 1 : range.Step,
-				Suffix = range.Suffix,
+				Format = range.SpinFormat,
 				Value = allowNeg ? Math.Max(val, -1) : Math.Max(val, range.Min),
 				CustomMinimumSize = new Vector2(SliderReadoutWidth + LauncherScale.Px(26), 0),
 				Editable = !isFsrFixedScale,

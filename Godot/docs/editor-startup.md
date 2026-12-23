@@ -5,7 +5,9 @@ On Windows with Godot 4.7.1 .NET, the October 17, 2026 startup crash dump showed
 an access violation on an import worker while `ResourceImporterShaderFile`
 saved a compiled GLSL resource. Interrupted `.res*.tmp` files were present for
 the changed post-processing shaders. Serial imports avoid that worker path;
-this is a workaround, not a fix to Godot's native importer. It can increase
+this is a workaround, not a fix to Godot's native importer. Our engine has since fixed a
+memory fault in compiling shaders on several threads on Windows, which may have been the cause;
+keep the setting until threaded imports have been tried there. It can increase
 import time and does not change runtime rendering.
 
 The bank-browser plugin also used to call `EditorFileSystem.Scan()` from

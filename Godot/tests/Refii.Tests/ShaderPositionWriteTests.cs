@@ -10,7 +10,7 @@ using static GdUnit4.Assertions;
 
 /// <summary>
 /// A spatial shader that writes <c>POSITION</c> must write it on every path through <c>vertex()</c>.
-/// Godot 4.7.1 defines OVERRIDE_POSITION for any write (shader_compiler.cpp, usage_defines) and the
+/// Godot 4.9 defines OVERRIDE_POSITION for any write (shader_compiler.cpp, usage_defines) and the
 /// scene shader starts <c>position</c> at <c>vec4(1.0)</c> and outputs it as gl_Position
 /// (scene_forward_clustered.glsl), so a path without the write puts every vertex on one point and
 /// draws nothing, with no error. <c>ui_text.gdshader</c> wrote it only when snapping glyphs, and every

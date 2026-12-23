@@ -353,4 +353,18 @@ public sealed class LoadStabilityAndVramTests
 		string shadowMaps = RepoSourceHelper.ReadGodotPartials("src/Engine/Lighting", "Engine_LevelShadowMaps");
 		AssertThat(shadowMaps.Contains("ActiveAtlasRdRid = texRid.IsValid ? RenderingServer.TextureGetRdTexture(texRid) : default;", StringComparison.Ordinal)).IsTrue();
 	}
+
+	/// <summary>However many arrivals there are at once, the engine is told of every place they cover.</summary>
+	[TestCase]
+	public void NoArrivalIsLostToALimit()
+	{
+		var arrivals = new System.Collections.Generic.List<Godot.Aabb>();
+		for (int i = 0; i < Engine_GiRefresh.MostArrivals + 40; i++)
+		{
+			Engine_GiRefresh.AddArrival(arrivals, new Godot.Aabb(new Godot.Vector3(i, 0, 0), Godot.Vector3.One));
+		}
+
+		AssertThat(arrivals.Count).IsEqual(Engine_GiRefresh.MostArrivals);
+		AssertThat(arrivals[^1].End.X).IsEqual(Engine_GiRefresh.MostArrivals + 40f);
+	}
 }

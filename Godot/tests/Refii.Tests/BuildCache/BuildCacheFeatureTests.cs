@@ -57,9 +57,9 @@ public sealed class BuildCacheFeatureTests
                 CrtDirs: Array.Empty<string>(),
                 ObjdumpPath: string.Empty,
                 StripPath: string.Empty,
-                GodotFloor: "4.7",
+                GodotFloor: "4.9",
                 GodotFlavour: "mono",
-                DotnetMajor: "8",
+                DotnetMajor: "10",
                 CacheDir: Path.Combine(sandbox, "cache"),
                 PreservedExportFiles: new HashSet<string>(StringComparer.Ordinal) { "App.exe" },
                 StreamlineDir: streamlineDir);
@@ -167,9 +167,9 @@ public sealed class BuildCacheFeatureTests
                 CrtDirs: Array.Empty<string>(),
                 ObjdumpPath: string.Empty,
                 StripPath: string.Empty,
-                GodotFloor: "4.7",
+                GodotFloor: "4.9",
                 GodotFlavour: "mono",
-                DotnetMajor: "8",
+                DotnetMajor: "10",
                 CacheDir: cacheDir,
                 PreservedExportFiles: preservedExport);
 

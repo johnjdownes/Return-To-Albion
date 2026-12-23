@@ -199,10 +199,59 @@ public static partial class RuntimeCVarsGodot
         new(Refii.Core.Engine_Rtx.SunShadowsKey, LightingCategory, RuntimeCVarType.String, "off",
             "Finds the sun's shadow by tracing rays instead of reading shadow maps: exact where things "
             + "touch the ground, softer with distance, and no stripes or missing contact. Needs a card with "
-            + "ray tracing and Direct3D 12, and the modern lighting. Leaves, glass and fog keep their "
+            + "ray tracing and the modern lighting. Leaves, glass and fog keep their "
             + "shadow-map shadow. Higher settings trace more rays.",
             "off|Off,low|Low,medium|Medium,high|High",
-            Capabilities: SettingCapabilities.ForwardPlus | SettingCapabilities.RtxEngine),
+            Capabilities: SettingCapabilities.ForwardPlus | SettingCapabilities.RayTracingEngine),
+
+        new(Refii.Core.Engine_Rtx.LeafShadowsKey, LightingCategory, RuntimeCVarType.Bool, "false",
+            "Finds the sun's shadow of leaves, grass, fences and other cut-out pictures near the camera "
+            + "by tracing rays, so they are as fine as the leaves themselves. Does nothing unless "
+            + "Ray-Traced Sun Shadows is on. Costs the most in woods. Needs a card with ray tracing and the "
+            + "modern lighting.",
+            Capabilities: SettingCapabilities.ForwardPlus | SettingCapabilities.RayTracingEngine),
+
+        new(Refii.Core.Engine_Rtx.LampShadowsKey, LightingCategory, RuntimeCVarType.String, "off",
+            "Finds the live shadows of lamps, torches and spells by tracing rays instead of reading a "
+            + "shadow cube: exact where things touch, softer further away. The eight lights that matter "
+            + "most at a time have them. Higher settings trace more rays. Needs a card with ray tracing and "
+            + "the modern lighting.",
+            "off|Off,low|Low,medium|Medium,high|High",
+            Capabilities: SettingCapabilities.ForwardPlus | SettingCapabilities.RayTracingEngine),
+
+        new(Refii.Core.Engine_Rtx.LightShaftsKey, LightingCategory, RuntimeCVarType.Bool, "false",
+            "Finds what blocks the light in the air around lamps by tracing rays, so people, doors and "
+            + "props cut into the glow as they are now. The volumetric light shafts must be on. Needs a "
+            + "card with ray tracing and the modern lighting.",
+            Capabilities: SettingCapabilities.ForwardPlus | SettingCapabilities.RayTracingEngine),
+
+        new(Refii.Core.Engine_Rtx.AmbientOcclusionKey, LightingCategory, RuntimeCVarType.String, "off",
+            "Finds the soft shade in corners and under things by tracing rays, in place of the "
+            + "screen-space ambient occlusion: it does not change at the edge of the picture or behind "
+            + "things in front. Higher settings trace more rays. Needs a card with ray tracing and the "
+            + "modern lighting.",
+            "off|Off,low|Low,medium|Medium,high|High",
+            Capabilities: SettingCapabilities.ForwardPlus | SettingCapabilities.RayTracingEngine),
+
+        new(Refii.Core.Engine_Rtx.BouncedLightKey, LightingCategory, RuntimeCVarType.String, "off",
+            "Traces the light that one surface throws on to the next, with its colour, on top of the "
+            + "global illumination. Higher settings trace more rays. Needs a card with ray tracing and the "
+            + "modern lighting.",
+            "off|Off,low|Low,medium|Medium,high|High",
+            Capabilities: SettingCapabilities.ForwardPlus | SettingCapabilities.RayTracingEngine),
+
+        new(Refii.Core.Engine_Rtx.ReflectionsKey, LightingCategory, RuntimeCVarType.String, "off",
+            "Finds what metal, polished and wet surfaces reflect by tracing rays, also what is behind the "
+            + "camera or out of the picture. Higher settings trace more rays. Needs a card with ray tracing "
+            + "and the modern lighting.",
+            "off|Off,low|Low,medium|Medium,high|High",
+            Capabilities: SettingCapabilities.ForwardPlus | SettingCapabilities.RayTracingEngine),
+
+        new(Refii.Core.Engine_Rtx.WaterKey, LightingCategory, RuntimeCVarType.Bool, "false",
+            "Finds what water reflects by tracing rays, in place of the mirror pass and the screen-space "
+            + "search. A second look at the world for every water pixel, but no second drawing of the "
+            + "scene. Needs a card with ray tracing and the modern lighting.",
+            Capabilities: SettingCapabilities.ForwardPlus | SettingCapabilities.RayTracingEngine),
 
         new("tree_shadow_reach", LightingCategory, RuntimeCVarType.String, "full",
             "How far a tree casts its shadow. 'full' casts it as far as the sun's shadow "

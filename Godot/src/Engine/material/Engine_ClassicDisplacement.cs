@@ -87,6 +87,7 @@ public partial class Engine_ClassicDisplacement : Node
             Environment = new Environment
             {
                 BackgroundMode = Environment.BGMode.Color,
+                ReflectedLightSource = Environment.ReflectionSource.Disabled,
                 BackgroundColor = new Color(0f, 0f, 0f, 0f),
                 TonemapMode = Environment.ToneMapper.Linear,
             },

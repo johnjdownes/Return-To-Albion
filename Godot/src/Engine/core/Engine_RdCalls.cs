@@ -30,7 +30,7 @@ public static class Engine_RdCalls
     public static Rid UniformSet(this RenderingDevice rd, RDUniform[] uniforms, Rid shader, uint set)
     {
         Array<RDUniform> array = ArrayOf(uniforms);
-        // Array<T> in Godot 4.7.1 is not IDisposable; its untyped owner is the same native array.
+        // Array<T> is not IDisposable in Godot 4.9 either; its untyped owner is the same native array.
         using var owner = (Godot.Collections.Array)array;
         Rid rid = rd.UniformSetCreate(array, shader, set);
         GC.KeepAlive(uniforms);

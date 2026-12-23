@@ -38,7 +38,7 @@ public partial class GameDevTabTracy : GameDevTab
 		TooltipText = "Sample the recompiled game's threads' call stacks into the capture, " +
 			$"{HostTracy.GuestSamplesPerSecond} times a second, each as its own timeline.",
 	};
-	private readonly SpinBox _limit = new() { MinValue = 256, MaxValue = 65536, Step = 256, Value = 2048, Suffix = "MB cap" };
+	private readonly SpinBox _limit = new() { MinValue = 256, MaxValue = 65536, Step = 256, Value = 2048, Format = "%s MB cap" };
 	private readonly GameDevTracyFrames _frames = new();
 	private readonly GameDevTracyTimeline _timeline = new();
 

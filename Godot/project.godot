@@ -21,7 +21,7 @@ run/main_scene.android="res://src/android/AndroidGame.tscn"
 config/use_custom_user_dir=true
 config/custom_user_dir_name="Fable Return to Albion"
 config/project_settings_override="user://renderer.cfg"
-config/features=PackedStringArray("4.7", "C#", "Forward Plus")
+config/features=PackedStringArray("4.9", "C#", "Forward Plus")
 run/flush_stdout_on_print=true
 config/icon="res://assets/launcher/fable.png"
 
@@ -44,6 +44,7 @@ file_logging/max_log_files=10
 
 window/handheld/orientation.android=4
 window/size/viewport_width=1440
+window/size/enable_toggle_fullscreen_shortcut=false
 window/size/viewport_height=840
 window/size/viewport_width.android=1560
 window/size/viewport_height.android=720
@@ -256,6 +257,14 @@ fable_ssao_tex_second={
 fable_ssao_valid={
 "type": "float",
 "value": 0.0
+}
+fable_traced_reflections={
+"type": "bool",
+"value": false
+}
+fable_traced_water={
+"type": "bool",
+"value": false
 }
 fable_interior={
 "type": "float",

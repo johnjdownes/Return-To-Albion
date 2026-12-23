@@ -911,6 +911,13 @@ public partial class GameWindow : Node
 			"render_scaler",
 			Engine_Rtx.FrameGenerationKey,
 			Engine_Rtx.SunShadowsKey,
+			Engine_Rtx.LeafShadowsKey,
+			Engine_Rtx.LampShadowsKey,
+			Engine_Rtx.LightShaftsKey,
+			Engine_Rtx.AmbientOcclusionKey,
+			Engine_Rtx.BouncedLightKey,
+			Engine_Rtx.ReflectionsKey,
+			Engine_Rtx.WaterKey,
 			"fsr_quality",
 			"fsr_sharpness",
 			"texture_mipmap_bias",
@@ -1045,8 +1052,7 @@ public partial class GameWindow : Node
 			settings.GeneratedFramesAsked,
 			settings.GeneratedFrames,
 			settings.Hdr,
-			settings.RayTracedSunShadows,
-			Refii.Models.Engine_ClassicMaterial.Active);
+			settings.Rays);
 
 		bool canvasLayout = GameCanvasResolution.Apply(
 			root,
@@ -1282,6 +1288,7 @@ public partial class GameWindow : Node
 			bool useTaa) = settings.ResolveRoot3DQuality(actualWindowSize, activeWorld);
 
 		scaling3D = GameCanvasResolution.WorldScale(scaling3D, canvasStretch, canvasLayout);
+		lodThreshold = Refii.Models.Engine_MeshLodPolicy.ForRenderScale(lodThreshold, scaling3D);
 
 		// Lower Msaa3D before changing viewport scaling/AA, and raise it last after scaling/AA stabilize
 		// so transitional property writes never allocate throwaway multi-sampled framebuffers.

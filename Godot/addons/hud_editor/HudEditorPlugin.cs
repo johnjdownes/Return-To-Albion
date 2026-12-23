@@ -15,7 +15,9 @@ namespace Refii.EditorTools;
 public partial class HudEditorPlugin : EditorPlugin
 {
 	private UiLayoutEditor? _dock;
+	private EditorDock? _layoutDock;
 	private MenuEditorDock? _menus;
+	private EditorDock? _menusDock;
 
 	public override void _EnterTree()
 	{
@@ -28,33 +30,40 @@ public partial class HudEditorPlugin : EditorPlugin
 		_dock.SaveRequested += Save;
 		_dock.ReloadRequested += Reload;
 
-#pragma warning disable CS0618 // AddControlToDock is deprecated in Godot 4.4+ in favor of AddDock(EditorDock)
-		AddControlToDock(DockSlot.RightUl, _dock);
+		_layoutDock = Dock(_dock, EditorDock.DockSlot.RightUl);
 
 		_menus = new MenuEditorDock();
-		AddControlToDock(DockSlot.RightBl, _menus);
-#pragma warning restore CS0618
+		_menusDock = Dock(_menus, EditorDock.DockSlot.RightBl);
 
 		Reload();
 	}
 
 	public override void _ExitTree()
 	{
-#pragma warning disable CS0618 // RemoveControlFromDocks is deprecated in Godot 4.4+ in favor of RemoveDock(EditorDock)
-		if (_dock is not null)
-		{
-			RemoveControlFromDocks(_dock);
-			_dock.QueueFree();
-			_dock = null;
-		}
+		Free(ref _layoutDock);
+		Free(ref _menusDock);
+		_dock = null;
+		_menus = null;
+	}
 
-		if (_menus is not null)
+	/// <summary>Puts a panel in the editor as a dock titled with the panel's name.</summary>
+	private EditorDock Dock(Control panel, EditorDock.DockSlot slot)
+	{
+		var dock = new EditorDock { Title = panel.Name, DefaultSlot = slot };
+		dock.AddChild(panel);
+		AddDock(dock);
+		return dock;
+	}
+
+	/// <summary>Takes a dock out of the editor and frees it with its panel.</summary>
+	private void Free(ref EditorDock? dock)
+	{
+		if (dock is not null)
 		{
-			RemoveControlFromDocks(_menus);
-			_menus.QueueFree();
-			_menus = null;
+			RemoveDock(dock);
+			dock.QueueFree();
+			dock = null;
 		}
-#pragma warning restore CS0618
 	}
 
 	/// <summary>The snapshot's pieces with the player's own entries over them.</summary>

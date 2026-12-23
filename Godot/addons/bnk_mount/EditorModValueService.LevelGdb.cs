@@ -146,7 +146,7 @@ public static partial class EditorModValueService
 
         try
         {
-            EditorInterface.Singleton.SetMainScreenEditor("Mod Studio");
+            EditorScreens.ShowModStudio();
         }
         catch
         {
@@ -463,7 +463,7 @@ public static partial class EditorModValueService
         {
             if (Engine.IsEditorHint())
             {
-                EditorInterface.Singleton.SetMainScreenEditor("3D");
+                EditorScreens.Show3D();
                 var selection = EditorInterface.Singleton.GetSelection();
                 selection.Clear();
                 selection.AddNode(spawnedNode);

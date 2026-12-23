@@ -30,16 +30,16 @@ public enum EditorReadiness
 public sealed class EditorPins
 {
 	/// <summary>The lowest Godot the project opens in — <c>project.godot</c>'s own feature tag.</summary>
-	public string GodotFloor = "4.7";
+	public string GodotFloor = "4.9";
 
 	/// <summary>Which Godot build: the .NET one, because the project is C#.</summary>
 	public string Flavour = "mono";
 
 	/// <summary>The .NET major the assembly targets.</summary>
-	public string DotnetMajor = "8";
+	public string DotnetMajor = "10";
 
-	/// <summary>Release asset that lists the checksums for a Godot release.</summary>
-	public string ChecksumAsset = "SHA512-SUMS.txt";
+	/// <summary>Release asset that lists the SHA-256 of each archive of an engine release (tools/godot-engine/build.py writes it).</summary>
+	public string ChecksumAsset = "SHA256SUMS";
 }
 
 /// <summary>
@@ -106,10 +106,13 @@ public static class EditorWorkspace
 	/// The Godot editor this install downloaded, or null.
 	///
 	/// Matched by name — the archive unpacks into a versioned folder, and the version is not
-	/// known ahead of time because the latest stable is what gets fetched.
+	/// known ahead of time because the newest published engine is what gets fetched. An editor from
+	/// before an update of the game is not one: it cannot open the project any more
+	/// (<see cref="OpensProject"/>).
 	/// </summary>
 	public static string? FindEditor()
 	{
+		string floor = ReadPins().GodotFloor;
 		if (!Directory.Exists(GodotRoot))
 		{
 			return null;
@@ -131,7 +134,7 @@ public static class EditorWorkspace
 			string name = Path.GetFileName(candidate);
 			if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ||
 				name.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) ||
-				!name.Contains("mono", StringComparison.OrdinalIgnoreCase))
+				!OpensProject(name, floor))
 			{
 				continue;
 			}
@@ -150,11 +153,60 @@ public static class EditorWorkspace
 		return best;
 	}
 
-	/// <summary>The bundled .NET SDK if one was fetched, else one on PATH, else null.</summary>
+	/// <summary>
+	/// Whether an editor file, by its name, is our own .NET engine at or above the floor. The project's C# packages come
+	/// with our engine alone, so Godot's official editors cannot build it. Pure.
+	/// </summary>
+	internal static bool OpensProject(string fileName, string floor)
+	{
+		const string Prefix = "Godot_v";
+		int flavour = fileName.IndexOf("_mono", StringComparison.OrdinalIgnoreCase);
+		if (flavour < Prefix.Length || !fileName.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase))
+		{
+			return false;
+		}
+
+		string version = fileName[Prefix.Length..flavour];
+		return version.EndsWith("-refii", StringComparison.OrdinalIgnoreCase) && MeetsFloor(version, floor);
+	}
+
+	/// <summary>
+	/// Whether the <c>dotnet</c> at <paramref name="path"/> has an SDK of at least <paramref name="major"/>: the SDKs are in
+	/// a folder beside it, named by version. One without such a folder is some launcher of its own and is trusted.
+	/// </summary>
+	internal static bool HasSdk(string path, string major)
+	{
+		try
+		{
+			string real = File.ResolveLinkTarget(path, returnFinalTarget: true)?.FullName ?? path;
+			string sdks = Path.Combine(Path.GetDirectoryName(real)!, "sdk");
+			if (!Directory.Exists(sdks) || !int.TryParse(major, out int wanted))
+			{
+				return true;
+			}
+
+			foreach (string sdk in Directory.EnumerateDirectories(sdks))
+			{
+				if (int.TryParse(Path.GetFileName(sdk).Split('.')[0], out int found) && found >= wanted)
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
+		catch (Exception)
+		{
+			return true;
+		}
+	}
+
+	/// <summary>The bundled .NET SDK if one was fetched, else one on PATH, else null. One too old for the project is passed over.</summary>
 	public static string? FindDotnet()
 	{
+		string major = ReadPins().DotnetMajor;
 		string bundled = Path.Combine(DotnetRoot, OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet");
-		if (File.Exists(bundled))
+		if (File.Exists(bundled) && HasSdk(bundled, major))
 		{
 			return bundled;
 		}
@@ -174,7 +226,7 @@ public static class EditorWorkspace
 
 			string candidate = Path.Combine(
 				directory, OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet");
-			if (File.Exists(candidate))
+			if (File.Exists(candidate) && HasSdk(candidate, major))
 			{
 				return candidate;
 			}
@@ -255,7 +307,7 @@ public static class EditorWorkspace
 	///
 	/// ONLY A FLOOR IS PINNED, not a version: the plugins are plugins, and a C# project has a
 	/// lowest Godot it opens in rather than a highest. The build keeps its own exact pin for
-	/// reproducible exports; the editor a player opens is the latest stable at or above this.
+	/// reproducible exports; the editor a player opens is the newest one published at or above this.
 	/// </summary>
 	public static EditorPins ReadPins()
 	{
@@ -411,8 +463,7 @@ public static class EditorWorkspace
 	/// </summary>
 	public static void EnsurePluginsBuilt()
 	{
-		string assemblyPath = Path.Combine(SdkRoot, ".godot", "mono", "temp", "bin", "Debug", "refii-launcher.dll");
-		if (File.Exists(assemblyPath) && !SourcesNewerThan(File.GetLastWriteTimeUtc(assemblyPath)))
+		if (PluginsCurrent)
 		{
 			return;
 		}
@@ -443,6 +494,16 @@ public static class EditorWorkspace
 		catch (Exception)
 		{
 			// Best effort; if dotnet fails, launching Godot will report errors directly.
+		}
+	}
+
+	/// <summary>Whether the compiled plugins are there and newer than their sources.</summary>
+	internal static bool PluginsCurrent
+	{
+		get
+		{
+			string assembly = Path.Combine(SdkRoot, ".godot", "mono", "temp", "bin", "Debug", "refii-launcher.dll");
+			return File.Exists(assembly) && !SourcesNewerThan(File.GetLastWriteTimeUtc(assembly));
 		}
 	}
 

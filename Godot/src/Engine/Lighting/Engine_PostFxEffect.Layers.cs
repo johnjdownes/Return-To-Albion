@@ -31,6 +31,8 @@ public partial class Engine_PostFxEffect
 
     public const string VolumetricShaftsShaderPath = "res://src/Engine/Lighting/fable_postfx_volumetric_shafts.glsl";
 
+    public const string VolumetricShaftsRaysShaderPath = "res://src/Engine/Lighting/fable_postfx_volumetric_shafts_rays.glsl";
+
     /// <summary>Three vec4s per highlight slot: colour, screen rect, nearest depth.</summary>
     public const int HighlightFloats = 12;
 
@@ -443,6 +445,7 @@ public partial class Engine_PostFxEffect
             {
                 BeginBatch();
                 DispatchVolumetricShafts(
+                    ShaftRayScene(buffers),
                     colour,
                     depth,
                     size,
@@ -838,7 +841,34 @@ public partial class Engine_PostFxEffect
         return true;
     }
 
+    /// <summary>
+    /// The engine's scene for rays when the shafts are to use it, else nothing. The shader for it is built here and not
+    /// with the others: a card or an engine without ray tracing cannot build it.
+    /// </summary>
+    private Rid ShaftRayScene(RenderSceneBuffersRD buffers)
+    {
+        if (!Refii.Core.Engine_Rtx.LightShaftsTraced)
+        {
+            return default;
+        }
+
+        Rid scene = buffers.GetRayTracingScene();
+        if (!scene.IsValid)
+        {
+            return default;
+        }
+
+        if (!_volShaftsRaysTried)
+        {
+            _volShaftsRaysTried = true;
+            _ = TryBuild(VolumetricShaftsRaysShaderPath, out _volShaftsRaysShader, out _volShaftsRaysPipeline);
+        }
+
+        return _volShaftsRaysPipeline.IsValid ? scene : default;
+    }
+
     private void DispatchVolumetricShafts(
+        Rid rayScene,
         Rid colour,
         Rid depth,
         Vector2I size,
@@ -861,10 +891,25 @@ public partial class Engine_PostFxEffect
         int prevIdx = 1 - currIdx;
         _shaftPingPong ^= 1;
 
+        bool rays = rayScene.IsValid;
+        if (rays != _volShaftsRaysDrew)
+        {
+            _volShaftsRaysDrew = rays;
+            _volShaftsSets[0].Release(rd);
+            _volShaftsSets[1].Release(rd);
+        }
+
+        if (rays && !_volShaftsSceneSet.Matches(rd, rayScene, default))
+        {
+            var scene = new RDUniform { UniformType = RenderingDevice.UniformType.AccelerationStructure, Binding = 0 };
+            scene.AddId(rayScene);
+            _volShaftsSceneSet.Replace(rd, rayScene, default, _volShaftsRaysShader, new[] { scene }, 1);
+        }
+
         KeyedSet shaftSet = _volShaftsSets[currIdx];
         if (!shaftSet.Matches(rd, depth, shadowAtlas))
         {
-            shaftSet.Replace(rd, depth, shadowAtlas, _volShaftsShader, new[]
+            shaftSet.Replace(rd, depth, shadowAtlas, rays ? _volShaftsRaysShader : _volShaftsShader, new[]
             {
                 Sampler(_nearestSampler, depth, 0),
                 Sampler(_nearestSampler, shadowAtlas, 1),
@@ -891,11 +936,12 @@ public partial class Engine_PostFxEffect
         BitConverter.TryWriteBytes(pushShaft.Slice(44, 4), ResolveShaftSteps(_shaftDiv, Engine_PostFxParams.ShaftQuality));
 
         Dispatch(
-            _volShaftsPipeline,
+            rays ? _volShaftsRaysPipeline : _volShaftsPipeline,
             shaftSet.Set,
             _pushShafts,
             (_halfSize.X + 7) / 8,
-            (_halfSize.Y + 7) / 8);
+            (_halfSize.Y + 7) / 8,
+            rays ? _volShaftsSceneSet.Set : default);
 
         KeyedSet upsampleSet = _volUpsampleSets[currIdx];
         if (!upsampleSet.Matches(rd, colour, depth))

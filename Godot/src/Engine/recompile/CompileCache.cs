@@ -104,7 +104,7 @@ public sealed class CompileInputRoot
 /// shared across Desktop (<c>GameCodeBuild</c>) and Android (<c>AndroidPhoneCompiler</c>).
 /// </summary>
 /// <remarks>
-/// Uses <see cref="Refii.Core.Engine_Hash"/> exclusively so it runs identically on Desktop (.NET 8) and
+/// Uses <see cref="Refii.Core.Engine_Hash"/> exclusively so it runs identically on Desktop (.NET 10) and
 /// Android (.NET 9 Mono and Bionic NativeAOT without OpenSSL). Thread-safe across concurrent compiler workers.
 /// </remarks>
 public sealed class CompileCache

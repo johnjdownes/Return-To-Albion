@@ -10,7 +10,7 @@ namespace Refii.Titles.Fable2;
 /// <summary>
 /// What the pub games' vector artwork is actually made of.
 ///
-///     Godot_v4.7.1-stable_mono_linux.x86_64 --headless --path Godot \
+///     Godot_v4.9-refii_mono_linux.x86_64 --headless --path Godot \
 ///         --script res://src/Titles/Fable2/tools/SwfShapeCensus.cs
 /// </summary>
 /// <remarks>

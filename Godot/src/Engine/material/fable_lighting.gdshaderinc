@@ -663,14 +663,31 @@ float fable_sample_screen_ao(vec2 screen_uv, uint cam_layers) {
 		: textureLod(fable_ssao_tex, screen_uv, 0.0).r;
 	return max(0.0, min(1.0, raw));
 }
+
+/// The ambient occlusion on screen: the engine's own by rays where it runs (`traced` is 0 or more), else ours.
+float fable_screen_ao_from(float traced, vec2 screen_uv, uint cam_layers) {
+	if (traced >= 0.0 && FABLE_UNIFIED > 0.5 && FABLE_AO_STRENGTH > 0.001) {
+		return min(1.0, traced);
+	}
+	return fable_sample_screen_ao(screen_uv, cam_layers);
+}
+
+// The engine's function only exists inside fragment(), so it is called where this is used.
+#ifdef SCREEN_EFFECTS_AVAILABLE
+#define FABLE_SCREEN_AO(m_uv, m_layers) fable_screen_ao_from(screen_occlusion(), m_uv, m_layers)
+#else
+#define FABLE_SCREEN_AO(m_uv, m_layers) fable_sample_screen_ao(m_uv, m_layers)
+#endif
+#else
+#define FABLE_SCREEN_AO(m_uv, m_layers) 1.0
 #endif
 
-float fable_screen_ao_union(float macro_ao, vec2 screen_uv, uint cam_layers) {
+float fable_screen_ao_union(float macro_ao, float screen_ao) {
 #ifdef FABLE_LITE
 	return max(macro_ao, 0.0);
 #else
 	float b = max(0.0, min(1.0, macro_ao));
-	float s = fable_sample_screen_ao(screen_uv, cam_layers);
+	float s = screen_ao;
 	float lo = min(b, s);
 	float hi = max(b, s);
 	return lo * mix(1.0, hi, 0.25);

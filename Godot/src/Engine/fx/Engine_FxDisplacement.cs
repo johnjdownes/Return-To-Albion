@@ -197,6 +197,7 @@ public partial class Engine_FxDisplacement : Node
         var env = new Godot.Environment
         {
             BackgroundMode = Godot.Environment.BGMode.Color,
+            ReflectedLightSource = Godot.Environment.ReflectionSource.Disabled,
             BackgroundColor = new Color(0f, 0f, 0f, 0f),
             TonemapMode = Godot.Environment.ToneMapper.Linear,
             TonemapExposure = 1f,

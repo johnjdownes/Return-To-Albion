@@ -194,7 +194,7 @@ public partial class GameWorld
 		bool cut = drawnManager!.Cuts != _cameraCutsSeen;
 		if (cut)
 		{
-			Refii.Core.Engine_Rtx.DropPictureHistory(_split.OwnView ?? GetViewport());
+			Refii.Lighting.Engine_TemporalHistory.Drop(_split.OwnView ?? GetViewport());
 		}
 
 		bool snap = camera.Flag || cut;

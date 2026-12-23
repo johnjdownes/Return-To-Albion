@@ -685,15 +685,15 @@ public partial class ModItemEditorDialog : ConfirmationDialog
 
             if (prop.PropertyName.Contains("Multiplier", StringComparison.OrdinalIgnoreCase))
             {
-                spin.Suffix = "x";
+                spin.Format = "%sx";
             }
             else if (prop.PropertyName.Contains("Time", StringComparison.OrdinalIgnoreCase))
             {
-                spin.Suffix = " s";
+                spin.Format = "%s s";
             }
             else if (prop.PropertyName.Contains("Range", StringComparison.OrdinalIgnoreCase))
             {
-                spin.Suffix = " m";
+                spin.Format = "%s m";
             }
 
             if (float.TryParse(prop.CurrentValue, NumberStyles.Float, CultureInfo.InvariantCulture, out float fVal))
@@ -764,7 +764,7 @@ public partial class ModItemEditorDialog : ConfirmationDialog
                     MaxValue = 100000000,
                     Step = 1,
                     AllowGreater = true,
-                    Suffix = " Gold",
+                    Format = "%s Gold",
                     SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
                 };
                 int.TryParse(prop.CurrentValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out int pVal);

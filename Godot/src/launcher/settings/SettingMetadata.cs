@@ -53,7 +53,11 @@ public readonly record struct NumericRange(
     double Step,
     string Suffix = "",
     string? ZeroLabel = null,
-    bool AllowGreater = false);
+    bool AllowGreater = false)
+{
+    /// <summary>The number with its unit, as a <see cref="Godot.SpinBox"/> takes it; empty when there is no unit.</summary>
+    public string SpinFormat => string.IsNullOrEmpty(Suffix) ? "" : "%s " + Suffix.Trim().Replace("%", "%%");
+}
 
 /// <summary>Classification and presentation metadata for a runtime CVar in the launcher settings panel.</summary>
 public sealed record SettingPresentation(
@@ -128,7 +132,8 @@ public static partial class SettingMetadata
                 | (Refii.Core.Engine_Platform.IsMobileRenderer
                     ? SettingCapabilities.MobileRenderer
                     : SettingCapabilities.ForwardPlus)
-                | (Refii.Core.Engine_Rtx.EngineBuilt ? SettingCapabilities.RtxEngine : SettingCapabilities.None);
+                | (Refii.Core.Engine_Rtx.EngineBuilt ? SettingCapabilities.RtxEngine : SettingCapabilities.None)
+                | (Refii.Core.Engine_Rtx.RayTracingBuilt ? SettingCapabilities.RayTracingEngine : SettingCapabilities.None);
         }
     }
 
@@ -274,7 +279,7 @@ public static partial class SettingMetadata
     /// Whether changing <paramref name="key"/> from <paramref name="before"/> to <paramref name="after"/>
     /// waits until the next launch: a next-launch setting always, and `low_latency_mode` (otherwise
     /// live) when the change enters or leaves Ultra, whose main-thread drawing starts at the next launch;
-    /// and DLSS, frame generation and ray-traced shadows when the game started without them.
+    /// and DLSS, frame generation and ray tracing when the game started without them.
     /// </summary>
     public static bool NeedsRestart(string key, string? before, string? after) =>
         NeedsRestart(key) ||
@@ -1182,6 +1187,34 @@ public static partial class SettingMetadata
                 SettingsTab.Graphics, "Lighting & Shadows", SettingTier.Essential, "Ray-Traced Sun Shadows",
                 "Traces the sun's shadows instead of drawing them into a map: sharp at the foot, softer further away. Modern lighting only.",
                 Order: 41),
+            [Refii.Core.Engine_Rtx.LeafShadowsKey] = new(
+                SettingsTab.Graphics, "Lighting & Shadows", SettingTier.Essential, "Ray-Traced Leaf Shadows",
+                "Traces the sun's shadow of leaves, grass and fences near you too. Works together with Ray-Traced Sun Shadows.",
+                Order: 42),
+            [Refii.Core.Engine_Rtx.LampShadowsKey] = new(
+                SettingsTab.Graphics, "Lighting & Shadows", SettingTier.Essential, "Ray-Traced Lamp Shadows",
+                "Lamps, torches and spells cast live shadows by tracing rays, up to eight lights at once. Modern lighting only.",
+                Order: 43),
+            [Refii.Core.Engine_Rtx.LightShaftsKey] = new(
+                SettingsTab.Graphics, "Lighting & Shadows", SettingTier.Essential, "Ray-Traced Lamp Shafts",
+                "People, doors and props cut into the glow in the air around lamps. Modern lighting only.",
+                Order: 44),
+            [Refii.Core.Engine_Rtx.AmbientOcclusionKey] = new(
+                SettingsTab.Graphics, "Lighting & Shadows", SettingTier.Essential, "Ray-Traced Ambient Occlusion",
+                "Finds the soft shade in corners and under things by tracing rays, also from what is off screen. Modern lighting only.",
+                Order: 45),
+            [Refii.Core.Engine_Rtx.BouncedLightKey] = new(
+                SettingsTab.Graphics, "Lighting & Shadows", SettingTier.Essential, "Ray-Traced Bounced Light",
+                "Light picks up the colour of what it hits and carries it on to walls and floors nearby. Modern lighting only.",
+                Order: 46),
+            [Refii.Core.Engine_Rtx.ReflectionsKey] = new(
+                SettingsTab.Graphics, "Lighting & Shadows", SettingTier.Essential, "Ray-Traced Reflections",
+                "Metal, polished and wet surfaces reflect the world around them, also what is off screen. Modern lighting only.",
+                Order: 47),
+            [Refii.Core.Engine_Rtx.WaterKey] = new(
+                SettingsTab.Graphics, "Lighting & Shadows", SettingTier.Essential, "Ray-Traced Water Reflections",
+                "Water reflects the world by tracing rays, without the gaps at the edge of the screen. Modern lighting only.",
+                Order: 48),
             ["placed_light_shadows"] = new(
                 SettingsTab.Graphics, "Lighting & Shadows", SettingTier.Essential, "Dynamic Torch & Lamp Shadows",
                 "Characters and creatures cast live shadows from nearby torches and street lamps.",

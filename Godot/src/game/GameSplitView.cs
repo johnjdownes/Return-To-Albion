@@ -77,7 +77,6 @@ public partial class GameSplitView : CanvasLayer
 		new Refii.Camera.Engine_CameraSwap.Frustum?[2];
 	private Control? _frame;
 	private Camera3D? _window;
-	private readonly bool[] _resized = new bool[2];
 	private readonly Refii.Core.Engine_TickTimeline _secondLine = new();
 	private bool _reported;
 	private Refii.Camera.Engine_CameraScreens.Mode? _modeWas;
@@ -112,7 +111,6 @@ public partial class GameSplitView : CanvasLayer
 	public void Follow(Camera3D first)
 	{
 		_window = first;
-		Refii.Lighting.Engine_TemporalHistoryEffect.Quiet();
 		// Player one's view vs solo. When solo, StateCoopSplit/StateViews skip redundant bridge
 		// posts whenever the camera view words have not changed.
 		if (!Engine_TitleGame.Active.LocalCoop)
@@ -138,7 +136,6 @@ public partial class GameSplitView : CanvasLayer
 		}
 
 		MatchWindow();
-		_resized[0] = _resized[1] = false;
 
 		bool hybrid = mode == Refii.Camera.Engine_CameraScreens.Mode.Hybrid;
 		if (hybrid)
@@ -217,7 +214,6 @@ public partial class GameSplitView : CanvasLayer
 			if (view.Size != drawn)
 			{
 				view.Size = drawn;
-				_resized[player] = true;
 			}
 		}
 
@@ -749,12 +745,12 @@ public partial class GameSplitView : CanvasLayer
 		{
 			for (int player = 0; player < 2; ++player)
 			{
-				Resume(_cameras[player], _window, _resized[player]);
+				Resume(_cameras[player], _window);
 			}
 		}
 		else
 		{
-			Resume(_window, _cameras[0], buffersFresh: false);
+			Resume(_window, _cameras[0]);
 		}
 		if (!on)
 		{
@@ -770,13 +766,13 @@ public partial class GameSplitView : CanvasLayer
 
 	/// <summary>
 	/// <paramref name="camera"/>'s view draws again this frame, continuing <paramref name="from"/>'s picture:
-	/// its temporal history starts over (Engine_TemporalHistoryEffect) and its tone history is
+	/// its temporal history starts over (Engine_TemporalHistory) and its tone history is
 	/// <paramref name="from"/>'s (Engine_PostFxEffect.Continue). Only this class asks, so a single-player
 	/// camera never does.
 	/// </summary>
-	private static void Resume(Camera3D? camera, Camera3D? from, bool buffersFresh)
+	private static void Resume(Camera3D? camera, Camera3D? from)
 	{
-		Refii.Lighting.Engine_TemporalHistoryEffect.Drop(camera, buffersFresh);
+		Refii.Lighting.Engine_TemporalHistory.Drop(camera);
 		Refii.Lighting.Engine_PostFxEffect.Continue(from, camera);
 	}
 
@@ -859,7 +855,7 @@ public partial class GameSplitView : CanvasLayer
 		if (Active)
 		{
 			// Ahead of the halves' release: the window takes player one's tone history before it is freed.
-			Resume(_window, _cameras[0], buffersFresh: false);
+			Resume(_window, _cameras[0]);
 		}
 
 		Refii.Core.Engine_Views.SetSplit(null, null, null);

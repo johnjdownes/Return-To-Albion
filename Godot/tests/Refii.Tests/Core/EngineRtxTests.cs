@@ -15,7 +15,7 @@ public sealed class EngineRtxTests
 	{
 		AssertThat(new[] { "off", "2x", "3X", " \"4x\" ", "8x", "", null }.Select(Engine_Rtx.ParseGeneratedFrames).ToArray())
 			.IsEqual(new[] { 0, 1, 2, 3, 0, 0, 0 });
-		AssertThat(new[] { "off", "low", "Medium", "high", "true", null }.Select(Engine_Rtx.ParseSunShadows).ToArray())
+		AssertThat(new[] { "off", "low", "Medium", "high", "true", null }.Select(Engine_Rtx.ParseRayQuality).ToArray())
 			.IsEqual(new[] { 0, 1, 2, 3, 0, 0 });
 	}
 
@@ -44,12 +44,15 @@ public sealed class EngineRtxTests
 			SettingMetadata.CapabilitiesOverride = SettingMetadata.DesktopForwardPlus;
 			AssertThat(SettingMetadata.OffersOption("render_scaler", "dlss")).IsFalse();
 			AssertThat(SettingMetadata.OffersOption("render_scaler", "fsr2")).IsTrue();
-			foreach (string key in new[] { Engine_Rtx.FrameGenerationKey, Engine_Rtx.SunShadowsKey })
+			AssertThat(Engine_Rtx.RayTracingBuilt).IsFalse();
+			AssertThat(Engine_Rtx.RayTracingKeys.Length).IsEqual(8);
+			foreach (string key in Engine_Rtx.RayTracingKeys.Append(Engine_Rtx.FrameGenerationKey))
 			{
-				AssertThat(RuntimeCVarSet.TryGet(key, out RuntimeCVarDefinition? definition)).IsTrue();
-				AssertThat(definition!.DefaultValue).IsEqual("off");
+				AssertThat(RuntimeCVarSet.TryGet(key, out RuntimeCVarDefinition? definition)).OverrideFailureMessage(key).IsTrue();
+				AssertThat(definition!.DefaultValue).IsEqual(definition.Type == RuntimeCVarType.Bool ? "false" : "off");
 				AssertThat(definition.IsSupportedBy(SettingMetadata.DesktopForwardPlus)).IsFalse();
-				AssertThat(definition.IsSupportedBy(SettingMetadata.DesktopForwardPlus | SettingCapabilities.RtxEngine)).IsTrue();
+				AssertThat(definition.IsSupportedBy(SettingMetadata.DesktopForwardPlus | (key == Engine_Rtx.FrameGenerationKey
+					? SettingCapabilities.RtxEngine : SettingCapabilities.RayTracingEngine))).IsTrue();
 			}
 
 			SettingMetadata.CapabilitiesOverride = SettingMetadata.DesktopForwardPlus | SettingCapabilities.RtxEngine;
@@ -74,7 +77,7 @@ public sealed class EngineRtxTests
 			SettingMetadata.CapabilitiesOverride = SettingMetadata.DesktopForwardPlus;
 			AssertThat(SettingMetadata.NeedsRestartAt("render_scaler", "dlss")).IsFalse();
 			AssertThat(SettingMetadata.NeedsRestartAt(Engine_Rtx.FrameGenerationKey, "2x")).IsFalse();
-			SettingMetadata.CapabilitiesOverride = SettingMetadata.DesktopForwardPlus | SettingCapabilities.RtxEngine;
+			SettingMetadata.CapabilitiesOverride = SettingMetadata.DesktopForwardPlus | SettingCapabilities.RtxEngine | SettingCapabilities.RayTracingEngine;
 			AssertWaitsForLaunch();
 		}
 		finally
@@ -91,20 +94,61 @@ public sealed class EngineRtxTests
 		AssertThat(SettingMetadata.NeedsRestartAt(Engine_Rtx.FrameGenerationKey, "off")).IsFalse();
 		AssertThat(SettingMetadata.NeedsRestartAt(Engine_Rtx.SunShadowsKey, "low")).IsTrue();
 		AssertThat(SettingMetadata.NeedsRestartAt(Engine_Rtx.SunShadowsKey, "off")).IsFalse();
+		AssertThat(SettingMetadata.NeedsRestartAt(Engine_Rtx.ReflectionsKey, "high")).IsTrue();
+		AssertThat(SettingMetadata.NeedsRestartAt(Engine_Rtx.WaterKey, "true")).IsTrue();
+		AssertThat(SettingMetadata.NeedsRestartAt(Engine_Rtx.WaterKey, "false")).IsFalse();
 	}
 
 	/// <summary>The log line gives the reason when something chosen does not run.</summary>
 	[TestCase]
 	public void TheLogSaysWhatRunsAndWhyNot()
 	{
-		AssertThat(Engine_Rtx.Describe(false, "off", 0, 0, false, "off", 0, "off"))
+		AssertThat(Engine_Rtx.Describe(false, "off", 0, 0, false, "off", default, "off", "off"))
 			.IsEqual("[rtx] DLSS not chosen; frame generation off; ray-traced sun shadows off");
-		AssertThat(Engine_Rtx.Describe(true, "on", 1, 0, false, "scheduling is off", 3, "on"))
+		AssertThat(Engine_Rtx.Describe(true, "on", 1, 0, false, "scheduling is off", Sun(3), "on", "off"))
 			.IsEqual("[rtx] DLSS on; frame generation 2x asked, scheduling is off; ray-traced sun shadows 3, on");
-		AssertThat(Engine_Rtx.Describe(true, "on", 3, 1, false, "on", 0, "off"))
+		AssertThat(Engine_Rtx.Describe(true, "on", 3, 1, false, "on", default, "off", "off"))
 			.IsEqual("[rtx] DLSS on; frame generation 4x asked, 2x is the most this card does, on; ray-traced sun shadows off");
-		AssertThat(Engine_Rtx.Describe(true, "on", 3, 3, false, "on", 0, "off")).Contains("frame generation 4x, on;");
-		AssertThat(Engine_Rtx.Describe(true, "on", 1, 0, true, "off", 0, "off")).Contains("2x asked, off: it does not work with HDR");
+		AssertThat(Engine_Rtx.Describe(true, "on", 3, 3, false, "on", default, "off", "off")).Contains("frame generation 4x, on;");
+		AssertThat(Engine_Rtx.Describe(true, "on", 1, 0, true, "off", default, "off", "off")).Contains("2x asked, off: it does not work with HDR");
+		var rays = Sun(1) with { LeafShadows = true, Reflections = 2, Water = true };
+		AssertThat(Engine_Rtx.Describe(false, "off", 0, 0, false, "off", rays, "on", "the card has no ray tracing"))
+			.EndsWith("ray-traced sun shadows 1, on; other ray tracing reflections 2, water, leaf shadows, the card has no ray tracing");
+	}
+
+	/// <summary>
+	/// Our own effects only make way for rays that are really there. On a card without ray tracing the engine keeps its
+	/// setting and says no in its status, and the picture has to stay what it was.
+	/// </summary>
+	[TestCase]
+	public void OurEffectsStayWhereNoRaysAreTraced()
+	{
+		var all = Sun(3) with { AmbientOcclusion = 1, Reflections = 1, Water = true, LightShafts = true };
+		AssertThat(Engine_Rtx.Traced(all, "on")).IsEqual((true, true, true, true));
+		AssertThat(Engine_Rtx.Traced(default, "on")).IsEqual((false, false, false, false));
+		foreach (string status in new[] { "off", "unsupported: the graphics card or driver has no ray queries", string.Empty })
+		{
+			AssertThat(Engine_Rtx.Traced(all, status)).OverrideFailureMessage($"\"{status}\"").IsEqual((false, false, false, false));
+		}
+	}
+
+	private static Engine_Rtx.RayTracing Sun(int quality) => default(Engine_Rtx.RayTracing) with { SunShadows = quality };
+
+	/// <summary>The Classic lighting keeps the original's look whatever is chosen, and leaves need the sun's rays.</summary>
+	[TestCase]
+	public void RayTracingChoicesAreReadTogether()
+	{
+		var config = new System.Collections.Generic.Dictionary<string, string>
+		{
+			[Engine_Rtx.LeafShadowsKey] = "true", [Engine_Rtx.LampShadowsKey] = "medium", [Engine_Rtx.LightShaftsKey] = "true",
+		};
+		Engine_Rtx.RayTracing rays = Engine_Rtx.RayTracing.From(config, classicLighting: false);
+		AssertThat(rays.LampShadows).IsEqual(2);
+		AssertThat(rays.ShaderRays).IsTrue();
+		AssertThat(rays.Scene).IsTrue();
+		AssertThat(Engine_Rtx.RayTracing.From(config, classicLighting: true)).IsEqual(default(Engine_Rtx.RayTracing));
+		AssertThat((default(Engine_Rtx.RayTracing) with { LeafShadows = true }).Scene).IsFalse();
+		AssertThat((Sun(1) with { LeafShadows = true }).Scene).IsTrue();
 	}
 
 	private static string HelpOf(RuntimeCVarDefinition definition) => SettingHelpText.ForSetting(definition);

@@ -34,6 +34,8 @@ uniform vec3 second_eye = vec3(0.0);
 uniform mat4 reflection_reproj = mat4(1.0);
 uniform mat4 reflection_reproj_second = mat4(1.0);
 uniform bool has_reflection_reproj = false;
+// Reflections by the engine's ray tracing (ray_traced_water), in place of the mirror and the screen-space search.
+global uniform bool fable_traced_water;
 
 // Interactive hero/dog/NPC wader wake impulse ring buffer (Balanced = wader0 + 2 slots, High = 4 slots, Ultra = 8 slots + wader0/1).
 // Anisotropic: foam is read at grazing angles across the water; the level follows `anisotropic_filtering`.
@@ -1170,6 +1172,15 @@ void fragment() {
 			}
 			vec3 refl_col = planar_reflection ? mix(sky_refl, planar_col, reproj_valid) : sky_refl;
 
+			// a: metres to what the ray hit, 0 = nothing, -1 = no ray tracing here. Rays only know what is near the camera,
+			// so where they hit nothing the screen-space search below still looks for something farther off, then the sky stays.
+			vec4 traced = vec4(0.0, 0.0, 0.0, -1.0);
+#ifdef TRACE_LIGHT_AVAILABLE
+			if (fable_traced_water && F > 0.01) {
+				traced = trace_light(v_world + vec3(0.0, 0.02, 0.0), R_world, 1000.0);
+			}
+#endif
+
 			// Perspective SSR with front-to-back surface crossing, 4-step binary refinement,
 			// and 3D world-Y waterline validation so underwater mud/limbs never reflect as dark islands.
 			// On Balanced, smoothly gate SSR off as planar coverage approaches 1.0 so edge fallback never snaps.
@@ -1178,7 +1189,11 @@ void fragment() {
 			float ssr_open_dist = water_quality_tier >= 2 ? 150.0 : 110.0;
 			float ssr_max_dist = mix(ssr_open_dist, ssr_planar_dist, planar_cov);
 			float ssr_hit_weight = 0.0;
-			if (water_quality_tier >= 1 && F > 0.038 && dist < ssr_max_dist) {
+			if (traced.a > 0.0) {
+				ssr_hit_weight = 1.0;
+				refl_col = traced.rgb;
+			}
+			if (traced.a <= 0.0 && water_quality_tier >= 1 && F > 0.038 && dist < ssr_max_dist) {
 				vec3 ro = VERTEX;
 				vec3 rd = normalize((VIEW_MATRIX * vec4(R_world, 0.0)).xyz);
 				float forward_gate = smoothstep(0.12, -0.15, rd.z);

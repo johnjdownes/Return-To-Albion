@@ -118,6 +118,7 @@ public partial class Fable3MapTable : SubViewportContainer
 			Environment = new Godot.Environment
 			{
 				BackgroundMode = Godot.Environment.BGMode.Color,
+				ReflectedLightSource = Godot.Environment.ReflectionSource.Disabled,
 				BackgroundColor = Colors.Black,
 				AmbientLightSource = Godot.Environment.AmbientSource.Color,
 				AmbientLightColor = new Color(0.55f, 0.55f, 0.55f),

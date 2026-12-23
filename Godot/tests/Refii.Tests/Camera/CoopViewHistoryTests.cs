@@ -58,26 +58,27 @@ public class CoopViewHistoryTests
 		AssertThat(Refii.Lighting.Engine_PostFxState.ToneBytes).IsLess(Refii.Lighting.Engine_PostFxState.Bytes);
 	}
 
+	/// <summary>
+	/// The history goes through the engine's one call for it, which every temporal effect heeds, not through the names of
+	/// the engine's own textures (they change with the engine) or by building the view's buffers again (that loses its GI).
+	/// </summary>
 	[TestCase]
-	public void TheTemporalResetClearsOnlyTaasContextBeforeTheResolve()
+	public void TheTemporalResetIsTheEnginesOwn()
 	{
 		if (RepoRoot() is not { } root)
 		{
 			return;
 		}
 
-		string effect = Read(root, "Godot", "src", "Engine", "Lighting", "Engine_TemporalHistoryEffect.cs");
-		AssertThat(effect.Contains("EffectCallbackType = EffectCallbackTypeEnum.PostTransparent;\n\t\tEnabled = false;", StringComparison.Ordinal)).IsTrue();
-		InOrder(Body(effect, "public override void _RenderCallback"),
-			"if (Interlocked.Exchange(ref _drop, 0) == 0)",
-			"buffers.HasTexture(TaaContext, TaaHistory)",
-			"buffers.ClearContext(TaaContext);");
-		AssertThat(effect.Contains("private static readonly StringName TaaContext = \"taa\";", StringComparison.Ordinal)).IsTrue();
-		// FSR 2: the view's own sharpness, set again, configures its buffers once; nothing it draws changes.
-		AssertThat(effect.Contains("view.Scaling3DMode == Viewport.Scaling3DModeEnum.Fsr2)\n\t\t{\n\t\t\tRenderingServer.ViewportSetFsrSharpness(view.GetViewportRid(), view.FsrSharpness);", StringComparison.Ordinal)).IsTrue();
+		string history = Read(root, "Godot", "src", "Engine", "Lighting", "Engine_TemporalHistory.cs");
+		InOrder(Body(history, "public static void Drop(Camera3D? camera)"), "GodotObject.IsInstanceValid(camera)", "Drop(camera.GetViewport());");
+		InOrder(Body(history, "public static void Drop(Viewport? view)"), "RenderingServer.ViewportDropTemporalHistory(view.GetViewportRid());");
+		AssertThat(history.Contains("ClearContext(", StringComparison.Ordinal)).IsFalse();
+		AssertThat(history.Contains("ViewportSetFsrSharpness(", StringComparison.Ordinal)).IsFalse();
 
-		string lighting = Read(root, "Godot", "src", "Engine", "Lighting", "Engine_LevelLighting.cs");
-		AssertThat(lighting.Contains("effects.Add(new Engine_TemporalHistoryEffect());", StringComparison.Ordinal)).IsTrue();
+		// A camera cut drops it too: on the view that draws player one.
+		string streaming = Read(root, "Godot", "src", "game", "GameWorld.Streaming.cs");
+		InOrder(streaming, "bool cut = drawnManager!.Cuts != _cameraCutsSeen;", "Refii.Lighting.Engine_TemporalHistory.Drop(_split.OwnView ?? GetViewport());");
 	}
 
 	[TestCase]
@@ -88,32 +89,31 @@ public class CoopViewHistoryTests
 			return;
 		}
 
-		// Single player is unchanged: nothing else asks for a drop or a hand-on.
+		// Nothing else asks for a hand-on, or for a camera's drop (a cut drops a viewport's).
 		foreach (string file in Directory.EnumerateFiles(Path.Combine(root, "Godot", "src"), "*.cs", SearchOption.AllDirectories))
 		{
 			string text = File.ReadAllText(file);
-			if (Path.GetFileName(file) is "GameSplitView.cs" or "Engine_TemporalHistoryEffect.cs" or "Engine_PostFxEffect.cs")
+			if (Path.GetFileName(file) is "GameSplitView.cs" or "Engine_TemporalHistory.cs" or "Engine_PostFxEffect.cs")
 			{
 				continue;
 			}
 
-			AssertThat(text.Contains("Engine_TemporalHistoryEffect.Drop(", StringComparison.Ordinal)).OverrideFailureMessage(file).IsFalse();
+			AssertThat(text.Contains("Engine_TemporalHistory.Drop(camera", StringComparison.Ordinal)).OverrideFailureMessage(file).IsFalse();
 			AssertThat(text.Contains("Engine_PostFxEffect.Continue(", StringComparison.Ordinal)).OverrideFailureMessage(file).IsFalse();
 		}
 
 		string split = Read(root, "Godot", "src", "game", "GameSplitView.cs");
 		InOrder(Body(split, "private void Draw(bool on"),
 			"GetViewport().Disable3D = on;",
-			"Resume(_cameras[player], _window, _resized[player]);",
-			"Resume(_window, _cameras[0], buffersFresh: false);");
+			"Resume(_cameras[player], _window);",
+			"Resume(_window, _cameras[0]);");
 		InOrder(Body(split, "private void Close()"),
 			"if (Active)",
-			"Resume(_window, _cameras[0], buffersFresh: false);",
+			"Resume(_window, _cameras[0]);",
 			"Refii.Lighting.Engine_LevelLighting.ReleaseCompositor(_cameras[player], releaseStaticFallbacks: false);");
 		InOrder(Body(split, "private static void Resume("),
-			"Refii.Lighting.Engine_TemporalHistoryEffect.Drop(camera, buffersFresh);",
+			"Refii.Lighting.Engine_TemporalHistory.Drop(camera);",
 			"Refii.Lighting.Engine_PostFxEffect.Continue(from, camera);");
-		AssertThat(split.Contains("_window = first;\n\t\tRefii.Lighting.Engine_TemporalHistoryEffect.Quiet();", StringComparison.Ordinal)).IsTrue();
 		AssertThat(split.Contains("MatchWindow();", StringComparison.Ordinal)).IsTrue();
 
 		string postFx = Read(root, "Godot", "src", "Engine", "Lighting", "Engine_PostFxEffect.cs");

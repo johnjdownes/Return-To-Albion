@@ -23,6 +23,10 @@ instance uniform vec3 xr_tree_centre : instance_index(12) = vec3(0.0);
 instance uniform float xr_fade_alpha : instance_index(13) = 1.0;
 varying float v_fade;
 
+// For the engine's ray-traced shadows (tools/godot-engine): the discard below is not a hole in the caster, so rays may take
+// it as solid. They ignore the dither, which only shows at the far end of a prop's radius.
+uniform bool ray_traced_solid_caster = true;
+
 void vertex() {
 	v_fade = xr_fade_alpha;
 	if (xr_tree_fade_out.x > 0.0) {

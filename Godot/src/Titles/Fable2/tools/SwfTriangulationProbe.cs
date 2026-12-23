@@ -11,7 +11,7 @@ namespace Refii.Titles.Fable2;
 /// <summary>
 /// Checks that the triangles agree with the fill rule the software rasterizer implements.
 ///
-///     Godot_v4.7.1-stable_mono_linux.x86_64 --headless --path Godot \
+///     Godot_v4.9-refii_mono_linux.x86_64 --headless --path Godot \
 ///         --script res://src/Titles/Fable2/tools/SwfTriangulationProbe.cs
 /// </summary>
 /// <remarks>

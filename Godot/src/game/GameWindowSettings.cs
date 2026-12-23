@@ -113,8 +113,8 @@ public readonly partial struct GameWindowSettings
 	/// <summary>Whether the file asks for DLSS, before <see cref="ForEngine"/>.</summary>
 	public bool DlssAsked { get; init; }
 
-	/// <summary><c>ray_traced_sun_shadows</c>: the engine's quality for the sun's traced shadow, 0 for the shadow maps.</summary>
-	public int RayTracedSunShadows { get; init; }
+	/// <summary>The <c>ray_traced_…</c> settings; none with the Classic lighting.</summary>
+	public Engine_Rtx.RayTracing Rays { get; init; }
 
 	/// <summary><c>drs_enabled</c>: dynamic resolution sets the 3D scale (<see cref="DynamicScalePercent"/>), Forward+ only.</summary>
 	public bool DrsEnabled { get; init; }
@@ -360,7 +360,7 @@ public readonly partial struct GameWindowSettings
 			DlssAsked = scaler == Engine_Rtx.DlssScaler,
 			GeneratedFrames = generatedFrames,
 			GeneratedFramesAsked = generatedFrames,
-			RayTracedSunShadows = Engine_Rtx.ParseSunShadows(Engine_RefiiConfig.String(values, Engine_Rtx.SunShadowsKey, "off")),
+			Rays = Engine_Rtx.RayTracing.From(values, Refii.Models.Engine_ClassicMaterial.Active),
 			FsrQuality = Engine_RefiiConfig.String(values, "fsr_quality", "custom").Trim().ToLowerInvariant(),
 			FsrSharpness = Math.Clamp(Engine_RefiiConfig.Float(values, "fsr_sharpness", 0.2f), 0f, 2f),
 			MipmapBias = Math.Clamp(Engine_RefiiConfig.Float(values, "texture_mipmap_bias", 0f), -2f, 2f),

@@ -1168,7 +1168,7 @@ guest rebuilds Z as `sqrt(1 - nx^2 - ny^2)`, so an overshooting filter puts a Na
 `src/tools/TexCacheProbe.cs`, headless, 50 checks:
 
 ```text
-Godot_v4.7.1-stable_mono_linux.x86_64 --headless --path Godot \
+Godot_v4.9-refii_mono_linux.x86_64 --headless --path Godot \
 	--script res://src/tools/TexCacheProbe.cs
 ```
 

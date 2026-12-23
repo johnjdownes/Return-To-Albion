@@ -51,7 +51,7 @@ namespace Refii.Titles.Fable2;
 /// <c>tools/as2dis.py</c> before changing anything here.
 ///
 /// <code>
-/// Godot_v4.7.1-stable_mono_linux.x86_64 --headless --path Godot \
+/// Godot_v4.9-refii_mono_linux.x86_64 --headless --path Godot \
 ///     --script res://src/Titles/Fable2/tools/PubGameSettlementCheck.cs
 /// </code>
 /// </remarks>

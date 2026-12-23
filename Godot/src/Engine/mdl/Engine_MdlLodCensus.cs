@@ -10,9 +10,9 @@ namespace Refii.Models;
 /// mesh — beside what the guest's own per-object rule would have drawn.
 /// </summary>
 /// <remarks>
-/// GODOT'S PICK, REPRODUCED. Godot 4.7.1 Mobile and Forward+ take the distance from the camera to
+/// GODOT'S PICK, REPRODUCED. Godot 4.9 Mobile and Forward+ take the distance from the camera to
 /// the NEAREST POINT of the instance's world box, times the projection's `get_lod_multiplier()`
-/// (2 / P[0][0]) divided by the global rendering/scaling_3d/scale; `mesh_surface_get_lod`
+/// (2 / P[0][0]) divided by the view's 3D resolution scale; `mesh_surface_get_lod`
 /// walks the levels in ascending key and keeps each whose
 /// `key · model scale / that` is under the viewport threshold (`mesh_lod_threshold / width`).
 /// Width is the actual Window or SubViewport size, not a logical canvas override, the
@@ -88,12 +88,12 @@ public static partial class Engine_MdlLodCensus
 		Vector2 textureAccessorSize = viewport.GetTexture().GetSize();
 		Vector2 logicalSize = viewport.GetVisibleRect().Size;
 		float width = physicalSize.X;
-		float projectScale = ProjectSettings.GetSetting("rendering/scaling_3d/scale", 1.0f).AsSingle();
+		float renderScale = viewport.Scaling3DScale;
 		var view = new View
 		{
 			Eye = camera.GlobalPosition,
 			Frustum = camera.GetFrustum().ToArray(),
-			Multiplier = Engine_MeshLodPolicy.DistanceMultiplier(projection.X.X, projectScale),
+			Multiplier = Engine_MeshLodPolicy.DistanceMultiplier(projection.X.X, renderScale),
 			Threshold = Engine_MeshLodPolicy.NormalizedThreshold(viewport.MeshLodThreshold, width),
 			CullMask = camera.CullMask,
 		};
@@ -125,7 +125,7 @@ public static partial class Engine_MdlLodCensus
 			["viewportExtentScope"] = "Actual CanvasItems Window.Size or SubViewport.Size; not an internal 3D buffer readback",
 			["viewportTextureAccessorWidth"] = textureAccessorSize.X,
 			["viewportTextureAccessorHeight"] = textureAccessorSize.Y,
-			["project3DScale"] = projectScale,
+			["render3DScale"] = renderScale,
 			["lodDistanceMultiplier"] = view.Multiplier,
 			["normalizedThreshold"] = view.Threshold,
 			["total"] = Row("all", all),

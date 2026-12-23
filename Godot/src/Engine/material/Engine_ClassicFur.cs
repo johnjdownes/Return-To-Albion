@@ -553,6 +553,7 @@ public partial class Engine_ClassicFur : Node
     private static Godot.Environment PlainEnvironment() => new()
     {
         BackgroundMode = Godot.Environment.BGMode.Color,
+        ReflectedLightSource = Godot.Environment.ReflectionSource.Disabled,
         BackgroundColor = new Color(0f, 0f, 0f, 0f),
         TonemapMode = Godot.Environment.ToneMapper.Linear,
     };

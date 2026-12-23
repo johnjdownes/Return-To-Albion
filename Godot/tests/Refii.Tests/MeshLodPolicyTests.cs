@@ -28,28 +28,31 @@ public sealed class MeshLodPolicyTests
         AssertThat(Engine_MeshLodPolicy.Calculate(settings.MeshLodPixels, 1080f, 1f)).IsEqual(3f);
     }
 
-    /// <summary>Threshold and projection compensation cancel global scale at the same authored switch distance.</summary>
+    /// <summary>Threshold and projection compensation cancel the render scale at the same authored switch distance.</summary>
     [TestCase]
-    public void GlobalScaleAndPhysicalWidthPreserveTheSelectionRatio()
+    public void RenderScaleAndPhysicalWidthPreserveTheSelectionRatio()
     {
         const float key = 0.25f, distance = 200f, projectionX = 1.5f;
         float reference = 0f;
-        foreach (float projectScale in new[] { 0.5f, 1f, 2f })
+        foreach (float renderScale in new[] { 0.5f, 1f, 2f })
         {
-            float selected = key / (distance * Engine_MeshLodPolicy.DistanceMultiplier(projectionX, projectScale));
+            float selected = key / (distance * Engine_MeshLodPolicy.DistanceMultiplier(projectionX, renderScale));
             float threshold = Engine_MeshLodPolicy.NormalizedThreshold(
-                Engine_MeshLodPolicy.Calculate(1f, 1080f, projectScale), 1920f);
+                Engine_MeshLodPolicy.Calculate(1f, 1080f, renderScale), 1920f);
             float ratio = selected / threshold;
             if (reference == 0f) reference = ratio;
             AssertThat(ratio).IsEqual(reference);
         }
+        // What the window applies: the full-resolution threshold, corrected for the scale the view is drawn at.
+        AssertThat(Engine_MeshLodPolicy.ForRenderScale(1.5f, 1f)).IsEqual(1.5f);
+        AssertThat(Engine_MeshLodPolicy.ForRenderScale(1.5f, 0.5f)).IsEqual(Engine_MeshLodPolicy.Calculate(1f, 1080f, 0.5f));
         // The logical 1280-wide canvas would predict a different level; it is not the renderer width.
         AssertThat(Engine_MeshLodPolicy.NormalizedThreshold(1.5f, 1920f)).IsEqual(0.00078125f);
         AssertThat(Engine_MeshLodPolicy.NormalizedThreshold(1.5f, 1280f) >
             Engine_MeshLodPolicy.NormalizedThreshold(1.5f, 1920f)).IsTrue();
     }
 
-    /// <summary>Unchanged ticks preserve live overrides, while resize, configuration and global changes reapply quality.</summary>
+    /// <summary>Unchanged ticks preserve live overrides, while resize, configuration and render scale changes reapply quality.</summary>
     [TestCase]
     public void ConfigurationAndOverrideLifecycleHasOneChangedInputPublisher()
     {

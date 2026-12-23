@@ -123,10 +123,10 @@ public partial class Engine_PostFxEffect : CompositorEffect
         public bool Matches(RenderingDevice rd, Rid a, Rid b) =>
             Set.IsValid && a == _a && b == _b && rd.UniformSetIsValid(Set);
 
-        public void Replace(RenderingDevice rd, Rid a, Rid b, Rid shader, RDUniform[] uniforms)
+        public void Replace(RenderingDevice rd, Rid a, Rid b, Rid shader, RDUniform[] uniforms, uint index = 0)
         {
             Release(rd);
-            Set = rd.UniformSet(uniforms, shader, 0);
+            Set = rd.UniformSet(uniforms, shader, index);
             _a = a;
             _b = b;
         }
@@ -229,6 +229,15 @@ public partial class Engine_PostFxEffect : CompositorEffect
     private Rid _halolayerPipeline;
 
     private Rid _volShaftsShader;
+
+    // The same with rays to the lamps, built when they are first wanted (ray_traced_light_shafts).
+    private Rid _volShaftsRaysShader;
+
+    private Rid _volShaftsRaysPipeline;
+
+    private bool _volShaftsRaysTried;
+
+    private bool _volShaftsRaysDrew;
 
     private Rid _volShaftsPipeline;
 
@@ -356,6 +365,8 @@ public partial class Engine_PostFxEffect : CompositorEffect
     private Rid _highlightCompositeDepth;
 
     private readonly KeyedSet[] _volShaftsSets = { new(), new() };
+
+    private readonly KeyedSet _volShaftsSceneSet = new();
 
     private readonly KeyedSet[] _volUpsampleSets = { new(), new() };
 

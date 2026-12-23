@@ -79,7 +79,7 @@ void vertex() {
 	//
 	// POSITION IS WRITTEN ON EVERY PATH. Any write of it anywhere in vertex() makes Godot define
 	// OVERRIDE_POSITION, which starts `position` at vec4(1.0) and outputs it as gl_Position
-	// (4.7.1 shader_compiler.cpp usage_defines, scene_forward_clustered.glsl `vec4 position =
+	// (4.9 shader_compiler.cpp usage_defines, scene_forward_clustered.glsl `vec4 position =
 	// vec4(1.0)` / `gl_Position = position`), so a path that skipped the write put every vertex on
 	// one point and drew no text at all: every Fable 3 label (snap off), and Fable 2's under a
 	// perspective camera or the smooth text style. Unsnapped it is Godot's own transform,

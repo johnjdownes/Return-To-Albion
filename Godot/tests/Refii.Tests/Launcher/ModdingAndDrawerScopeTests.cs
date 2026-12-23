@@ -184,4 +184,47 @@ public class ModdingAndDrawerScopeTests
         AssertThat(f2Env.ContainsKey("REFII_APP_ROOT")).IsTrue();
         AssertThat(f3Env.ContainsKey("REFII_APP_ROOT")).IsTrue();
     }
+
+    /// <summary>An editor from before the move to our own engine, or an official one, cannot open the project.</summary>
+    [TestCase]
+    public void OnlyOurOwnEngineAtTheFloorOrAboveCountsAsTheEditor()
+    {
+        foreach (string name in new[] { "Godot_v4.9-refii_mono_win64.exe", "Godot_v4.9-refii_mono_linux.x86_64", "Godot_v4.10-refii_mono_win64_console.exe" })
+        {
+            AssertThat(EditorWorkspace.OpensProject(name, "4.9")).OverrideFailureMessage(name).IsTrue();
+        }
+
+        foreach (string name in new[] { "Godot_v4.7.1-stable_mono_win64.exe", "Godot_v4.9-stable_mono_win64.exe", "Godot_v4.8-refii_mono_win64.exe", "Godot_v4.9-refii_win64.exe", "Godot_v_mono", "readme_mono" })
+        {
+            AssertThat(EditorWorkspace.OpensProject(name, "4.9")).OverrideFailureMessage(name).IsFalse();
+        }
+    }
+
+    /// <summary>A .NET SDK left from an earlier version of the game is not taken for the one the project needs.</summary>
+    [TestCase]
+    public void AnOlderDotnetSdkIsPassedOver()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "refii-dotnet-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(root, "sdk", "8.0.404"));
+            string dotnet = Path.Combine(root, "dotnet");
+            File.WriteAllText(dotnet, string.Empty);
+            AssertThat(EditorWorkspace.HasSdk(dotnet, "10")).IsFalse();
+            AssertThat(EditorWorkspace.HasSdk(dotnet, "8")).IsTrue();
+            Directory.CreateDirectory(Path.Combine(root, "sdk", "10.0.116"));
+            AssertThat(EditorWorkspace.HasSdk(dotnet, "10")).IsTrue();
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    /// <summary>The launcher looks for the checksum file that the engine's build script writes and the package names.</summary>
+    [TestCase]
+    public void TheEditorsChecksumsAreTheOnesTheEngineBuildWrites()
+    {
+        AssertThat(new EditorPins().ChecksumAsset).IsEqual("SHA256SUMS");
+    }
 }

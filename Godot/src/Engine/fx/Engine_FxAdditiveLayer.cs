@@ -270,6 +270,7 @@ public partial class Engine_FxAdditiveLayer : Node
         var env = new Godot.Environment
         {
             BackgroundMode = Godot.Environment.BGMode.Color,
+            ReflectedLightSource = Godot.Environment.ReflectionSource.Disabled,
             BackgroundColor = new Color(0f, 0f, 0f, 1f),
             TonemapMode = Godot.Environment.ToneMapper.Linear,
             TonemapExposure = 1f,

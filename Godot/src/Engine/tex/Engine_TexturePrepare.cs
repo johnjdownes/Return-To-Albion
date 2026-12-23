@@ -98,7 +98,7 @@ public sealed record Engine_TextureFormatPolicy(bool Enabled, bool Bc1, bool Bc2
 /// Pure CPU preparation of GPU-unsupported texture formats before entering renderer validation.
 /// All RenderingServer / ImageTexture GPU uploads live in <see cref="Engine_TextureUpload"/>.
 /// </summary>
-/// <remarks>Godot 4.7.1's automatic BC fallback emits a warning that synchronously captures C#
+/// <remarks>Godot's automatic BC fallback emits a warning that synchronously captures C#
 /// backtraces while holding its global script-language mutex. Preparing the same pixels and
 /// channels avoids those repeated worker warning callbacks under memory pressure. Errors remain
 /// enabled. Supported BC images retain their compressed upload with zero device queries on
@@ -207,7 +207,7 @@ public static class Engine_TexturePrepare
         ownedCopies = new List<Image>();
         prepared = new Godot.Collections.Array<Image>();
         // Array<T> exposes its same underlying native Array through this conversion;
-        // only the untyped owner implements IDisposable in Godot 4.7.1.
+        // only the untyped owner implements IDisposable, in Godot 4.9 too.
         preparedStorage = (Godot.Collections.Array)prepared;
         try
         {

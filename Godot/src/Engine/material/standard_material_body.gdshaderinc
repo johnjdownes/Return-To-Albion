@@ -95,6 +95,11 @@ uniform sampler2D specular_tex : hint_default_black, filter_linear_mipmap_anisot
 /// the flag: a material naming no cube gets the guest's fallback and the term multiplies out to
 /// nothing. `has_envmap` reproduces that, and the specular weight below makes it doubly true.
 uniform samplerCube envmap_tex : filter_linear_mipmap;
+#if defined(SCREEN_EFFECTS_AVAILABLE) && !defined(FABLE_LITE) && !defined(FABLE_TRANSLUCENT)
+#define FABLE_TRACED_REFLECTIONS
+/// Whether the engine finds reflections by rays (ray_traced_reflections). It reads each surface's ROUGHNESS to do so.
+global uniform bool fable_traced_reflections;
+#endif
 
 uniform bool has_normal = false;
 uniform bool has_emission = false;
@@ -158,6 +163,14 @@ uniform bool foliage_normals = false;
 /// or a later asset revision that varies them should work without a shader change.
 uniform float spec_power_min = 1.0;
 uniform float spec_power_max = 100.0;
+
+/// For the engine's ray tracing, which sees the mesh and not what vertex() does with it. Wind moves a leaf or a branch a
+/// little, so there the shape at rest is near enough for light but not for the sun's shadow of a trunk on itself.
+#if defined(FABLE_WIND) || defined(FABLE_TREE_WIND)
+uniform bool ray_traced_rest_pose = true;
+#else
+uniform bool ray_traced_exact_pose = true;
+#endif
 
 /// How much of the self-illumination map is added: the shader's c24.z.
 ///
@@ -923,15 +936,35 @@ void fragment() {
 #ifdef FABLE_TRANSLUCENT
     float screen_ao = 1.0;
 #else
-    float screen_ao = fable_sample_screen_ao(SCREEN_UV, CAMERA_VISIBLE_LAYERS);
+    float screen_ao = FABLE_SCREEN_AO(SCREEN_UV, CAMERA_VISIBLE_LAYERS);
 #endif
     float combined_ao = fable_combine_ao(ao, baked_ao, screen_ao);
 #endif
     v_combined_ao = clamp(combined_ao, 0.0, 1.0);
+#ifdef FABLE_TRACED_REFLECTIONS
+    // How much of the traced reflection this surface shows: all of it where the original painted one, else only where
+    // the highlight is tight enough to be polish. Skin, cloth and wood have a highlight too and must not turn to glass.
+    float traced_gloss = 0.0;
+    float traced_wet = 0.0;
+    if (fable_traced_reflections) {
+        if (has_specular) {
+            traced_gloss = has_envmap ? 1.0 : smoothstep(24.0, 64.0, spec_power);
+        }
+        if (FABLE_IS_PBR) {
+            traced_gloss = max(traced_gloss, 1.0 - smoothstep(0.35, 0.6, ROUGHNESS));
+        }
+    }
+#endif
     if (!FABLE_IS_PBR) {
         SPECULAR = 0.0;
         METALLIC = 0.0;
         ROUGHNESS = 1.0;
+#ifdef FABLE_TRACED_REFLECTIONS
+        // Only for the engine's rays: with SPECULAR and METALLIC at 0 it lights nothing by it.
+        if (traced_gloss > 0.0) {
+            ROUGHNESS = clamp(sqrt(2.0 / (spec_power + 2.0)), 0.0, 0.6);
+        }
+#endif
         AO_LIGHT_AFFECT = FABLE_UNIFIED * FABLE_AO_LIGHT_AFFECT;
     } else {
         AO = combined_ao;
@@ -949,6 +982,12 @@ void fragment() {
             SPECULAR = mix(SPECULAR, 0.5, weather_wet);
             v_specular = mix(v_specular, vec3(0.04), weather_wet);
             v_specular_power = mix(v_specular_power, mix(70.0, 350.0, weather_weights.z), weather_wet);
+#ifdef FABLE_TRACED_REFLECTIONS
+            if (fable_traced_reflections) {
+                traced_wet = weather_wet;
+                traced_gloss = max(traced_gloss, weather_wet);
+            }
+#endif
             v_specular *= 1.0 - weather_weights.y;
             vec2 ripple = surface_ripple(fable_world) * weather_weights.z;
 #if !defined(FABLE_LITE_NM_DIRECT)
@@ -1090,7 +1129,23 @@ void fragment() {
         // 2.0 is the guest's decode for every colour fetch, this one included.
         // Explicit textureLod(..., 0.0) prevents post-discard implicit derivatives on cubemaps.
         FABLE_LITE_MP vec3 env = textureLod(envmap_tex, reflected, 0.0).rgb;
-        EMISSION += spec_colour * env * env;
+        FABLE_LITE_MP vec3 mirrored = env * env;
+#ifdef FABLE_TRACED_REFLECTIONS
+        if (traced_gloss > 0.0) {
+            // What the rays found covers the painted cube; where they found only sky the cube stays.
+            vec4 traced = screen_reflection();
+            mirrored = mirrored * (1.0 - traced.a) + traced.rgb;
+        }
+#endif
+        EMISSION += spec_colour * mirrored;
+    }
+#endif
+#if defined(FABLE_TRACED_REFLECTIONS) && !defined(FABLE_LITE_NO_ENVMAP)
+    if (!has_envmap && traced_gloss > 0.0) {
+        // Rain and authored PBR surfaces mirror more at a glancing angle; the original's highlights do not.
+        float traced_edge = 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+        float traced_fresnel = (traced_edge * traced_edge) * (traced_edge * traced_edge) * traced_edge * (FABLE_IS_PBR ? 1.0 : traced_wet);
+        EMISSION += mix(v_specular, vec3(1.0), traced_fresnel) * screen_reflection().rgb * traced_gloss;
     }
 #endif
 #endif

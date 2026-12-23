@@ -119,7 +119,9 @@ public partial class BnkMountPlugin : EditorPlugin, ISerializationListener
     private FableFxInspectorPlugin? _fxInspector;
     private readonly EditorScanRequest _extensionScan = new();
     private Refii.Assets.UI.ModdingHubPanel? _modStudioMainPanel;
+    private EditorDock? _modStudioMainDock;
     private Refii.Assets.UI.ModStudioDockPanel? _modStudioDockPanel;
+    private EditorDock? _modStudioSideDock;
     private Refii.Assets.UI.LevelPerspectiveToolbar? _levelToolbar;
 
     public override void _EnterTree()
@@ -1601,11 +1603,9 @@ public partial class BnkMountPlugin : EditorPlugin, ISerializationListener
         }
     }
 
-    public override bool _HasMainScreen() => true;
-
     public override string _GetPluginName() => "Mod Studio";
 
-    public override Texture2D? _GetPluginIcon()
+    private static Texture2D? ModStudioIcon()
     {
         try
         {
@@ -1617,15 +1617,12 @@ public partial class BnkMountPlugin : EditorPlugin, ISerializationListener
         }
     }
 
-    public override void _MakeVisible(bool visible)
+    private void OnModStudioVisibilityChanged()
     {
-        if (_modStudioMainPanel is not null && GodotObject.IsInstanceValid(_modStudioMainPanel))
+        if (_modStudioMainPanel is not null && GodotObject.IsInstanceValid(_modStudioMainPanel)
+            && _modStudioMainPanel.IsVisibleInTree())
         {
-            _modStudioMainPanel.Visible = visible;
-            if (visible)
-            {
-                _modStudioMainPanel.RefreshModList();
-            }
+            _modStudioMainPanel.RefreshModList();
         }
     }
 
@@ -1644,15 +1641,31 @@ public partial class BnkMountPlugin : EditorPlugin, ISerializationListener
         {
             // 1. Mount as Main Screen workspace
             _modStudioMainPanel = new Refii.Assets.UI.ModdingHubPanel();
-            _modStudioMainPanel.Visible = false;
-            EditorInterface.Singleton.GetEditorMainScreen().AddChild(_modStudioMainPanel);
+            _modStudioMainDock = new EditorDock
+            {
+                Title = "Mod Studio",
+                // The side dock below has the same title, which is also what a layout is saved under by default.
+                LayoutKey = "refii_mod_studio_workspace",
+                DefaultSlot = EditorDock.DockSlot.MainScreen,
+                AvailableLayouts = EditorDock.DockLayout.MainScreen,
+                DockIcon = ModStudioIcon(),
+            };
+            _modStudioMainDock.AddChild(_modStudioMainPanel);
+            _modStudioMainDock.VisibilityChanged += OnModStudioVisibilityChanged;
+            AddDock(_modStudioMainDock);
+            EditorScreens.ModStudio = _modStudioMainDock;
 
             // 2. Mount as Right Bar Dock (alongside Inspector, collapsed by default)
             _modStudioDockPanel = new Refii.Assets.UI.ModStudioDockPanel();
             _modStudioDockPanel.Name = "Mod Studio";
-#pragma warning disable CS0618 // AddControlToDock is deprecated in Godot 4.4+ in favor of AddDock(EditorDock)
-            AddControlToDock(DockSlot.RightUl, _modStudioDockPanel);
-#pragma warning restore CS0618
+            _modStudioSideDock = new EditorDock
+            {
+                Title = "Mod Studio",
+                LayoutKey = "refii_mod_studio_side",
+                DefaultSlot = EditorDock.DockSlot.RightUl,
+            };
+            _modStudioSideDock.AddChild(_modStudioDockPanel);
+            AddDock(_modStudioSideDock);
 
             // 3. Mount 3D Level Perspective & Save Layer Toolbar in SpatialEditorMenu
             _levelToolbar = new Refii.Assets.UI.LevelPerspectiveToolbar();
@@ -1671,7 +1684,7 @@ public partial class BnkMountPlugin : EditorPlugin, ISerializationListener
             {
                 if (_modStudioMainPanel is not null && GodotObject.IsInstanceValid(_modStudioMainPanel))
                 {
-                    EditorInterface.Singleton.SetMainScreenEditor("Mod Studio");
+                    EditorScreens.ShowModStudio();
                     _modStudioMainPanel.RefreshModList();
                 }
                 if (_modStudioDockPanel is not null && GodotObject.IsInstanceValid(_modStudioDockPanel))
@@ -1710,22 +1723,32 @@ public partial class BnkMountPlugin : EditorPlugin, ISerializationListener
 
         if (_modStudioDockPanel is not null && GodotObject.IsInstanceValid(_modStudioDockPanel))
         {
-#pragma warning disable CS0618 // RemoveControlFromDocks is deprecated in Godot 4.4+ in favor of RemoveDock(EditorDock)
-            RemoveControlFromDocks(_modStudioDockPanel);
-#pragma warning restore CS0618
             _modStudioDockPanel.QueueFree();
             _modStudioDockPanel = null;
         }
 
         if (_modStudioMainPanel is not null && GodotObject.IsInstanceValid(_modStudioMainPanel))
         {
-            if (_modStudioMainPanel.GetParent() is not null)
-            {
-                _modStudioMainPanel.GetParent().RemoveChild(_modStudioMainPanel);
-            }
             _modStudioMainPanel.QueueFree();
             _modStudioMainPanel = null;
         }
+
+        EditorScreens.ModStudio = null;
+        FreeDock(ref _modStudioSideDock);
+        FreeDock(ref _modStudioMainDock);
+    }
+
+    /// <summary>Takes one of the plugin's docks out of the editor and frees it with what it holds.</summary>
+    /// <param name="dock">The dock, set to null.</param>
+    private void FreeDock(ref EditorDock? dock)
+    {
+        if (dock is not null && GodotObject.IsInstanceValid(dock))
+        {
+            RemoveDock(dock);
+            dock.QueueFree();
+        }
+
+        dock = null;
     }
 
     private void OnEditorSceneChanged(Node? sceneRoot)
@@ -2007,7 +2030,7 @@ public partial class BnkMountPlugin : EditorPlugin, ISerializationListener
 
         if (switchTo3DView)
         {
-            EditorInterface.Singleton.SetMainScreenEditor("3D");
+            EditorScreens.Show3D();
         }
 
         GD.Print($"[mod_studio] Inspecting 0x{nodeHash:X8} in 3D view -> {normalized} ({mesh.GetSurfaceCount()} surface(s))");
@@ -2625,7 +2648,7 @@ public partial class BnkMountPlugin : EditorPlugin, ISerializationListener
         {
             case MenuOpenModStudioWorkspace:
             {
-                EditorInterface.Singleton.SetMainScreenEditor("Mod Studio");
+                EditorScreens.ShowModStudio();
                 break;
             }
             case MenuEditItemValues:

@@ -136,6 +136,7 @@ public partial class Engine_UiFigureStage : Node3D
 			Environment = new Environment
 			{
 				BackgroundMode = Environment.BGMode.ClearColor,
+				ReflectedLightSource = Environment.ReflectionSource.Disabled,
 				AmbientLightSource = Environment.AmbientSource.Color,
 				AmbientLightColor = new Color(0.3f, 0.3f, 0.3f),
 				AmbientLightEnergy = 1f,

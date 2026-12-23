@@ -433,7 +433,7 @@ public partial class GameDevTabSettings : GameDevTab
 					Step = entry.ValueType == RuntimeCVarType.Int ? 1 : range.Step,
 					AllowGreater = range.AllowGreater,
 					AllowLesser = allowNeg,
-					Suffix = range.Suffix,
+					Format = range.SpinFormat,
 					Value = allowNeg ? Math.Max(initial, -1) : (range.AllowGreater ? Math.Max(initial, range.Min) : Math.Clamp(initial, range.Min, range.Max)),
 					CustomMinimumSize = new Vector2(SpinWidth, 0),
 					Editable = !entry.ReadOnly,

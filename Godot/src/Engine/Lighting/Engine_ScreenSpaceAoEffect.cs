@@ -445,7 +445,7 @@ public partial class Engine_ScreenSpaceAoEffect : CompositorEffect
 			return;
 		}
 
-		if (!Engine_LevelLighting.ShouldRunCustomScreenSpaceAo())
+		if (Engine_Rtx.AmbientOcclusionTraced || !Engine_LevelLighting.ShouldRunCustomScreenSpaceAo())
 		{
 			SetInactive();
 			return;

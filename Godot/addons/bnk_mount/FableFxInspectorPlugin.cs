@@ -68,7 +68,7 @@ public partial class FableFxInspectorPlugin : EditorInspectorPlugin
         {
             try
             {
-                EditorInterface.Singleton.SetMainScreenEditor("Mod Studio");
+                EditorScreens.ShowModStudio();
             }
             catch
             {

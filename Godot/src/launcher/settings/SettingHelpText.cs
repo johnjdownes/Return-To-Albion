@@ -393,6 +393,38 @@ public static class SettingHelpText
 			O("high", "High", "Most rays: the cleanest soft edges."),
 		},
 
+		[Refii.Core.Engine_Rtx.LampShadowsKey] = new[]
+		{
+			O("off", "Off", "Lamps cast their live shadows from shadow cubes, as before."),
+			O("low", "Low", "Fewest rays: softer and slower to follow changes, cheapest."),
+			O("medium", "Medium", "Steadier shadows at a moderate cost."),
+			O("high", "High", "Most rays: the cleanest picture."),
+		},
+
+		[Refii.Core.Engine_Rtx.AmbientOcclusionKey] = new[]
+		{
+			O("off", "Off", "The shade in corners comes from the screen-space search, as before."),
+			O("low", "Low", "Fewest rays: softer and slower to follow changes, cheapest."),
+			O("medium", "Medium", "Steadier shade at a moderate cost."),
+			O("high", "High", "Most rays: the cleanest picture."),
+		},
+
+		[Refii.Core.Engine_Rtx.BouncedLightKey] = new[]
+		{
+			O("off", "Off", "Bounced light comes from the global illumination alone, as before."),
+			O("low", "Low", "Fewest rays: softer and slower to follow changes, cheapest."),
+			O("medium", "Medium", "Steadier light at a moderate cost."),
+			O("high", "High", "Most rays: the cleanest picture."),
+		},
+
+		[Refii.Core.Engine_Rtx.ReflectionsKey] = new[]
+		{
+			O("off", "Off", "Surfaces keep the painted reflections they shipped with."),
+			O("low", "Low", "Fewest rays: softer and slower to follow changes, cheapest."),
+			O("medium", "Medium", "Sharper reflections at a moderate cost."),
+			O("high", "High", "Most rays: the cleanest picture."),
+		},
+
 		["anisotropic_filtering"] = new[]
 		{
 			O("0", "Off", "Disables anisotropic filtering; slanted roads and floors blur quickly with distance."),

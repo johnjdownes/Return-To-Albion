@@ -205,6 +205,8 @@ public partial class Engine_PostFxEffect
                     _volShaftsSets[i].Release(_rd);
                     _volUpsampleSets[i].Release(_rd);
                 }
+
+                _volShaftsSceneSet.Release(_rd);
             }
 
             for (int i = 0; i < TrapRingDepth; i++)
@@ -370,6 +372,7 @@ public partial class Engine_PostFxEffect
         Free(ref _highlightCompositePipeline);
         Free(ref _halolayerPipeline);
         Free(ref _volShaftsPipeline);
+        Free(ref _volShaftsRaysPipeline);
         Free(ref _volUpsamplePipeline);
         Free(ref _downscale4Pipeline);
         Free(ref _histogramPipeline);
@@ -388,6 +391,7 @@ public partial class Engine_PostFxEffect
         Free(ref _highlightCompositeShader);
         Free(ref _halolayerShader);
         Free(ref _volShaftsShader);
+        Free(ref _volShaftsRaysShader);
         Free(ref _volUpsampleShader);
         Free(ref _downscale4Shader);
         Free(ref _histogramShader);
@@ -741,7 +745,8 @@ public partial class Engine_PostFxEffect
         });
     }
 
-    private void Dispatch(Rid pipeline, Rid uniformSet, byte[]? push, int groupsX, int groupsY)
+    /// <summary>One compute pass; <paramref name="secondSet"/> goes to set 1 when the shader has one.</summary>
+    private void Dispatch(Rid pipeline, Rid uniformSet, byte[]? push, int groupsX, int groupsY, Rid secondSet = default)
     {
         if (Refii.Core.Engine_RdHealth.IsDeviceLost || !pipeline.IsValid || !uniformSet.IsValid)
         {
@@ -757,6 +762,11 @@ public partial class Engine_PostFxEffect
 
             _rd!.ComputeListBindComputePipeline(_batchList, pipeline);
             _rd.ComputeListBindUniformSet(_batchList, uniformSet, 0);
+            if (secondSet.IsValid)
+            {
+                _rd.ComputeListBindUniformSet(_batchList, secondSet, 1);
+            }
+
             if (push is not null)
             {
                 _rd.ComputeListSetPushConstant(_batchList, push, (uint)push.Length);
@@ -770,6 +780,11 @@ public partial class Engine_PostFxEffect
         long list = _rd!.ComputeListBegin();
         _rd.ComputeListBindComputePipeline(list, pipeline);
         _rd.ComputeListBindUniformSet(list, uniformSet, 0);
+        if (secondSet.IsValid)
+        {
+            _rd.ComputeListBindUniformSet(list, secondSet, 1);
+        }
+
         if (push is not null)
         {
             _rd.ComputeListSetPushConstant(list, push, (uint)push.Length);

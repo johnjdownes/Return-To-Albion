@@ -550,9 +550,6 @@ public static class Engine_LevelLighting
 			GD.Print($"[lighting] {Engine_PostFxParams.ModeEnvironment}=off; the post-process chain is not attached");
 		}
 
-		// Disabled until a co-op view asks it to start the temporal history over (GameSplitView).
-		effects.Add(new Engine_TemporalHistoryEffect());
-
 		var compositor = new Compositor { CompositorEffects = effects };
 		GC.KeepAlive(effects);
 		return compositor;
@@ -745,7 +742,7 @@ public static class Engine_LevelLighting
 		_sdfgiTuningLast = want;
 	}
 
-	// Godot 4.7.1's own values for rendering/global_illumination/sdfgi/probe_ray_count (Count8),
+	// Godot 4.9's own values for rendering/global_illumination/sdfgi/probe_ray_count (Count8),
 	// frames_to_converge (In30Frames) and frames_to_update_lights (In4Frames), read from its
 	// ProjectSettings. Used when the project does not state them.
 	private const int GodotDefaultSdfgiRayCount = 1;
@@ -777,10 +774,8 @@ public static class Engine_LevelLighting
 
 		ApplySdfgiTuning();
 
-		// A rebuild in progress holds it off for a frame or two; see Engine_GiRefresh.
 		bool enableGi = unified && SdfgiEnabled;
 		bool sdfgiOn = enableGi &&
-			!Engine_GiRefresh.HoldingOff &&
 			!Engine_GiRefresh.ForcedOff &&
 			!Engine_GiRefresh.HoldForWorldLoad &&
 			!Engine_GiRefresh.SettlingAfterWorldLoad;

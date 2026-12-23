@@ -1,29 +1,28 @@
+using System;
 using System.Collections.Generic;
 using Godot;
 
 namespace Refii.Lighting;
 
 /// <summary>
-/// Re-voxelises Godot's GI when static geometry has STREAMED IN around the camera.
+/// Has Godot's GI take in static geometry that STREAMED IN around the camera.
 /// </summary>
 /// <remarks>
 /// SDFGI voxelises a cascade when it is created and, after that, only the slab the camera
-/// scrolls into: `GI::SDFGI::update` (gi.cpp) clears every cascade's dirty region each frame
-/// and sets it from camera movement alone. Nothing marks a cascade dirty because a mesh was
+/// scrolls into (gi.cpp, `GI::SDFGI::update`). Nothing marks a cascade dirty because a mesh was
 /// added inside it. This world arrives over many frames and a save loads INTO a room, so the
 /// cascades round the player were built empty and stayed empty — no bounce, no fill, a character
 /// lit by one fixture and nothing else, while the same scene built up front lights correctly.
 ///
-/// The only invalidation the renderer offers is its own: a frame drawn with SDFGI disabled
-/// deletes it, and the next enabled frame creates it with every cascade dirty
-/// (render_forward_clustered.cpp, `needs_sdfgi`). A rebuild costs a re-voxelise and a fade-in
-/// of the fill, so it is spent only where it shows: arrivals NEAR the camera, after they have
-/// gone quiet, and no more often than <see cref="MinSecondsBetween"/>. The far streaming
-/// frontier lands in coarse cascades and is picked up as they scroll.
+/// Our engine is told instead (tools/godot-engine, `RenderingServer.ViewportRefreshSdfgi`): the
+/// cascades an arrival can show in voxelise again, one a frame, and keep the light they have until
+/// it settles. On a stock engine the only way was to switch SDFGI off and on, which lost all of it.
+/// A cascade still costs a re-voxelise, so it is spent only where it shows: arrivals NEAR the camera,
+/// after they have gone quiet, and no more often than <see cref="MinSecondsBetween"/>. The far
+/// streaming frontier lands in coarse cascades and is picked up as they scroll.
 ///
-/// NEAR ANY VIEW. SDFGI is per viewport, centred on that viewport's camera, but the switch is the
-/// one shared Environment: on split screen an arrival near either player's eye rebuilds both
-/// views' cascades, which is the only invalidation there is.
+/// PER VIEW. SDFGI is per viewport, centred on that viewport's camera: on split screen each view
+/// is told of the arrivals near its own eye.
 /// </remarks>
 public static class Engine_GiRefresh
 {
@@ -37,9 +36,6 @@ public static class Engine_GiRefresh
 	private const double MaxWaitSeconds = 5.0;
 
 	private const double MinSecondsBetween = 2.5;
-
-	/// <summary>Frames drawn with SDFGI off before it is handed back; one is what deletes it.</summary>
-	private const int OffFrames = 2;
 
 	/// <summary>
 	/// Frames drawn after <see cref="HoldForWorldLoad"/> releases before SDFGI is enabled, so the
@@ -100,6 +96,7 @@ public static class Engine_GiRefresh
 					_arrived.Clear();
 				}
 
+				_near.Clear();
 				_pending = false;
 				_quiet = 0;
 				_waiting = 0;
@@ -115,6 +112,7 @@ public static class Engine_GiRefresh
 				_arrived.Clear();
 			}
 
+			_near.Clear();
 			_pending = false;
 			_quiet = 0;
 			_waiting = 0;
@@ -125,18 +123,20 @@ public static class Engine_GiRefresh
 		return true;
 	}
 
-	/// <summary>Rebuilds since boot.</summary>
+	/// <summary>Times the GI was told of arrivals, since boot.</summary>
 	public static int Rebuilds;
 
-	/// <summary>True while this holds SDFGI off for the rebuild; ConfigureGlobalIllumination honours it.</summary>
-	public static bool HoldingOff { get; private set; }
+	/// <summary>The most arrivals kept between two refreshes; more are merged into the last.</summary>
+	internal const int MostArrivals = 512;
 
 	private static readonly List<Aabb> _arrived = new();
+
+	/// <summary>The arrivals near a view that the engine has not been told of yet. Main thread.</summary>
+	private static readonly List<Aabb> _near = new();
 	private static bool _pending;
 	private static double _quiet;
 	private static double _waiting;
 	private static double _sinceRebuild = double.MaxValue;
-	private static int _offFor;
 
 	/// <summary>A static instance has landed in the tree. Any thread.</summary>
 	public static void StaticGeometryArrived(VisualInstance3D instance)
@@ -158,10 +158,7 @@ public static class Engine_GiRefresh
 		Aabb bounds = instance.GlobalTransform * local;
 		lock (_arrived)
 		{
-			if (_arrived.Count < 512)
-			{
-				_arrived.Add(bounds);
-			}
+			AddArrival(_arrived, bounds);
 		}
 	}
 
@@ -180,7 +177,7 @@ public static class Engine_GiRefresh
 		// never turn SDFGI back on when the user or preset disabled it.
 		if (!Engine_LevelLighting.SdfgiEnabled || !Engine_LightingFrame.ModernModel)
 		{
-			HoldingOff = false;
+			_near.Clear();
 			_pending = false;
 			_waiting = 0;
 			_quiet = 0;
@@ -207,23 +204,10 @@ public static class Engine_GiRefresh
 			return;
 		}
 
-		if (!HoldingOff && !environment.SdfgiEnabled)
+		if (!environment.SdfgiEnabled)
 		{
 			environment.SdfgiEnabled = true;
 			_sinceRebuild = 0;
-		}
-
-		if (HoldingOff)
-		{
-			if (++_offFor >= OffFrames)
-			{
-				HoldingOff = false;
-				environment.SdfgiEnabled = true;
-				Rebuilds++;
-				GD.Print($"[gi] rebuilt after streamed geometry settled near the camera (rebuild {Rebuilds})");
-			}
-
-			return;
 		}
 
 		_sinceRebuild += delta;
@@ -232,23 +216,25 @@ public static class Engine_GiRefresh
 		{
 			if (_arrived.Count != 0)
 			{
+				Span<Vector3> eyes = stackalloc Vector3[4];
+				int views = 0;
 				foreach (Camera3D view in Refii.Core.Engine_Views.Cameras(camera))
 				{
-					Vector3 eye = view.GlobalPosition;
-					foreach (Aabb bounds in _arrived)
+					if (views < eyes.Length)
 					{
-						Vector3 closest = eye.Clamp(bounds.Position, bounds.End);
-						if (closest.DistanceSquaredTo(eye) <= NearMetres * NearMetres)
-						{
-							near = true;
-							break;
-						}
+						eyes[views++] = view.GlobalPosition;
+					}
+				}
+
+				foreach (Aabb bounds in _arrived)
+				{
+					if (!NearAny(bounds, eyes[..views]))
+					{
+						continue;
 					}
 
-					if (near)
-					{
-						break;
-					}
+					near = true;
+					AddArrival(_near, bounds);
 				}
 
 				_arrived.Clear();
@@ -280,8 +266,50 @@ public static class Engine_GiRefresh
 		_pending = false;
 		_waiting = 0;
 		_sinceRebuild = 0;
-		_offFor = 0;
-		HoldingOff = true;
-		environment.SdfgiEnabled = false;
+		foreach (Camera3D view in Refii.Core.Engine_Views.Cameras(camera))
+		{
+			Vector3 eye = view.GlobalPosition;
+			Rid viewport = view.GetViewport().GetViewportRid();
+			foreach (Aabb bounds in _near)
+			{
+				if (Near(bounds, eye))
+				{
+					RenderingServer.ViewportRefreshSdfgi(viewport, bounds);
+				}
+			}
+		}
+
+		Rebuilds++;
+		GD.Print($"[gi] refreshed for {_near.Count} arrivals near the camera (refresh {Rebuilds})");
+		_near.Clear();
 	}
+
+	/// <summary>Adds an arrival, or widens the last one by it when the list is full.</summary>
+	internal static void AddArrival(List<Aabb> arrivals, Aabb bounds)
+	{
+		if (arrivals.Count < MostArrivals)
+		{
+			arrivals.Add(bounds);
+		}
+		else
+		{
+			arrivals[^1] = arrivals[^1].Merge(bounds);
+		}
+	}
+
+	private static bool NearAny(Aabb bounds, ReadOnlySpan<Vector3> eyes)
+	{
+		foreach (Vector3 eye in eyes)
+		{
+			if (Near(bounds, eye))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	private static bool Near(Aabb bounds, Vector3 eye) =>
+		eye.Clamp(bounds.Position, bounds.End).DistanceSquaredTo(eye) <= NearMetres * NearMetres;
 }

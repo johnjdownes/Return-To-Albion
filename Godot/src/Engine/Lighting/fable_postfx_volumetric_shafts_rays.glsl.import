@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://d2h714c3lmqvd"
+path="res://.godot/imported/fable_postfx_volumetric_shafts_rays.glsl-f8b2343a4c5b4c4601e989d77ebe91d5.res"
+
+[deps]
+
+source_file="res://src/Engine/Lighting/fable_postfx_volumetric_shafts_rays.glsl"
+dest_files=["res://.godot/imported/fable_postfx_volumetric_shafts_rays.glsl-f8b2343a4c5b4c4601e989d77ebe91d5.res"]
+
+[params]
+

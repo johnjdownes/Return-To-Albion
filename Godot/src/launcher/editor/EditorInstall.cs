@@ -13,7 +13,7 @@ namespace Refii.Launcher.Editing;
 /// <summary>
 /// Fetches the Godot editor the modding project opens in.
 ///
-/// THE CURRENT STABLE FOR THIS OS, NOT A PINNED BUILD. The plugins are plugins and the project
+/// THE NEWEST PUBLISHED FOR THIS OS, NOT A PINNED BUILD. The plugins are plugins and the project
 /// declares the lowest Godot it opens in, so anything at or above that floor works; a newer
 /// editor opening an older project is Godot's own supported upgrade path, while an older one
 /// refuses it. Only the floor is pinned.
@@ -27,7 +27,11 @@ namespace Refii.Launcher.Editing;
 /// </summary>
 public static class EditorInstall
 {
-	private const string ReleasesUrl = "https://api.github.com/repos/godotengine/godot/releases";
+	/// <summary>Where the editor is published: it is our own engine, so the game's releases and not Godot's.</summary>
+	private const string ReleasesUrl = "https://api.github.com/repos/johnjdownes/return-to-albion/releases";
+
+	/// <summary>What a release of the engine is tagged: this, then the version its archives are named with.</summary>
+	private const string EngineTagPrefix = "engine-";
 
 	/// <summary>
 	/// Microsoft's own release index. Resolving it ourselves means the only thing downloaded and
@@ -57,16 +61,7 @@ public static class EditorInstall
 
 		if (EditorWorkspace.FindEditor() is { } existing)
 		{
-			string assembly = Path.Combine(
-				EditorWorkspace.SdkRoot, ".godot", "mono", "temp", "bin", "Debug", "refii-launcher.dll");
-			if (!File.Exists(assembly))
-			{
-				report("Building editor plugins...");
-				await BuildPluginsAsync(report).ConfigureAwait(false);
-			}
-
-			report("Checking the editor already downloaded...");
-			return await VerifyAsync(existing, report).ConfigureAwait(false);
+			return await FinishAsync(existing, pins, report).ConfigureAwait(false);
 		}
 
 		report("Looking up the current Godot release...");
@@ -103,18 +98,20 @@ public static class EditorInstall
 					"cannot be verified.");
 			}
 
-			string actual = Sha512(archivePath);
+			string actual = Sha256(archivePath);
 			if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
 			{
 				File.Delete(archivePath);
 				return (false,
-					"The download does not match the checksum Godot published. Nothing was " +
+					"The download does not match its published checksum. Nothing was " +
 					"installed. Check the connection and try again.");
 			}
 
 			report("Unpacking...");
 			ZipFile.ExtractToDirectory(archivePath, EditorWorkspace.GodotRoot, overwriteFiles: true);
 			File.Delete(archivePath);
+			LiftOutOfItsFolder(Path.Combine(
+				EditorWorkspace.GodotRoot, Path.GetFileNameWithoutExtension(archiveName)));
 		}
 		catch (Exception exception)
 		{
@@ -128,7 +125,12 @@ public static class EditorInstall
 		}
 
 		MakeExecutable(editor);
+		return await FinishAsync(editor, pins, report).ConfigureAwait(false);
+	}
 
+	/// <summary>What an editor needs besides itself: the .NET SDK, the plugins compiled, and a first run.</summary>
+	private static async Task<(bool Ok, string Error)> FinishAsync(string editor, EditorPins pins, Action<string> report)
+	{
 		if (EditorWorkspace.FindDotnet() is null)
 		{
 			report($"Downloading the .NET {pins.DotnetMajor} SDK...");
@@ -139,16 +141,47 @@ public static class EditorInstall
 			}
 		}
 
-		string assemblyPath = Path.Combine(
-			EditorWorkspace.SdkRoot, ".godot", "mono", "temp", "bin", "Debug", "refii-launcher.dll");
-		if (!File.Exists(assemblyPath))
+		if (!EditorWorkspace.PluginsCurrent)
 		{
 			report("Building editor plugins...");
-			await BuildPluginsAsync(report).ConfigureAwait(false);
+			if (!await BuildPluginsAsync().ConfigureAwait(false))
+			{
+				return (false, "The editor is installed, but its plugins could not be built. Check the internet connection and try again.");
+			}
 		}
 
 		report("Checking the editor runs...");
 		return await VerifyAsync(editor, report).ConfigureAwait(false);
+	}
+
+	/// <summary>
+	/// Moves what the archive holds from its one folder up into <see cref="EditorWorkspace.GodotRoot"/>, where the
+	/// project's nuget.config expects the engine's C# packages.
+	/// </summary>
+	private static void LiftOutOfItsFolder(string folder)
+	{
+		if (!Directory.Exists(folder))
+		{
+			return;
+		}
+
+		foreach (string entry in Directory.GetFileSystemEntries(folder))
+		{
+			string target = Path.Combine(EditorWorkspace.GodotRoot, Path.GetFileName(entry));
+			if (Directory.Exists(target))
+			{
+				Directory.Delete(target, recursive: true);
+			}
+
+			if (File.Exists(target))
+			{
+				File.Delete(target);
+			}
+
+			Directory.Move(entry, target);
+		}
+
+		Directory.Delete(folder);
 	}
 
 	/// <summary>
@@ -181,8 +214,13 @@ public static class EditorInstall
 				}
 
 				string tag = Text(release, "tag_name");
-				if (!tag.EndsWith("-stable", StringComparison.OrdinalIgnoreCase) ||
-					!EditorWorkspace.MeetsFloor(tag, pins.GodotFloor))
+				if (!tag.StartsWith(EngineTagPrefix, StringComparison.OrdinalIgnoreCase))
+				{
+					continue;
+				}
+
+				tag = tag[EngineTagPrefix.Length..];
+				if (!EditorWorkspace.MeetsFloor(tag, pins.GodotFloor))
 				{
 					continue;
 				}
@@ -468,6 +506,12 @@ public static class EditorInstall
 		await source.CopyToAsync(file).ConfigureAwait(false);
 	}
 
+	private static string Sha256(string path)
+	{
+		using FileStream stream = File.OpenRead(path);
+		return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+	}
+
 	private static string Sha512(string path)
 	{
 		using FileStream stream = File.OpenRead(path);
@@ -543,12 +587,13 @@ public static class EditorInstall
 	private static bool Flag(JsonElement element, string name) =>
 		element.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.True;
 
-	private static async Task BuildPluginsAsync(Action<string> report)
+	/// <summary>Compiles the project, whose plugins Godot would otherwise disable when it opens. False when that failed.</summary>
+	private static async Task<bool> BuildPluginsAsync()
 	{
 		string? dotnet = EditorWorkspace.FindDotnet();
 		if (dotnet is null)
 		{
-			return;
+			return false;
 		}
 
 		try
@@ -566,14 +611,17 @@ public static class EditorInstall
 			}
 
 			using Process? process = Process.Start(start);
-			if (process is not null)
+			if (process is null)
 			{
-				await process.WaitForExitAsync().ConfigureAwait(false);
+				return false;
 			}
+
+			await process.WaitForExitAsync().ConfigureAwait(false);
+			return process.ExitCode == 0;
 		}
-		catch (Exception exception)
+		catch (Exception)
 		{
-			report($"Building editor plugins encountered a warning: {exception.Message}");
+			return false;
 		}
 	}
 }

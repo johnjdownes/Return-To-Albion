@@ -161,6 +161,7 @@ public partial class ModelViewer : Node3D
 		var environment = new Godot.Environment
 		{
 			BackgroundMode = Godot.Environment.BGMode.Color,
+			ReflectedLightSource = Godot.Environment.ReflectionSource.Disabled,
 			BackgroundColor = new Color(0.11f, 0.12f, 0.15f),
 			AmbientLightSource = Godot.Environment.AmbientSource.Color,
 			AmbientLightColor = new Color(0.45f, 0.47f, 0.52f),

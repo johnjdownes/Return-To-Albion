@@ -21,8 +21,11 @@ public enum SettingCapabilities
     Touch = 1 << 3,
     AndroidOs = 1 << 4,
 
-    /// <summary>The patched Windows engine with DLSS and ray-traced shadows (<see cref="Refii.Core.Engine_Rtx"/>).</summary>
+    /// <summary>Our engine on Windows, with DLSS and frame generation (<see cref="Refii.Core.Engine_Rtx"/>).</summary>
     RtxEngine = 1 << 5,
+
+    /// <summary>Our engine on any system, with ray tracing (<see cref="Refii.Core.Engine_Rtx.RayTracingBuilt"/>).</summary>
+    RayTracingEngine = 1 << 6,
 }
 
 /// <summary>When a changed setting takes effect.</summary>

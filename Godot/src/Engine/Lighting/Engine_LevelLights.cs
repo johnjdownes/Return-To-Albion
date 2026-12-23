@@ -980,7 +980,7 @@ public static partial class Engine_LevelLights
 
 	/// <summary>
 	/// The shadow filter of every placed light: one source for <see cref="Build"/> and the live
-	/// `render` lever. The defaults are Godot 4.7.1's own (light_3d.cpp), so untouched they
+	/// `render` lever. The defaults are Godot 4.9's own (light_3d.cpp), so untouched they
 	/// change nothing. A NaN bias is the per-type default, omni 0.1 and spot 0.03.
 	/// </summary>
 	public static float PlacedShadowBlur = 1.0f;

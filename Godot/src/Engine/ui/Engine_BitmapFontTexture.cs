@@ -358,8 +358,11 @@ public static class Engine_BitmapFontTexture
 		return texture;
 	}
 
-	/// <summary>Bump when the field's encoding changes, so cached fields are rebuilt.</summary>
-	private const int DistanceFieldVersion = 1;
+	/// <summary>
+	/// Bump when the field's encoding changes, or how the engine decodes the atlas it is made from, so cached fields are
+	/// rebuilt. 2: Godot 4.9 decodes BC4 more exactly than 4.7.
+	/// </summary>
+	private const int DistanceFieldVersion = 2;
 
 	/// <summary>
 	/// The signed distance field of <paramref name="coverage"/> (one byte a texel, supersampled by

@@ -18,7 +18,7 @@ public class PostFxColourRouteTests
 {
     private const RenderingDevice.DataFormat Rgba16f = RenderingDevice.DataFormat.R16G16B16A16Sfloat;
 
-    /// <summary>Godot 4.7.1 <c>get_color_usage_bits</c>: the bits every colour texture gets.</summary>
+    /// <summary>Godot 4.9 <c>get_color_usage_bits</c>: the bits every colour texture gets.</summary>
     private const Usage ColourBase = Usage.SamplingBit | Usage.ColorAttachmentBit | Usage.InputAttachmentBit;
 
     /// <summary>The non-MSAA scene layer when the renderer allows storage.</summary>

@@ -5,13 +5,12 @@ using Godot;
 namespace Refii.Core;
 
 /// <summary>
-/// WHAT THE PATCHED ENGINE ADDS: NVIDIA DLSS, DLSS Frame Generation and ray-traced sun shadows
-/// (<c>tools/windows/godot-patches</c>). Stock Godot has none of them, and most graphics cards have only some,
-/// so everything here answers "no" by itself: DLSS becomes FSR 2.2, no frames are generated, and the sun keeps
-/// its shadow maps. All three are off by default.
+/// WHAT OUR ENGINE ADDS: NVIDIA DLSS, DLSS Frame Generation and ray tracing. Stock Godot has none of them, and
+/// most graphics cards have only some, so everything here answers "no" by itself: DLSS becomes FSR 2.2, no frames
+/// are generated, and light and shadow are drawn as they are without rays. All of it is off by default.
 /// </summary>
 /// <remarks>
-/// The engine reads two switches before any of our code runs (<see cref="LaunchSettings"/>), so turning one of
+/// The engine reads three switches before any of our code runs (<see cref="LaunchSettings"/>), so turning one of
 /// these on in a game that started without it waits for the next launch (<see cref="WaitsForLaunch"/>). While
 /// they are off, the engine does not open NVIDIA's files.
 /// </remarks>
@@ -32,6 +31,61 @@ public static class Engine_Rtx
 	/// <summary>The refii.toml key: <c>off</c>, <c>low</c>, <c>medium</c> or <c>high</c>, the sun's shadow by tracing rays.</summary>
 	public const string SunShadowsKey = "ray_traced_sun_shadows";
 
+	/// <summary>The refii.toml key: <c>off</c>, <c>low</c>, <c>medium</c> or <c>high</c>, the shade in corners and under things by tracing rays.</summary>
+	public const string AmbientOcclusionKey = "ray_traced_ambient_occlusion";
+
+	/// <summary>The refii.toml key: <c>off</c>, <c>low</c>, <c>medium</c> or <c>high</c>, the live shadows of lamps, torches and spells by tracing rays.</summary>
+	public const string LampShadowsKey = "ray_traced_lamp_shadows";
+
+	/// <summary>The refii.toml key: <c>off</c>, <c>low</c>, <c>medium</c> or <c>high</c>, reflections on metal, polished and wet surfaces by tracing rays.</summary>
+	public const string ReflectionsKey = "ray_traced_reflections";
+
+	/// <summary>The refii.toml key: <c>off</c>, <c>low</c>, <c>medium</c> or <c>high</c>, light bounced from one surface to the next by tracing rays.</summary>
+	public const string BouncedLightKey = "ray_traced_bounced_light";
+
+	/// <summary>The refii.toml key: whether water reflects by tracing rays.</summary>
+	public const string WaterKey = "ray_traced_water";
+
+	/// <summary>The refii.toml key: whether rays find the sun's shadow of leaves, fences and other cut-outs too.</summary>
+	public const string LeafShadowsKey = "ray_traced_leaf_shadows";
+
+	/// <summary>The refii.toml key: whether rays find what blocks the light in the air around lamps.</summary>
+	public const string LightShaftsKey = "ray_traced_light_shafts";
+
+	/// <summary>Every ray tracing setting, in the order the pages show them.</summary>
+	public static readonly string[] RayTracingKeys =
+	{
+		SunShadowsKey, LeafShadowsKey, LampShadowsKey, LightShaftsKey, AmbientOcclusionKey, BouncedLightKey, ReflectionsKey, WaterKey,
+	};
+
+	/// <summary>What the player chose of ray tracing: a quality from 0 (off) to 3, or a switch.</summary>
+	public readonly record struct RayTracing(
+		int SunShadows, bool LeafShadows, int LampShadows, bool LightShafts,
+		int AmbientOcclusion, int BouncedLight, int Reflections, bool Water)
+	{
+		/// <summary>Whether a material or one of our own passes sends rays of its own.</summary>
+		public bool ShaderRays => Water || LightShafts;
+
+		/// <summary>Whether anything needs the engine's scene for rays; the sun's shadow alone has its own.</summary>
+		public bool Scene => LeafShadows && SunShadows > 0 || LampShadows > 0 || AmbientOcclusion > 0 ||
+			BouncedLight > 0 || Reflections > 0 || ShaderRays;
+
+		/// <summary>The choices in <paramref name="config"/>; none with the Classic lighting, which keeps the original's look. Pure.</summary>
+		public static RayTracing From(IReadOnlyDictionary<string, string> config, bool classicLighting)
+		{
+			if (classicLighting)
+			{
+				return default;
+			}
+
+			int Quality(string key) => ParseRayQuality(Engine_RefiiConfig.String(config, key, string.Empty));
+			bool On(string key) => Engine_RefiiConfig.Bool(config, key, false);
+			return new RayTracing(
+				Quality(SunShadowsKey), On(LeafShadowsKey), Quality(LampShadowsKey), On(LightShaftsKey),
+				Quality(AmbientOcclusionKey), Quality(BouncedLightKey), Quality(ReflectionsKey), On(WaterKey));
+		}
+	}
+
 	/// <summary>The canvas layer the game's interface starts at; generated frames leave it and everything above it still.</summary>
 	public const int HudLayer = 5;
 
@@ -40,12 +94,20 @@ public static class Engine_Rtx
 
 	private const string SunShadowSettings = "rendering/lights_and_shadows/directional_shadow/ray_traced/";
 
+	private const string RaySettings = "rendering/ray_tracing/";
+
+	/// <summary>How far from the camera things are in the scene that rays see.</summary>
+	private const float RayMetres = 120f;
+
+	/// <summary>The same while water reflects by rays: as far as its mirror draws on Balanced, for a lake's other shore.</summary>
+	private const float WaterRayMetres = 300f;
+
 	private static readonly Lazy<GodotObject?> Streamline = new(FindStreamline);
 
 	private static int _generated;
 	private static bool _paused;
 	private static int _hudLayer = -1;
-	private static int _sunShadows = -1;
+	private static RayTracing? _rays;
 	private const ulong ReportEveryMsec = 2000;
 
 	private static bool _dlssAsked;
@@ -56,6 +118,24 @@ public static class Engine_Rtx
 
 	/// <summary>Whether this is the patched Windows engine, whatever the graphics card can do.</summary>
 	public static bool EngineBuilt => Streamline.Value is not null;
+
+	/// <summary>Whether this engine can trace rays at all, whatever the graphics card can do. True on every system our engine runs on.</summary>
+	public static bool RayTracingBuilt => !Engine_AppRoot.IsTestHost && ProjectSettings.HasSetting(RaySettings + "enabled");
+
+	/// <summary>Whether materials find reflections by rays now (<see cref="ReflectionsKey"/>).</summary>
+	public static bool ReflectionsTraced { get; private set; }
+
+	/// <summary>Whether water finds its reflections by rays now, so it needs no mirror pass (<see cref="WaterKey"/>).</summary>
+	public static bool WaterTraced { get; private set; }
+
+	/// <summary>Whether the lamp shafts send rays now (<see cref="LightShaftsKey"/>).</summary>
+	public static bool LightShaftsTraced { get; private set; }
+
+	/// <summary>Whether the engine's rays give the ambient occlusion now, in place of <c>Engine_ScreenSpaceAoEffect</c>.</summary>
+	public static bool AmbientOcclusionTraced { get; private set; }
+
+	/// <summary>Raised on the main thread when one of the <c>…Traced</c> answers changes.</summary>
+	public static event Action? TracedChanged;
 
 	/// <summary>Whether the engine is upscaling with DLSS when asked: the switch was on at launch and the card can.</summary>
 	public static bool DlssAvailable => Streamline.Value is { } engine && engine.Call(Names.IsDlssAvailable).AsBool();
@@ -81,8 +161,8 @@ public static class Engine_Rtx
 		_ => 0,
 	};
 
-	/// <summary>The <c>ray_traced_sun_shadows</c> value as the engine's quality: 0 is the shadow maps. Pure.</summary>
-	public static int ParseSunShadows(string? value) => Token(value) switch
+	/// <summary>A ray tracing quality as the engine's number: 0 is off, and so is anything unknown. Pure.</summary>
+	public static int ParseRayQuality(string? value) => Token(value) switch
 	{
 		"low" => 1,
 		"medium" => 2,
@@ -95,9 +175,12 @@ public static class Engine_Rtx
 	{
 		"render_scaler" => Token(value) == DlssScaler,
 		FrameGenerationKey => ParseGeneratedFrames(value) > 0,
-		SunShadowsKey => ParseSunShadows(value) > 0,
+		SunShadowsKey or LampShadowsKey or AmbientOcclusionKey or BouncedLightKey or ReflectionsKey => ParseRayQuality(value) > 0,
+		LeafShadowsKey or LightShaftsKey or WaterKey => Token(value) is "true" or "1" or "yes" or "on",
 		_ => false,
 	};
+
+	private static bool IsRayTracing(string key) => Array.IndexOf(RayTracingKeys, key) >= 0;
 
 	/// <summary>
 	/// Whether <paramref name="key"/> at <paramref name="value"/> only starts at the next launch: it needs a
@@ -106,12 +189,14 @@ public static class Engine_Rtx
 	/// </summary>
 	public static bool WaitsForLaunch(string key, string? value) =>
 		NeedsLaunchSwitch(key, value) &&
-		(Launcher.Core.SettingMetadata.ActiveCapabilities & Launcher.Core.SettingCapabilities.RtxEngine) != 0 &&
-		!(key == SunShadowsKey ? SunShadowsStarted : StreamlineStarted);
+		(Launcher.Core.SettingMetadata.ActiveCapabilities & (IsRayTracing(key)
+			? Launcher.Core.SettingCapabilities.RayTracingEngine
+			: Launcher.Core.SettingCapabilities.RtxEngine)) != 0 &&
+		!(key == SunShadowsKey ? SunShadowsStarted : IsRayTracing(key) ? RaySceneStarted : StreamlineStarted);
 
 	/// <summary>
 	/// The engine's launch switches for <paramref name="config"/>, as lines of the <c>[rendering]</c> section, or
-	/// nothing when none of the three is on. A stock engine ignores them. Pure.
+	/// nothing when none of them is on. A stock engine ignores them. Pure.
 	/// </summary>
 	public static string LaunchSettings(IReadOnlyDictionary<string, string> config, bool classicLighting)
 	{
@@ -122,11 +207,17 @@ public static class Engine_Rtx
 			lines += "streamline/enabled=true\n";
 		}
 
-		int sun = ParseSunShadows(Engine_RefiiConfig.String(config, SunShadowsKey, string.Empty));
-		if (sun > 0 && !classicLighting)
+		RayTracing rays = RayTracing.From(config, classicLighting);
+		if (rays.SunShadows > 0)
 		{
 			lines += "lights_and_shadows/directional_shadow/ray_traced/enabled=true\n" +
-				$"lights_and_shadows/directional_shadow/ray_traced/quality={sun}\n";
+				$"lights_and_shadows/directional_shadow/ray_traced/quality={rays.SunShadows}\n";
+		}
+
+		// What each effect is set to follows in Apply; the engine only has to know there will be a scene for rays.
+		if (rays.Scene)
+		{
+			lines += "ray_tracing/enabled=true\n";
 		}
 
 		return lines;
@@ -147,33 +238,67 @@ public static class Engine_Rtx
 	/// <param name="framesAsked">The generated frames the player chose.</param>
 	/// <param name="frames">The generated frames of those that are possible here (<c>GameWindowSettings.ForEngine</c>).</param>
 	/// <param name="hdrOutput">Whether HDR output is on, which frame generation does not work with.</param>
-	/// <param name="sunShadows">The sun's shadow quality. Classic lighting always keeps its own shadow maps.</param>
-	/// <param name="classicLighting">Whether the Classic lighting is on.</param>
-	public static void Apply(
-		bool dlssAsked, int framesAsked, int frames, bool hdrOutput, int sunShadows, bool classicLighting)
+	/// <param name="rays">The ray tracing choices, all off with the Classic lighting.</param>
+	public static void Apply(bool dlssAsked, int framesAsked, int frames, bool hdrOutput, RayTracing rays)
 	{
-		if (Streamline.Value is not { } engine)
-		{
-			return;
-		}
-
-		if (frames != _generated)
+		ApplyRays(rays);
+		_dlssAsked = dlssAsked;
+		_framesAsked = framesAsked;
+		_hdrOutput = hdrOutput;
+		if (Streamline.Value is { } engine && frames != _generated)
 		{
 			_generated = frames;
 			engine.Call(Names.SetGeneratedFrames, frames);
 		}
 
-		int quality = classicLighting ? 0 : sunShadows;
-		if (quality != _sunShadows)
+		Report();
+	}
+
+	/// <summary>
+	/// Which of our own effects make way for rays. None unless the engine says that its ray scene is on: its
+	/// <c>enabled</c> setting stays true on a card without ray tracing, where what is switched off here would be missing. Pure.
+	/// </summary>
+	internal static (bool Reflections, bool Water, bool LightShafts, bool AmbientOcclusion) Traced(RayTracing rays, string sceneStatus)
+	{
+		bool runs = sceneStatus == "on";
+		return (runs && rays.Reflections > 0, runs && rays.Water, runs && rays.LightShafts, runs && rays.AmbientOcclusion > 0);
+	}
+
+	/// <summary>Hands the ray tracing choices to the engine and to our shaders, when they changed.</summary>
+	private static void ApplyRays(RayTracing rays)
+	{
+		if (!RayTracingBuilt || rays == _rays)
 		{
-			_sunShadows = quality;
-			ProjectSettings.SetSetting(SunShadowSettings + "quality", quality);
+			return;
 		}
 
-		_dlssAsked = dlssAsked;
-		_framesAsked = framesAsked;
-		_hdrOutput = hdrOutput;
-		Report(engine);
+		_rays = rays;
+		ProjectSettings.SetSetting(SunShadowSettings + "quality", rays.SunShadows);
+		ProjectSettings.SetSetting(RaySettings + "leaf_shadows", rays.LeafShadows);
+		ProjectSettings.SetSetting(RaySettings + "lamp_shadows/quality", rays.LampShadows);
+		ProjectSettings.SetSetting(RaySettings + "ambient_occlusion/quality", rays.AmbientOcclusion);
+		ProjectSettings.SetSetting(RaySettings + "bounced_light/quality", rays.BouncedLight);
+		ProjectSettings.SetSetting(RaySettings + "reflections/quality", rays.Reflections);
+		ProjectSettings.SetSetting(RaySettings + "shader_rays", rays.ShaderRays);
+
+		ProjectSettings.SetSetting(RaySettings + "distance", rays.Water ? WaterRayMetres : RayMetres);
+
+		(bool reflections, bool water, bool shafts, bool occlusion) = Traced(rays, RaySceneStatus);
+		if (reflections != ReflectionsTraced)
+		{
+			RenderingServer.GlobalShaderParameterSet(ReflectionsGlobal, reflections);
+		}
+
+		if (water != WaterTraced)
+		{
+			RenderingServer.GlobalShaderParameterSet(WaterGlobal, water);
+		}
+
+		ReflectionsTraced = reflections;
+		WaterTraced = water;
+		LightShaftsTraced = shafts;
+		AmbientOcclusionTraced = occlusion;
+		TracedChanged?.Invoke();
 	}
 
 	/// <summary>
@@ -181,7 +306,7 @@ public static class Engine_Rtx
 	/// </summary>
 	internal static string Describe(
 		bool dlssAsked, string dlssStatus, int framesAsked, int frames, bool hdrOutput, string framesStatus,
-		int sunShadows, string sunStatus)
+		RayTracing rays, string sunStatus, string sceneStatus)
 	{
 		string generation = framesAsked == 0 ? "off"
 			: hdrOutput ? $"{framesAsked + 1}x asked, off: it does not work with HDR output"
@@ -189,17 +314,58 @@ public static class Engine_Rtx
 			: frames == 0 ? $"{framesAsked + 1}x asked, {framesStatus}"
 			: $"{framesAsked + 1}x asked, {frames + 1}x is the most this card does, {framesStatus}";
 		return $"[rtx] DLSS {(dlssAsked ? dlssStatus : "not chosen")}; frame generation {generation}; " +
-			$"ray-traced sun shadows {(sunShadows == 0 ? "off" : $"{sunShadows}, {sunStatus}")}";
+			$"ray-traced sun shadows {(rays.SunShadows == 0 ? "off" : $"{rays.SunShadows}, {sunStatus}")}" +
+			(rays.Scene ? $"; other ray tracing {DescribeScene(rays)}, {sceneStatus}" : string.Empty);
+	}
+
+	private static string DescribeScene(RayTracing rays)
+	{
+		var chosen = new List<string>();
+		void Add(string name, int quality)
+		{
+			if (quality > 0)
+			{
+				chosen.Add($"{name} {quality}");
+			}
+		}
+
+		Add("lamp shadows", rays.LampShadows);
+		Add("ambient occlusion", rays.AmbientOcclusion);
+		Add("bounced light", rays.BouncedLight);
+		Add("reflections", rays.Reflections);
+		if (rays.Water)
+		{
+			chosen.Add("water");
+		}
+
+		if (rays.LeafShadows && rays.SunShadows > 0)
+		{
+			chosen.Add("leaf shadows");
+		}
+
+		if (rays.LightShafts)
+		{
+			chosen.Add("lamp shafts");
+		}
+
+		return string.Join(", ", chosen);
 	}
 
 	/// <summary>Logs <see cref="Describe"/> when it says something new.</summary>
-	private static void Report(GodotObject engine)
+	private static void Report()
 	{
+		GodotObject? engine = Streamline.Value;
+		if (engine is null && !RayTracingBuilt)
+		{
+			return;
+		}
+
+		const string Missing = "not in this engine";
 		_reportedAt = Time.GetTicksMsec();
 		string line = Describe(
-			_dlssAsked, engine.Call(Names.GetStatus).AsString(),
-			_framesAsked, _generated, _hdrOutput, engine.Call(Names.GetFrameGenerationStatus).AsString(),
-			_sunShadows, SunShadowStatus);
+			_dlssAsked, engine?.Call(Names.GetStatus).AsString() ?? Missing,
+			_framesAsked, _generated, _hdrOutput, engine?.Call(Names.GetFrameGenerationStatus).AsString() ?? Missing,
+			_rays ?? default, SunShadowStatus, RaySceneStatus);
 		if (line != _reported)
 		{
 			_reported = line;
@@ -223,7 +389,7 @@ public static class Engine_Rtx
 
 		if (Time.GetTicksMsec() - _reportedAt >= ReportEveryMsec)
 		{
-			Report(engine);
+			Report();
 		}
 
 		if (_generated == 0)
@@ -249,26 +415,24 @@ public static class Engine_Rtx
 	/// <summary>Whether V-Sync has to be off for frame generation: frames are asked for and the driver cannot do both.</summary>
 	public static bool NeedsVsyncOff => _generated > 0 && Streamline.Value is { } engine && !engine.Call(Names.IsVsyncSupported).AsBool();
 
-	/// <summary>
-	/// The picture in <paramref name="view"/> does not continue its last one (a camera cut, a view that starts
-	/// drawing again): DLSS and frame generation start over instead of blending the two. Nothing on a stock engine.
-	/// </summary>
-	public static void DropPictureHistory(Viewport view)
-	{
-		if (EngineBuilt && (view.Scaling3DMode == DlssMode || _generated > 0))
-		{
-			RenderingServer.Singleton.Call(Names.DropHistory, view.GetViewportRid());
-		}
-	}
-
 	/// <summary>A scaling mode by name, for logs: the bindings print DLSS as a number.</summary>
 	public static string ModeName(Viewport.Scaling3DModeEnum mode) => mode == DlssMode ? "Dlss" : mode.ToString();
 
 	private static bool StreamlineStarted => Streamline.Value is { } engine && engine.Call(Names.GetStatus).AsString() != "off";
 
-	private static bool SunShadowsStarted => EngineBuilt && ProjectSettings.GetSetting(SunShadowSettings + "enabled", false).AsBool();
+	private static bool SunShadowsStarted => RayTracingBuilt && ProjectSettings.GetSetting(SunShadowSettings + "enabled", false).AsBool();
+
+	private static bool RaySceneStarted => RayTracingBuilt && ProjectSettings.GetSetting(RaySettings + "enabled", false).AsBool();
 
 	private static string SunShadowStatus => ProjectSettings.GetSetting(SunShadowSettings + "status", "off").AsString();
+
+	private static string RaySceneStatus => ProjectSettings.GetSetting(RaySettings + "status", "off").AsString();
+
+	private static StringName? _reflectionsGlobal;
+	private static StringName ReflectionsGlobal => _reflectionsGlobal ??= "fable_traced_reflections";
+
+	private static StringName? _waterGlobal;
+	private static StringName WaterGlobal => _waterGlobal ??= "fable_traced_water";
 
 	private static string Token(string? value) => (value ?? string.Empty).Trim().Trim('"').ToLowerInvariant();
 
@@ -293,6 +457,5 @@ public static class Engine_Rtx
 		public static readonly StringName SetGeneratedFrames = "set_generated_frames";
 		public static readonly StringName SetPaused = "set_frame_generation_paused";
 		public static readonly StringName SetHudLayer = "set_hud_layer";
-		public static readonly StringName DropHistory = "viewport_drop_temporal_history";
 	}
 }

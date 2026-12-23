@@ -81,7 +81,7 @@ public partial class SettingInfoIcon : PanelContainer
 		MouseExited += OnHoverEnd;
 	}
 
-	public override Control _MakeCustomTooltip(string forText)
+	public override GodotObject _MakeCustomTooltip(string forText)
 	{
 		var card = new PanelContainer
 		{

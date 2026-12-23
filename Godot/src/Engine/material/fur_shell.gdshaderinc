@@ -147,7 +147,7 @@ void fragment() {
 		float combined_ao = fable_apply_ao_strength(micro_ao * ground_ao);
 #else
 		float ground_ao = fable_evaluate_prop_baked_ao_normal(1.0, fable_world, mapped_world);
-		float screen_ao = mix(1.0, fable_sample_screen_ao(SCREEN_UV, CAMERA_VISIBLE_LAYERS), 0.75);
+		float screen_ao = mix(1.0, FABLE_SCREEN_AO(SCREEN_UV, CAMERA_VISIBLE_LAYERS), 0.75);
 		float combined_ao = fable_combine_ao(micro_ao, ground_ao, screen_ao);
 #endif
 		v_combined_ao = combined_ao;

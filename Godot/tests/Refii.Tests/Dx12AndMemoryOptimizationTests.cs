@@ -1352,6 +1352,21 @@ public sealed class Dx12AndMemoryOptimizationTests
 		AssertThat(traced.Contains(Streamline, StringComparison.Ordinal)).IsFalse();
 		AssertThat(Content(("ray_traced_sun_shadows", "high"), ("lighting_model", "classic"))
 			.Contains(Rays, StringComparison.Ordinal)).IsFalse();
+
+		const string Scene = "\nray_tracing/enabled=true";
+		AssertThat(traced.Contains(Scene, StringComparison.Ordinal)).IsFalse();
+		AssertThat(Content(("ray_traced_leaf_shadows", "true")).Contains(Scene, StringComparison.Ordinal)).IsFalse();
+		foreach (string on in new[] { "lamp_shadows", "ambient_occlusion", "bounced_light", "reflections" })
+		{
+			AssertThat(Content(("ray_traced_" + on, "low")).Contains(Scene, StringComparison.Ordinal)).OverrideFailureMessage(on).IsTrue();
+		}
+
+		foreach (string on in new[] { "water", "light_shafts" })
+		{
+			AssertThat(Content(("ray_traced_" + on, "true")).Contains(Scene, StringComparison.Ordinal)).OverrideFailureMessage(on).IsTrue();
+			AssertThat(Content(("ray_traced_" + on, "true"), ("lighting_model", "classic")).Contains(Scene, StringComparison.Ordinal))
+				.OverrideFailureMessage(on).IsFalse();
+		}
 	}
 
 	/// <summary>

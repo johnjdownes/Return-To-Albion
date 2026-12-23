@@ -163,7 +163,7 @@ public class GraphicsAuditTests
 		AssertThat(Refii.Lighting.Engine_PostFxEffect.ShaftCentre(projection)).IsEqual(new Godot.Vector2(0.0012f, -0.0007f));
 		projection.Z.X = float.NaN;
 		AssertThat(Refii.Lighting.Engine_PostFxEffect.ShaftCentre(projection).X).IsEqual(0f);
-		AssertThat(Source("Godot", "src", "Engine", "Lighting", "fable_postfx_volumetric_shafts.glsl"))
+		AssertThat(Source("Godot", "src", "Engine", "Lighting", "fable_postfx_volumetric_shafts.glslinc"))
 			.Contains("((2.0 * uv.x - 1.0) + push.centre_x) / px");
 		AssertThat(Source("Godot", "src", "Engine", "Lighting", "Engine_PostFxEffect.Layers.cs"))
 			.Contains("_shaftCentre = ShaftCentre(projection);");

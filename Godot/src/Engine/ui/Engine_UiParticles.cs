@@ -558,6 +558,7 @@ void fragment() {
 			Environment = new Godot.Environment
 			{
 				BackgroundMode = Godot.Environment.BGMode.ClearColor,
+				ReflectedLightSource = Godot.Environment.ReflectionSource.Disabled,
 				TonemapMode = Godot.Environment.ToneMapper.Linear,
 			},
 		});
