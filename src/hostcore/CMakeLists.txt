@@ -51,7 +51,7 @@ set_target_properties(refii_hostcore PROPERTIES
 )
 
 # host_core.h, host_abi.h and the other bridge headers, for the title's feeds as well.
-# Godot's extension interface, dumped from the 4.7.1 editor (`--dump-gdextension-interface`),
+# Godot's extension interface, dumped from the 4.7.1 editor (`--dump-gdextension-interface`; 4.9 provides all of it),
 # is under include/godot: header only, the extension talks to Godot through the procedure table
 # it is handed.
 target_include_directories(refii_hostcore PUBLIC ${REFII_HOSTCORE_ROOT}/include)

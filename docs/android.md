@@ -37,10 +37,12 @@ co-op work, with the gaps listed at the end.
   unified 5-tier `graphics_preset` (`Ultra Low`, `Low`, `Balanced`, `High`, `Ultra`, plus
   `Custom`) in `Godot/src/launcher/settings/GraphicsPresets.cs` is shared across desktop and
   mobile builds and adapts to renderer and touch capabilities (`SettingMetadata.ActiveCapabilities`).
-- **Godot.** The desktop keeps the official 4.7.1 editor and binaries. The Android
-  templates carry seventeen engine patches (`tools/android/godot-patches/README.md`); the four
-  C# binding races they fix (0004, 0005, 0007, 0008) are not Android-specific, only rarer on
-  desktop.
+- **Godot. ANDROID CANNOT BE EXPORTED RIGHT NOW.** The game moved to our own Godot 4.9 and .NET 10
+  (`tools/godot-engine`), while the Android templates, the scripts in `tools/android` and the steps
+  below are still for 4.7.1 and .NET 9. Of the seventeen engine patches
+  (`tools/android/godot-patches/README.md`), 0002 and 0004 to 0008 are in the new engine already;
+  0001, 0003, 0011, 0012 and 0013 apply to it as they are; 0009, 0010 and 0014 to 0017 have to be
+  moved by hand. After that the templates need building and a phone to test on.
 
 Shared C# that runs on Android must also work under NativeAOT: no reflection-based
 System.Text.Json (use `Engine_Json` and the source-generated contexts), no OpenSSL (hash
@@ -81,7 +83,7 @@ one step from a config file naming the tools. It runs, each as a script of its o
 | Needs | Version |
 |---|---|
 | Godot .NET editor and Android templates | 4.7.1 stable mono (or the 4.7.1 source, SCons, Swappy and NDK r29 to patch the templates) |
-| .NET SDK | 9.0 with the `android` workload (the desktop stays on .NET 8) |
+| .NET SDK | 9.0 with the `android` workload (the desktop is on .NET 10) |
 | Java, Android SDK, NDK | JDK 17; platform 36 and build-tools 36.1.0; NDK r28c (28.2.13676358) |
 | Native tools | CMake 3.25+, Ninja, Python 3.11+, rustup with `aarch64-linux-android` |
 | ReXGlue generator | the desktop `rexglued` built from this checkout's SDK |

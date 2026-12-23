@@ -1,4 +1,4 @@
-# Fetches the NVIDIA files a package on the patched engine needs (REFII_RTX_TEMPLATE): Streamline, DLSS, Frame
+# Fetches the NVIDIA files a package with DLSS needs (REFII_NVIDIA_DLSS): Streamline, DLSS, Frame
 # Generation and Reflex, with their licences. Nothing else runs this, and the files are never committed.
 #
 # Only the production DLLs the engine loads are taken. The archive also holds development builds that draw a

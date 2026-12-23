@@ -76,3 +76,7 @@ CMakeLists.txt text eol=lf
 # Vendored thirdparty code: preserve original line endings untouched
 **/thirdparty/** -text
 **/dxc-bin/** -text
+
+# Applied to Godot byte for byte by tools/godot-engine/build.py
+tools/godot-engine/**/*.patch -text -whitespace
+tools/godot-engine/*.patch -text -whitespace

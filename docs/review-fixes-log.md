@@ -4,7 +4,7 @@
 - **Purpose:** Persistent, git-tracked checklist of every bug and improvement identified in the 8-day code review (PRs #16–#31). Updated and committed after every batch so work can seamlessly continue in a new session if usage limits are hit.
 - **Test command:**
   ```bash
-  GODOT_BIN="$PWD/tools/godot/Godot_v4.7.1-stable_mono_linux.x86_64" REFII_NO_SHARED_COMPILATION=1 \
+  GODOT_BIN="$PWD/tools/godot/Godot_v4.9-refii_mono_linux.x86_64" REFII_NO_SHARED_COMPILATION=1 \
     xvfb-run -a dotnet test Godot/tests/Refii.Tests/Refii.Tests.csproj --no-restore -p:TreatWarningsAsErrors=true --logger "console;verbosity=minimal"
   ```
 

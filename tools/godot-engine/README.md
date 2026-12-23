@@ -1,0 +1,142 @@
+# Our Godot engine
+
+The game runs on its own build of Godot: the 4.9 development code of 22 December 2026 (`1d0a6fe97e`), with our changes and
+207 community changes that Godot had not merged yet. Everything new that changes the picture is off until a project
+setting turns it on.
+
+| File | What it is |
+|---|---|
+| `engine.patch` | Every change to Godot, as one patch on the pinned commit |
+| `MERGED.md` | The community changes in it, with their authors |
+| `mesa/` | Changes to the shader compiler of the Direct3D 12 driver |
+| `build.py` | Builds the editor, export templates and C# packages. Its header lists what it needs |
+| `tests/` | Test projects for what we added |
+
+## Building it
+
+```
+python tools/godot-engine/build.py --work <folder for sources, 25 GB> --out <folder for the result>
+```
+
+Set `REFII_GODOT_ENGINE_DIR` to the `--out` folder, in the environment or as a CMake option, and build the game as usual.
+`--quick` leaves out link-time optimisation, for trying a change. `--tracy <Tracy's source folder>` builds in the Tracy
+profiler.
+
+The `Engine` workflow on GitHub builds all four platforms and drafts a release. The game's own builds download that
+release; its address and hashes go into `cmake/refii_fetch_godot.cmake`.
+
+## What we added
+
+### Ray tracing
+
+It needs a card with ray tracing, any make, and Vulkan or Direct3D 12. `rendering/ray_tracing/enabled` is read at launch;
+the rest can change at any time. Without a suitable card the ordinary effects are used, and `status` says why.
+
+| Setting under `rendering/ray_tracing/` | What it does |
+|---|---|
+| `ambient_occlusion/quality` | Darkens corners and creases, in place of SSAO |
+| `lamp_shadows/quality` | Shadows of the most important omni and spot lights near the camera |
+| `reflections/quality` | Reflections that also show what is off screen, in place of SSR |
+| `bounced_light/quality` | Light from one surface onto another, in place of SDFGI, VoxelGI and SSIL |
+| `leaf_shadows` | Exact sunlight through leaves and fences |
+| `shader_rays` | `trace_light(origin, direction, max_distance)` in spatial shaders, and `RenderSceneBuffersRD.get_ray_tracing_scene()` for compositor effects |
+| `distance`, `bias` | How far from the camera rays see, and how far they start from a surface |
+
+Quality is 0 (off) to 3. Sun shadows have their own settings, under
+`rendering/lights_and_shadows/directional_shadow/ray_traced/`: `enabled`, `quality`, `sun_angle_degrees`, `bias`, `status`.
+
+A material tells rays about itself by the names of its uniforms:
+
+| Uniform | Meaning |
+|---|---|
+| `ray_traced_albedo`, `ray_traced_albedo_texture` | The colour a ray sees |
+| `ray_traced_cutout` | The surface has holes |
+| `ray_traced_rest_pose` | Its vertex shader's movement can be ignored |
+| `ray_traced_exact_pose` | Its vertex shader's movement matters |
+| `ray_traced_solid_caster` | It discards, but only casts shadows and casts them as if solid |
+
+A material that calls `screen_occlusion()` or `screen_reflection()` applies the result itself.
+
+### DLSS and Frame Generation (Windows, Direct3D 12)
+
+- `rendering/streamline/enabled` is off by default and read at launch. While it is off, NVIDIA's files are not opened.
+- `sl.interposer.dll` and its companions load only from beside the executable, and only with NVIDIA's signature. They are
+  not part of the engine. NVIDIA's own update downloads are not used.
+- `Viewport.scaling_3d_mode = 6` is DLSS. Where it is not available, or stops working, the engine uses FSR 2.
+- The `Streamline` singleton has the rest: `is_dlss_available()`, `get_status()`, `generated_frames` (0 to 3, so up to 4x),
+  `frame_generation_paused`, `hud_layer`, `dlss_preset`, `get_frame_generation_max()`, `get_frame_generation_status()`,
+  `is_frame_generation_vsync_supported()` and `get_displayed_frames()`. C# reaches it with
+  `Engine.GetSingleton("Streamline").Call(...)`.
+- Frame Generation follows one 3D view of the main window, pauses while no 3D is drawn, and needs Reflex, which is switched
+  on with it.
+
+### Two calls Godot lacks
+
+| Call on `RenderingServer` | What it does |
+|---|---|
+| `viewport_drop_temporal_history(viewport)` | Starts TAA, FSR 2, MetalFX, DLSS and the ray tracing effects over after a camera cut |
+| `viewport_refresh_sdfgi(viewport, area)` | Has SDFGI take in geometry that arrived late, without losing the light it has |
+
+### Fixes
+
+Faults that Godot had open on the pinned commit, with the issue where there is one:
+
+- Loading on several threads could freeze for good (#126500, #125989, #125988).
+- Compiling shaders on several threads could corrupt memory on Windows (#124928).
+- C# scripts loaded on several threads could lose their type (#126658).
+- C# objects were freed twice, mixed up, or freed while a call still used them, when garbage collection overlapped with other
+  threads (#83762 covers part of this). The Android patches had four of these fixes first.
+- Windows could mark the game as not responding while it ran (#126646).
+- Awaiting a signal from C# could free its awaiter twice.
+- Direct3D 12 ray tracing, on top of #118654: ray queries compile at all, barriers that cover only acceleration structures are
+  kept, scratch memory and shader tables are aligned, and in ray queries the instance's index and position are no longer
+  swapped.
+- Shader compiler (`mesa/03_ray_tracing_fixes.patch`): hit and miss shaders that use no payload compile, and Microsoft's
+  validator accepts the result.
+
+Known limit: in ray tracing pipelines on Direct3D 12, `nonuniformEXT` indices into arrays of textures are not marked as
+such. Ray queries, which all our effects use, are not affected.
+
+## Testing
+
+Run each from its folder with a built editor: `<engine> --rendering-driver d3d12` or `vulkan`.
+
+| Project | What it checks |
+|---|---|
+| `tests/d3d12-rays` | 55 ray tracing results against values worked out on the CPU. Exits with 1 if any failed |
+| `tests/rays` | Every ray tracing effect in one room; saves a picture of each |
+| `tests/refresh` | The two calls above: late geometry and camera cuts. Exits with 1 if any failed |
+| `tests/sun` | Traced sun shadows against shadow maps, with `-- stress`: bending, new and freed meshes, copies, a second view |
+| `tests/dlss` | What a player can change while DLSS and Frame Generation run, with `-- mode=6 scale=0.6 steps` |
+
+`tests/dlss/stand-in/` replaces NVIDIA's library on a machine without an RTX card. It is not signed, so the engine has to be
+built with the signature check in `streamline.cpp` taken out to load it.
+
+**What has been tested, as of 23 December 2026.** Everything ran in software only: Vulkan on lavapipe, and Direct3D 12 on
+the Windows engine under Wine. All 55 ray tracing results are right, every effect draws the same room on both, and the
+temporal history and SDFGI calls do what they say. DLSS and Frame Generation ran only against the stand-in, without a broken
+Streamline rule, also with a separate render thread. With NVIDIA's real library and no RTX card the engine says so and goes
+on without. Godot's own unit tests pass, except one that needs IPv6.
+
+**Nothing has run on a real graphics card yet.** So speed, picture quality, NVIDIA's own DLLs at work and the behaviour of
+real drivers are not known.
+
+## What was left out
+
+| Change | Why |
+|---|---|
+| HDDAGI, Godot's planned replacement for SDFGI (#119869) | Its author says it is not ready |
+| #126647, #116540, #118803, #119867, #112954, #119862, #122401, #117557, #114612, #122204, #122143, #122469, #117621, #102004, #122557, #120315, #120317, #119486, #119437 | They conflict with changes that are in, or the gain for this game did not justify the risk |
+| #106221 | Reports of crashes on Direct3D 12 |
+| #121743, #126339 | Still drafts |
+| #122322 | Changes the engine's core types in ways that conflict with the C# fixes |
+| #126516, #126577, #122348, #122904, #123298, #125047 | Android, macOS and VR only |
+| #119167, #120368, #121137, #120753, #120755 | Replaced by something newer that is in |
+| Resizing a texture in use on Direct3D 12, reading a mesh back without a stall | No fix exists yet; the game works around both |
+
+## Moving to a newer Godot
+
+1. Merge the new commit into a tree with `engine.patch` applied, and drop what Godot now has itself. `MERGED.md` lists what
+   to look for.
+2. Write the new `engine.patch` (`git diff --binary <commit>`), and set the commit in `build.py`.
+3. Build, run the tests above and the game's own, and compare pictures with everything off against the official engine.

@@ -16,9 +16,11 @@ permissions:
   contents: read
 
 env:
-  GODOT_VERSION: 4.7.1-stable
-  GODOT_ARCHIVE: Godot_v4.7.1-stable_mono_linux_x86_64.zip
-  GODOT_SHA256: 6ca7ff0459f1b806900be683c1b0837c607a9c16834c530dc68c81b9fc3ae1f6
+  # Our own engine (tools/godot-engine), which engine.yml builds and publishes as a release of this repository. The hash
+  # is the one in that release's SHA256SUMS, and cmake/refii_fetch_godot.cmake holds the same one.
+  GODOT_VERSION: 4.9-refii
+  GODOT_ARCHIVE: Godot_v4.9-refii_mono_linux_x86_64.zip
+  GODOT_SHA256: ''
   REFII_NO_SHARED_COMPILATION: '1'
 
 jobs:
@@ -47,16 +49,16 @@ jobs:
 
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: |
-            8.0.x
-            10.0.x
+          dotnet-version: 10.0.x
 
       - name: Cache NuGet packages
         uses: actions/cache@v4
         with:
           path: ~/.nuget/packages
-          key: nuget-linux-${{ hashFiles('Godot/**/*.csproj', 'tools/build_cache/*.csproj') }}
-          restore-keys: nuget-linux-
+          # The engine's own C# packages keep their version when it is published again, and NuGet never replaces a package it
+          # has, so a cache may only be used with the engine it was made with.
+          key: nuget-linux-${{ env.GODOT_VERSION }}-${{ env.GODOT_SHA256 }}-${{ hashFiles('Godot/**/*.csproj', 'tools/build_cache/*.csproj') }}
+          restore-keys: nuget-linux-${{ env.GODOT_VERSION }}-${{ env.GODOT_SHA256 }}-
 
       - name: Cache pinned Godot Mono editor
         id: cache-godot
@@ -68,9 +70,13 @@ jobs:
       - name: Stage pinned Godot Mono editor
         if: steps.cache-godot.outputs.cache-hit != 'true'
         run: |
+          if [ -z "$GODOT_SHA256" ]; then
+            echo "The engine is not published yet: run the Engine workflow, then put its hashes in this file and cmake/refii_fetch_godot.cmake" >&2
+            exit 1
+          fi
           mkdir -p tools/godot _godot_tmp
           curl -fsSL -o "_godot_tmp/$GODOT_ARCHIVE" \
-            "https://github.com/godotengine/godot/releases/download/$GODOT_VERSION/$GODOT_ARCHIVE"
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/engine-$GODOT_VERSION/$GODOT_ARCHIVE"
           echo "$GODOT_SHA256  _godot_tmp/$GODOT_ARCHIVE" | sha256sum -c -
           unzip -q "_godot_tmp/$GODOT_ARCHIVE" -d _godot_tmp/extract
           cp -a _godot_tmp/extract/Godot_v*/* tools/godot/

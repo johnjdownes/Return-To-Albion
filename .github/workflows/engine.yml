@@ -1,0 +1,104 @@
+# Builds our Godot engine (tools/godot-engine) for every platform the game is packaged on, and publishes the editors and
+# export templates as a draft release named after the version. Run by hand, after a change to the engine: a full build of
+# all four takes hours, and the game's own builds only download the result.
+#
+# AFTERWARDS: look the draft over and publish it, then put the hashes from its SHA256SUMS, and its address, into
+# cmake/refii_fetch_godot.cmake, and the Linux x86_64 editor's hash into pr-tests.yml. Hashes are committed rather than
+# read from the release, so that a build never takes an engine nobody reviewed.
+name: Engine
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: engine
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  ENGINE_VERSION: 4.9-refii
+
+jobs:
+  build:
+    name: ${{ matrix.platform }}-${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest Ubuntu there is a runner for: the engine runs on its C library and everything newer.
+          - { platform: linux, arch: x86_64, runner: ubuntu-22.04 }
+          - { platform: linux, arch: arm64, runner: ubuntu-22.04-arm }
+          - { platform: windows, arch: x86_64, runner: windows-2022 }
+          - { platform: windows, arch: arm64, runner: windows-11-arm }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        if: matrix.platform == 'linux'
+        run: sudo rm -rf /usr/local/lib/android /opt/ghc /usr/share/swift
+
+      - name: Install build dependencies
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential ccache pkg-config libx11-dev libxcursor-dev libxinerama-dev libgl1-mesa-dev libglu1-mesa-dev \
+            libasound2-dev libpulse-dev libudev-dev libxi-dev libxrandr-dev libwayland-dev libwayland-bin libdbus-1-dev \
+            libfontconfig1-dev libspeechd-dev libdecor-0-dev libxkbcommon-dev
+
+      - name: Install build dependencies
+        if: matrix.platform == 'windows'
+        run: choco install winflexbison3 --no-progress -y
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: matrix.platform == 'windows'
+        with:
+          arch: ${{ matrix.arch == 'arm64' && 'arm64' || 'x64' }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - run: python -m pip install scons mako pyyaml packaging setuptools
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build the engine
+        run: python tools/godot-engine/build.py --work "${{ runner.temp }}/engine" --out engine-out --platforms ${{ matrix.platform }} --arch ${{ matrix.arch }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-${{ matrix.platform }}-${{ matrix.arch }}
+          path: engine-out/*
+          if-no-files-found: error
+
+  publish:
+    name: Draft release
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: parts
+
+      - name: Join the export templates and sum the archives
+        run: python3 tools/godot-engine/build.py --join parts --out release
+
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "engine-$ENGINE_VERSION" release/* \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --latest=false \
+            --title "Game engine $ENGINE_VERSION" \
+            --notes "The Godot engine the game is built with: tools/godot-engine at this commit. Not the game itself."

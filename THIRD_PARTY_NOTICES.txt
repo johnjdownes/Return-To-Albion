@@ -10161,10 +10161,12 @@ DEALINGS IN THE SOFTWARE.
 
 
 ====================================================================================================
-3. GODOT ENGINE (4.7.1.stable.mono.official.a13da4feb) <https://godotengine.org> -- MIT
+3. GODOT ENGINE (4.9 development code, commit 1d0a6fe97e, changed) <https://godotengine.org> -- MIT
 ====================================================================================================
 
-Godot Engine and the components it contains, as reported by the engine.
+Godot Engine and the components it contains, as reported by the engine. The game uses its own build of it, with the
+changes in tools/godot-engine of the source repository; those taken from Godot's open pull requests are listed with
+their authors in MERGED.md there.
 
 Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md).
 Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.

@@ -1,0 +1,14 @@
+config_version=5
+[application]
+config/name="raystest"
+run/main_scene="res://main.tscn"
+[display]
+window/size/viewport_width=640
+window/size/viewport_height=400
+window/vsync/vsync_mode=0
+[rendering]
+renderer/rendering_method="forward_plus"
+lights_and_shadows/directional_shadow/size=2048
+rendering_device/pipeline_cache/enable=false
+ray_tracing/enabled=true
+lights_and_shadows/directional_shadow/ray_traced/enabled=true

@@ -11,10 +11,10 @@ download), Ray Reconstruction, automatic downloads of newer DLSS versions, Linux
 
 | Part | Where | State |
 |---|---|---|
-| Engine patches for Godot 4.7.1 and the script that builds the Windows template | `tools/windows/godot-patches/` | Built; tested in software. With everything off, its picture is identical to stock Godot's |
+| Our engine, and the script that builds it | `tools/godot-engine/` | Built; tested in software |
 | Settings, fallback and restart notes | `Godot/src/Engine/core/Engine_Rtx.cs`, the launcher and in-game graphics pages | Built; unit tested |
-| Packaging with the patched template and NVIDIA's DLLs | CMake option `REFII_RTX_TEMPLATE` | Built; the launcher runs on it under Wine. No complete Windows package made yet |
-| A normal build | Official template | Unchanged: no DLSS choice, no extra files |
+| Packaging with NVIDIA's DLLs | CMake option `REFII_NVIDIA_DLSS` | Built. No complete Windows package made yet |
+| A normal build | The same engine without NVIDIA's DLLs | No DLSS choice, no extra files |
 
 The three settings on the graphics page:
 
@@ -41,20 +41,20 @@ With Vulkan none of the three runs. The launcher warns about that; the in-game p
 
 ## Make a package to test
 
-1. Build the patched template, or use one that is already built. `tools/windows/godot-patches/README.md` has the steps.
-2. Configure and build with its path:
+1. Build our engine, or use one that is already built, and set `REFII_GODOT_ENGINE_DIR` to its folder.
+   `tools/godot-engine/README.md` has the steps.
+2. Configure and build with NVIDIA's files:
 
    ```powershell
-   cmake --preset win-amd64-release-netplay -DREFII_RTX_TEMPLATE=C:/path/to/windows_release_x86_64.exe
+   cmake --preset win-amd64-release-netplay -DREFII_NVIDIA_DLSS=ON
    cmake --build --preset win-amd64-release-netplay
    ```
 
-   This downloads NVIDIA's files (276 MB, checked against a fixed hash) and puts eight DLLs beside the game. The zip's
-   name ends in `-rtx`, so it cannot be mistaken for the ordinary one.
+   This downloads NVIDIA's files (276 MB, checked against a fixed hash) and puts eight DLLs beside the game.
 3. In Windows, turn on Settings > System > Display > Graphics > Hardware-accelerated GPU scheduling. Frame Generation
    needs it.
 
-To go back to a normal package, configure again with `-DREFII_RTX_TEMPLATE=`.
+To go back to a normal package, configure again with `-DREFII_NVIDIA_DLSS=OFF`.
 
 ## The play test
 
@@ -81,7 +81,7 @@ If something does not run, the log line that starts with `[rtx]` says why.
 
 ## Keep it or drop it
 
-- **Off:** frame time within 1% of the official engine, and no new crashes. If this fails, nothing ships.
+- **Off:** frame time no worse than in the last release on the official Godot 4.7.1, and no new crashes. If this fails, nothing ships.
 - **DLSS:** at the same quality step, frame time within 5% of FSR 2.2's or better, and you prefer its picture in at least
   7 of 10 side-by-side scenes without knowing which is which.
 - **Frame Generation:** you would leave it on, with a drawn rate of at least 50 to 60.
@@ -93,8 +93,8 @@ If something does not run, the log line that starts with `[rtx]` says why.
 |---|---|
 | The post effects tone-map the picture before upscaling, while DLSS is told it gets HDR light. This may flicker or show halos | Look for it in steps 2 to 5. Moving the tone map after the upscaler is a much larger change; stop and decide |
 | With Streamline loaded, Godot skips its newer Direct3D 12 device setup (the Agility SDK) | Step 10 |
-| Every Godot update means moving the patches | They are separate files with their own tests. Drop DLSS or ray tracing from them once Godot has it |
-| The template was built with MinGW, the official one too, but on another machine with another compiler version | Step 1 |
+| Every Godot update means moving our changes | The engine's README has the steps, and each part has its own test |
+| The engine is a development version of Godot with many changes nobody has tried together | Steps 1 and 10 |
 
 ## Licence questions, before any public build
 
@@ -109,6 +109,5 @@ This is a reading of the terms, not legal advice.
 
 ## Ray tracing beyond the sun
 
-- **Godot itself:** Direct3D 12 ray tracing was not in Godot 4.7.1, 4.8 or the 4.9 development code of 22 Dec 2026.
-  godotengine/godot#118654 would add it; our patch is that work with its faults fixed.
-- **What to trace next**, and other engine work: `godot-engine-plan.md`.
+The other effects are built too: ambient occlusion, lamp shadows, reflections, water reflections, bounced light, and exact
+shadows through leaves. `godot-engine-plan.md` has their state and what to look at on a real card.

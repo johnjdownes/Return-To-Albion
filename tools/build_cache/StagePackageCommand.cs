@@ -29,7 +29,7 @@ using System.Threading.Tasks;
 /// <param name="StripPath">Optional path to <c>llvm-strip</c> / <c>strip</c> on Linux.</param>
 /// <param name="GodotFloor">Pinned minimum Godot version written to <c>sdk/pins.json</c>.</param>
 /// <param name="GodotFlavour">Godot flavour written to <c>sdk/pins.json</c> (default <c>mono</c>).</param>
-/// <param name="DotnetMajor">.NET major version written to <c>sdk/pins.json</c> (default <c>8</c>).</param>
+/// <param name="DotnetMajor">.NET major version written to <c>sdk/pins.json</c> (default <c>10</c>).</param>
 /// <param name="CacheDir">Shared build cache root (<c>&lt;repo&gt;/out/cache</c>).</param>
 /// <param name="PreservedExportFiles">Optional set of relative paths already synced by <see cref="GodotExportCommand"/>.</param>
 /// <param name="StreamlineDir">
@@ -376,15 +376,15 @@ public static class StagePackageCommand
             }
         }
 
-        string floor = string.IsNullOrEmpty(options.GodotFloor) ? "4.7" : options.GodotFloor;
+        string floor = string.IsNullOrEmpty(options.GodotFloor) ? "4.9" : options.GodotFloor;
         string flavour = string.IsNullOrEmpty(options.GodotFlavour) ? "mono" : options.GodotFlavour;
-        string dotnetMajor = string.IsNullOrEmpty(options.DotnetMajor) ? "8" : options.DotnetMajor;
+        string dotnetMajor = string.IsNullOrEmpty(options.DotnetMajor) ? "10" : options.DotnetMajor;
         string pinsContent =
             "{\n" +
             $"  \"godotFloor\": \"{floor}\",\n" +
             $"  \"flavour\": \"{flavour}\",\n" +
             $"  \"dotnetMajor\": \"{dotnetMajor}\",\n" +
-            "  \"checksumAsset\": \"SHA512-SUMS.txt\"\n" +
+            "  \"checksumAsset\": \"SHA256SUMS\"\n" +
             "}\n";
         if (WriteUtf8IfChanged(Path.Combine(appDir, "sdk", "pins.json"), pinsContent))
         {

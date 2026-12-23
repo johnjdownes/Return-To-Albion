@@ -6,7 +6,7 @@ Updated 16 Dec 2026. Read this first, then `.AGENTS` at the repository root, the
 ## 1. Where things stand
 
 - **Repository:** `johnjdownes/Return-To-Albion` (Refii, a native PC remake of Fable 2 and 3).
-  - C# host in `Godot/` (Godot 4.7.1 .NET, .NET 8).
+  - C# host in `Godot/` (our Godot 4.9 .NET from `tools/godot-engine`, .NET 10).
   - Recompiled guest under `Fable2/src`.
 - **Branch:** `claude/modest-cray-arrjhj`, all work pushed. No pull request is open.
 - **Scope:** Fable 2 on PC only (`.AGENTS` 9.1).
@@ -121,10 +121,10 @@ More detail on the last three commits:
 - **Shared code:** no title switch (`TitleBoundaryTests`).
 - **Frame cost:** no per-frame allocations.
 - **Names:** no AI model names in code or commits.
-- **Godot binary:** download Godot 4.7.1 mono into `tools/godot/` (gitignored). Use an absolute `GODOT_BIN` path with `REFII_NO_BUILD_CACHE=1`; a relative path makes GdUnit match no tests. It also re-imports assets headless:
+- **Godot binary:** build our Godot 4.9 (`tools/godot-engine`) into `tools/godot/` (gitignored). Use an absolute `GODOT_BIN` path with `REFII_NO_BUILD_CACHE=1`; a relative path makes GdUnit match no tests. It also re-imports assets headless:
 
 ```bash
-tools/godot/Godot_v4.7.1-stable_mono_linux.x86_64 --headless --path Godot --import
+tools/godot/Godot_v4.9-refii_mono_linux.x86_64 --headless --path Godot --import
 ```
 
 Build check (0 warnings):

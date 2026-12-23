@@ -7,9 +7,9 @@
 **A native PC and Android remake of Fable II and Fable III**
 
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20Android%20ARM64-blue.svg)](#supported-titles)
-[![Engine](https://img.shields.io/badge/Engine-Godot%204.7.1%20.NET-478cbf?logo=godotengine&logoColor=white)](https://godotengine.org)
+[![Engine](https://img.shields.io/badge/Engine-Godot%204.9%20.NET-478cbf?logo=godotengine&logoColor=white)](https://godotengine.org)
 [![C++](https://img.shields.io/badge/C%2B%2B-23-00599C?logo=cplusplus&logoColor=white)](#prerequisites)
-[![.NET](https://img.shields.io/badge/.NET-8.0-512BD4?logo=dotnet&logoColor=white)](#prerequisites)
+[![.NET](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet&logoColor=white)](#prerequisites)
 [![Rust](https://img.shields.io/badge/RexNet-Rust%201.88%2B-dea584?logo=rust&logoColor=white)](#prerequisites)
 [![Recompiler](https://img.shields.io/badge/Recompiler-ReXGlue%20SDK-ff69b4)](https://github.com/rexglue/rexglue-sdk)
 [![License](https://img.shields.io/badge/License-GPL--2.0%20%2F%20MIT-green.svg)](#licensing)
@@ -43,7 +43,7 @@ Return to Albion is a source-level remake and static recompilation of Lionhead's
 
 It isn't an emulator. The original Xbox 360 PowerPC code is decompiled and recompiled ahead of time into native machine code with the [ReXGlue](https://github.com/rexglue/rexglue-sdk) SDK. Quests, character progression, AI behaviour trees, physics and world state all run as that native code.
 
-Everything around the simulation is new and lives in Godot 4.7.1 (.NET). That covers rendering, the frame rate (decoupled from the game logic, so high-refresh monitors work), 21:9 and 32:9 ultrawide support, menus, input mapping, accessibility settings, co-op through the Rust RexNet netplay library, and hot-reloadable mods.
+Everything around the simulation is new and lives in our own build of Godot 4.9 (.NET). That covers rendering, the frame rate (decoupled from the game logic, so high-refresh monitors work), 21:9 and 32:9 ultrawide support, menus, input mapping, accessibility settings, co-op through the Rust RexNet netplay library, and hot-reloadable mods.
 
 ```mermaid
 flowchart LR
@@ -61,7 +61,7 @@ flowchart LR
     subgraph Runtime ["Native Execution Closure"]
         NativeLib["librefii_generated (.dll / .so)"]
         RexNet["RexNet Multiplayer Module"]
-        Godot["Godot 4.7.1 .NET Engine"]
+        Godot["Our Godot 4.9 .NET Engine"]
     end
 
     subgraph Output ["Experience"]
@@ -106,19 +106,24 @@ Game textures can be upscaled with Real-ESRGAN models (not yet in the Windows AR
 
 Shaders are compiled on a warm-up screen before you reach the world, so there's less stutter the first time an effect appears. The built-in benchmark records frame times along with the settings that produced them.
 
-#### DLSS, Frame Generation and ray-traced shadows (experimental)
+#### Ray tracing, DLSS and Frame Generation (experimental)
 
-Three more graphics options need a patched version of the Godot engine. The normal downloads don't have them, and they're all off by default:
+These are all off by default:
 
 | Option | What it does | Needs |
 | :--- | :--- | :--- |
-| NVIDIA DLSS | Upscaling, or anti-aliasing at full resolution (DLAA) | An RTX card |
-| Frame Generation | Adds 1, 2 or 3 generated frames for every drawn one (2x, 3x, 4x) | RTX 40 series for 2x, RTX 50 series for 3x and 4x |
-| Ray-traced sun shadows | Finds the sun's shadows by tracing rays, at three quality levels | A card with ray tracing, any make |
+| Ray-traced sun shadows | Shadows from the sun that match the shape of what casts them, with an option for exact shadows through leaves and fences | A card with ray tracing, any make |
+| Ray-traced ambient occlusion | Soft shading in corners and under objects, without halos | The same |
+| Ray-traced lamp shadows | People and creatures cast shadows from more of the lamps, torches and spells near you | The same |
+| Ray-traced reflections | Metal, polished and wet surfaces reflect what is really around them | The same |
+| Ray-traced water reflections | Water reflects things that are off screen | The same |
+| Ray-traced bounced light | Light reflects from one surface onto another and reacts at once to doors and fires | The same |
+| NVIDIA DLSS | Upscaling, or anti-aliasing at full resolution (DLAA) | An RTX card, Windows x86_64, Direct3D 12 |
+| Frame Generation | Adds 1, 2 or 3 generated frames for every drawn one (2x, 3x, 4x) | RTX 40 series for 2x, RTX 50 series for 3x and 4x, Windows x86_64, Direct3D 12 |
 
-They only work on Windows x86_64 with Direct3D 12. Without the right card, the game falls back to FSR 2.2 and ordinary shadows.
+Without the right card, the game uses its ordinary shadows, reflections and lighting, and FSR 2.2.
 
-So far they've only been tested in software, never on a real graphics card, and NVIDIA's licence terms still have to be settled before a public release. To try them, see [Building with the patched engine](#building-with-the-patched-engine).
+So far these have only been tested in software, never on a real graphics card. NVIDIA's files are only in packages built with `REFII_NVIDIA_DLSS`, because its licence terms still have to be settled before a public release.
 
 ### Photo mode
 
@@ -147,6 +152,9 @@ Fable II supports local two-player co-op on a shared screen and online co-op ove
 Mods use the native `.f2mod` format, with conflict detection and archetype inheritance. Title update patches (`.gdb.tu`) and Babel localisation overlays (`.babel.csv`) are supported, and code hooks, assets and shaders reload while the game runs. Mod loadouts let you save a set of mods and switch between sets.
 
 ### Android
+
+> [!WARNING]
+> The code in this branch can't be exported to Android at the moment. The game moved to a newer Godot, and the Android engine changes haven't been moved with it yet. See [docs/android.md](docs/android.md).
 
 The Android ARM64 build needs Android 12 or later and roughly a Snapdragon 855 or better. You can play with touch controls, which can be rearranged, or with a Bluetooth Xbox or PlayStation controller.
 
@@ -184,12 +192,12 @@ More regional pressings and languages will be added over time.
 | Clang / LLVM | `20.0+` (`clang` and `clang++`) | The native C++ engine libraries and the ReXGlue core |
 | CMake | `3.25+` | Build configuration |
 | Ninja | `1.11+` | Running the build |
-| .NET SDK | `8.0+` | The Godot launcher and the test suite |
+| .NET SDK | `10.0+` | The Godot launcher and the test suite |
 | Rust | `1.88+` (`cargo` and `rustc`) | The `rexnet-core` multiplayer module |
 | Git | `2.30+` | Source control and submodules |
 
 > [!NOTE]
-> The first build downloads, checksums and caches everything else in `tools/`, including the pinned Godot 4.7.1 (.NET) binary, its export templates and the Zig 0.16 toolchain.
+> The first build downloads, checksums and caches everything else in `tools/`, including the Zig 0.16 toolchain. The game needs our own build of Godot: see [The engine](#the-engine).
 
 ### 1. Clone the repository
 
@@ -235,19 +243,22 @@ cmake --build --preset win-amd64-debug-netplay
 
 A preset build compiles the native libraries, stages the Godot runtime into `Godot/build/x86_64/`, runs the tests and writes the distributable zip to `out/package/`.
 
-### Building with the patched engine
+### The engine
 
-The game runs on the official Godot 4.7.1 (.NET). For DLSS, Frame Generation and ray-traced shadows, only the Windows export template is swapped for one built from the same Godot version with our patches; the editor stays the official one.
+The game runs on its own build of Godot 4.9 (.NET), made from Godot's development code with ray tracing, DLSS support, fixes and speed-ups added. [Its README](tools/godot-engine/README.md) says what is in it. The official Godot can't open or export this project.
 
-1. Build the template with `tools/windows/godot-patches/build-templates.py`. The [README beside it](tools/windows/godot-patches/README.md) lists the patches and what the script needs.
-2. Package the game with it:
+A build looks for the engine in two places:
 
-   ```powershell
-   cmake --preset win-amd64-release-netplay -DREFII_RTX_TEMPLATE=C:/path/to/windows_release_x86_64.exe
-   cmake --build --preset win-amd64-release-netplay
+1. The folder in `REFII_GODOT_ENGINE_DIR`, if you set it. Fill it with your own build:
+
+   ```bash
+   python tools/godot-engine/build.py --work ../engine-work --out ../engine
+   export REFII_GODOT_ENGINE_DIR=$PWD/../engine
    ```
 
-The build downloads NVIDIA's DLLs, checks them against a fixed hash and puts them beside the game. They're never committed to this repository. What to test, and the open licence questions, are in [docs/dlss-plan.md](docs/dlss-plan.md).
+2. Otherwise, a release of this repository. **No engine release has been published yet**, so for now you have to build it yourself.
+
+To add DLSS and Frame Generation to a Windows x86_64 package, configure with `-DREFII_NVIDIA_DLSS=ON`. The build downloads NVIDIA's DLLs, checks them against a fixed hash and puts them beside the game. They're never committed to this repository. What to test, and the open licence questions, are in [docs/dlss-plan.md](docs/dlss-plan.md).
 
 ---
 
@@ -262,7 +273,8 @@ Builds go through a content-addressed cache in `tools/build_cache`, so a rebuild
 | `-DREFII_PACKAGE=OFF` | `ON` | Skips the Godot release export and the zip. This cuts an iteration from about 15 minutes to about 4 seconds, which is what you want while editing C++ hooks or host bridge code. |
 | `-DREFII_STAGE_GODOT_BUILD=ON` | `ON` | Copies the built `.dll` / `.so` libraries into `Godot/build/<arch>/bin`, where the Godot editor and the launcher pick them up straight away. |
 | `-DREFII_CHECK_SHADERS=ON` | `OFF` | Compiles every `.gdshader` file during the build, so shader errors fail the build instead of showing up in game. |
-| `-DREFII_RTX_TEMPLATE=<path>` | empty | Packages with a patched Godot export template and NVIDIA's DLLs (Windows x86_64 only). See [Building with the patched engine](#building-with-the-patched-engine). |
+| `-DREFII_GODOT_ENGINE_DIR=<folder>` | empty | Uses the engine in this folder, as `tools/godot-engine/build.py` writes it. The environment variable of the same name does the same. See [The engine](#the-engine). |
+| `-DREFII_NVIDIA_DLSS=ON` | `OFF` | Adds NVIDIA's DLLs for DLSS and Frame Generation to the package (Windows x86_64 only). |
 | `-DREFII_BUILD_TRACY_CAPTURE=ON` | `OFF` | Builds the standalone `tracy-capture` tool for CPU and GPU timeline profiling. |
 | `-DREFII_DEV_SKIP_GAMECODE_REBUILD=ON` | `OFF` | For developers. Lets the launcher reuse a game build you already have instead of recompiling the game code. |
 
@@ -312,7 +324,7 @@ discord_presence = false
 Contributions are welcome at any level. Shader work, PowerPC decompilation, UI, recreating gameplay and documentation all need people.
 
 1. Fork the repository and create a feature branch (`git checkout -b feature/my-change`).
-2. Follow the coding standards. C# targets .NET 8, stays NativeAOT-compatible and avoids allocations on hot paths. C++ is C++23, formatted with clang-format. All tests must pass with 0 warnings (`-warnaserror`).
+2. Follow the coding standards. C# targets .NET 10, stays NativeAOT-compatible and avoids allocations on hot paths. C++ is C++23, formatted with clang-format. All tests must pass with 0 warnings (`-warnaserror`).
 3. Open a pull request that says what you changed and how you tested it.
 
 ---

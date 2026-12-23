@@ -10,7 +10,7 @@ description: >-
 
 # Refii CPU Performance & Overhead Reduction Guide
 
-Refii runs a real-time Xbox 360 static recompilation alongside a Godot 4 (.NET 8) presentation host. Hundreds of entities, skeletons, lights, cloth bodies, and VFS streams are evaluated every frame/tick. Small per-entity or per-bone inefficiencies multiply across the scene and cause frame-time spikes or main-thread bottlenecks.
+Refii runs a real-time Xbox 360 static recompilation alongside a Godot 4 (.NET 10) presentation host. Hundreds of entities, skeletons, lights, cloth bodies, and VFS streams are evaluated every frame/tick. Small per-entity or per-bone inefficiencies multiply across the scene and cause frame-time spikes or main-thread bottlenecks.
 
 Whenever you inspect existing code or write new code, **actively look for CPU overhead to eliminate and design new logic to do the minimum possible work per frame/tick.**
 

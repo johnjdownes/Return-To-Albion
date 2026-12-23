@@ -157,9 +157,9 @@ public static class Program
             CrtDirs: SplitSemicolonPaths(crtRaw),
             ObjdumpPath: GetOrDefault(flags, "objdump", string.Empty),
             StripPath: GetOrDefault(flags, "strip", string.Empty),
-            GodotFloor: GetOrDefault(flags, "godot-floor", "4.7"),
+            GodotFloor: GetOrDefault(flags, "godot-floor", "4.9"),
             GodotFlavour: GetOrDefault(flags, "godot-flavour", "mono"),
-            DotnetMajor: GetOrDefault(flags, "dotnet-major", "8"),
+            DotnetMajor: GetOrDefault(flags, "dotnet-major", "10"),
             CacheDir: cacheDir,
             PreservedExportFiles: preservedExportFiles,
             StreamlineDir: GetOrDefault(flags, "streamline-dir", string.Empty));

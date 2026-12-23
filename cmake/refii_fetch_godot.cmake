@@ -1,39 +1,28 @@
-# Bundles the Godot editor that takes the release export, and the export template it fuses
-# with the PCK. Pinned and hash-verified, exactly as refii_fetch_zig.cmake does for Zig.
+# Stages our own Godot editor, which takes the release export, and the export template it fuses with the PCK.
 #
-# THE EXPORT NEEDS AN EDITOR, not a runtime. Godot's export logic lives in the editor build,
-# and 4.7.1's SConstruct offers exactly three targets -- editor, template_release,
-# template_debug -- so there is no headless or server-only editor to prefer. `--headless`,
-# which refii_godot_export.cmake already passes, is a RUNTIME FLAG on the ordinary editor
-# binary. That is why this fetches the editor rather than something smaller: nothing smaller
-# exists.
+# THE ENGINE IS OURS: Godot 4.9 at a pinned development commit with the patches in tools/godot-engine, which that
+# folder's build.py makes. It writes the two archives below, laid out as Godot's own releases are. There are two ways
+# to hand them to a build:
 #
-# FETCHED RATHER THAN COMMITTED, and the pin is the part that lives in git. The editor
-# executable is 179 MB and windows_release_x86_64.exe is 104 MB; GitHub rejects any file over
-# 100 MB, so committing the official builds is not a thing the remote will accept, and Git LFS
-# would put ~900 MB against a 1 GB free quota. The version and the SHA-256 below are the
-# dependency as far as this repository is concerned -- they are tracked, they are reviewed
-# with everything else, and a build without the artefact fails loudly naming what it wanted.
-# That is the opposite of Godot/export_presets.cfg, which was .gitignored and so went missing
-# on a second machine with nothing recorded to say it was ever needed.
+#   REFII_GODOT_ENGINE_DIR   a folder they are in, as build.py's --out leaves them. Used as they are: whoever built them
+#                            knows what they are, and two builds of one source do not come out the same to the byte. The
+#                            environment variable of that name does the same.
+#   REFII_GODOT_BASE_URL     where they are published. Downloaded into the cache and checked against the SHA-256 below.
 #
-# NOT BUILT FROM SOURCE, deliberately. It is buildable -- but the .NET editor is a three-stage
-# build (compile with module_mono_enabled=yes, run it to --generate-mono-glue, then
-# build_assemblies.py) before templates are even started, and it would add SCons and a second
-# Python build path to a tree that already carries CMake, Ninja, vcpkg and Zig.
+# THE EXPORT NEEDS AN EDITOR, not a runtime. Godot's export logic lives in the editor build, and there is no smaller
+# one: `--headless`, which refii_godot_export.cmake passes, is a RUNTIME FLAG on the ordinary editor binary.
 #
-# ONLY THE TEMPLATE THIS TREE EXPORTS is staged. The .tpz carries every platform Godot ships,
-# 1.2 GB unpacked, and a build tree exports one platform and one architecture -- the natives
-# are per-arch and cannot be cross-staged (see refii_godot_export.cmake). Taking one template
-# out of the archive keeps tools/godot at roughly a tenth of it.
+# NOT COMMITTED. GitHub rejects any file over 100 MB, and both archives are bigger. The version, the patches and the
+# hashes are what git tracks, and a build without the artefact fails naming what it wanted.
 #
-# Cached, so repeat packaging is offline.
+# ONLY THE TEMPLATE THIS TREE EXPORTS is staged. The .tpz carries every platform, and a build tree exports one platform
+# and one architecture -- the natives are per-arch and cannot be cross-staged (see refii_godot_export.cmake).
 
 cmake_minimum_required(VERSION 3.24)
 
-set(REFII_GODOT_VERSION "4.7.1-stable")
+set(REFII_GODOT_VERSION "4.9-refii")
 
-# The .NET build, because Godot/refii-launcher.csproj is C# against Godot.NET.Sdk/4.7.1 and
+# The .NET build, because Godot/refii-launcher.csproj is C# against Godot.NET.Sdk/4.9.0-refii and
 # project.godot lists "C#" in its features. The non-.NET editor cannot export this project.
 set(REFII_GODOT_FLAVOUR "mono")
 
@@ -41,37 +30,38 @@ set(REFII_GODOT_FLAVOUR "mono")
 # than assembled from the version string. It is NOT derivable by concatenation -- the flavour
 # suffix and the release status are both in it -- and getting it wrong produces "no export
 # template found" at the end of a long build instead of at configure time.
-set(REFII_GODOT_TEMPLATE_DIR "4.7.1.stable.mono")
+set(REFII_GODOT_TEMPLATE_DIR "4.9.refii.mono")
 
-set(_REFII_GODOT_BASE_URL
-    "https://github.com/godotengine/godot/releases/download/${REFII_GODOT_VERSION}")
+if(NOT REFII_GODOT_ENGINE_DIR AND DEFINED ENV{REFII_GODOT_ENGINE_DIR})
+    set(REFII_GODOT_ENGINE_DIR "$ENV{REFII_GODOT_ENGINE_DIR}")
+endif()
+
+# Empty until the archives are published; then this and the hashes below change together. .github/workflows/engine.yml
+# builds them and publishes them as the release "engine-4.9-refii", so the address is
+# https://github.com/<owner>/<repository>/releases/download/engine-4.9-refii and the hashes are in its SHA256SUMS.
+if(NOT DEFINED REFII_GODOT_BASE_URL)
+    set(REFII_GODOT_BASE_URL "")
+endif()
 
 # The editor archive for the HOST that runs the export, and its SHA-256.
 #
-# Only the hosts we actually package from are pinned. An unpinned host is a hard error naming
+# Only the hosts we actually package from are listed. Another host is a hard error naming
 # REFII_GODOT_EXECUTABLE, because silently falling back to whatever Godot is on PATH is how a
 # release gets exported by an editor nobody chose.
-# Godot does NOT name these by one pattern: the x86_64 Windows archive is "win64" while the
-# ARM64 one is "windows_arm64", and Linux is "linux_<arch>" throughout. They are spelled out
-# rather than assembled, so a wrong guess is impossible.
 function(_refii_godot_editor_spec platform arch out_file out_sha)
+    set(_s "")
     if(platform STREQUAL "windows" AND arch STREQUAL "x86_64")
         set(_f "Godot_v${REFII_GODOT_VERSION}_${REFII_GODOT_FLAVOUR}_win64.zip")
-        set(_s "764a089809fb1a6f745686ce9f6d3ca83adce8fb60fb9a4e2324b63baaebaa45")
     elseif(platform STREQUAL "windows" AND arch STREQUAL "arm64")
         set(_f "Godot_v${REFII_GODOT_VERSION}_${REFII_GODOT_FLAVOUR}_windows_arm64.zip")
-        set(_s "b6095e7866181157a32c5af12a6a5e516b26752ce344ae9da882c8eec49a3277")
     elseif(platform STREQUAL "linux" AND arch STREQUAL "x86_64")
         set(_f "Godot_v${REFII_GODOT_VERSION}_${REFII_GODOT_FLAVOUR}_linux_x86_64.zip")
-        set(_s "6ca7ff0459f1b806900be683c1b0837c607a9c16834c530dc68c81b9fc3ae1f6")
     elseif(platform STREQUAL "linux" AND arch STREQUAL "arm64")
         set(_f "Godot_v${REFII_GODOT_VERSION}_${REFII_GODOT_FLAVOUR}_linux_arm64.zip")
-        set(_s "8350cee2b8c4af1739eca3b31dc8885d86158d514de76c0152f03ffbd58e25ce")
     else()
         message(FATAL_ERROR
-            "No pinned Godot editor for host ${platform}-${arch}. Add one to "
-            "cmake/refii_fetch_godot.cmake, or set REFII_GODOT_EXECUTABLE to a "
-            "Godot ${REFII_GODOT_VERSION} .NET binary you have already.")
+            "No Godot editor for host ${platform}-${arch}. Build one from tools/godot-engine and add it to "
+            "cmake/refii_fetch_godot.cmake, or set REFII_GODOT_EXECUTABLE to one you have already.")
     endif()
 
     set(${out_file} "${_f}" PARENT_SCOPE)
@@ -83,9 +73,7 @@ function(_refii_godot_templates_spec out_file out_sha)
     set(${out_file}
         "Godot_v${REFII_GODOT_VERSION}_${REFII_GODOT_FLAVOUR}_export_templates.tpz"
         PARENT_SCOPE)
-    set(${out_sha}
-        "ef9a708be51ecd974cd7dccdcafd7a1870da3d3e1c24c072bdbb9818c7a7db63"
-        PARENT_SCOPE)
+    set(${out_sha} "" PARENT_SCOPE)
 endfunction()
 
 # The name the export TARGET platform's release template has inside the .tpz. Windows and
@@ -133,8 +121,29 @@ function(_refii_godot_binary_path platform arch dest out_binary)
     set(${out_binary} "${_binary}" PARENT_SCOPE)
 endfunction()
 
-# Downloads <file> into <cache_dir> unless a copy with the right hash is already there.
-function(_refii_godot_download file sha cache_dir out_path)
+# Finds <file> in REFII_GODOT_ENGINE_DIR, or downloads it into <cache_dir> unless a copy with the right hash is there.
+# <out_id> receives what identifies this copy, for the stamp: its hash, or for a local one its path and time.
+function(_refii_godot_archive file sha cache_dir out_path out_id)
+    if(REFII_GODOT_ENGINE_DIR)
+        set(_archive "${REFII_GODOT_ENGINE_DIR}/${file}")
+        if(NOT EXISTS "${_archive}")
+            message(FATAL_ERROR
+                "REFII_GODOT_ENGINE_DIR (${REFII_GODOT_ENGINE_DIR}) has no ${file}. "
+                "tools/godot-engine/README.md says how to build it.")
+        endif()
+        file(TIMESTAMP "${_archive}" _time "%s")
+        set(${out_path} "${_archive}" PARENT_SCOPE)
+        set(${out_id} "${_archive}@${_time}" PARENT_SCOPE)
+        return()
+    endif()
+
+    if(NOT REFII_GODOT_BASE_URL OR NOT sha)
+        message(FATAL_ERROR
+            "The engine this game needs, ${file}, is not published for download. Build it with "
+            "tools/godot-engine/build.py (its README has the steps) and set REFII_GODOT_ENGINE_DIR to its output "
+            "folder.")
+    endif()
+
     file(MAKE_DIRECTORY "${cache_dir}")
     set(_archive "${cache_dir}/${file}")
 
@@ -149,7 +158,7 @@ function(_refii_godot_download file sha cache_dir out_path)
     if(NOT EXISTS "${_archive}")
         message(STATUS "Downloading ${file}")
         file(DOWNLOAD
-             "${_REFII_GODOT_BASE_URL}/${file}"
+             "${REFII_GODOT_BASE_URL}/${file}"
              "${_archive}"
              EXPECTED_HASH SHA256=${sha}
              SHOW_PROGRESS
@@ -163,6 +172,7 @@ function(_refii_godot_download file sha cache_dir out_path)
     endif()
 
     set(${out_path} "${_archive}" PARENT_SCOPE)
+    set(${out_id} "${sha}" PARENT_SCOPE)
 endfunction()
 
 # Stages the editor for <host_platform>-<host_arch> into <dest>, together with the release
@@ -174,11 +184,28 @@ function(refii_fetch_godot host_platform host_arch
     _refii_godot_templates_spec(_templates_file _templates_sha)
     _refii_godot_template_name("${target_platform}" "${target_arch}" _template_name)
 
+    set(_stamp "${dest}/.refii-godot-stamp")
+
+    # With no source for the archives named, one staged earlier from this version is as good as it gets.
+    if(NOT REFII_GODOT_ENGINE_DIR AND NOT REFII_GODOT_BASE_URL AND EXISTS "${_stamp}")
+        file(READ "${_stamp}" _have)
+        string(STRIP "${_have}" _have)
+        string(FIND "${_have}" "${REFII_GODOT_VERSION} " _version_at)
+        _refii_godot_binary_path("${host_platform}" "${host_arch}" "${dest}" _binary)
+        if(_version_at EQUAL 0 AND EXISTS "${_binary}" AND
+           EXISTS "${dest}/editor_data/export_templates/${REFII_GODOT_TEMPLATE_DIR}/${_template_name}")
+            set(${out_binary} "${_binary}" PARENT_SCOPE)
+            return()
+        endif()
+    endif()
+
+    _refii_godot_archive("${_editor_file}" "${_editor_sha}" "${cache_dir}" _editor_archive _editor_id)
+    _refii_godot_archive("${_templates_file}" "${_templates_sha}" "${cache_dir}" _templates_archive _templates_id)
+
     # The editor is staged whole and the template is added beside it, so the two steps are
     # not independent: re-extracting the editor would delete a template already placed. The
-    # stamp records both pins, so a change to either re-does the whole thing.
-    set(_stamp "${dest}/.refii-godot-stamp")
-    set(_want "${REFII_GODOT_VERSION} ${_editor_sha} ${_templates_sha} ${_template_name}")
+    # stamp records both archives, so a change to either re-does the whole thing.
+    set(_want "${REFII_GODOT_VERSION} ${_editor_id} ${_templates_id} ${_template_name}")
     if(EXISTS "${_stamp}")
         file(READ "${_stamp}" _have)
         string(STRIP "${_have}" _have)
@@ -190,10 +217,6 @@ function(refii_fetch_godot host_platform host_arch
             endif()
         endif()
     endif()
-
-    _refii_godot_download("${_editor_file}" "${_editor_sha}" "${cache_dir}" _editor_archive)
-    _refii_godot_download("${_templates_file}" "${_templates_sha}" "${cache_dir}"
-                          _templates_archive)
 
     set(_work "${cache_dir}/extract-godot-${host_platform}-${host_arch}")
     file(REMOVE_RECURSE "${_work}")
@@ -261,13 +284,4 @@ function(refii_fetch_godot host_platform host_arch
         "${host_platform}-${host_arch}, with the ${target_platform}-${target_arch} "
         "release template")
     set(${out_binary} "${_binary}" PARENT_SCOPE)
-endfunction()
-
-# Puts <template> in place of the official release template in an editor staged at <dest>. Copied only when it
-# differs, so an unchanged template keeps its time stamp and the export stays cached.
-function(refii_use_godot_template template target_platform target_arch dest)
-    _refii_godot_template_name("${target_platform}" "${target_arch}" _name)
-    file(COPY_FILE "${template}"
-         "${dest}/editor_data/export_templates/${REFII_GODOT_TEMPLATE_DIR}/${_name}" ONLY_IF_DIFFERENT)
-    message(STATUS "Exporting with the patched template ${template}")
 endfunction()

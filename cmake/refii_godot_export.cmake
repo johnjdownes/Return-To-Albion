@@ -35,11 +35,12 @@ include_guard(GLOBAL)
 set(REFII_GODOT_EXECUTABLE "" CACHE FILEPATH
     "Godot 4 editor binary (MONO/.NET build) used to export the game")
 
-# The patched Windows template (tools/windows/godot-patches/build-templates.py makes it): DLSS, Frame Generation and
-# ray-traced sun shadows. The package then also carries NVIDIA's DLLs, fetched at package time. Empty: the official
-# template and none of these.
-set(REFII_RTX_TEMPLATE "" CACHE FILEPATH
-    "Patched Godot release template to package with instead of the official one (Windows x86_64)")
+# Our engine is built from source (tools/godot-engine). This is the folder its build.py wrote the archives to.
+set(REFII_GODOT_ENGINE_DIR "" CACHE PATH
+    "Folder with our Godot editor and export template archives; empty uses the published ones")
+
+# NVIDIA's DLSS and Frame Generation DLLs, fetched at package time. Off: the settings for them say they are not there.
+option(REFII_NVIDIA_DLSS "Ship NVIDIA's DLSS and Frame Generation DLLs in the package (Windows x86_64)" OFF)
 
 # Outside the build tree on purpose: it is ~200 MB, it does not vary by build configuration,
 # and re-configuring or wiping a build directory should not mean fetching it again.
@@ -52,9 +53,9 @@ set(REFII_GODOT_DIR "${CMAKE_SOURCE_DIR}/tools/godot" CACHE PATH
 # player opens is the latest stable at or above it, because the plugins are plugins and a C#
 # project has a lowest Godot it opens in rather than a highest. The exact pin the build itself
 # uses lives in refii_fetch_godot.cmake and is a separate question.
-set(REFII_GODOT_FLOOR "4.7" CACHE STRING
+set(REFII_GODOT_FLOOR "4.9" CACHE STRING
     "Lowest Godot the modding SDK opens in; must match project.godot's feature tag")
-set(REFII_DOTNET_MAJOR "8" CACHE STRING
+set(REFII_DOTNET_MAJOR "10" CACHE STRING
     "The .NET major the launcher assembly targets, for the modding editor's SDK check")
 
 option(REFII_PACKAGE "Build the release package (export + stage + zip) as part of ALL" ON)
@@ -160,7 +161,7 @@ function(refii_define_godot_export_target)
     set(_work "${REFII_RELEASE_PACKAGE_DIR}/${_platform}-${REFII_GODOT_ARCH}")
     # A package with NVIDIA's DLLs has a name of its own: it must not be released in place of the ordinary one.
     set(_zip_suffix "")
-    if(REFII_RTX_TEMPLATE)
+    if(REFII_NVIDIA_DLSS)
         set(_zip_suffix "-rtx")
     endif()
     set(_zip "${REFII_RELEASE_PACKAGE_DIR}/${REFII_PACKAGE_NAME}-${_platform}-${REFII_GODOT_ARCH}${_zip_suffix}.zip")
@@ -209,6 +210,7 @@ function(refii_define_godot_export_target)
             -DPROJECT_DIR=${CMAKE_SOURCE_DIR}/Godot
             -DGODOT_SCRIPT=${CMAKE_SOURCE_DIR}/cmake/refii_fetch_godot.cmake
             -DGODOT_DIR=${REFII_GODOT_DIR}
+            -DREFII_GODOT_ENGINE_DIR=${REFII_GODOT_ENGINE_DIR}
             -DHOST_PLATFORM=${_host_platform}
             -DHOST_ARCH=${_host_arch}
             -DTOOL_PLATFORM=${_platform}
@@ -228,7 +230,7 @@ function(refii_define_godot_export_target)
             -DWORK_DIR=${_work}
             -DAPP_NAME=${REFII_PACKAGE_NAME}
             -DOUT_BINARY=${_binary}
-            -DRTX_TEMPLATE=${REFII_RTX_TEMPLATE}
+            -DNVIDIA_DLSS=${REFII_NVIDIA_DLSS}
             -DREFII_GODOT_FLOOR=${REFII_GODOT_FLOOR}
             -DREFII_GODOT_FLAVOUR=${REFII_GODOT_FLAVOUR}
             -DREFII_DOTNET_MAJOR=${REFII_DOTNET_MAJOR}
@@ -239,6 +241,7 @@ function(refii_define_godot_export_target)
             -DZIG_SCRIPT=${CMAKE_SOURCE_DIR}/cmake/refii_fetch_zig.cmake
             -DGODOT_SCRIPT=${CMAKE_SOURCE_DIR}/cmake/refii_fetch_godot.cmake
             -DGODOT_DIR=${REFII_GODOT_DIR}
+            -DREFII_GODOT_ENGINE_DIR=${REFII_GODOT_ENGINE_DIR}
             -DHOST_PLATFORM=${_host_platform}
             -DHOST_ARCH=${_host_arch}
             -DTOOL_PLATFORM=${_platform}

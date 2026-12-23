@@ -9,13 +9,13 @@
 cmake_minimum_required(VERSION 3.24)
 
 if(NOT DEFINED REFII_GODOT_FLOOR OR REFII_GODOT_FLOOR STREQUAL "")
-    set(REFII_GODOT_FLOOR "4.7")
+    set(REFII_GODOT_FLOOR "4.9")
 endif()
 if(NOT DEFINED REFII_GODOT_FLAVOUR OR REFII_GODOT_FLAVOUR STREQUAL "")
     set(REFII_GODOT_FLAVOUR "mono")
 endif()
 if(NOT DEFINED REFII_DOTNET_MAJOR OR REFII_DOTNET_MAJOR STREQUAL "")
-    set(REFII_DOTNET_MAJOR "8")
+    set(REFII_DOTNET_MAJOR "10")
 endif()
 
 foreach(_required PRESET WORK_DIR APP_NAME OUT_BINARY ZIP_PATH PROJECT_DIR STAGING_ROOT)
@@ -26,30 +26,12 @@ endforeach()
 
 get_filename_component(_repo_root "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 
-# A PACKAGE ON THE PATCHED ENGINE (REFII_RTX_TEMPLATE, tools/windows/godot-patches): the pinned editor with our
-# own release template, plus NVIDIA's files. The editor gets a directory of its own, so the official template
-# in GODOT_DIR is never replaced and the next ordinary package cannot pick ours up.
+# A PACKAGE WITH NVIDIA'S FILES (REFII_NVIDIA_DLSS): what the engine loads for DLSS and Frame Generation.
 set(_streamline_dir "")
-if(RTX_TEMPLATE)
+if(NVIDIA_DLSS)
     if(NOT TOOL_PLATFORM STREQUAL "windows" OR NOT TOOL_ARCH STREQUAL "x86_64")
-        message(FATAL_ERROR "REFII_RTX_TEMPLATE is for Windows x86_64 packages only")
+        message(FATAL_ERROR "REFII_NVIDIA_DLSS is for Windows x86_64 packages only")
     endif()
-    if(GODOT)
-        message(FATAL_ERROR
-            "REFII_RTX_TEMPLATE needs the pinned Godot editor: leave REFII_GODOT_EXECUTABLE unset")
-    endif()
-    if(NOT EXISTS "${RTX_TEMPLATE}")
-        message(FATAL_ERROR
-            "No patched template at '${RTX_TEMPLATE}'. tools/windows/godot-patches/README.md says how to build it.")
-    endif()
-
-    set(GODOT_DIR "${GODOT_DIR}-rtx")
-    include("${GODOT_SCRIPT}")
-    refii_fetch_godot("${HOST_PLATFORM}" "${HOST_ARCH}"
-                      "${TOOL_PLATFORM}" "${TOOL_ARCH}"
-                      "${GODOT_DIR}" "${TOOL_CACHE}" GODOT)
-    refii_use_godot_template("${RTX_TEMPLATE}" "${TOOL_PLATFORM}" "${TOOL_ARCH}" "${GODOT_DIR}")
-
     include("${CMAKE_CURRENT_LIST_DIR}/refii_fetch_streamline.cmake")
     refii_fetch_streamline("${TOOL_CACHE}" _streamline_dir)
 endif()
@@ -65,10 +47,9 @@ endif()
 if(NOT GODOT OR NOT EXISTS "${GODOT}")
     message(FATAL_ERROR
         "Godot binary not found at '${GODOT}'.\n"
-        "Leave REFII_GODOT_EXECUTABLE unset to fetch the pinned one (see "
-        "cmake/refii_fetch_godot.cmake), or set it:\n"
-        "  cmake -B <build> -DREFII_GODOT_EXECUTABLE=/path/to/Godot_v4.7.1-stable_mono_linux.x86_64\n"
-        "It must be the MONO/.NET build - the standard build cannot export a C# project.")
+        "Leave REFII_GODOT_EXECUTABLE unset to use our own (see cmake/refii_fetch_godot.cmake), or set it:\n"
+        "  cmake -B <build> -DREFII_GODOT_EXECUTABLE=/path/to/Godot_v4.9-refii_mono_linux.x86_64\n"
+        "It must be our engine's .NET editor: the game uses parts official Godot does not have.")
 endif()
 
 if(NOT EXISTS "${STAGING_ROOT}/bin")
