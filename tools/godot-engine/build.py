@@ -99,8 +99,8 @@ def build_nir(source: Path, arch: str, jobs: int, mingw: bool) -> None:
     stamp = source / STAMP
     if not (stamp.is_file() and stamp.read_text().strip() == digest):
         if not (source / ".git").is_dir():
-            run(["git", "clone", "-q", "--depth", "1", "--branch", NIR_TAG, "--recurse-submodules", "--shallow-submodules",
-                 NIR_URL, source], source.parent)
+            run(["git", "clone", "-q", "--depth", "1", "--branch", NIR_TAG, NIR_URL, source], source.parent)
+        run(["git", "submodule", "update", "--init", "--depth", "1"], source)  # Mesa. Goes on after a download that broke off.
         folder = source / "godot-patches"
         for old in folder.glob("*.patch"):
             old.unlink()
@@ -140,9 +140,9 @@ def build_assemblies(godot: Path, editor: Path, platform: str) -> Path:
     packages = Path(os.environ.get("NUGET_PACKAGES", Path.home() / ".nuget" / "packages"))
     for name in ("godot.net.sdk", "godot.sourcegenerators", "godotsharp", "godotsharpeditor"):
         shutil.rmtree(packages / name / "4.9.0-refii", ignore_errors=True)
-    out = godot / "bin" / f"assemblies-{platform}"
-    shutil.rmtree(out, ignore_errors=True)
-    out.mkdir(parents=True)
+    # Not a folder for each platform: the editor tools look for the API in bin/ wherever the output goes.
+    out = godot / "bin"
+    shutil.rmtree(out / "GodotSharp", ignore_errors=True)
     run([sys.executable, "modules/mono/build_scripts/build_assemblies.py", f"--godot-output-dir={out}",
          f"--godot-platform={platform}"], godot)
     return out / "GodotSharp"
