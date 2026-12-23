@@ -866,7 +866,8 @@ public class DeltaUpdateTests
                 new Item("sdk/project.csproj", "new-sdk-payload", Stored: true),
                 new Item("keep.txt", "same", Stored: true));
             byte[] newBytes = File.ReadAllBytes(newZip);
-            int payloadAt = Encoding.UTF8.GetString(newBytes).IndexOf("new-sdk-payload", StringComparison.Ordinal);
+            // Latin1: one character a byte, whatever the time and checksum in the header look like.
+            int payloadAt = Encoding.Latin1.GetString(newBytes).IndexOf("new-sdk-payload", StringComparison.Ordinal);
             AssertThat(payloadAt).IsGreater(-1);
             var corruptSource = new FileRangeSource(newZip) { CorruptAt = payloadAt };
             DeltaUpdate.Result corruptResult = await DeltaUpdate.StageAsync(corruptSource, install, null);

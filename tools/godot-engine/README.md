@@ -113,7 +113,7 @@ Run each from its folder with a built editor: `<engine> --rendering-driver d3d12
 built with the signature check in `streamline.cpp` taken out to load it.
 
 **What has been tested, as of 23 December 2026.** Everything ran in software only: Vulkan on lavapipe, and Direct3D 12 on
-the Windows engine under Wine. All 55 ray tracing results are right, every effect draws the same room on both, and the
+the Windows engine under Wine, with the archives `build.py` makes. The game exported with them starts on both. All 55 ray tracing results are right, every effect draws the same room on both, and the
 temporal history and SDFGI calls do what they say. DLSS and Frame Generation ran only against the stand-in, without a broken
 Streamline rule, also with a separate render thread. With NVIDIA's real library and no RTX card the engine says so and goes
 on without. Godot's own unit tests pass, except one that needs IPv6.
