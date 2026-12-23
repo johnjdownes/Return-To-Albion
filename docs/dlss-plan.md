@@ -32,8 +32,8 @@ Ray tracing is a separate piece of work; what is known about it is at the end.
 The desktop uses Godot's official binaries. Only the Windows export template changes; the official editor still does
 the export, as with the Android templates.
 
-- Add `tools/windows/godot-patches/` with `0001-dlss-super-resolution.diff`, a `README.md` and `build-templates.py`,
-  modelled on `tools/android/godot-patches/`. Record the source commit above in the README.
+- Add `0002-dlss-super-resolution.diff` to `tools/windows/godot-patches/`, which has the ray tracing patch, a `README.md` and
+  `build-templates.py`. Record the source commit above in the README.
 - Take from the fork: `drivers/streamline`, `effects/dlss.*`, `motion_vector_decode.glsl`, the `SCALING_3D_MODE_DLSS`
   value (6), and the hooks in the viewport, render buffers, `main.cpp`, the Direct3D 12 driver and
   `render_forward_clustered.cpp`. Leave out path tracing, Aftermath, PIX markers and the crash handler changes.
@@ -121,8 +121,9 @@ This is a reading of the terms, not legal advice.
 
 - **State:** not in Godot 4.7.1, 4.8 or the 4.9 development code of 22 Dec 2026. No date was found.
 - **Pull request godotengine/godot#118654** ("Implement raytracing in D3D12 driver") adds it. Its latest version dates from
-  April 2026. It conflicts with 4.7.1 in three files, and depends on a modified shader compiler library (Mesa) that the
-  author hosts. That library should be built from source, not downloaded.
+  April 2026, and ray queries, the part the game would use first, could not compile in it.
+- **Our version is in `tools/windows/godot-patches/`:** moved to 4.7.1, with that and other faults fixed, and its shader
+  compiler (Mesa) built from source. Its test passes in software on Linux; it still has to run on an RTX card.
 - **Vulkan:** ray tracing works on the stock engine there, and the launcher already offers Vulkan. Windows then has no HDR,
   because Godot switches it off for all cards over a fault on some systems with integrated graphics. A patched engine
   could switch it back on; that is untested.

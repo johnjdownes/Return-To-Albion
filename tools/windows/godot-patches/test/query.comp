@@ -1,0 +1,32 @@
+#version 460
+#extension GL_EXT_ray_query : require
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform accelerationStructureEXT tlas;
+layout(set = 0, binding = 1, std430) buffer Out { float v[]; } o;
+layout(push_constant) uniform PC { float org_z; float mask; float mode; float pad; } pc;
+void main() {
+	uvec2 P = gl_GlobalInvocationID.xy;
+	vec2 uv = (vec2(P) + 0.5) / 32.0;
+	vec3 org = vec3(-1.5 + 6.0 * uv.x, -1.5 + 3.0 * uv.y, pc.org_z);
+	rayQueryEXT q;
+	rayQueryInitializeEXT(q, tlas, gl_RayFlagsNoneEXT, uint(pc.mask), org, 0.0, vec3(0, 0, -1), 100.0);
+	while (rayQueryProceedEXT(q)) {
+		if (rayQueryGetIntersectionTypeEXT(q, false) == gl_RayQueryCandidateIntersectionTriangleEXT) {
+			if (pc.mode == 1.0 || (pc.mode == 2.0 && rayQueryGetIntersectionInstanceCustomIndexEXT(q, false) == 42)) {
+				rayQueryConfirmIntersectionEXT(q);
+			}
+		}
+	}
+	uint i = (P.y * 32u + P.x) * 8u;
+	o.v[i] = -1.0;
+	if (rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionTriangleEXT) {
+		vec2 b = rayQueryGetIntersectionBarycentricsEXT(q, true);
+		o.v[i] = rayQueryGetIntersectionTEXT(q, true);
+		o.v[i + 1] = float(rayQueryGetIntersectionInstanceCustomIndexEXT(q, true));
+		o.v[i + 2] = float(rayQueryGetIntersectionInstanceIdEXT(q, true));
+		o.v[i + 3] = b.x;
+		o.v[i + 4] = b.y;
+		o.v[i + 5] = rayQueryGetIntersectionFrontFaceEXT(q, true) ? 1.0 : 0.0;
+		o.v[i + 6] = rayQueryGetIntersectionObjectToWorldEXT(q, true)[3].x;
+	}
+}

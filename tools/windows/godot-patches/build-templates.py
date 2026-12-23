@@ -46,12 +46,14 @@ def apply_patches(source: Path) -> None:
 
 def build_nir(source: Path, scons: str, jobs: int, mingw: bool) -> None:
     """Generates godot-nir-static's Mesa tree with the patches in mesa/ in place of its own, and builds it."""
-    patches = source / "godot-patches"
-    for old in patches.glob("*.patch"):
+    folder = source / "godot-patches"
+    for old in folder.glob("*.patch"):
         old.unlink()
-    for patch in sorted(MESA_PATCHES.glob("*.patch")):
-        shutil.copy2(patch, patches / patch.name)
+    # As one file: update_mesa.sh applies its patches in directory order, and goes on when one fails.
+    patches = sorted(MESA_PATCHES.glob("*.patch"))
+    (folder / "refii.patch").write_bytes(b"".join(patch.read_bytes() for patch in patches))
     run(["bash", "update_mesa.sh"], source)
+    run(["git", "apply", "--reverse", "--check", patches[-1]], source)
     run([scons, "platform=windows", "arch=x86_64", f"use_mingw={'yes' if mingw else 'no'}", f"-j{jobs}"], source)
 
 

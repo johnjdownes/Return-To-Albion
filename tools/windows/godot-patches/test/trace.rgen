@@ -1,0 +1,24 @@
+#version 460
+#extension GL_EXT_ray_tracing : require
+layout(set = 0, binding = 0) uniform accelerationStructureEXT tlas;
+layout(set = 0, binding = 1, std430) buffer Out { float v[]; } o;
+layout(push_constant) uniform PC { float org_z; float mask; float a; float b; } pc;
+layout(constant_id = 0) const float sc = 1.0;
+struct Payload { vec4 a; float b; };
+layout(location = 0) rayPayloadEXT Payload p;
+void main() {
+	uvec2 P = gl_LaunchIDEXT.xy;
+	vec2 uv = (vec2(P) + 0.5) / vec2(gl_LaunchSizeEXT.xy);
+	vec3 org = vec3(-1.5 + 6.0 * uv.x, -1.5 + 3.0 * uv.y, pc.org_z);
+	p.a = vec4(-7.0);
+	p.b = -7.0;
+	traceRayEXT(tlas, gl_RayFlagsNoneEXT, uint(pc.mask), 0, 0, 0, org, 0.0, vec3(0, 0, -1), 100.0, 0);
+	uint i = (P.y * 32u + P.x) * 8u;
+	o.v[i] = p.a.x;
+	o.v[i + 1] = p.a.y;
+	o.v[i + 2] = p.a.z;
+	o.v[i + 3] = p.a.w;
+	o.v[i + 4] = p.b;
+	o.v[i + 6] = sc;
+	o.v[i + 7] = pc.org_z;
+}

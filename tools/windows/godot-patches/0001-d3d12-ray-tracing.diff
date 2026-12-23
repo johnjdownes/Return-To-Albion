@@ -1,5 +1,5 @@
 diff --git a/drivers/d3d12/rendering_device_driver_d3d12.cpp b/drivers/d3d12/rendering_device_driver_d3d12.cpp
-index 5afb1b7..30817a0 100644
+index 5afb1b7..07d8dee 100644
 --- a/drivers/d3d12/rendering_device_driver_d3d12.cpp
 +++ b/drivers/d3d12/rendering_device_driver_d3d12.cpp
 @@ -563,7 +563,7 @@ void RenderingDeviceDriverD3D12::_resource_transition_batch(CommandBufferInfo *p
@@ -782,8 +782,8 @@ index 5afb1b7..30817a0 100644
 +	D3D12_FEATURE_DATA_D3D12_OPTIONS5 options5 = {};
 +	res = device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5, &options5, sizeof(options5));
 +	if (SUCCEEDED(res)) {
-+		raytracing_capabilities.ray_query_supported = options5.RaytracingTier >= D3D12_RAYTRACING_TIER_1_1;
-+		raytracing_capabilities.raytracing_pipeline_supported = options5.RaytracingTier >= D3D12_RAYTRACING_TIER_1_0;
++		raytracing_capabilities.ray_query_supported = options5.RaytracingTier >= D3D12_RAYTRACING_TIER_1_1 && shader_capabilities.shader_model >= D3D_SHADER_MODEL_6_5;
++		raytracing_capabilities.raytracing_pipeline_supported = options5.RaytracingTier >= D3D12_RAYTRACING_TIER_1_0 && shader_capabilities.shader_model >= D3D_SHADER_MODEL_6_3;
 +	}
 +
  	D3D12_FEATURE_DATA_D3D12_OPTIONS6 options6 = {};
@@ -908,7 +908,7 @@ index 14b3c41..2e077c9 100644
  	PagedAllocator<VersatileResource, true> resources_allocator;
  
 diff --git a/drivers/d3d12/rendering_shader_container_d3d12.cpp b/drivers/d3d12/rendering_shader_container_d3d12.cpp
-index 20e4950..c18b32d 100644
+index 20e4950..37deef1 100644
 --- a/drivers/d3d12/rendering_shader_container_d3d12.cpp
 +++ b/drivers/d3d12/rendering_shader_container_d3d12.cpp
 @@ -146,12 +146,9 @@ static D3D12_SHADER_VISIBILITY stages_to_d3d12_visibility(uint32_t p_stages_mask
@@ -1106,7 +1106,7 @@ index 20e4950..c18b32d 100644
  		};
  
  		Span<uint32_t> code = p_spirv[i].spirv();
-@@ -386,6 +423,36 @@ bool RenderingShaderContainerD3D12::_convert_spirv_to_nir(Span<ReflectShaderStag
+@@ -386,6 +423,49 @@ bool RenderingShaderContainerD3D12::_convert_spirv_to_nir(Span<ReflectShaderStag
  		dxil_spirv_metadata dxil_metadata = {};
  		dxil_spirv_nir_passes(shader, &dxil_runtime_conf, &dxil_metadata);
  
@@ -1124,7 +1124,7 @@ index 20e4950..c18b32d 100644
 +			nir_foreach_variable_with_modes(var, shader, nir_var_shader_call_data) {
 +				unsigned size, alignment;
 +				glsl_get_natural_size_align_bytes(var->type, &size, &alignment);
-+				shader_config.payload_size_in_bytes = size;
++				shader_config.payload_size_in_bytes = MAX(shader_config.payload_size_in_bytes, size);
 +			}
 +		}
 +
@@ -1134,7 +1134,20 @@ index 20e4950..c18b32d 100644
 +			nir_foreach_variable_with_modes(var, shader, nir_var_ray_hit_attrib) {
 +				unsigned size, alignment;
 +				glsl_get_natural_size_align_bytes(var->type, &size, &alignment);
-+				shader_config.attribute_size_in_bytes = size;
++				shader_config.attribute_size_in_bytes = MAX(shader_config.attribute_size_in_bytes, size);
++			}
++		}
++
++		// The payloads a shader sends out with its own rays count as well.
++		nir_foreach_function_impl(impl, shader) {
++			nir_foreach_block(block, impl) {
++				nir_foreach_instr(instr, block) {
++					if (instr->type == nir_instr_type_intrinsic && nir_instr_as_intrinsic(instr)->intrinsic == nir_intrinsic_trace_ray) {
++						unsigned size, alignment;
++						glsl_get_natural_size_align_bytes(nir_src_as_deref(nir_instr_as_intrinsic(instr)->src[10])->type, &size, &alignment);
++						shader_config.payload_size_in_bytes = MAX(shader_config.payload_size_in_bytes, size);
++					}
++				}
 +			}
 +		}
 +
@@ -1143,7 +1156,38 @@ index 20e4950..c18b32d 100644
  		r_stages_nir_shaders[stage] = shader;
  	}
  
-@@ -469,6 +536,19 @@ bool RenderingShaderContainerD3D12::_convert_nir_to_dxil(const HashMap<int, nir_
+@@ -394,6 +474,10 @@ bool RenderingShaderContainerD3D12::_convert_spirv_to_nir(Span<ReflectShaderStag
+ 		if (!r_stages_nir_shaders.has(i)) {
+ 			continue;
+ 		}
++		if (i >= RenderingDeviceCommons::SHADER_STAGE_RAYGEN) {
++			// Raytracing stages are not consecutive: they have no inputs or outputs to match.
++			continue;
++		}
+ 		nir_shader *shader = r_stages_nir_shaders[i];
+ 		nir_shader *prev_shader = nullptr;
+ 		for (int j = i - 1; j >= 0; j--) {
+@@ -449,6 +533,19 @@ static dxil_shader_model shader_model_d3d_to_dxil(D3D_SHADER_MODEL p_d3d_shader_
+ 	return (dxil_shader_model)((p_d3d_shader_model >> 4) * 0x10000 + (p_d3d_shader_model & 0xf));
+ }
+ 
++static bool nir_shader_uses_ray_queries(nir_shader *p_shader) {
++	nir_foreach_function_impl(impl, p_shader) {
++		nir_foreach_block(block, impl) {
++			nir_foreach_instr(instr, block) {
++				if (instr->type == nir_instr_type_intrinsic && nir_instr_as_intrinsic(instr)->intrinsic == nir_intrinsic_rq_initialize) {
++					return true;
++				}
++			}
++		}
++	}
++	return false;
++}
++
+ bool RenderingShaderContainerD3D12::_convert_nir_to_dxil(const HashMap<int, nir_shader *> &p_stages_nir_shaders, BitField<RenderingDeviceCommons::ShaderStage> p_stages_processed, HashMap<RenderingDeviceCommons::ShaderStage, Vector<uint8_t>> &r_dxil_blobs) {
+ 	// Translate NIR to DXIL.
+ 	for (KeyValue<int, nir_shader *> it : p_stages_nir_shaders) {
+@@ -469,6 +566,24 @@ bool RenderingShaderContainerD3D12::_convert_nir_to_dxil(const HashMap<int, nir_
  		nir_to_dxil_options.validator_version_max = NO_DXIL_VALIDATION;
  		nir_to_dxil_options.godot_nir_callbacks = &godot_nir_callbacks;
  
@@ -1160,10 +1204,15 @@ index 20e4950..c18b32d 100644
 +			}
 +		}
 +
++		// Minimum 6.5 is required for ray queries, in any stage.
++		if (nir_shader_uses_ray_queries(it.value)) {
++			nir_to_dxil_options.shader_model_max = MAX(nir_to_dxil_options.shader_model_max, SHADER_MODEL_6_5);
++		}
++
  		dxil_logger logger = {};
  		logger.log = [](void *p_priv, const char *p_msg) {
  #ifdef DEBUG_ENABLED
-@@ -490,7 +570,7 @@ bool RenderingShaderContainerD3D12::_convert_nir_to_dxil(const HashMap<int, nir_
+@@ -490,7 +605,7 @@ bool RenderingShaderContainerD3D12::_convert_nir_to_dxil(const HashMap<int, nir_
  	return true;
  }
  
@@ -1172,7 +1221,7 @@ index 20e4950..c18b32d 100644
  	r_dxil_blobs.clear();
  
  	HashMap<int, nir_shader *> stages_nir_shaders;
-@@ -509,7 +589,7 @@ bool RenderingShaderContainerD3D12::_convert_spirv_to_dxil(Span<ReflectShaderSta
+@@ -509,7 +624,7 @@ bool RenderingShaderContainerD3D12::_convert_spirv_to_dxil(Span<ReflectShaderSta
  
  	// This is based on spirv2dxil.c. May need updates when it changes.
  	// Also, this has to stay around until after linking.
@@ -1181,7 +1230,7 @@ index 20e4950..c18b32d 100644
  		free_nir_shaders();
  		return false;
  	}
-@@ -660,6 +740,9 @@ bool RenderingShaderContainerD3D12::_generate_root_signature(BitField<RenderingD
+@@ -660,6 +775,9 @@ bool RenderingShaderContainerD3D12::_generate_root_signature(BitField<RenderingD
  				case RDC::UNIFORM_TYPE_INPUT_ATTACHMENT: {
  					range_type = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
  				} break;
@@ -1191,7 +1240,7 @@ index 20e4950..c18b32d 100644
  				default: {
  					DEV_ASSERT(false);
  				}
-@@ -914,7 +997,7 @@ bool RenderingShaderContainerD3D12::_set_code_from_spirv(const ReflectShader &p_
+@@ -914,7 +1032,7 @@ bool RenderingShaderContainerD3D12::_set_code_from_spirv(const ReflectShader &p_
  	HashMap<RenderingDeviceCommons::ShaderStage, Vector<uint8_t>> dxil_blobs;
  	Vector<RenderingDeviceCommons::ShaderStage> stages;
  	BitField<RenderingDeviceCommons::ShaderStage> stages_processed = {};
@@ -1200,7 +1249,7 @@ index 20e4950..c18b32d 100644
  		return false;
  	}
  
-@@ -975,6 +1058,7 @@ RenderingShaderContainerD3D12::ShaderReflectionD3D12 RenderingShaderContainerD3D
+@@ -975,6 +1093,7 @@ RenderingShaderContainerD3D12::ShaderReflectionD3D12 RenderingShaderContainerD3D
  	reflection.reflection_specialization_data_d3d12 = reflection_specialization_data_d3d12;
  	reflection.root_signature_bytes = root_signature_bytes;
  	reflection.root_signature_crc = root_signature_crc;
@@ -1374,6 +1423,20 @@ index 7574038..1db5389 100644
  
  	tlas->invalidated = false;
  
+diff --git a/servers/rendering/rendering_device_commons.cpp b/servers/rendering/rendering_device_commons.cpp
+index 66499d5..d871491 100644
+--- a/servers/rendering/rendering_device_commons.cpp
++++ b/servers/rendering/rendering_device_commons.cpp
+@@ -982,4 +982,9 @@ const char *RenderingDeviceCommons::SHADER_STAGE_NAMES[SHADER_STAGE_MAX] = {
+ 	"TesselationControl",
+ 	"TesselationEvaluation",
+ 	"Compute",
++	"Raygen",
++	"AnyHit",
++	"ClosestHit",
++	"Miss",
++	"Intersection",
+ };
 diff --git a/servers/rendering/rendering_device_driver.h b/servers/rendering/rendering_device_driver.h
 index 103bd99..45b482c 100644
 --- a/servers/rendering/rendering_device_driver.h

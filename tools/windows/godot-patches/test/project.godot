@@ -1,0 +1,10 @@
+config_version=5
+[application]
+config/name="rttest"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.7")
+[rendering]
+renderer/rendering_method="forward_plus"
+rendering_device/driver.windows="d3d12"
+[debug]
+file_logging/enable_file_logging=false
