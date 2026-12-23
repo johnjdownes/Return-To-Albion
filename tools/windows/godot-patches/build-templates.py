@@ -12,8 +12,10 @@ windows_release_x86_64.exe.
 
 Needs SCons, git, bash and Python on PATH, with the Python packages mako, pyyaml and packaging, and
 either Visual Studio's C++ tools or, with --mingw (the only choice on Linux), MinGW-w64 GCC with
-posix threads. The Agility SDK is fetched from nuget.org and checked against its SHA-256. Screen
-reader, ANGLE and WinRT support come from Godot's own install scripts, as in the official build.
+posix threads. The Agility SDK is fetched from nuget.org, and NVIDIA's Streamline headers from its
+GitHub release; both are checked against their SHA-256. None of NVIDIA's DLLs go into the template.
+Screen reader, ANGLE and WinRT support come from Godot's own install scripts, as in the official
+build.
 """
 import argparse, hashlib, os, shutil, subprocess, sys, urllib.request, zipfile
 from pathlib import Path
@@ -22,6 +24,8 @@ HERE = Path(__file__).resolve().parent
 GODOT_COMMIT = "a13da4f"  # 4.7.1-stable
 AGILITY_URL = "https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.d3d12/1.618.5/microsoft.direct3d.d3d12.1.618.5.nupkg"
 AGILITY_SHA256 = "0027fc24f947c48dbded13ada7d280be221eb651644e23a8a476f0f1f0a079dd"
+STREAMLINE_URL = "https://github.com/NVIDIA-RTX/Streamline/releases/download/v2.14.16/streamline-sdk-v2.14.16.zip"
+STREAMLINE_SHA256 = "32041e51db0cab709a271b72a352281b690c2abbd669a827809401a5dd23956b"
 MESA_PATCHES = HERE / "mesa"
 
 
@@ -35,13 +39,17 @@ def apply_patches(source: Path) -> None:
     head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=source, capture_output=True, text=True, check=True)
     if not head.stdout.startswith(GODOT_COMMIT):
         raise SystemExit(f"{source} is not at Godot 4.7.1-stable ({GODOT_COMMIT})")
-    for patch in sorted(HERE.glob("*.diff")):
-        reverse = subprocess.run(["git", "apply", "--reverse", "--check", str(patch)], cwd=source, capture_output=True)
-        if reverse.returncode == 0:
-            print(f"already applied: {patch.name}")
-            continue
+    # Later patches change what earlier ones wrote, so git cannot tell by itself whether an earlier one is in place.
+    stamp = source / "refii-patches.txt"
+    applied = stamp.read_text().split() if stamp.is_file() else []
+    patches = {hashlib.sha256(patch.read_bytes()).hexdigest(): patch for patch in sorted(HERE.glob("*.diff"))}
+    if applied != list(patches)[:len(applied)]:
+        raise SystemExit(f"{source} carries other versions of these patches; start again from a clean 4.7.1-stable tree")
+    for digest, patch in list(patches.items())[len(applied):]:
         run(["git", "apply", "--check", patch], source)
         run(["git", "apply", patch], source)
+        applied.append(digest)
+        stamp.write_text("\n".join(applied) + "\n")
 
 
 def build_nir(source: Path, scons: str, jobs: int, mingw: bool) -> None:
@@ -57,17 +65,18 @@ def build_nir(source: Path, scons: str, jobs: int, mingw: bool) -> None:
     run([scons, "platform=windows", "arch=x86_64", f"use_mingw={'yes' if mingw else 'no'}", f"-j{jobs}"], source)
 
 
-def fetch_agility(target: Path) -> None:
-    if (target / "build").is_dir():
+def fetch_sdk(name: str, url: str, sha256: str, target: Path, wanted: str) -> None:
+    """Downloads an SDK, checks it against its SHA-256 and extracts the folder `wanted` of it, or all of it if empty."""
+    if (target / (wanted or "build")).is_dir():
         return
     target.mkdir(parents=True, exist_ok=True)
-    archive = target / "agility.zip"
-    urllib.request.urlretrieve(AGILITY_URL, archive)
+    archive = target / "sdk.zip"
+    urllib.request.urlretrieve(url, archive)
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-    if digest != AGILITY_SHA256:
-        raise SystemExit(f"Agility SDK checksum mismatch: {digest}")
+    if digest != sha256:
+        raise SystemExit(f"{name} checksum mismatch: {digest}")
     with zipfile.ZipFile(archive) as package:
-        package.extractall(target)
+        package.extractall(target, [entry for entry in package.namelist() if entry.startswith(wanted)])
     archive.unlink()
 
 
@@ -91,11 +100,13 @@ def main() -> int:
     apply_patches(godot)
     build_nir(nir, args.scons, args.jobs, args.mingw)
     agility = godot / "bin" / "agility_sdk"
-    fetch_agility(agility)
+    fetch_sdk("Agility SDK", AGILITY_URL, AGILITY_SHA256, agility, "")
+    streamline = godot / "bin" / "streamline_sdk"
+    fetch_sdk("Streamline SDK", STREAMLINE_URL, STREAMLINE_SHA256, streamline, "include")
     install_optional(godot)
     run([args.scons, "platform=windows", "arch=x86_64", "target=template_release", "module_mono_enabled=yes",
          "production=yes", "d3d12=yes", f"use_mingw={'yes' if args.mingw else 'no'}", f"mesa_libs={nir}",
-         f"agility_sdk_path={agility}", f"-j{args.jobs}"], godot)
+         f"agility_sdk_path={agility}", f"streamline_sdk_path={streamline}", f"-j{args.jobs}"], godot)
     built = godot / "bin" / "godot.windows.template_release.x86_64.mono.exe"
     if not built.is_file():
         raise SystemExit(f"no template at {built}")

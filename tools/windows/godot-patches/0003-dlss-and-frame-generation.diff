@@ -1,0 +1,2799 @@
+diff --git a/drivers/SCsub b/drivers/SCsub
+index a1eb851..995a688 100644
+--- a/drivers/SCsub
++++ b/drivers/SCsub
+@@ -43,6 +43,7 @@ if env["platform"] in ["macos"]:
+ SConscript("winmidi/SCsub")
+ 
+ # Graphics drivers
++SConscript("streamline/SCsub")
+ if env["vulkan"]:
+     SConscript("vulkan/SCsub")
+ if env["d3d12"]:
+diff --git a/drivers/d3d12/rendering_context_driver_d3d12.cpp b/drivers/d3d12/rendering_context_driver_d3d12.cpp
+index 93234d4..0ee6109 100644
+--- a/drivers/d3d12/rendering_context_driver_d3d12.cpp
++++ b/drivers/d3d12/rendering_context_driver_d3d12.cpp
+@@ -34,6 +34,7 @@
+ #include "core/config/project_settings.h"
+ #include "core/string/ustring.h"
+ #include "core/templates/local_vector.h"
++#include "drivers/streamline/streamline.h"
+ 
+ GODOT_GCC_WARNING_PUSH_AND_IGNORE("-Wnon-virtual-dtor")
+ GODOT_CLANG_WARNING_PUSH_AND_IGNORE("-Wnon-virtual-dtor")
+@@ -103,6 +104,10 @@ Error RenderingContextDriverD3D12::_init_device_factory() {
+ 	ERR_FAIL_NULL_V(lib_dcomp, ERR_CANT_CREATE);
+ #endif
+ 
++	if (Streamline::get_singleton()->d3d12_get_create_device_function() != nullptr) {
++		return OK; // Streamline makes the device, which it cannot do through a device factory.
++	}
++
+ 	// Note: symbol is not available in MinGW import library.
+ 	PFN_D3D12_GET_INTERFACE d3d_D3D12GetInterface = (PFN_D3D12_GET_INTERFACE)(void *)GetProcAddress(lib_d3d12, "D3D12GetInterface");
+ 	if (!d3d_D3D12GetInterface) {
+@@ -144,6 +149,9 @@ Error RenderingContextDriverD3D12::_create_dxgi_factory() {
+ 
+ 	typedef HRESULT(WINAPI * PFN_DXGI_CREATE_DXGI_FACTORY2)(UINT, REFIID, void **);
+ 	PFN_DXGI_CREATE_DXGI_FACTORY2 dxgi_CreateDXGIFactory2 = (PFN_DXGI_CREATE_DXGI_FACTORY2)(void *)GetProcAddress(lib_dxgi, "CreateDXGIFactory2");
++	if (void *streamline_function = Streamline::get_singleton()->d3d12_get_create_factory_function()) {
++		dxgi_CreateDXGIFactory2 = (PFN_DXGI_CREATE_DXGI_FACTORY2)streamline_function;
++	}
+ 	ERR_FAIL_NULL_V(dxgi_CreateDXGIFactory2, ERR_CANT_CREATE);
+ 
+ 	HRESULT res = dxgi_CreateDXGIFactory2(dxgi_factory_flags, IID_PPV_ARGS(&dxgi_factory));
+@@ -215,6 +223,8 @@ bool RenderingContextDriverD3D12::use_validation_layers() const {
+ }
+ 
+ Error RenderingContextDriverD3D12::initialize() {
++	Streamline::get_singleton()->d3d12_startup();
++
+ 	Error err = _init_device_factory();
+ 	ERR_FAIL_COND_V(err != OK, ERR_CANT_CREATE);
+ 
+diff --git a/drivers/d3d12/rendering_device_driver_d3d12.cpp b/drivers/d3d12/rendering_device_driver_d3d12.cpp
+index 07d8dee..4f531be 100644
+--- a/drivers/d3d12/rendering_device_driver_d3d12.cpp
++++ b/drivers/d3d12/rendering_device_driver_d3d12.cpp
+@@ -35,6 +35,7 @@
+ #include "core/os/os.h"
+ #include "drivers/d3d12/d3d12_hooks.h"
+ #include "drivers/d3d12/rendering_context_driver_d3d12.h"
++#include "drivers/streamline/streamline.h"
+ 
+ #include <drivers/d3d12/godot_d3d12ma.h>
+ #include <drivers/d3d12/godot_nir.h>
+@@ -2554,6 +2555,16 @@ Error RenderingDeviceDriverD3D12::command_queue_execute_and_present(CommandQueue
+ 
+ 	HRESULT res;
+ 	bool any_present_failed = false;
++	Streamline *streamline = p_swap_chains.size() > 0 ? Streamline::get_singleton() : nullptr;
++	const SwapChain *streamline_swap_chain = nullptr;
++	if (streamline != nullptr) {
++		streamline_swap_chain = (const SwapChain *)(p_swap_chains[0].id);
++		for (uint32_t i = 1; i < p_swap_chains.size() && !streamline_swap_chain->frame_generation; i++) {
++			streamline_swap_chain = (const SwapChain *)(p_swap_chains[i].id);
++		}
++		const RenderingContextDriverD3D12::Surface *surface = (const RenderingContextDriverD3D12::Surface *)(streamline_swap_chain->surface);
++		streamline->present_begin(Size2i(surface->width, surface->height), streamline_swap_chain->sync_interval > 0, streamline_swap_chain->frame_generation);
++	}
+ 	for (uint32_t i = 0; i < p_swap_chains.size(); i++) {
+ 		SwapChain *swap_chain = (SwapChain *)(p_swap_chains[i].id);
+ 		res = swap_chain->d3d_swap_chain->Present(swap_chain->sync_interval, swap_chain->present_flags);
+@@ -2562,6 +2573,9 @@ Error RenderingDeviceDriverD3D12::command_queue_execute_and_present(CommandQueue
+ 			any_present_failed = true;
+ 		}
+ 	}
++	if (streamline != nullptr) {
++		streamline->present_end(streamline_swap_chain->frame_generation);
++	}
+ 
+ 	return any_present_failed ? FAILED : OK;
+ }
+@@ -2702,13 +2716,7 @@ void RenderingDeviceDriverD3D12::command_buffer_end(CommandBufferID p_cmd_buffer
+ 	HRESULT res = cmd_buf_info->cmd_list->Close();
+ 
+ 	ERR_FAIL_COND_MSG(!SUCCEEDED(res), "Close failed with error " + vformat("0x%08ux", (uint64_t)res) + ".");
+-	cmd_buf_info->graphics_pso = nullptr;
+-	cmd_buf_info->graphics_root_signature_crc = 0;
+-	cmd_buf_info->compute_pso = nullptr;
+-	cmd_buf_info->raytracing_pso = nullptr;
+-	cmd_buf_info->compute_root_signature_crc = 0;
+-	cmd_buf_info->pending_dyn_params = true;
+-	cmd_buf_info->descriptor_heaps_set = false;
++	_command_buffer_forget_bindings(cmd_buf_info);
+ }
+ 
+ void RenderingDeviceDriverD3D12::command_buffer_execute_secondary(CommandBufferID p_cmd_buffer, VectorView<CommandBufferID> p_secondary_cmd_buffers) {
+@@ -2723,6 +2731,13 @@ void RenderingDeviceDriverD3D12::command_buffer_execute_secondary(CommandBufferI
+ /**** SWAP CHAIN ****/
+ /********************/
+ 
++bool RenderingDeviceDriverD3D12::_swap_chain_wants_frame_generation(const SwapChain *p_swap_chain) const {
++	// Frame generation takes neither a transparent window nor linear HDR output.
++	return Streamline::get_singleton()->swap_chain_wants_frame_generation(p_swap_chain->d3d_swap_chain != nullptr) &&
++			!OS::get_singleton()->is_layered_allowed() &&
++			!context_driver->surface_get_hdr_output_enabled(p_swap_chain->surface);
++}
++
+ void RenderingDeviceDriverD3D12::_swap_chain_release(SwapChain *p_swap_chain) {
+ 	_swap_chain_release_buffers(p_swap_chain);
+ 
+@@ -2731,6 +2746,9 @@ void RenderingDeviceDriverD3D12::_swap_chain_release(SwapChain *p_swap_chain) {
+ 		p_swap_chain->render_pass = RenderPassID();
+ 	}
+ 
++	if (p_swap_chain->d3d_swap_chain != nullptr) {
++		Streamline::get_singleton()->swap_chain_count_changed(-1);
++	}
+ 	p_swap_chain->d3d_swap_chain.Reset();
+ }
+ 
+@@ -2837,6 +2855,21 @@ Error RenderingDeviceDriverD3D12::swap_chain_resize(CommandQueueID p_cmd_queue,
+ 		_swap_chain_release(swap_chain);
+ 	}
+ 
++	Streamline *streamline = Streamline::get_singleton();
++	if (swap_chain->frame_generation) {
++		streamline->swap_chain_about_to_change();
++	}
++	const bool wants_frame_generation = _swap_chain_wants_frame_generation(swap_chain);
++	if (swap_chain->d3d_swap_chain != nullptr && swap_chain->frame_generation != wants_frame_generation) {
++		// Frame generation attaches while the swap chain is being made, so it takes a new one to add or remove it.
++		_swap_chain_release(swap_chain);
++		swap_chain->color_space = COLOR_SPACE_MAX;
++		context_driver->surface_set_needs_resize(swap_chain->surface, true); // In case making the new one fails.
++	}
++	if (swap_chain->frame_generation || wants_frame_generation) {
++		swap_chain->frame_generation = streamline->swap_chain_prepare(wants_frame_generation) && wants_frame_generation;
++	}
++
+ 	swap_chain->data_format = new_data_format;
+ 
+ #ifdef DCOMP_ENABLED
+@@ -2875,27 +2908,43 @@ Error RenderingDeviceDriverD3D12::swap_chain_resize(CommandQueueID p_cmd_queue,
+ 		swap_chain_desc.Width = surface->width;
+ 		swap_chain_desc.Height = surface->height;
+ 
++		// Any other window is made with the system's own objects, or frame generation would attach to it as well.
++		ComPtr<IDXGIFactory2> dxgi_factory;
++		ComPtr<ID3D12CommandQueue> present_queue;
++		if (swap_chain->frame_generation || streamline->d3d12_get_create_factory_function() == nullptr) {
++			dxgi_factory = context_driver->dxgi_factory_get();
++			present_queue = command_queue->d3d_queue;
++		} else {
++			dxgi_factory.Attach((IDXGIFactory2 *)streamline->d3d12_get_native(context_driver->dxgi_factory_get()));
++			present_queue.Attach((ID3D12CommandQueue *)streamline->d3d12_get_native(command_queue->d3d_queue.Get()));
++		}
++
+ 		ComPtr<IDXGISwapChain1> swap_chain_1;
+ 		if (create_for_composition) {
+-			res = context_driver->dxgi_factory_get()->CreateSwapChainForComposition(command_queue->d3d_queue.Get(), &swap_chain_desc, nullptr, swap_chain_1.GetAddressOf());
++			res = dxgi_factory->CreateSwapChainForComposition(present_queue.Get(), &swap_chain_desc, nullptr, swap_chain_1.GetAddressOf());
+ 			if (!SUCCEEDED(res)) {
+ 				WARN_PRINT_ONCE("Window transparency is not supported without DirectComposition on D3D12.");
+ 				swap_chain_desc.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
+ 				has_comp_alpha[(uint64_t)p_cmd_queue.id] = false;
+ 				create_for_composition = false;
+ 
+-				res = context_driver->dxgi_factory_get()->CreateSwapChainForHwnd(command_queue->d3d_queue.Get(), surface->hwnd, &swap_chain_desc, nullptr, nullptr, swap_chain_1.GetAddressOf());
++				res = dxgi_factory->CreateSwapChainForHwnd(present_queue.Get(), surface->hwnd, &swap_chain_desc, nullptr, nullptr, swap_chain_1.GetAddressOf());
+ 			}
+ 		} else {
+-			res = context_driver->dxgi_factory_get()->CreateSwapChainForHwnd(command_queue->d3d_queue.Get(), surface->hwnd, &swap_chain_desc, nullptr, nullptr, swap_chain_1.GetAddressOf());
++			res = dxgi_factory->CreateSwapChainForHwnd(present_queue.Get(), surface->hwnd, &swap_chain_desc, nullptr, nullptr, swap_chain_1.GetAddressOf());
+ 		}
+ 
++		if (!SUCCEEDED(res) && swap_chain->frame_generation) {
++			swap_chain->frame_generation = false;
++			streamline->swap_chain_failed();
++		}
+ 		ERR_FAIL_COND_V(!SUCCEEDED(res), ERR_CANT_CREATE);
+ 
+ 		swap_chain_1.As(&swap_chain->d3d_swap_chain);
+ 		ERR_FAIL_NULL_V(swap_chain->d3d_swap_chain, ERR_CANT_CREATE);
++		streamline->swap_chain_count_changed(1);
+ 
+-		res = context_driver->dxgi_factory_get()->MakeWindowAssociation(surface->hwnd, DXGI_MWA_NO_ALT_ENTER | DXGI_MWA_NO_WINDOW_CHANGES);
++		res = dxgi_factory->MakeWindowAssociation(surface->hwnd, DXGI_MWA_NO_ALT_ENTER | DXGI_MWA_NO_WINDOW_CHANGES);
+ 		ERR_FAIL_COND_V(!SUCCEEDED(res), ERR_CANT_CREATE);
+ 	}
+ 
+@@ -2999,7 +3048,7 @@ RDD::FramebufferID RenderingDeviceDriverD3D12::swap_chain_acquire_framebuffer(Co
+ 	DEV_ASSERT(p_swap_chain.id != 0);
+ 
+ 	const SwapChain *swap_chain = (const SwapChain *)(p_swap_chain.id);
+-	if (context_driver->surface_get_needs_resize(swap_chain->surface)) {
++	if (context_driver->surface_get_needs_resize(swap_chain->surface) || swap_chain->frame_generation != _swap_chain_wants_frame_generation(swap_chain)) {
+ 		r_resize_required = true;
+ 		return FramebufferID();
+ 	}
+@@ -6104,6 +6153,48 @@ void RenderingDeviceDriverD3D12::command_timestamp_write(CommandBufferID p_cmd_b
+ 	cmd_buf_info->cmd_list->ResolveQueryData(tqp_info->query_heap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, p_index, 1, results_buffer, p_index * sizeof(uint64_t));
+ }
+ 
++/******************/
++/**** EXTERNAL ****/
++/******************/
++
++void RenderingDeviceDriverD3D12::_command_buffer_forget_bindings(CommandBufferInfo *p_command_buffer) {
++	p_command_buffer->graphics_pso = nullptr;
++	p_command_buffer->graphics_root_signature_crc = 0;
++	p_command_buffer->compute_pso = nullptr;
++	p_command_buffer->raytracing_pso = nullptr;
++	p_command_buffer->compute_root_signature_crc = 0;
++	p_command_buffer->pending_dyn_params = true;
++	p_command_buffer->descriptor_heaps_set = false;
++}
++
++void *RenderingDeviceDriverD3D12::command_external_begin(CommandBufferID p_cmd_buffer) {
++	const CommandBufferInfo *cmd_buf_info = (const CommandBufferInfo *)p_cmd_buffer.id;
++	return cmd_buf_info->cmd_list.Get();
++}
++
++RDD::ExternalTexture RenderingDeviceDriverD3D12::command_external_use_texture(CommandBufferID p_cmd_buffer, TextureID p_texture, bool p_write) {
++	CommandBufferInfo *cmd_buf_info = (CommandBufferInfo *)p_cmd_buffer.id;
++	TextureInfo *tex_info = (TextureInfo *)p_texture.id;
++	const D3D12_RESOURCE_STATES state = p_write ? D3D12_RESOURCE_STATE_UNORDERED_ACCESS : D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
++
++	// With enhanced barriers, the render graph has already brought it into the matching layout.
++	if (!barrier_capabilities.enhanced_barriers_supported) {
++		_resource_transition_batch(cmd_buf_info, tex_info, 0, 1, state);
++		_resource_transitions_flush(cmd_buf_info);
++	}
++
++	ExternalTexture external;
++	external.resource = tex_info->resource;
++	external.state = state;
++	external.native_format = tex_info->desc.Format;
++	return external;
++}
++
++void RenderingDeviceDriverD3D12::command_external_end(CommandBufferID p_cmd_buffer) {
++	CommandBufferInfo *cmd_buf_info = (CommandBufferInfo *)p_cmd_buffer.id;
++	_command_buffer_forget_bindings(cmd_buf_info);
++}
++
+ void RenderingDeviceDriverD3D12::command_begin_label(CommandBufferID p_cmd_buffer, const char *p_label_name, const Color &p_color) {
+ #ifdef PIX_ENABLED
+ 	const CommandBufferInfo *cmd_buf_info = (const CommandBufferInfo *)p_cmd_buffer.id;
+@@ -6437,6 +6528,8 @@ RenderingDeviceDriverD3D12::~RenderingDeviceDriverD3D12() {
+ 		D3D12Hooks::get_singleton()->cleanup_device();
+ 	}
+ 
++	Streamline::get_singleton()->d3d12_device_destroyed(device.Get());
++
+ 	glsl_type_singleton_decref();
+ }
+ 
+@@ -6498,6 +6591,9 @@ Error RenderingDeviceDriverD3D12::_initialize_device() {
+ 		res = device_factory->CreateDevice(adapter.Get(), requested_feature_level, IID_PPV_ARGS(device.GetAddressOf()));
+ 	} else {
+ 		PFN_D3D12_CREATE_DEVICE d3d_D3D12CreateDevice = (PFN_D3D12_CREATE_DEVICE)(void *)GetProcAddress(context_driver->lib_d3d12, "D3D12CreateDevice");
++		if (void *streamline_function = Streamline::get_singleton()->d3d12_get_create_device_function()) {
++			d3d_D3D12CreateDevice = (PFN_D3D12_CREATE_DEVICE)streamline_function;
++		}
+ 		ERR_FAIL_NULL_V(d3d_D3D12CreateDevice, ERR_CANT_CREATE);
+ 
+ 		res = d3d_D3D12CreateDevice(adapter.Get(), requested_feature_level, IID_PPV_ARGS(device.GetAddressOf()));
+@@ -6885,6 +6981,8 @@ Error RenderingDeviceDriverD3D12::initialize(uint32_t p_device_index, uint32_t p
+ 	Error err = _initialize_device();
+ 	ERR_FAIL_COND_V(err != OK, ERR_CANT_CREATE);
+ 
++	Streamline::get_singleton()->d3d12_device_created(device.Get(), &adapter_desc.AdapterLuid);
++
+ 	err = _check_capabilities();
+ 	ERR_FAIL_COND_V(err != OK, ERR_CANT_CREATE);
+ 
+diff --git a/drivers/d3d12/rendering_device_driver_d3d12.h b/drivers/d3d12/rendering_device_driver_d3d12.h
+index 2e077c9..1eaea92 100644
+--- a/drivers/d3d12/rendering_device_driver_d3d12.h
++++ b/drivers/d3d12/rendering_device_driver_d3d12.h
+@@ -545,8 +545,10 @@ private:
+ 		TightLocalVector<FramebufferID> framebuffers;
+ 		RDD::DataFormat data_format = DATA_FORMAT_MAX;
+ 		RDD::ColorSpace color_space = COLOR_SPACE_MAX;
++		bool frame_generation = false; // Made with DLSS Frame Generation attached.
+ 	};
+ 
++	bool _swap_chain_wants_frame_generation(const SwapChain *p_swap_chain) const;
+ 	void _swap_chain_release(SwapChain *p_swap_chain);
+ 	void _swap_chain_release_buffers(SwapChain *p_swap_chain);
+ 	RenderPassID _swap_chain_create_render_pass(RDD::DataFormat p_format);
+@@ -928,6 +930,18 @@ public:
+ 	virtual void command_timestamp_query_pool_reset(CommandBufferID p_cmd_buffer, QueryPoolID p_pool_id, uint32_t p_query_count) override final;
+ 	virtual void command_timestamp_write(CommandBufferID p_cmd_buffer, QueryPoolID p_pool_id, uint32_t p_index) override final;
+ 
++	/******************/
++	/**** EXTERNAL ****/
++	/******************/
++
++private:
++	void _command_buffer_forget_bindings(CommandBufferInfo *p_command_buffer);
++
++public:
++	virtual void *command_external_begin(CommandBufferID p_cmd_buffer) override final;
++	virtual ExternalTexture command_external_use_texture(CommandBufferID p_cmd_buffer, TextureID p_texture, bool p_write) override final;
++	virtual void command_external_end(CommandBufferID p_cmd_buffer) override final;
++
+ 	/****************/
+ 	/**** LABELS ****/
+ 	/****************/
+diff --git a/drivers/streamline/SCsub b/drivers/streamline/SCsub
+new file mode 100644
+index 0000000..ff56f6c
+--- /dev/null
++++ b/drivers/streamline/SCsub
+@@ -0,0 +1,27 @@
++#!/usr/bin/env python
++from misc.utility.scons_hints import *
++
++import os
++
++from methods import print_error
++
++Import("env")
++
++# The class is built everywhere so that callers need no conditionals. Only a Windows build with Direct3D 12 and the
++# Streamline headers gets the real thing; the DLLs are loaded at run time and nothing links against them.
++env_streamline = env.Clone()
++
++if env["platform"] == "windows" and env["d3d12"] and env["streamline_sdk_path"] != "":
++    if not os.path.exists(env["streamline_sdk_path"] + "/include/sl.h"):
++        print_error("`streamline_sdk_path` has no include/sl.h: {}".format(env["streamline_sdk_path"]))
++        Exit(255)
++    env_streamline.Append(CPPDEFINES=["STREAMLINE_ENABLED"])
++    env_streamline.Prepend(CPPPATH=["#thirdparty/directx_headers/include/directx"])
++    if env.msvc:
++        env_streamline.Prepend(CPPPATH=[env["streamline_sdk_path"] + "/include"])
++    else:
++        # System headers: they are not written for the engine's warning level.
++        env_streamline.Append(CPPFLAGS=["-isystem", env["streamline_sdk_path"] + "/include"])
++        env_streamline.Append(CPPFLAGS=["-isystem", Dir("mingw").srcnode().abspath])
++
++env_streamline.add_source_files(env.drivers_sources, "*.cpp")
+diff --git a/drivers/streamline/mingw/Softpub.h b/drivers/streamline/mingw/Softpub.h
+new file mode 100644
+index 0000000..5dba968
+--- /dev/null
++++ b/drivers/streamline/mingw/Softpub.h
+@@ -0,0 +1,55 @@
++/**************************************************************************/
++/*  Softpub.h                                                             */
++/**************************************************************************/
++/*                             GODOT ENGINE                               */
++/*                        https://godotengine.org                         */
++/**************************************************************************/
++/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
++/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
++/*                                                                        */
++/* Permission is hereby granted, free of charge, to any person obtaining  */
++/* a copy of this software and associated documentation files (the        */
++/* "Software"), to deal in the Software without restriction, including    */
++/* without limitation the rights to use, copy, modify, merge, publish,    */
++/* distribute, sublicense, and/or sell copies of the Software, and to     */
++/* permit persons to whom the Software is furnished to do so, subject to  */
++/* the following conditions:                                              */
++/*                                                                        */
++/* The above copyright notice and this permission notice shall be         */
++/* included in all copies or substantial portions of the Software.        */
++/*                                                                        */
++/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
++/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
++/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
++/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
++/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
++/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
++/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
++/**************************************************************************/
++
++
++#pragma once
++
++// MinGW spells this Windows header in lower case, which matters on a case-sensitive file system. `sl_security.h` does not.
++#include_next <softpub.h>
++
++#ifndef WSS_VERIFY_SPECIFIC
++// MinGW also stops at the Windows 7 version of these, which cannot name one signature out of several.
++#define WSS_VERIFY_SPECIFIC 0x00000001
++#define WSS_GET_SECONDARY_SIG_COUNT 0x00000002
++
++struct WINTRUST_SIGNATURE_SETTINGS {
++	DWORD cbStruct;
++	DWORD dwIndex;
++	DWORD dwFlags;
++	DWORD cSecondarySigs;
++	DWORD dwVerifiedSigIndex;
++	PCERT_STRONG_SIGN_PARA pCryptoPolicy;
++};
++
++struct GODOT_WINTRUST_DATA : WINTRUST_DATA {
++	WINTRUST_SIGNATURE_SETTINGS *pSignatureSettings;
++};
++
++#define WINTRUST_DATA GODOT_WINTRUST_DATA
++#endif
+diff --git a/drivers/streamline/streamline.cpp b/drivers/streamline/streamline.cpp
+new file mode 100644
+index 0000000..f472caa
+--- /dev/null
++++ b/drivers/streamline/streamline.cpp
+@@ -0,0 +1,1110 @@
++/**************************************************************************/
++/*  streamline.cpp                                                        */
++/**************************************************************************/
++/*                             GODOT ENGINE                               */
++/*                        https://godotengine.org                         */
++/**************************************************************************/
++/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
++/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
++/*                                                                        */
++/* Permission is hereby granted, free of charge, to any person obtaining  */
++/* a copy of this software and associated documentation files (the        */
++/* "Software"), to deal in the Software without restriction, including    */
++/* without limitation the rights to use, copy, modify, merge, publish,    */
++/* distribute, sublicense, and/or sell copies of the Software, and to     */
++/* permit persons to whom the Software is furnished to do so, subject to  */
++/* the following conditions:                                              */
++/*                                                                        */
++/* The above copyright notice and this permission notice shall be         */
++/* included in all copies or substantial portions of the Software.        */
++/*                                                                        */
++/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
++/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
++/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
++/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
++/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
++/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
++/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
++/**************************************************************************/
++
++
++#include "streamline.h"
++
++#include "core/config/engine.h"
++#include "core/config/project_settings.h"
++#include "core/os/os.h"
++#include "core/os/rw_lock.h"
++#include "core/templates/hash_map.h"
++#include "core/templates/local_vector.h"
++#include "core/version.h"
++
++#ifdef STREAMLINE_ENABLED
++
++#include <windows.h>
++
++#include <dxgi1_6.h>
++#include <wrl/client.h>
++
++GODOT_GCC_WARNING_PUSH
++GODOT_GCC_WARNING_IGNORE("-Wmissing-field-initializers")
++GODOT_GCC_WARNING_IGNORE("-Wnon-virtual-dtor")
++GODOT_GCC_WARNING_IGNORE("-Wshadow")
++GODOT_GCC_WARNING_IGNORE("-Wdeprecated-declarations")
++#include <sl.h>
++#include <sl_consts.h>
++#include <sl_dlss.h>
++#include <sl_dlss_g.h>
++#include <sl_pcl.h>
++#include <sl_reflex.h>
++#include <sl_security.h>
++GODOT_GCC_WARNING_POP
++
++// Identifies this engine build to NVIDIA's runtime, as the SDK asks of an engine that has no application ID.
++static const char *STREAMLINE_PROJECT_ID = "6b0d8f0e-0f0e-4a53-9c4b-3a3c1f5f7a21";
++
++// Presents to wait after a swap chain was made or resized before frames are generated again.
++static constexpr int PRESENTS_AFTER_SWAP_CHAIN_CHANGE = 10;
++
++// Presents to wait before the memory of a view is released, so that the GPU has finished with it.
++static constexpr int PRESENTS_BEFORE_VIEW_RELEASE = 8;
++
++struct StreamlineSDK {
++	HMODULE library = nullptr;
++	void *device = nullptr;
++
++	PFun_slInit *slInit = nullptr;
++	PFun_slShutdown *slShutdown = nullptr;
++	PFun_slIsFeatureSupported *slIsFeatureSupported = nullptr;
++	PFun_slSetFeatureLoaded *slSetFeatureLoaded = nullptr;
++	PFun_slGetFeatureFunction *slGetFeatureFunction = nullptr;
++	PFun_slGetNewFrameToken *slGetNewFrameToken = nullptr;
++	PFun_slSetD3DDevice *slSetD3DDevice = nullptr;
++	PFun_slSetConstants *slSetConstants = nullptr;
++	PFun_slSetTagForFrame *slSetTagForFrame = nullptr;
++	PFun_slEvaluateFeature *slEvaluateFeature = nullptr;
++	PFun_slFreeResources *slFreeResources = nullptr;
++	PFun_slGetNativeInterface *slGetNativeInterface = nullptr;
++	void *CreateDXGIFactory2 = nullptr;
++	void *D3D12CreateDevice = nullptr;
++
++	PFun_slDLSSGetOptimalSettings *slDLSSGetOptimalSettings = nullptr;
++	PFun_slDLSSSetOptions *slDLSSSetOptions = nullptr;
++	PFun_slDLSSGGetState *slDLSSGGetState = nullptr;
++	PFun_slDLSSGSetOptions *slDLSSGSetOptions = nullptr;
++	PFun_slReflexSetOptions *slReflexSetOptions = nullptr;
++	PFun_slReflexSleep *slReflexSleep = nullptr;
++	PFun_slPCLSetMarker *slPCLSetMarker = nullptr;
++
++	// Loading and unloading a feature must not run beside any other Streamline call.
++	RWLock lock;
++
++	// Main thread.
++	sl::FrameToken *main_token = nullptr;
++	bool main_token_drawn = false;
++	bool main_simulating = false;
++
++	// Render thread.
++	sl::FrameToken *render_token = nullptr;
++	bool render_submitting = false;
++	RID target;
++
++	struct View {
++		Size2i render_size;
++		Size2i output_size;
++		sl::DLSSMode mode = sl::DLSSMode::eOff;
++	};
++	HashMap<uint32_t, View> views;
++	LocalVector<uint32_t> free_views;
++	struct RetiredView {
++		uint32_t view = 0;
++		int presents_left = 0;
++	};
++	LocalVector<RetiredView> retired_views;
++	uint32_t next_view = 1;
++
++	int swap_chain_count = 0;
++	bool feature_loaded = true;
++	bool feature_load_failed = false;
++	SafeFlag failed;
++	int cooldown = 0;
++
++	sl::FrameToken *ready_token = nullptr;
++	uint32_t ready_view = 0;
++	Size2i ready_render_size;
++
++	uint32_t active_view = 0; // 0 while no frames are being generated.
++	int active_frames = 0;
++};
++
++static void _streamline_log(sl::LogType p_type, const char *p_message) {
++	const String message = "Streamline: " + String::utf8(p_message).strip_edges();
++	if (p_type == sl::LogType::eError) {
++		WARN_PRINT(message);
++	} else if (p_type == sl::LogType::eWarn) {
++		print_verbose(message);
++	}
++}
++
++static String _streamline_reason(sl::Result p_result) {
++	switch (p_result) {
++		case sl::Result::eErrorDriverOutOfDate:
++			return "the NVIDIA driver is out of date";
++		case sl::Result::eErrorOSOutOfDate:
++			return "this version of Windows is too old";
++		case sl::Result::eErrorOSDisabledHWS:
++			return "hardware-accelerated GPU scheduling is turned off in Windows";
++		case sl::Result::eErrorNoSupportedAdapterFound:
++		case sl::Result::eErrorAdapterNotSupported:
++		case sl::Result::eErrorFeatureNotSupported:
++			return "this GPU does not support it";
++		case sl::Result::eErrorNoPlugins: // Streamline gives this for a GPU that none of them work on as well.
++			return "this GPU does not support it, or Streamline's DLLs are missing";
++		case sl::Result::eErrorFeatureMissing:
++		case sl::Result::eErrorFeatureFailedToLoad:
++			return "a Streamline DLL is missing or could not be loaded";
++		default:
++			return vformat("Streamline error %d", int(p_result));
++	}
++}
++
++// Streamline multiplies row vectors, so its rows are the engine's columns.
++static sl::float4x4 _streamline_matrix(const Projection &p_matrix) {
++	sl::float4x4 result;
++	for (int i = 0; i < 4; i++) {
++		const Vector4 &c = p_matrix.columns[i];
++		result.setRow(i, sl::float4(c.x, c.y, c.z, c.w));
++	}
++	return result;
++}
++
++static sl::float3 _streamline_vector(const Vector3 &p_vector) {
++	return sl::float3(p_vector.x, p_vector.y, p_vector.z);
++}
++
++static const sl::DLSSMode DLSS_MODES[] = { // From the most rendered pixels to the fewest.
++	sl::DLSSMode::eDLAA,
++	sl::DLSSMode::eMaxQuality,
++	sl::DLSSMode::eBalanced,
++	sl::DLSSMode::eMaxPerformance,
++	sl::DLSSMode::eUltraPerformance,
++};
++
++static bool _dlss_mode_accepts(const sl::DLSSOptimalSettings &p_settings, const Size2i &p_size) {
++	return uint32_t(p_size.width) >= p_settings.renderWidthMin && uint32_t(p_size.width) <= p_settings.renderWidthMax &&
++			uint32_t(p_size.height) >= p_settings.renderHeightMin && uint32_t(p_size.height) <= p_settings.renderHeightMax;
++}
++
++static bool _dlss_get_settings(const StreamlineSDK *p_sdk, sl::DLSSMode p_mode, const Size2i &p_output_size, sl::DLSSOptimalSettings &r_settings) {
++	sl::DLSSOptions options;
++	options.mode = p_mode;
++	options.outputWidth = p_output_size.width;
++	options.outputHeight = p_output_size.height;
++	return p_sdk->slDLSSGetOptimalSettings(options, r_settings) == sl::Result::eOk && r_settings.optimalRenderWidth > 0;
++}
++
++#else
++
++struct StreamlineSDK {
++};
++
++#endif // STREAMLINE_ENABLED
++
++Streamline *Streamline::singleton = nullptr;
++
++void Streamline::_bind_methods() {
++	ClassDB::bind_method(D_METHOD("is_dlss_available"), &Streamline::is_dlss_available);
++	ClassDB::bind_method(D_METHOD("get_status"), &Streamline::get_status);
++	ClassDB::bind_method(D_METHOD("get_frame_generation_max"), &Streamline::get_frame_generation_max);
++	ClassDB::bind_method(D_METHOD("get_frame_generation_status"), &Streamline::get_frame_generation_status);
++	ClassDB::bind_method(D_METHOD("is_frame_generation_vsync_supported"), &Streamline::is_frame_generation_vsync_supported);
++	ClassDB::bind_method(D_METHOD("get_displayed_frames"), &Streamline::get_displayed_frames);
++	ClassDB::bind_method(D_METHOD("set_generated_frames", "frames"), &Streamline::set_generated_frames);
++	ClassDB::bind_method(D_METHOD("get_generated_frames"), &Streamline::get_generated_frames);
++	ClassDB::bind_method(D_METHOD("set_frame_generation_paused", "paused"), &Streamline::set_frame_generation_paused);
++	ClassDB::bind_method(D_METHOD("is_frame_generation_paused"), &Streamline::is_frame_generation_paused);
++	ClassDB::bind_method(D_METHOD("set_hud_layer", "layer"), &Streamline::set_hud_layer);
++	ClassDB::bind_method(D_METHOD("get_hud_layer"), &Streamline::get_hud_layer);
++	ClassDB::bind_method(D_METHOD("set_dlss_preset", "preset"), &Streamline::set_dlss_preset);
++	ClassDB::bind_method(D_METHOD("get_dlss_preset"), &Streamline::get_dlss_preset);
++
++	ADD_PROPERTY(PropertyInfo(Variant::INT, "generated_frames", PROPERTY_HINT_RANGE, "0,3,1"), "set_generated_frames", "get_generated_frames");
++	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "frame_generation_paused"), "set_frame_generation_paused", "is_frame_generation_paused");
++	ADD_PROPERTY(PropertyInfo(Variant::INT, "hud_layer"), "set_hud_layer", "get_hud_layer");
++	ADD_PROPERTY(PropertyInfo(Variant::STRING, "dlss_preset"), "set_dlss_preset", "get_dlss_preset");
++}
++
++void Streamline::create() {
++	ERR_FAIL_COND(singleton != nullptr);
++	GLOBAL_DEF_RST("rendering/streamline/enabled", false);
++	GDREGISTER_ABSTRACT_CLASS(Streamline);
++	memnew(Streamline);
++	Engine::get_singleton()->add_singleton(Engine::Singleton("Streamline", singleton));
++}
++
++void Streamline::destroy() {
++	if (singleton != nullptr) {
++		Engine::get_singleton()->remove_singleton("Streamline");
++		memdelete(singleton);
++	}
++}
++
++Streamline::Streamline() {
++	singleton = this;
++}
++
++Streamline::~Streamline() {
++#ifdef STREAMLINE_ENABLED
++	if (sdk != nullptr) {
++		sdk->slShutdown();
++		memdelete(sdk);
++	}
++#endif
++	singleton = nullptr;
++}
++
++void Streamline::set_generated_frames(int p_frames) {
++	const int frames = CLAMP(p_frames, 0, MAX_GENERATED_FRAMES);
++	if (requested_frames.get() == frames) {
++		return;
++	}
++	requested_frames.set(frames);
++#ifdef STREAMLINE_ENABLED
++	if (sdk != nullptr) {
++		sdk->failed.clear(); // Whatever stopped it may be different now.
++	}
++#endif
++}
++
++void Streamline::set_frame_generation_paused(bool p_paused) {
++	paused.set_to(p_paused);
++}
++
++void Streamline::set_dlss_preset(const String &p_preset) {
++	const String letter = p_preset.to_upper();
++	preset.set(letter.length() == 1 && letter[0] >= 'E' && letter[0] <= 'O' ? letter[0] - 'A' + 1 : 0);
++}
++
++String Streamline::get_dlss_preset() const {
++	return preset.get() == 0 ? String() : String::chr('A' + preset.get() - 1);
++}
++
++void Streamline::_set_text(String &r_text, const String &p_value) {
++	MutexLock text_lock(text_mutex);
++	r_text = p_value;
++}
++
++String Streamline::get_status() const {
++	MutexLock text_lock(text_mutex);
++	return status;
++}
++
++String Streamline::get_frame_generation_status() const {
++	MutexLock text_lock(text_mutex);
++	return frame_generation_status;
++}
++
++void Streamline::_set_unsupported(const String &p_reason) {
++	dlss_available.clear();
++	frame_generation_max = 0;
++	_set_text(status, "unsupported: " + p_reason);
++	_set_text(frame_generation_status, status);
++	WARN_PRINT("DLSS was turned on in the project but is not in use: " + p_reason + ".");
++}
++
++void Streamline::d3d12_startup() {
++	if (sdk != nullptr || !bool(GLOBAL_GET("rendering/streamline/enabled"))) {
++		return;
++	}
++	if (Engine::get_singleton()->is_editor_hint() || Engine::get_singleton()->is_project_manager_hint()) {
++		return;
++	}
++#ifndef STREAMLINE_ENABLED
++	_set_unsupported("the engine was built without the Streamline SDK");
++#else
++	const String directory = OS::get_singleton()->get_executable_path().get_base_dir();
++	const String path = directory.path_join("sl.interposer.dll").replace_char('/', '\\');
++	const Char16String path_utf16 = path.utf16();
++	const wchar_t *path_w = (const wchar_t *)path_utf16.get_data();
++	if (GetFileAttributesW(path_w) == INVALID_FILE_ATTRIBUTES) {
++		_set_unsupported("sl.interposer.dll is not beside the executable");
++		return;
++	}
++	if (!sl::security::verifyEmbeddedSignature(path_w)) {
++		_set_unsupported("sl.interposer.dll is not signed by NVIDIA");
++		return;
++	}
++	HMODULE library = LoadLibraryExW(path_w, nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
++	if (library == nullptr) {
++		_set_unsupported("sl.interposer.dll could not be loaded");
++		return;
++	}
++
++	StreamlineSDK *s = memnew(StreamlineSDK);
++	s->library = library;
++	bool complete = true;
++#define SL_LOAD(m_name)                                                          \
++	s->m_name = (decltype(s->m_name))(void *)GetProcAddress(library, #m_name); \
++	complete = complete && s->m_name != nullptr;
++	SL_LOAD(slInit)
++	SL_LOAD(slShutdown)
++	SL_LOAD(slIsFeatureSupported)
++	SL_LOAD(slSetFeatureLoaded)
++	SL_LOAD(slGetFeatureFunction)
++	SL_LOAD(slGetNewFrameToken)
++	SL_LOAD(slSetD3DDevice)
++	SL_LOAD(slSetConstants)
++	SL_LOAD(slSetTagForFrame)
++	SL_LOAD(slEvaluateFeature)
++	SL_LOAD(slFreeResources)
++	SL_LOAD(slGetNativeInterface)
++	SL_LOAD(CreateDXGIFactory2)
++	SL_LOAD(D3D12CreateDevice)
++#undef SL_LOAD
++	if (!complete) {
++		memdelete(s);
++		_set_unsupported("sl.interposer.dll is a different version");
++		return;
++	}
++
++	const Char16String directory_utf16 = directory.replace_char('/', '\\').utf16();
++	const wchar_t *plugin_paths[] = { (const wchar_t *)directory_utf16.get_data() };
++	const sl::Feature features[] = { sl::kFeatureDLSS, sl::kFeatureReflex, sl::kFeaturePCL, sl::kFeatureDLSS_G };
++
++	sl::Preferences preferences;
++	preferences.pathsToPlugins = plugin_paths;
++	preferences.numPathsToPlugins = 1;
++	preferences.logMessageCallback = _streamline_log;
++	// The driver restores the command list itself. No flag to download anything is set.
++	preferences.flags = sl::PreferenceFlags::eDisableCLStateTracking | sl::PreferenceFlags::eUseFrameBasedResourceTagging;
++	preferences.featuresToLoad = features;
++	preferences.numFeaturesToLoad = std::size(features);
++	preferences.engine = sl::EngineType::eCustom;
++	preferences.engineVersion = GODOT_VERSION_NUMBER;
++	preferences.projectId = STREAMLINE_PROJECT_ID;
++	preferences.renderAPI = sl::RenderAPI::eD3D12;
++
++	sl::Result result = s->slInit(preferences, sl::kSDKVersion);
++	if (result != sl::Result::eOk) {
++		memdelete(s);
++		_set_unsupported(_streamline_reason(result));
++		return;
++	}
++
++	// Look for a GPU that can use it before the driver is committed to Streamline's own device functions.
++	result = sl::Result::eErrorNoSupportedAdapterFound;
++	Microsoft::WRL::ComPtr<IDXGIFactory1> factory;
++	if (SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(factory.GetAddressOf())))) {
++		Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
++		for (UINT i = 0; result != sl::Result::eOk && SUCCEEDED(factory->EnumAdapters1(i, adapter.ReleaseAndGetAddressOf())); i++) {
++			DXGI_ADAPTER_DESC1 desc = {};
++			if (FAILED(adapter->GetDesc1(&desc)) || (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) {
++				continue;
++			}
++			sl::AdapterInfo info;
++			info.deviceLUID = (uint8_t *)&desc.AdapterLuid;
++			info.deviceLUIDSizeInBytes = sizeof(LUID);
++			const sl::Result adapter_result = s->slIsFeatureSupported(sl::kFeatureDLSS, info);
++			if (adapter_result == sl::Result::eOk || result == sl::Result::eErrorNoSupportedAdapterFound) {
++				result = adapter_result;
++			}
++		}
++	}
++	if (result != sl::Result::eOk) {
++		s->slShutdown();
++		memdelete(s);
++		_set_unsupported(_streamline_reason(result));
++		return;
++	}
++
++	sdk = s;
++	_set_text(status, "starting");
++	print_verbose("Streamline: in use for the Direct3D 12 device.");
++#endif
++}
++
++void *Streamline::d3d12_get_create_factory_function() const {
++#ifdef STREAMLINE_ENABLED
++	return sdk != nullptr ? sdk->CreateDXGIFactory2 : nullptr;
++#else
++	return nullptr;
++#endif
++}
++
++void *Streamline::d3d12_get_create_device_function() const {
++#ifdef STREAMLINE_ENABLED
++	return sdk != nullptr ? sdk->D3D12CreateDevice : nullptr;
++#else
++	return nullptr;
++#endif
++}
++
++void Streamline::d3d12_device_created(void *p_device, const void *p_adapter_luid) {
++#ifdef STREAMLINE_ENABLED
++	if (sdk == nullptr || sdk->device != nullptr) {
++		return; // Only the device that draws the window; local rendering devices do not use it.
++	}
++
++	sl::Result result = sdk->slSetD3DDevice(p_device);
++	if (result != sl::Result::eOk) {
++		_set_unsupported(_streamline_reason(result));
++		return;
++	}
++	sdk->device = p_device;
++
++	LUID luid;
++	memcpy(&luid, p_adapter_luid, sizeof(LUID));
++	sl::AdapterInfo info;
++	info.deviceLUID = (uint8_t *)&luid;
++	info.deviceLUIDSizeInBytes = sizeof(LUID);
++
++#define SL_LOAD_FEATURE(m_feature, m_name)                                                                                    \
++	{                                                                                                                         \
++		void *function = nullptr;                                                                                             \
++		if (sdk->slGetFeatureFunction(m_feature, #m_name, function) == sl::Result::eOk) {                                     \
++			sdk->m_name = (decltype(sdk->m_name))function;                                                                    \
++		}                                                                                                                     \
++	}
++
++	result = sdk->slIsFeatureSupported(sl::kFeatureDLSS, info);
++	if (result == sl::Result::eOk) {
++		SL_LOAD_FEATURE(sl::kFeatureDLSS, slDLSSGetOptimalSettings);
++		SL_LOAD_FEATURE(sl::kFeatureDLSS, slDLSSSetOptions);
++		if (sdk->slDLSSGetOptimalSettings == nullptr || sdk->slDLSSSetOptions == nullptr) {
++			result = sl::Result::eErrorFeatureFailedToLoad;
++		}
++	}
++	if (result != sl::Result::eOk) {
++		_set_unsupported(_streamline_reason(result));
++	} else {
++		dlss_available.set();
++		_set_text(status, "on");
++	}
++
++	// Frame generation cannot run without Reflex, and Reflex takes its timing from the latency markers.
++	for (const sl::Feature feature : { sl::kFeatureDLSS_G, sl::kFeatureReflex, sl::kFeaturePCL }) {
++		result = sdk->slIsFeatureSupported(feature, info);
++		if (result != sl::Result::eOk) {
++			break;
++		}
++	}
++	if (result == sl::Result::eOk) {
++		SL_LOAD_FEATURE(sl::kFeatureDLSS_G, slDLSSGGetState);
++		SL_LOAD_FEATURE(sl::kFeatureDLSS_G, slDLSSGSetOptions);
++		SL_LOAD_FEATURE(sl::kFeatureReflex, slReflexSetOptions);
++		SL_LOAD_FEATURE(sl::kFeatureReflex, slReflexSleep);
++		SL_LOAD_FEATURE(sl::kFeaturePCL, slPCLSetMarker);
++		if (!sdk->slDLSSGGetState || !sdk->slDLSSGSetOptions || !sdk->slReflexSetOptions || !sdk->slReflexSleep || !sdk->slPCLSetMarker) {
++			result = sl::Result::eErrorFeatureFailedToLoad;
++		}
++	}
++#undef SL_LOAD_FEATURE
++
++	if (result == sl::Result::eOk) {
++		sl::DLSSGState state;
++		uint32_t most = 1;
++		if (sdk->slDLSSGGetState(sl::ViewportHandle(0u), state, nullptr) == sl::Result::eOk) {
++			most = MAX(state.numFramesToGenerateMax, 1u);
++			frame_generation_vsync = state.bIsVsyncSupportAvailable == sl::Boolean::eTrue;
++		}
++		frame_generation_max = MIN(int(most), MAX_GENERATED_FRAMES);
++		_set_text(frame_generation_status, "off");
++		// Presenting through frame generation costs time even while it generates nothing, so it stays unloaded until used.
++		swap_chain_prepare(false);
++	} else {
++		_set_text(frame_generation_status, "unsupported: " + _streamline_reason(result));
++	}
++	print_verbose(vformat("Streamline: DLSS %s; frame generation %s, up to %dx.", status, frame_generation_status, frame_generation_max + 1));
++#endif
++}
++
++void Streamline::d3d12_device_destroyed(void *p_device) {
++#ifdef STREAMLINE_ENABLED
++	if (sdk == nullptr || sdk->device != p_device) {
++		return;
++	}
++	sdk->slShutdown();
++	memdelete(sdk);
++	sdk = nullptr;
++	dlss_available.clear();
++	frame_generation_max = 0;
++	_set_text(status, "off");
++	_set_text(frame_generation_status, "off");
++#endif
++}
++
++bool Streamline::swap_chain_wants_frame_generation(bool p_exists) const {
++#ifdef STREAMLINE_ENABLED
++	// Streamline can only attach frame generation to a single swap chain.
++	return sdk != nullptr && frame_generation_max > 0 && requested_frames.get() > 0 && !sdk->feature_load_failed && sdk->swap_chain_count == int(p_exists);
++#else
++	return false;
++#endif
++}
++
++void Streamline::swap_chain_count_changed(int p_change) {
++#ifdef STREAMLINE_ENABLED
++	if (sdk != nullptr) {
++		sdk->swap_chain_count += p_change;
++	}
++#endif
++}
++
++void Streamline::swap_chain_failed() {
++#ifdef STREAMLINE_ENABLED
++	if (sdk != nullptr) {
++		sdk->feature_load_failed = true;
++		_frame_generation_failed("the window's swap chain could not be made with it");
++	}
++#endif
++}
++
++void *Streamline::d3d12_get_native(void *p_object) const {
++	void *native = nullptr;
++#ifdef STREAMLINE_ENABLED
++	if (sdk != nullptr && sdk->slGetNativeInterface(p_object, &native) == sl::Result::eOk && native != nullptr) {
++		return native;
++	}
++	native = p_object;
++	((IUnknown *)p_object)->AddRef();
++#endif
++	return native;
++}
++
++void Streamline::swap_chain_about_to_change() {
++#ifdef STREAMLINE_ENABLED
++	if (sdk == nullptr) {
++		return;
++	}
++	if (sdk->active_view != 0) {
++		_frame_generation_switch(false, Size2i());
++	}
++	sdk->failed.clear();
++	sdk->cooldown = PRESENTS_AFTER_SWAP_CHAIN_CHANGE;
++#endif
++}
++
++bool Streamline::swap_chain_prepare(bool p_frame_generation) {
++#ifdef STREAMLINE_ENABLED
++	if (sdk == nullptr || frame_generation_max == 0) {
++		return false;
++	}
++	if (sdk->feature_loaded != p_frame_generation) {
++		RWLockWrite write_lock(sdk->lock);
++		const sl::Result result = sdk->slSetFeatureLoaded(sl::kFeatureDLSS_G, p_frame_generation);
++		if (result == sl::Result::eOk) {
++			sdk->feature_loaded = p_frame_generation;
++		} else if (p_frame_generation) {
++			sdk->feature_load_failed = true;
++			_frame_generation_failed(_streamline_reason(result));
++		}
++	}
++	return sdk->feature_loaded;
++#else
++	return false;
++#endif
++}
++
++void Streamline::_frame_generation_failed(const String &p_reason) {
++	_set_text(frame_generation_status, "stopped: " + p_reason);
++	WARN_PRINT("DLSS Frame Generation was stopped: " + p_reason + ".");
++}
++
++void Streamline::_frame_generation_switch(bool p_on, const Size2i &p_output_size) {
++#ifdef STREAMLINE_ENABLED
++	sl::DLSSGOptions options;
++	options.flags = sl::DLSSGFlags::eRetainResourcesWhenOff;
++	if (!p_on) {
++		options.mode = sl::DLSSGMode::eOff;
++		sdk->slDLSSGSetOptions(sl::ViewportHandle(sdk->active_view), options);
++		sdk->active_view = 0;
++		sdk->active_frames = 0;
++		if (!sdk->failed.is_set()) {
++			_set_text(frame_generation_status, "off");
++		}
++		return;
++	}
++
++	const int frames = MIN(requested_frames.get(), frame_generation_max);
++	options.mode = sl::DLSSGMode::eOn;
++	options.numFramesToGenerate = frames;
++	options.colorWidth = p_output_size.width;
++	options.colorHeight = p_output_size.height;
++	options.mvecDepthWidth = sdk->ready_render_size.width;
++	options.mvecDepthHeight = sdk->ready_render_size.height;
++
++	const sl::Result result = sdk->slDLSSGSetOptions(sl::ViewportHandle(sdk->ready_view), options);
++	if (result != sl::Result::eOk) {
++		sdk->failed.set();
++		_frame_generation_failed(_streamline_reason(result));
++		return;
++	}
++	sdk->active_view = sdk->ready_view;
++	sdk->active_frames = frames;
++	_set_text(frame_generation_status, vformat("on: %dx", frames + 1));
++#endif
++}
++
++void Streamline::present_begin(const Size2i &p_output_size, bool p_vsync, bool p_frame_generation) {
++#ifdef STREAMLINE_ENABLED
++	if (sdk == nullptr) {
++		return;
++	}
++	RWLockRead read_lock(sdk->lock);
++
++	if (p_frame_generation) {
++		// Generate only from a frame whose camera, depth and motion were handed over: not in a menu without a world, not in
++		// a video, not while loading. Anything else would show the previous scene moving under the new picture.
++		const bool ready = sdk->render_token != nullptr && sdk->ready_token == sdk->render_token && sdk->ready_view != 0;
++		const bool vsync_allows = !p_vsync || frame_generation_vsync;
++		const bool wanted = requested_frames.get() > 0 && vsync_allows && !paused.is_set() && !sdk->failed.is_set() && reflex_running.is_set() && ready && sdk->cooldown == 0;
++		if (sdk->cooldown > 0) {
++			sdk->cooldown--;
++		}
++
++		if (sdk->active_view != 0 && (!wanted || sdk->active_view != sdk->ready_view)) {
++			_frame_generation_switch(false, p_output_size);
++		}
++		if (!vsync_allows && !sdk->failed.is_set()) {
++			_set_text(frame_generation_status, "waiting: VSync has to be turned off with this driver");
++		}
++		// A view keeps its size for as long as it lives, so another size arrives as another view.
++		if (wanted && (sdk->active_view == 0 || sdk->active_frames != MIN(requested_frames.get(), frame_generation_max))) {
++			_frame_generation_switch(true, p_output_size);
++		}
++	}
++
++	if (sdk->render_token != nullptr && sdk->slPCLSetMarker != nullptr && reflex_running.is_set()) {
++		if (sdk->render_submitting) {
++			sdk->slPCLSetMarker(sl::PCLMarker::eRenderSubmitEnd, *sdk->render_token);
++		}
++		sdk->slPCLSetMarker(sl::PCLMarker::ePresentStart, *sdk->render_token);
++	}
++	sdk->render_submitting = false;
++#endif
++}
++
++void Streamline::present_end(bool p_frame_generation) {
++#ifdef STREAMLINE_ENABLED
++	if (sdk == nullptr) {
++		return;
++	}
++	RWLockRead read_lock(sdk->lock);
++
++	if (sdk->render_token != nullptr && sdk->slPCLSetMarker != nullptr && reflex_running.is_set()) {
++		sdk->slPCLSetMarker(sl::PCLMarker::ePresentEnd, *sdk->render_token);
++	}
++
++	uint32_t shown = 1;
++	if (p_frame_generation && sdk->active_view != 0) {
++		sl::DLSSGState state;
++		if (sdk->slDLSSGGetState(sl::ViewportHandle(sdk->active_view), state, nullptr) == sl::Result::eOk) {
++			shown = MAX(state.numFramesActuallyPresented, 1u);
++			if (state.status != sl::DLSSGStatus::eOk) {
++				// Streamline tints the picture while it is in this state, so stop rather than carry on.
++				String reason;
++				if (state.status & sl::DLSSGStatus::eFailResolutionTooLow) {
++					reason = vformat("the window is smaller than %d pixels", state.minWidthOrHeight);
++				} else if (state.status & sl::DLSSGStatus::eFailReflexNotDetectedAtRuntime) {
++					reason = "Reflex is not running";
++				} else if (state.status & sl::DLSSGStatus::eFailHDRFormatNotSupported) {
++					reason = "it does not work with this HDR output format";
++				} else {
++					reason = vformat("Streamline status %d", uint32_t(state.status));
++				}
++				sdk->failed.set();
++				_frame_generation_switch(false, Size2i());
++				_frame_generation_failed(reason);
++			}
++		}
++	}
++	displayed_frames.add(shown);
++
++	for (uint32_t i = 0; i < sdk->retired_views.size();) {
++		StreamlineSDK::RetiredView &retired = sdk->retired_views[i];
++		if (--retired.presents_left > 0) {
++			i++;
++			continue;
++		}
++		if (dlss_available.is_set()) {
++			sdk->slFreeResources(sl::kFeatureDLSS, sl::ViewportHandle(retired.view));
++		}
++		sdk->free_views.push_back(retired.view);
++		sdk->retired_views.remove_at_unordered(i);
++	}
++#endif
++}
++
++void Streamline::_new_main_token() {
++#ifdef STREAMLINE_ENABLED
++	sl::FrameToken *token = nullptr;
++	if (sdk->slGetNewFrameToken(token, nullptr) == sl::Result::eOk) {
++		sdk->main_token = token;
++	}
++	sdk->main_token_drawn = false;
++#endif
++}
++
++void Streamline::main_frame_begin() {
++#ifdef STREAMLINE_ENABLED
++	if (sdk == nullptr || sdk->device == nullptr) {
++		return;
++	}
++	RWLockRead read_lock(sdk->lock);
++	if (sdk->main_token == nullptr || sdk->main_token_drawn) {
++		_new_main_token();
++	}
++	if (reflex_running.is_set() && sdk->main_token != nullptr) {
++		sdk->slPCLSetMarker(sl::PCLMarker::eSimulationStart, *sdk->main_token);
++		sdk->main_simulating = true;
++	}
++#endif
++}
++
++void Streamline::main_simulation_end() {
++#ifdef STREAMLINE_ENABLED
++	if (sdk == nullptr || !sdk->main_simulating) {
++		return;
++	}
++	RWLockRead read_lock(sdk->lock);
++	sdk->slPCLSetMarker(sl::PCLMarker::eSimulationEnd, *sdk->main_token);
++	sdk->main_simulating = false;
++#endif
++}
++
++void Streamline::main_frame_end() {
++#ifdef STREAMLINE_ENABLED
++	if (sdk == nullptr || sdk->device == nullptr || frame_generation_max == 0) {
++		return;
++	}
++	RWLockRead read_lock(sdk->lock);
++
++	const bool wanted = requested_frames.get() > 0;
++	if (wanted != reflex_running.is_set()) {
++		sl::ReflexOptions options;
++		options.mode = wanted ? sl::ReflexMode::eLowLatency : sl::ReflexMode::eOff;
++		const sl::Result result = sdk->slReflexSetOptions(options);
++		if (result == sl::Result::eOk) {
++			reflex_running.set_to(wanted);
++		} else {
++			reflex_running.clear();
++			WARN_PRINT_ONCE("Reflex could not be started: " + _streamline_reason(result) + ".");
++		}
++	}
++
++	// Waiting here, just before input is read for the next frame, is what keeps the delay short.
++	if (reflex_running.is_set()) {
++		_new_main_token();
++		if (sdk->main_token != nullptr) {
++			sdk->slReflexSleep(*sdk->main_token);
++		}
++	}
++#endif
++}
++
++void *Streamline::main_take_draw_token() {
++#ifdef STREAMLINE_ENABLED
++	if (sdk == nullptr || sdk->device == nullptr) {
++		return nullptr;
++	}
++	RWLockRead read_lock(sdk->lock);
++	if (sdk->main_token == nullptr || sdk->main_token_drawn) {
++		_new_main_token(); // A second draw within one pass of the main loop is a frame of its own.
++	}
++	sdk->main_token_drawn = true;
++	return sdk->main_token;
++#else
++	return nullptr;
++#endif
++}
++
++void Streamline::render_begin(void *p_token) {
++#ifdef STREAMLINE_ENABLED
++	if (sdk == nullptr) {
++		return;
++	}
++	RWLockRead read_lock(sdk->lock);
++	sdk->render_token = (sl::FrameToken *)p_token;
++	sdk->ready_token = nullptr;
++	sdk->ready_view = 0;
++	if (reflex_running.is_set() && sdk->render_token != nullptr) {
++		sdk->slPCLSetMarker(sl::PCLMarker::eRenderSubmitStart, *sdk->render_token);
++		sdk->render_submitting = true;
++	}
++#endif
++}
++
++bool Streamline::dlss_fit_render_size(const Size2i &p_output_size, Size2i &r_render_size) const {
++#ifdef STREAMLINE_ENABLED
++	if (!dlss_available.is_set()) {
++		return false;
++	}
++	// Each mode takes a range of sizes and the ranges leave gaps. A size in a gap goes down to the next mode's own size,
++	// so asking for fewer pixels never draws more.
++	Size2i chosen;
++	Size2i smallest;
++	for (const sl::DLSSMode mode : DLSS_MODES) {
++		sl::DLSSOptimalSettings settings;
++		if (!_dlss_get_settings(sdk, mode, p_output_size, settings)) {
++			continue;
++		}
++		if (_dlss_mode_accepts(settings, r_render_size)) {
++			return true;
++		}
++		smallest = Size2i(settings.optimalRenderWidth, settings.optimalRenderHeight);
++		if (chosen == Size2i() && smallest.width <= r_render_size.width && smallest.height <= r_render_size.height) {
++			chosen = smallest;
++		}
++	}
++	if (chosen == Size2i()) {
++		chosen = smallest;
++	}
++	if (chosen == Size2i()) {
++		return false;
++	}
++	r_render_size = chosen;
++	return true;
++#else
++	return false;
++#endif
++}
++
++bool Streamline::take_dlss_lost() {
++	const bool lost = dlss_lost.is_set();
++	dlss_lost.clear();
++	return lost;
++}
++
++bool Streamline::swap_chain_carries_frame_generation() const {
++#ifdef STREAMLINE_ENABLED
++	return sdk != nullptr && frame_generation_max > 0 && sdk->feature_loaded && !paused.is_set();
++#else
++	return false;
++#endif
++}
++
++void Streamline::set_frame_generation_target(RID p_render_target) {
++#ifdef STREAMLINE_ENABLED
++	if (sdk != nullptr) {
++		sdk->target = p_render_target;
++	}
++#endif
++}
++
++bool Streamline::is_frame_generation_target(RID p_render_target) const {
++#ifdef STREAMLINE_ENABLED
++	return sdk != nullptr && sdk->target.is_valid() && sdk->target == p_render_target;
++#else
++	return false;
++#endif
++}
++
++uint32_t Streamline::view_create() {
++#ifdef STREAMLINE_ENABLED
++	if (sdk == nullptr) {
++		return 0;
++	}
++	uint32_t view = 0;
++	if (sdk->free_views.is_empty()) {
++		view = sdk->next_view++;
++	} else {
++		view = sdk->free_views[sdk->free_views.size() - 1];
++		sdk->free_views.remove_at(sdk->free_views.size() - 1);
++	}
++	sdk->views.insert(view, StreamlineSDK::View());
++	return view;
++#else
++	return 0;
++#endif
++}
++
++void Streamline::view_free(uint32_t p_view) {
++#ifdef STREAMLINE_ENABLED
++	if (sdk == nullptr || !sdk->views.erase(p_view)) {
++		return;
++	}
++	if (sdk->active_view == p_view) {
++		RWLockRead read_lock(sdk->lock);
++		_frame_generation_switch(false, Size2i());
++	}
++	if (sdk->ready_view == p_view) {
++		sdk->ready_view = 0;
++	}
++	sdk->retired_views.push_back({ p_view, PRESENTS_BEFORE_VIEW_RELEASE });
++#endif
++}
++
++void Streamline::view_set_constants(uint32_t p_view, const FrameConstants &p_constants) {
++#ifdef STREAMLINE_ENABLED
++	if (sdk == nullptr || sdk->render_token == nullptr) {
++		return;
++	}
++	RWLockRead read_lock(sdk->lock);
++
++	// Streamline's view space looks along +Z, the engine's along -Z.
++	Projection projection = p_constants.projection;
++	projection.columns[2] = -projection.columns[2];
++
++	sl::Constants constants;
++	constants.cameraViewToClip = _streamline_matrix(projection);
++	constants.clipToCameraView = _streamline_matrix(projection.inverse());
++	constants.clipToLensClip = _streamline_matrix(Projection());
++	constants.clipToPrevClip = _streamline_matrix(p_constants.reprojection);
++	constants.prevClipToClip = _streamline_matrix(p_constants.reprojection.inverse());
++	const Basis basis = p_constants.camera.basis.orthonormalized();
++	constants.cameraPos = _streamline_vector(p_constants.camera.origin);
++	constants.cameraRight = _streamline_vector(basis.get_column(0));
++	constants.cameraUp = _streamline_vector(basis.get_column(1));
++	constants.cameraFwd = _streamline_vector(-basis.get_column(2));
++	constants.cameraPinholeOffset = sl::float2(0.0f, 0.0f);
++	constants.cameraNear = p_constants.z_near;
++	constants.cameraFar = p_constants.z_far;
++	constants.cameraFOV = p_constants.fov_y;
++	constants.cameraAspectRatio = p_constants.aspect;
++	constants.jitterOffset = sl::float2(p_constants.jitter.x, p_constants.jitter.y);
++	constants.mvecScale = sl::float2(1.0f, 1.0f); // Already in fractions of the picture.
++	constants.depthInverted = sl::Boolean::eTrue;
++	constants.cameraMotionIncluded = sl::Boolean::eTrue;
++	constants.motionVectors3D = sl::Boolean::eFalse;
++	constants.reset = p_constants.reset ? sl::Boolean::eTrue : sl::Boolean::eFalse;
++
++	const sl::Result result = sdk->slSetConstants(constants, *sdk->render_token, sl::ViewportHandle(p_view));
++	if (result != sl::Result::eOk && result != sl::Result::eErrorDuplicatedConstants) {
++		WARN_PRINT_ONCE("Streamline refused the camera data: " + _streamline_reason(result) + ".");
++	}
++#endif
++}
++
++bool Streamline::view_tag_buffers(uint32_t p_view, const Buffer *p_buffers, uint32_t p_count, void *p_command_list) {
++#ifdef STREAMLINE_ENABLED
++	if (sdk == nullptr || sdk->render_token == nullptr) {
++		return false;
++	}
++	RWLockRead read_lock(sdk->lock);
++
++	LocalVector<sl::Resource> resources;
++	LocalVector<sl::ResourceTag> tags;
++	resources.reserve(p_count); // The tags point into it.
++	tags.reserve(p_count);
++	for (uint32_t i = 0; i < p_count; i++) {
++		const Buffer &buffer = p_buffers[i];
++		sl::Resource resource(sl::ResourceType::eTex2d, buffer.resource, buffer.state);
++		resource.width = buffer.size.width;
++		resource.height = buffer.size.height;
++		resource.nativeFormat = buffer.native_format;
++		resource.mipLevels = 1;
++		resource.arrayLayers = 1;
++		resource.flags = 0;
++		resources.push_back(resource);
++
++		sl::BufferType type = sl::kBufferTypeScalingInputColor;
++		// Colour buffers are reused by the engine later in the frame; the others belong to this feature alone.
++		sl::ResourceLifecycle lifecycle = sl::ResourceLifecycle::eValidUntilEvaluate;
++		switch (buffer.type) {
++			case BUFFER_COLOR:
++				break;
++			case BUFFER_OUTPUT:
++				type = sl::kBufferTypeScalingOutputColor;
++				break;
++			case BUFFER_DEPTH:
++				type = sl::kBufferTypeDepth;
++				lifecycle = sl::ResourceLifecycle::eValidUntilPresent;
++				break;
++			case BUFFER_MOTION_VECTORS:
++				type = sl::kBufferTypeMotionVectors;
++				lifecycle = sl::ResourceLifecycle::eValidUntilPresent;
++				break;
++			case BUFFER_HUDLESS:
++				type = sl::kBufferTypeHUDLessColor;
++				lifecycle = sl::ResourceLifecycle::eValidUntilPresent;
++				break;
++		}
++		const sl::Extent extent{ 0, 0, uint32_t(buffer.size.width), uint32_t(buffer.size.height) };
++		tags.push_back(sl::ResourceTag(&resources[i], type, lifecycle, &extent));
++	}
++
++	const sl::Result result = sdk->slSetTagForFrame(*sdk->render_token, sl::ViewportHandle(p_view), tags.ptr(), tags.size(), (sl::CommandBuffer *)p_command_list);
++	if (result != sl::Result::eOk) {
++		WARN_PRINT_ONCE("Streamline refused a texture: " + _streamline_reason(result) + ".");
++		return false;
++	}
++	return true;
++#else
++	return false;
++#endif
++}
++
++void Streamline::view_ready_for_frame_generation(uint32_t p_view, const Size2i &p_render_size) {
++#ifdef STREAMLINE_ENABLED
++	if (sdk != nullptr) {
++		sdk->ready_token = sdk->render_token;
++		sdk->ready_view = p_view;
++		sdk->ready_render_size = p_render_size;
++	}
++#endif
++}
++
++bool Streamline::view_upscale(uint32_t p_view, const Size2i &p_render_size, const Size2i &p_output_size, void *p_command_list) {
++#ifdef STREAMLINE_ENABLED
++	if (!dlss_available.is_set() || sdk->render_token == nullptr) {
++		return false;
++	}
++	RWLockRead read_lock(sdk->lock);
++
++	StreamlineSDK::View *view = sdk->views.getptr(p_view);
++	if (view == nullptr) {
++		return false;
++	}
++	if (view->render_size != p_render_size || view->output_size != p_output_size) {
++		view->render_size = p_render_size;
++		view->output_size = p_output_size;
++		view->mode = sl::DLSSMode::eOff;
++		int64_t nearest = INT64_MAX;
++		for (const sl::DLSSMode mode : DLSS_MODES) {
++			sl::DLSSOptimalSettings settings;
++			if (_dlss_get_settings(sdk, mode, p_output_size, settings) && _dlss_mode_accepts(settings, p_render_size)) {
++				const int64_t distance = Math::abs(int64_t(settings.optimalRenderWidth) - int64_t(p_render_size.width));
++				if (distance < nearest) {
++					nearest = distance;
++					view->mode = mode;
++				}
++			}
++		}
++	}
++	if (view->mode == sl::DLSSMode::eOff) {
++		// The size was fitted to one of the modes beforehand, so this is not expected.
++		WARN_PRINT_ONCE(vformat("DLSS has no mode for %s scaled to %s.", p_render_size, p_output_size));
++		return false;
++	}
++
++	sl::DLSSOptions options;
++	options.mode = view->mode;
++	options.outputWidth = p_output_size.width;
++	options.outputHeight = p_output_size.height;
++	options.colorBuffersHDR = sl::Boolean::eTrue;
++	options.useAutoExposure = sl::Boolean::eTrue;
++	const sl::DLSSPreset chosen_preset = sl::DLSSPreset(preset.get());
++	options.dlaaPreset = chosen_preset;
++	options.qualityPreset = chosen_preset;
++	options.balancedPreset = chosen_preset;
++	options.performancePreset = chosen_preset;
++	options.ultraPerformancePreset = chosen_preset;
++
++	const sl::ViewportHandle handle(p_view);
++	sl::Result result = sdk->slDLSSSetOptions(handle, options);
++	if (result == sl::Result::eOk) {
++		const sl::BaseStructure *inputs[] = { &handle };
++		result = sdk->slEvaluateFeature(sl::kFeatureDLSS, *sdk->render_token, inputs, 1, (sl::CommandBuffer *)p_command_list);
++	}
++	if (result != sl::Result::eOk) {
++		const String reason = _streamline_reason(result);
++		dlss_available.clear();
++		dlss_lost.set();
++		_set_text(status, "stopped: " + reason);
++		WARN_PRINT("DLSS could not upscale a frame and was turned off: " + reason + ".");
++		return false;
++	}
++	return true;
++#else
++	return false;
++#endif
++}
+diff --git a/drivers/streamline/streamline.h b/drivers/streamline/streamline.h
+new file mode 100644
+index 0000000..9fb8899
+--- /dev/null
++++ b/drivers/streamline/streamline.h
+@@ -0,0 +1,188 @@
++/**************************************************************************/
++/*  streamline.h                                                          */
++/**************************************************************************/
++/*                             GODOT ENGINE                               */
++/*                        https://godotengine.org                         */
++/**************************************************************************/
++/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
++/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
++/*                                                                        */
++/* Permission is hereby granted, free of charge, to any person obtaining  */
++/* a copy of this software and associated documentation files (the        */
++/* "Software"), to deal in the Software without restriction, including    */
++/* without limitation the rights to use, copy, modify, merge, publish,    */
++/* distribute, sublicense, and/or sell copies of the Software, and to     */
++/* permit persons to whom the Software is furnished to do so, subject to  */
++/* the following conditions:                                              */
++/*                                                                        */
++/* The above copyright notice and this permission notice shall be         */
++/* included in all copies or substantial portions of the Software.        */
++/*                                                                        */
++/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
++/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
++/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
++/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
++/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
++/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
++/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
++/**************************************************************************/
++
++
++#pragma once
++
++#include "core/object/class_db.h"
++#include "core/os/mutex.h"
++#include "core/templates/safe_refcount.h"
++
++struct StreamlineSDK;
++
++/// NVIDIA DLSS Super Resolution and DLSS Frame Generation, through the Streamline library.
++///
++/// Off unless the project sets `rendering/streamline/enabled` before startup, Direct3D 12 is the driver, the engine was
++/// built with the Streamline headers, NVIDIA's DLLs are beside the executable and a GPU supports DLSS. If any of that is
++/// missing, nothing of Streamline stays active and the device is created exactly as in a stock engine.
++///
++/// No Streamline type appears here, so callers need neither the SDK nor conditionals.
++class Streamline : public Object {
++	GDCLASS(Streamline, Object);
++
++public:
++	/// Camera data for one view of one frame. Matrices are the engine's, for column vectors and without jitter.
++	struct FrameConstants {
++		Projection projection; // View to clip, with the engine's depth correction applied.
++		Projection reprojection; // Clip to the previous frame's clip.
++		Transform3D camera;
++		Vector2 jitter; // In render pixels.
++		float z_near = 0.0;
++		float z_far = 0.0;
++		float fov_y = 0.0; // Radians.
++		float aspect = 1.0;
++		bool reset = false;
++	};
++
++	enum BufferType {
++		BUFFER_COLOR,
++		BUFFER_OUTPUT,
++		BUFFER_DEPTH,
++		BUFFER_MOTION_VECTORS,
++		BUFFER_HUDLESS,
++	};
++
++	/// A native texture as the graphics driver describes it.
++	struct Buffer {
++		BufferType type = BUFFER_COLOR;
++		void *resource = nullptr;
++		uint32_t state = 0;
++		uint32_t native_format = 0;
++		Size2i size;
++	};
++
++	/// The most frames that are ever put between two rendered ones: 4x frame generation.
++	static constexpr int MAX_GENERATED_FRAMES = 3;
++
++private:
++	static Streamline *singleton;
++
++	StreamlineSDK *sdk = nullptr;
++	mutable Mutex text_mutex; // The render thread writes the two texts, the project reads them.
++	String status = "off";
++	String frame_generation_status = "off";
++
++	SafeFlag dlss_available;
++	SafeFlag dlss_lost;
++	int frame_generation_max = 0;
++	bool frame_generation_vsync = false;
++
++	// Set from the main thread, read by the render thread.
++	SafeNumeric<int> requested_frames;
++	SafeFlag paused;
++	SafeNumeric<int> hud_layer;
++	SafeNumeric<int> preset;
++	SafeFlag reflex_running;
++
++	SafeNumeric<uint64_t> displayed_frames;
++
++	void _set_text(String &r_text, const String &p_value);
++	void _set_unsupported(const String &p_reason);
++	void _frame_generation_failed(const String &p_reason);
++	void _frame_generation_switch(bool p_on, const Size2i &p_output_size);
++	void _new_main_token();
++
++protected:
++	static void _bind_methods();
++
++public:
++	static Streamline *get_singleton() { return singleton; }
++	/// Creates the singleton and its project settings.
++	static void create();
++	static void destroy();
++
++	// Project-facing.
++	bool is_dlss_available() const { return dlss_available.is_set(); }
++	String get_status() const;
++	int get_frame_generation_max() const { return frame_generation_max; }
++	String get_frame_generation_status() const;
++	bool is_frame_generation_vsync_supported() const { return frame_generation_vsync; }
++	void set_generated_frames(int p_frames);
++	int get_generated_frames() const { return requested_frames.get(); }
++	void set_frame_generation_paused(bool p_paused);
++	bool is_frame_generation_paused() const { return paused.is_set(); }
++	void set_hud_layer(int p_layer) { hud_layer.set(p_layer); }
++	int get_hud_layer() const { return hud_layer.get(); }
++	void set_dlss_preset(const String &p_preset);
++	String get_dlss_preset() const;
++	uint64_t get_displayed_frames() const { return displayed_frames.get(); }
++
++	/// Whether any of it works on this device: DLSS, frame generation or both.
++	bool is_active() const { return dlss_available.is_set() || frame_generation_max > 0; }
++
++	// Direct3D 12 driver. The function getters return null when the system's own functions are to be used.
++	void d3d12_startup();
++	void *d3d12_get_create_factory_function() const;
++	void *d3d12_get_create_device_function() const;
++	void d3d12_device_created(void *p_device, const void *p_adapter_luid);
++	void d3d12_device_destroyed(void *p_device);
++
++	/// Whether a swap chain made now would carry frame generation. One made before this changed has to be made again.
++	/// `p_exists` tells whether the swap chain asked about is among those counted.
++	bool swap_chain_wants_frame_generation(bool p_exists) const;
++	void swap_chain_count_changed(int p_change);
++	/// Making a swap chain with frame generation did not work; do without from now on.
++	void swap_chain_failed();
++	/// The system's own object behind a Streamline proxy, or the object itself. Adds a reference either way.
++	void *d3d12_get_native(void *p_object) const;
++	/// To be called with the GPU idle, before a swap chain is resized or made again.
++	void swap_chain_about_to_change();
++	/// Loads or unloads frame generation ahead of making a swap chain. Returns whether it is loaded.
++	bool swap_chain_prepare(bool p_frame_generation);
++	void present_begin(const Size2i &p_output_size, bool p_vsync, bool p_frame_generation);
++	void present_end(bool p_frame_generation);
++
++	// Main loop, on the main thread.
++	void main_frame_begin();
++	void main_simulation_end();
++	void main_frame_end();
++	/// The frame handle for a draw that is about to be handed to the render thread.
++	void *main_take_draw_token();
++
++	// Renderer, on the render thread.
++	void render_begin(void *p_token);
++	bool dlss_fit_render_size(const Size2i &p_output_size, Size2i &r_render_size) const;
++	/// Whether DLSS stopped working since this was last asked. Its viewports then have to fall back to something else.
++	bool take_dlss_lost();
++	/// Whether the window is ready to have frames generated for it.
++	bool swap_chain_carries_frame_generation() const;
++	/// The render target that frame generation needs the camera, depth and motion of; null when it is off.
++	void set_frame_generation_target(RID p_render_target);
++	bool is_frame_generation_target(RID p_render_target) const;
++	uint32_t view_create();
++	void view_free(uint32_t p_view);
++	void view_set_constants(uint32_t p_view, const FrameConstants &p_constants);
++	bool view_tag_buffers(uint32_t p_view, const Buffer *p_buffers, uint32_t p_count, void *p_command_list);
++	/// Marks a view as the one on the window this frame, so that frames can be generated from it.
++	void view_ready_for_frame_generation(uint32_t p_view, const Size2i &p_render_size);
++	bool view_upscale(uint32_t p_view, const Size2i &p_render_size, const Size2i &p_output_size, void *p_command_list);
++
++	Streamline();
++	~Streamline();
++};
+diff --git a/main/main.cpp b/main/main.cpp
+index b8a7c6c..6d25516 100644
+--- a/main/main.cpp
++++ b/main/main.cpp
+@@ -60,6 +60,7 @@
+ #include "core/variant/variant_parser.h"
+ #include "core/version.h"
+ #include "drivers/register_driver_types.h"
++#include "drivers/streamline/streamline.h"
+ #include "main/app_icon.gen.h"
+ #include "main/main_timer_sync.h"
+ #include "main/performance.h"
+@@ -761,6 +762,7 @@ Error Main::test_setup() {
+ 	globals = memnew(ProjectSettings);
+ 
+ 	register_core_settings(); // Here globals are present.
++	Streamline::create();
+ 
+ 	translation_server = memnew(TranslationServer);
+ 	tsman = memnew(TextServerManager);
+@@ -916,6 +918,7 @@ void Main::test_cleanup() {
+ 		rendering_server->finish();
+ 		memdelete(rendering_server);
+ 	}
++	Streamline::destroy();
+ 	if (message_queue) {
+ 		message_queue->flush();
+ 		memdelete(message_queue);
+@@ -2378,6 +2381,8 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
+ 	// for project settings. For example, a Linux user should be able to configure that they want
+ 	// to export for D3D12 on Windows and Metal on macOS even if their host platform can't use those.
+ 
++	Streamline::create();
++
+ 	{
+ 		// RenderingDevice driver overrides per platform.
+ 		GLOBAL_DEF_RST("rendering/rendering_device/driver", "vulkan");
+@@ -2961,6 +2966,8 @@ error:
+ 
+ 	EngineDebugger::deinitialize();
+ 
++	Streamline::destroy();
++
+ 	if (performance) {
+ 		memdelete(performance);
+ 	}
+@@ -4918,6 +4925,7 @@ bool Main::iteration() {
+ 	GodotProfileZone("Main::iteration");
+ 	GodotProfileZoneGroupedFirst(_profile_zone, "prepare");
+ 	iterating++;
++	Streamline::get_singleton()->main_frame_begin();
+ 
+ 	const uint64_t ticks = OS::get_singleton()->get_ticks_usec();
+ 	Engine::get_singleton()->_frame_ticks = ticks;
+@@ -5069,6 +5077,8 @@ bool Main::iteration() {
+ 	NavigationServer3D::get_singleton()->process(process_step * time_scale);
+ #endif // NAVIGATION_3D_DISABLED
+ 
++	Streamline::get_singleton()->main_simulation_end();
++
+ 	GodotProfileZoneGrouped(_profile_zone, "RenderingServer::sync");
+ 	RenderingServer::get_singleton()->sync(); //sync if still drawing from previous frames.
+ 
+@@ -5172,6 +5182,7 @@ bool Main::iteration() {
+ 
+ 	GodotProfileZoneGrouped(_profile_zone, "OS::add_frame_delay");
+ 	OS::get_singleton()->add_frame_delay(DisplayServer::get_singleton()->window_can_draw(), wake_for_events);
++	Streamline::get_singleton()->main_frame_end();
+ 
+ #ifdef TOOLS_ENABLED
+ 	if (auto_build_solutions) {
+@@ -5331,6 +5342,8 @@ void Main::cleanup(bool p_force) {
+ 
+ 	finalize_display();
+ 
++	Streamline::destroy();
++
+ 	if (input) {
+ 		memdelete(input);
+ 	}
+diff --git a/platform/windows/detect.py b/platform/windows/detect.py
+index 4f6a726..601e49d 100644
+--- a/platform/windows/detect.py
++++ b/platform/windows/detect.py
+@@ -267,6 +267,11 @@ def get_opts():
+             "Whether the Agility SDK DLLs will be stored in arch-specific subdirectories",
+             False,
+         ),
++        (
++            "streamline_sdk_path",
++            "Path to the NVIDIA Streamline SDK, for DLSS with D3D12 (optional, only its headers are used)",
++            "",
++        ),
+         BoolVariable("use_pix", "Use PIX (Performance tuning and debugging for DirectX 12) runtime", False),
+         (
+             "pix_path",
+diff --git a/scene/main/viewport.cpp b/scene/main/viewport.cpp
+index 54f9f2c..feec395 100644
+--- a/scene/main/viewport.cpp
++++ b/scene/main/viewport.cpp
+@@ -5433,6 +5433,7 @@ void Viewport::_bind_methods() {
+ 	BIND_ENUM_CONSTANT(SCALING_3D_MODE_METALFX_SPATIAL);
+ 	BIND_ENUM_CONSTANT(SCALING_3D_MODE_METALFX_TEMPORAL);
+ 	BIND_ENUM_CONSTANT(SCALING_3D_MODE_NEAREST);
++	BIND_ENUM_CONSTANT(SCALING_3D_MODE_DLSS);
+ 	BIND_ENUM_CONSTANT(SCALING_3D_MODE_MAX);
+ 
+ 	BIND_ENUM_CONSTANT(MSAA_DISABLED);
+diff --git a/scene/main/viewport.h b/scene/main/viewport.h
+index 4e1c272..f3456b4 100644
+--- a/scene/main/viewport.h
++++ b/scene/main/viewport.h
+@@ -104,6 +104,7 @@ public:
+ 		SCALING_3D_MODE_METALFX_SPATIAL,
+ 		SCALING_3D_MODE_METALFX_TEMPORAL,
+ 		SCALING_3D_MODE_NEAREST,
++		SCALING_3D_MODE_DLSS,
+ 		SCALING_3D_MODE_MAX
+ 	};
+ 
+diff --git a/servers/rendering/renderer_rd/effects/dlss.cpp b/servers/rendering/renderer_rd/effects/dlss.cpp
+new file mode 100644
+index 0000000..3ebe963
+--- /dev/null
++++ b/servers/rendering/renderer_rd/effects/dlss.cpp
+@@ -0,0 +1,240 @@
++/**************************************************************************/
++/*  dlss.cpp                                                              */
++/**************************************************************************/
++/*                             GODOT ENGINE                               */
++/*                        https://godotengine.org                         */
++/**************************************************************************/
++/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
++/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
++/*                                                                        */
++/* Permission is hereby granted, free of charge, to any person obtaining  */
++/* a copy of this software and associated documentation files (the        */
++/* "Software"), to deal in the Software without restriction, including    */
++/* without limitation the rights to use, copy, modify, merge, publish,    */
++/* distribute, sublicense, and/or sell copies of the Software, and to     */
++/* permit persons to whom the Software is furnished to do so, subject to  */
++/* the following conditions:                                              */
++/*                                                                        */
++/* The above copyright notice and this permission notice shall be         */
++/* included in all copies or substantial portions of the Software.        */
++/*                                                                        */
++/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
++/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
++/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
++/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
++/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
++/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
++/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
++/**************************************************************************/
++
++
++#include "dlss.h"
++
++#include "servers/rendering/renderer_rd/storage_rd/material_storage.h"
++#include "servers/rendering/renderer_rd/storage_rd/texture_storage.h"
++#include "servers/rendering/renderer_rd/uniform_set_cache_rd.h"
++
++using namespace RendererRD;
++
++DLSSEffect *DLSSEffect::singleton = nullptr;
++
++DLSSContext::~DLSSContext() {
++	if (depth.is_valid()) {
++		RD::get_singleton()->free_rid(depth);
++	}
++	if (motion.is_valid()) {
++		RD::get_singleton()->free_rid(motion);
++	}
++	Streamline::get_singleton()->view_free(view);
++}
++
++DLSSEffect::DLSSEffect() {
++	singleton = this;
++
++	Vector<String> modes;
++	modes.push_back("");
++	shader.initialize(modes);
++	shader_version = shader.version_create();
++	pipeline = RD::get_singleton()->compute_pipeline_create(shader.version_get_shader(shader_version, 0));
++}
++
++DLSSEffect::~DLSSEffect() {
++	if (hudless.is_valid()) {
++		RD::get_singleton()->free_rid(hudless);
++	}
++	shader.version_free(shader_version);
++	singleton = nullptr;
++}
++
++DLSSContext *DLSSEffect::create_context(const Size2i &p_internal_size) {
++	DLSSContext *context = memnew(DLSSContext);
++	context->view = Streamline::get_singleton()->view_create();
++	context->internal_size = p_internal_size;
++
++	RD::TextureFormat format;
++	format.width = p_internal_size.width;
++	format.height = p_internal_size.height;
++	format.usage_bits = RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT;
++	format.format = RD::DATA_FORMAT_R32_SFLOAT;
++	context->depth = RD::get_singleton()->texture_create(format, RD::TextureView());
++	RD::get_singleton()->set_resource_name(context->depth, "DLSS Depth");
++	format.format = RD::DATA_FORMAT_R16G16_SFLOAT;
++	context->motion = RD::get_singleton()->texture_create(format, RD::TextureView());
++	RD::get_singleton()->set_resource_name(context->motion, "DLSS Motion Vectors");
++	return context;
++}
++
++void DLSSEffect::_add_texture(Job *p_job, LocalVector<RD::CallbackResource> &r_uses, Streamline::BufferType p_type, RID p_texture, const Size2i &p_size) {
++	Job::Texture texture;
++	texture.id = RD::get_singleton()->texture_get_driver_id(p_texture);
++	texture.buffer.type = p_type;
++	texture.buffer.size = p_size;
++	p_job->textures.push_back(texture);
++
++	RD::CallbackResource use;
++	use.rid = p_texture;
++	use.usage = p_type == Streamline::BUFFER_OUTPUT ? RD::CALLBACK_RESOURCE_USAGE_STORAGE_IMAGE_READ_WRITE : RD::CALLBACK_RESOURCE_USAGE_TEXTURE_SAMPLE;
++	r_uses.push_back(use);
++}
++
++void DLSSEffect::_run(RenderingDeviceDriver *p_driver, RDD::CommandBufferID p_command_buffer, void *p_job) {
++	Job *job = (Job *)p_job;
++	void *command_list = p_driver->command_external_begin(p_command_buffer);
++	if (command_list != nullptr) {
++		Streamline *streamline = Streamline::get_singleton();
++		LocalVector<Streamline::Buffer> buffers;
++		for (Job::Texture &texture : job->textures) {
++			RDD::ExternalTexture external = p_driver->command_external_use_texture(p_command_buffer, texture.id, texture.buffer.type == Streamline::BUFFER_OUTPUT);
++			texture.buffer.resource = external.resource;
++			texture.buffer.state = external.state;
++			texture.buffer.native_format = external.native_format;
++			buffers.push_back(texture.buffer);
++		}
++
++		if (job->set_constants) {
++			streamline->view_set_constants(job->view, job->constants);
++		}
++		if (streamline->view_tag_buffers(job->view, buffers.ptr(), buffers.size(), command_list) && job->upscale) {
++			streamline->view_upscale(job->view, job->internal_size, job->target_size, command_list);
++		}
++		p_driver->command_external_end(p_command_buffer);
++	}
++	memdelete(job);
++}
++
++void DLSSEffect::process(const Parameters &p_parameters) {
++	DLSSContext *context = p_parameters.context;
++	ERR_FAIL_NULL(context);
++	RD *rd = RD::get_singleton();
++
++	// Clip space as the shaders see it, Y down, for the pixels the engine wrote no motion for.
++	Projection correction;
++	correction.set_depth_correction(true, true, false);
++	const Transform3D to_previous_view = p_parameters.previous_transform.affine_inverse() * p_parameters.transform;
++	const Projection reprojection = (correction * p_parameters.previous_projection) * to_previous_view * (correction * p_parameters.projection).inverse();
++
++	rd->draw_command_begin_label("DLSS Inputs");
++	{
++		PushConstant push_constant = {};
++		MaterialStorage::store_camera(reprojection, push_constant.reprojection);
++		push_constant.resolution[0] = context->internal_size.width;
++		push_constant.resolution[1] = context->internal_size.height;
++
++		const RID sampler = MaterialStorage::get_singleton()->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_NEAREST, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
++		RD::Uniform u_depth(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, Vector<RID>({ sampler, p_parameters.depth }));
++		RD::Uniform u_velocity(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 1, Vector<RID>({ sampler, p_parameters.velocity }));
++		RD::Uniform u_depth_out(RD::UNIFORM_TYPE_IMAGE, 2, context->depth);
++		RD::Uniform u_motion_out(RD::UNIFORM_TYPE_IMAGE, 3, context->motion);
++
++		const RID version = shader.version_get_shader(shader_version, 0);
++		RD::ComputeListID list = rd->compute_list_begin();
++		rd->compute_list_bind_compute_pipeline(list, pipeline);
++		rd->compute_list_bind_uniform_set(list, UniformSetCacheRD::get_singleton()->get_cache(version, 0, u_depth, u_velocity, u_depth_out, u_motion_out), 0);
++		rd->compute_list_set_push_constant(list, &push_constant, sizeof(PushConstant));
++		rd->compute_list_dispatch_threads(list, context->internal_size.width, context->internal_size.height, 1);
++		rd->compute_list_end();
++	}
++	rd->draw_command_end_label();
++
++	Job *job = memnew(Job);
++	job->view = context->view;
++	job->set_constants = true;
++	job->upscale = p_parameters.upscale;
++	job->internal_size = context->internal_size;
++	job->target_size = p_parameters.target_size;
++
++	// Clip space as Direct3D has it: Y up, and depth from 1 at the near plane to 0.
++	correction.set_depth_correction(false, true, true);
++	const float aspect = p_parameters.projection.get_aspect();
++	const float fov_x = p_parameters.projection.get_fov();
++	Streamline::FrameConstants &constants = job->constants;
++	constants.projection = correction * p_parameters.projection;
++	constants.reprojection = (correction * p_parameters.previous_projection) * to_previous_view * constants.projection.inverse();
++	constants.camera = p_parameters.transform;
++	constants.jitter = p_parameters.jitter;
++	constants.z_near = p_parameters.z_near;
++	constants.z_far = p_parameters.z_far;
++	constants.fov_y = Math::deg_to_rad(p_parameters.projection.get_fovy(fov_x, 1.0 / aspect));
++	constants.aspect = aspect;
++	constants.reset = p_parameters.reset || context->fresh;
++	context->fresh = false;
++
++	LocalVector<RD::CallbackResource> uses;
++	_add_texture(job, uses, Streamline::BUFFER_DEPTH, context->depth, context->internal_size);
++	_add_texture(job, uses, Streamline::BUFFER_MOTION_VECTORS, context->motion, context->internal_size);
++	if (p_parameters.upscale) {
++		_add_texture(job, uses, Streamline::BUFFER_COLOR, p_parameters.color, context->internal_size);
++		_add_texture(job, uses, Streamline::BUFFER_OUTPUT, p_parameters.output, p_parameters.target_size);
++	}
++	if (rd->driver_callback_add(&DLSSEffect::_run, job, uses) != OK) {
++		memdelete(job);
++		return;
++	}
++
++	hudless_view = 0;
++	if (p_parameters.generate_frames) {
++		Streamline::get_singleton()->view_ready_for_frame_generation(context->view, context->internal_size);
++		hudless_view = context->view;
++	}
++}
++
++void DLSSEffect::capture_before_hud(RID p_render_target) {
++	if (hudless_view == 0) {
++		return; // No 3D view was drawn into it this frame.
++	}
++	const uint32_t view = hudless_view;
++	hudless_view = 0;
++
++	RD *rd = RD::get_singleton();
++	TextureStorage *texture_storage = TextureStorage::get_singleton();
++	if (texture_storage->render_target_is_using_hdr(p_render_target)) {
++		return; // The window's picture is converted later on, so it would not match.
++	}
++	const RID source = texture_storage->render_target_get_rd_texture(p_render_target);
++	ERR_FAIL_COND(source.is_null());
++	const RD::TextureFormat source_format = rd->texture_get_format(source);
++	const Size2i size(source_format.width, source_format.height);
++
++	if (hudless_size != size) {
++		if (hudless.is_valid()) {
++			rd->free_rid(hudless);
++		}
++		RD::TextureFormat format;
++		format.format = source_format.format;
++		format.width = size.width;
++		format.height = size.height;
++		format.usage_bits = RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_CAN_COPY_TO_BIT;
++		hudless = rd->texture_create(format, RD::TextureView());
++		rd->set_resource_name(hudless, "DLSS Picture Without HUD");
++		hudless_size = size;
++	}
++	rd->texture_copy(source, hudless, Vector3(), Vector3(), Vector3(size.width, size.height, 1), 0, 0, 0, 0);
++
++	Job *job = memnew(Job);
++	job->view = view;
++	LocalVector<RD::CallbackResource> uses;
++	_add_texture(job, uses, Streamline::BUFFER_HUDLESS, hudless, size);
++	if (rd->driver_callback_add(&DLSSEffect::_run, job, uses) != OK) {
++		memdelete(job);
++	}
++}
+diff --git a/servers/rendering/renderer_rd/effects/dlss.h b/servers/rendering/renderer_rd/effects/dlss.h
+new file mode 100644
+index 0000000..f55bda3
+--- /dev/null
++++ b/servers/rendering/renderer_rd/effects/dlss.h
+@@ -0,0 +1,120 @@
++/**************************************************************************/
++/*  dlss.h                                                                */
++/**************************************************************************/
++/*                             GODOT ENGINE                               */
++/*                        https://godotengine.org                         */
++/**************************************************************************/
++/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
++/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
++/*                                                                        */
++/* Permission is hereby granted, free of charge, to any person obtaining  */
++/* a copy of this software and associated documentation files (the        */
++/* "Software"), to deal in the Software without restriction, including    */
++/* without limitation the rights to use, copy, modify, merge, publish,    */
++/* distribute, sublicense, and/or sell copies of the Software, and to     */
++/* permit persons to whom the Software is furnished to do so, subject to  */
++/* the following conditions:                                              */
++/*                                                                        */
++/* The above copyright notice and this permission notice shall be         */
++/* included in all copies or substantial portions of the Software.        */
++/*                                                                        */
++/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
++/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
++/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
++/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
++/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
++/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
++/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
++/**************************************************************************/
++
++
++#pragma once
++
++#include "drivers/streamline/streamline.h"
++#include "servers/rendering/renderer_rd/shaders/effects/dlss_inputs.glsl.gen.h"
++
++namespace RendererRD {
++
++/// The depth and motion of one 3D view, in textures of its own. DLSS Frame Generation reads them when the frame is
++/// presented, long after the engine has reused the originals.
++class DLSSContext {
++public:
++	uint32_t view = 0;
++	RID depth;
++	RID motion;
++	Size2i internal_size;
++	bool fresh = true; // Nothing has been accumulated yet.
++
++	~DLSSContext();
++};
++
++/// Hands frames to NVIDIA DLSS: to be upscaled, to have further frames generated between them, or both.
++class DLSSEffect {
++	static DLSSEffect *singleton;
++
++	struct PushConstant {
++		float reprojection[16];
++		int32_t resolution[2];
++		uint32_t pad[2];
++	};
++
++	/// Everything one graphics driver callback needs. The render graph runs it later, so nothing in it may change.
++	struct Job {
++		uint32_t view = 0;
++		Streamline::FrameConstants constants;
++		bool set_constants = false;
++		bool upscale = false;
++		Size2i internal_size;
++		Size2i target_size;
++
++		struct Texture {
++			RDD::TextureID id;
++			Streamline::Buffer buffer;
++		};
++		LocalVector<Texture> textures;
++	};
++
++	DlssInputsShaderRD shader;
++	RID shader_version;
++	RID pipeline;
++
++	RID hudless;
++	Size2i hudless_size;
++	uint32_t hudless_view = 0; // The view whose frame the next HUD-less picture belongs to.
++
++	static void _run(RenderingDeviceDriver *p_driver, RDD::CommandBufferID p_command_buffer, void *p_job);
++	static void _add_texture(Job *p_job, LocalVector<RD::CallbackResource> &r_uses, Streamline::BufferType p_type, RID p_texture, const Size2i &p_size);
++
++public:
++	struct Parameters {
++		DLSSContext *context = nullptr;
++		RID color; // Only for upscaling.
++		RID output; // Only for upscaling.
++		RID depth;
++		RID velocity;
++		Size2i target_size;
++		Projection projection;
++		Projection previous_projection;
++		Transform3D transform;
++		Transform3D previous_transform;
++		Vector2 jitter; // In render pixels.
++		float z_near = 0.0;
++		float z_far = 0.0;
++		bool reset = false;
++		bool upscale = false;
++		bool generate_frames = false;
++	};
++
++	static DLSSEffect *get_singleton() { return singleton; }
++
++	DLSSContext *create_context(const Size2i &p_internal_size);
++	void process(const Parameters &p_parameters);
++
++	/// Called before the first canvas of the HUD is drawn, so that generated frames can keep the HUD still.
++	void capture_before_hud(RID p_render_target);
++
++	DLSSEffect();
++	~DLSSEffect();
++};
++
++} // namespace RendererRD
+diff --git a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
+index 9b2d045..f421b44 100644
+--- a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
++++ b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
+@@ -91,6 +91,13 @@ void RenderForwardClustered::RenderBufferDataForwardClustered::ensure_fsr2(Rende
+ 	}
+ }
+ 
++RendererRD::DLSSContext *RenderForwardClustered::RenderBufferDataForwardClustered::ensure_dlss(RendererRD::DLSSEffect *p_effect) {
++	if (dlss_context == nullptr) {
++		dlss_context = p_effect->create_context(render_buffers->get_internal_size());
++	}
++	return dlss_context;
++}
++
+ #ifdef METAL_MFXTEMPORAL_ENABLED
+ bool RenderForwardClustered::RenderBufferDataForwardClustered::ensure_mfx_temporal(RendererRD::MFXTemporalEffect *p_effect) {
+ 	if (mfx_temporal_context == nullptr) {
+@@ -130,6 +137,11 @@ void RenderForwardClustered::RenderBufferDataForwardClustered::free_data() {
+ 		fsr2_context = nullptr;
+ 	}
+ 
++	if (dlss_context) {
++		memdelete(dlss_context);
++		dlss_context = nullptr;
++	}
++
+ #ifdef METAL_MFXTEMPORAL_ENABLED
+ 	if (mfx_temporal_context) {
+ 		memdelete(mfx_temporal_context);
+@@ -1860,12 +1872,16 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
+ 		SCALE_NONE,
+ 		SCALE_FSR2,
+ 		SCALE_MFX,
++		SCALE_DLSS,
+ 	} scale_type = SCALE_NONE;
+ 
+ 	switch (rb->get_scaling_3d_mode()) {
+ 		case RSE::VIEWPORT_SCALING_3D_MODE_FSR2:
+ 			scale_type = SCALE_FSR2;
+ 			break;
++		case RSE::VIEWPORT_SCALING_3D_MODE_DLSS:
++			scale_type = SCALE_DLSS;
++			break;
+ 		case RSE::VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL:
+ #ifdef METAL_MFXTEMPORAL_ENABLED
+ 			scale_type = SCALE_MFX;
+@@ -1878,6 +1894,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
+ 	}
+ 
+ 	bool using_upscaling = scale_type != SCALE_NONE;
++	bool using_frame_generation = dlss_effect != nullptr && Streamline::get_singleton()->is_frame_generation_target(rb->get_render_target());
+ 
+ 	// check if we need motion vectors
+ 	bool motion_vectors_required;
+@@ -1887,7 +1904,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
+ 		motion_vectors_required = true;
+ 	} else if (!is_reflection_probe && using_taa) {
+ 		motion_vectors_required = true;
+-	} else if (!is_reflection_probe && using_upscaling) {
++	} else if (!is_reflection_probe && (using_upscaling || using_frame_generation)) {
+ 		motion_vectors_required = true;
+ 	} else {
+ 		motion_vectors_required = false;
+@@ -2509,7 +2526,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
+ 	RD::get_singleton()->draw_command_begin_label("Resolve");
+ 
+ 	if (rb_data.is_valid() && use_msaa) {
+-		bool resolve_velocity_buffer = (using_taa || using_upscaling || ce_needs_motion_vectors) && rb->has_velocity_buffer(true);
++		bool resolve_velocity_buffer = (using_taa || using_upscaling || using_frame_generation || ce_needs_motion_vectors) && rb->has_velocity_buffer(true);
+ 		for (uint32_t v = 0; v < rb->get_view_count(); v++) {
+ 			RD::get_singleton()->texture_resolve_multisample(rb->get_color_msaa(v), rb->get_internal_texture(v));
+ 			resolve_effects->resolve_depth(rb->get_depth_msaa(v), rb->get_depth_texture(v), rb->get_internal_size(), texture_multisamples[msaa]);
+@@ -2618,6 +2635,30 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
+ 		}
+ 	}
+ 
++	if (rb_data.is_valid() && (scale_type == SCALE_DLSS || using_frame_generation)) {
++		RENDER_TIMESTAMP("DLSS");
++		RendererRD::DLSSEffect::Parameters params;
++		params.context = rb_data->ensure_dlss(dlss_effect);
++		params.upscale = scale_type == SCALE_DLSS;
++		params.generate_frames = using_frame_generation;
++		if (params.upscale) {
++			params.color = rb->get_internal_texture();
++			params.output = rb->get_upscaled_texture();
++		}
++		params.depth = rb->get_depth_texture();
++		params.velocity = rb->get_velocity_buffer(false);
++		params.target_size = rb->get_target_size();
++		params.projection = p_render_data->scene_data->cam_projection;
++		params.previous_projection = p_render_data->scene_data->prev_cam_projection;
++		params.transform = p_render_data->scene_data->cam_transform;
++		params.previous_transform = p_render_data->scene_data->prev_cam_transform;
++		params.jitter = p_render_data->scene_data->taa_jitter * Vector2(rb->get_internal_size()) * 0.5f;
++		params.z_near = p_render_data->scene_data->z_near;
++		params.z_far = p_render_data->scene_data->z_far;
++		params.reset = rb->take_temporal_history_dropped();
++		dlss_effect->process(params);
++	}
++
+ 	if (rb_data.is_valid()) {
+ 		_debug_draw_cluster(rb);
+ 
+@@ -5415,6 +5456,9 @@ RenderForwardClustered::RenderForwardClustered() {
+ 
+ 	taa = memnew(RendererRD::TAA);
+ 	fsr2_effect = memnew(RendererRD::FSR2Effect);
++	if (Streamline::get_singleton()->is_active()) {
++		dlss_effect = memnew(RendererRD::DLSSEffect);
++	}
+ 	if (RendererRD::RTSunShadows::is_enabled()) {
+ 		rt_sun = memnew(RendererRD::RTSunShadows);
+ 	}
+@@ -5446,6 +5490,11 @@ RenderForwardClustered::~RenderForwardClustered() {
+ 		fsr2_effect = nullptr;
+ 	}
+ 
++	if (dlss_effect) {
++		memdelete(dlss_effect);
++		dlss_effect = nullptr;
++	}
++
+ #ifdef METAL_MFXTEMPORAL_ENABLED
+ 	if (mfx_temporal_effect) {
+ 		memdelete(mfx_temporal_effect);
+diff --git a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h
+index a3de46c..c4189a3 100644
+--- a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h
++++ b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h
+@@ -33,6 +33,7 @@
+ #include "core/templates/paged_allocator.h"
+ #include "servers/rendering/multi_uma_buffer.h"
+ #include "servers/rendering/renderer_rd/cluster_builder_rd.h"
++#include "servers/rendering/renderer_rd/effects/dlss.h"
+ #include "servers/rendering/renderer_rd/effects/fsr2.h"
+ #include "servers/rendering/renderer_rd/effects/rt_sun_shadows.h"
+ #include "servers/rendering/renderer_rd/effects/motion_vectors_store.h"
+@@ -97,6 +98,7 @@ public:
+ 	private:
+ 		RenderSceneBuffersRD *render_buffers = nullptr;
+ 		RendererRD::FSR2Context *fsr2_context = nullptr;
++		RendererRD::DLSSContext *dlss_context = nullptr;
+ #ifdef METAL_MFXTEMPORAL_ENABLED
+ 		RendererRD::MFXTemporalContext *mfx_temporal_context = nullptr;
+ #endif
+@@ -146,6 +148,8 @@ public:
+ 		void ensure_fsr2(RendererRD::FSR2Effect *p_effect);
+ 		RendererRD::FSR2Context *get_fsr2_context() const { return fsr2_context; }
+ 
++		RendererRD::DLSSContext *ensure_dlss(RendererRD::DLSSEffect *p_effect);
++
+ #ifdef METAL_MFXTEMPORAL_ENABLED
+ 		bool ensure_mfx_temporal(RendererRD::MFXTemporalEffect *p_effect);
+ 		RendererRD::MFXTemporalContext *get_mfx_temporal_context() const { return mfx_temporal_context; }
+@@ -747,6 +751,7 @@ private:
+ 
+ 	RendererRD::TAA *taa = nullptr;
+ 	RendererRD::FSR2Effect *fsr2_effect = nullptr;
++	RendererRD::DLSSEffect *dlss_effect = nullptr;
+ 	RendererRD::SSEffects *ss_effects = nullptr;
+ 
+ #ifdef METAL_MFXTEMPORAL_ENABLED
+diff --git a/servers/rendering/renderer_rd/renderer_scene_render_rd.cpp b/servers/rendering/renderer_rd/renderer_scene_render_rd.cpp
+index fb4d422..ee2007c 100644
+--- a/servers/rendering/renderer_rd/renderer_scene_render_rd.cpp
++++ b/servers/rendering/renderer_rd/renderer_scene_render_rd.cpp
+@@ -470,7 +470,7 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
+ 	bool can_use_storage = _render_buffers_can_be_storage();
+ 
+ 	RSE::ViewportScaling3DMode scale_mode = rb->get_scaling_3d_mode();
+-	bool use_upscaled_texture = rb->has_upscaled_texture() && (scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR2 || scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL);
++	bool use_upscaled_texture = rb->has_upscaled_texture() && (scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR2 || scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL || scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_DLSS);
+ 	SpatialUpscaler *spatial_upscaler = nullptr;
+ 	if (can_use_effects) {
+ 		if (scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR) {
+diff --git a/servers/rendering/renderer_rd/shaders/effects/dlss_inputs.glsl b/servers/rendering/renderer_rd/shaders/effects/dlss_inputs.glsl
+new file mode 100644
+index 0000000..9cbb048
+--- /dev/null
++++ b/servers/rendering/renderer_rd/shaders/effects/dlss_inputs.glsl
+@@ -0,0 +1,38 @@
++#[compute]
++
++#version 450
++
++#VERSION_DEFINES
++
++#include "motion_vector_inc.glsl"
++
++layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
++
++layout(set = 0, binding = 0) uniform sampler2D source_depth;
++layout(set = 0, binding = 1) uniform sampler2D source_velocity;
++layout(r32f, set = 0, binding = 2) uniform restrict writeonly image2D dest_depth;
++layout(rg16f, set = 0, binding = 3) uniform restrict writeonly image2D dest_motion;
++
++layout(push_constant, std430) uniform Params {
++	highp mat4 reprojection;
++	ivec2 resolution;
++	uvec2 pad;
++}
++params;
++
++void main() {
++	ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
++	if (any(greaterThanEqual(pos, params.resolution))) {
++		return;
++	}
++
++	float depth = texelFetch(source_depth, pos, 0).x;
++	vec2 motion = texelFetch(source_velocity, pos, 0).xy;
++	if (all(lessThanEqual(motion, vec2(-1.0)))) {
++		// Nothing was drawn here with motion of its own, so only the camera moved.
++		motion = derive_motion_vector((vec2(pos) + 0.5) / vec2(params.resolution), depth, params.reprojection);
++	}
++
++	imageStore(dest_depth, pos, vec4(depth, 0.0, 0.0, 0.0));
++	imageStore(dest_motion, pos, vec4(motion, 0.0, 0.0));
++}
+diff --git a/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h b/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h
+index cae09e1..d802cf9 100644
+--- a/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h
++++ b/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h
+@@ -95,6 +95,7 @@ private:
+ 	RSE::ViewportMSAA msaa_3d = RSE::VIEWPORT_MSAA_DISABLED;
+ 	RSE::ViewportScreenSpaceAA screen_space_aa = RSE::VIEWPORT_SCREEN_SPACE_AA_DISABLED;
+ 	bool use_taa = false;
++	bool temporal_history_dropped = false;
+ 	bool use_debanding = false;
+ 	RD::TextureSamples texture_samples = RD::TEXTURE_SAMPLES_1;
+ 
+@@ -204,6 +205,13 @@ public:
+ 	virtual void set_texture_mipmap_bias(float p_texture_mipmap_bias) override;
+ 	virtual void set_anisotropic_filtering_level(RSE::ViewportAnisotropicFiltering p_anisotropic_filtering_level) override;
+ 	virtual void set_use_debanding(bool p_use_debanding) override;
++	virtual void drop_temporal_history() override { temporal_history_dropped = true; }
++	/// Whether the history was dropped since this was last asked.
++	bool take_temporal_history_dropped() {
++		const bool dropped = temporal_history_dropped;
++		temporal_history_dropped = false;
++		return dropped;
++	}
+ 
+ #ifdef METAL_ENABLED
+ 	void ensure_mfx(RendererRD::MFXSpatialEffect *p_effect);
+diff --git a/servers/rendering/renderer_viewport.cpp b/servers/rendering/renderer_viewport.cpp
+index 8098fea..702b409 100644
+--- a/servers/rendering/renderer_viewport.cpp
++++ b/servers/rendering/renderer_viewport.cpp
+@@ -36,9 +36,11 @@
+ #include "core/object/worker_thread_pool.h"
+ #include "core/os/os.h"
+ #include "core/profiling/profiling.h"
++#include "drivers/streamline/streamline.h"
+ #include "servers/display/display_server.h"
+ #include "servers/rendering/renderer_canvas_cull.h"
+ #include "servers/rendering/renderer_compositor.h"
++#include "servers/rendering/renderer_rd/effects/dlss.h"
+ #include "servers/rendering/renderer_scene_occlusion_cull.h"
+ #include "servers/rendering/rendering_device.h"
+ #include "servers/rendering/rendering_method.h"
+@@ -159,6 +161,11 @@ void RendererViewport::_configure_3d_render_buffers(Viewport *p_viewport) {
+ 				WARN_PRINT_ONCE("MetalFX and FSR upscaling are not supported in the Compatibility renderer. Falling back to bilinear scaling.");
+ 			}
+ 
++			if (scaling_3d_mode == RSE::VIEWPORT_SCALING_3D_MODE_DLSS && (!Streamline::get_singleton()->is_dlss_available() || p_viewport->view_count != 1)) {
++				scaling_3d_mode = RSE::VIEWPORT_SCALING_3D_MODE_FSR2;
++				WARN_PRINT_ONCE("DLSS is not available. Falling back to FSR 2 scaling.");
++			}
++
+ 			if ((scaling_3d_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR || scaling_3d_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR2 || scaling_3d_mode == RSE::VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL) && OS::get_singleton()->get_current_rendering_method() == "mobile") {
+ 				scaling_3d_mode = RSE::VIEWPORT_SCALING_3D_MODE_BILINEAR;
+ 				scaling_type = RSE::scaling_3d_mode_type(scaling_3d_mode);
+@@ -248,6 +255,17 @@ void RendererViewport::_configure_3d_render_buffers(Viewport *p_viewport) {
+ 					render_width = MAX(target_width * scaling_3d_scale, 1.0); // target_width / (target_width * scaling)
+ 					render_height = MAX(target_height * scaling_3d_scale, 1.0);
+ 					break;
++				case RSE::VIEWPORT_SCALING_3D_MODE_DLSS: {
++					target_width = p_viewport->size.width;
++					target_height = p_viewport->size.height;
++					Size2i render_size(MAX(target_width * scaling_3d_scale, 1.0), MAX(target_height * scaling_3d_scale, 1.0));
++					if (!Streamline::get_singleton()->dlss_fit_render_size(Size2i(target_width, target_height), render_size)) {
++						scaling_3d_mode = RSE::VIEWPORT_SCALING_3D_MODE_FSR2;
++						WARN_PRINT_ONCE(vformat("DLSS cannot scale to %dx%d. Falling back to FSR 2 scaling.", target_width, target_height));
++					}
++					render_width = render_size.width;
++					render_height = render_size.height;
++				} break;
+ 				case RSE::VIEWPORT_SCALING_3D_MODE_OFF:
+ 					target_width = p_viewport->size.width;
+ 					target_height = p_viewport->size.height;
+@@ -349,6 +367,7 @@ void RendererViewport::_draw_viewport(Viewport *p_viewport) {
+ 
+ 	/* Camera should always be BEFORE any other 3D */
+ 
++	bool needs_picture_before_hud = Streamline::get_singleton()->is_frame_generation_target(p_viewport->render_target) && RendererRD::DLSSEffect::get_singleton() != nullptr;
+ 	bool can_draw_2d = !p_viewport->disable_2d && p_viewport->view_count == 1; // Stereo rendering does not support 2D, no depth data
+ 	bool scenario_draw_canvas_bg = false; //draw canvas, or some layer of it, as BG for 3D instead of in front
+ 	int scenario_canvas_max_layer = 0;
+@@ -682,8 +701,14 @@ void RendererViewport::_draw_viewport(Viewport *p_viewport) {
+ 			scenario_draw_canvas_bg = false;
+ 		}
+ 
++		const int hud_layer = Streamline::get_singleton()->get_hud_layer();
+ 		int canvas_idx = 0;
+ 		for (const KeyValue<Viewport::CanvasKey, Viewport::CanvasData *> &E : canvas_map) {
++			if (needs_picture_before_hud && E.key.get_layer() >= hud_layer) {
++				RendererRD::DLSSEffect::get_singleton()->capture_before_hud(p_viewport->render_target);
++				needs_picture_before_hud = false;
++			}
++
+ 			RendererCanvasCull::Canvas *canvas = static_cast<RendererCanvasCull::Canvas *>(E.value->canvas);
+ 
+ 			Transform2D xform = _canvas_get_transform(p_viewport, canvas, E.value, clip_rect.size);
+@@ -803,6 +828,30 @@ void RendererViewport::draw_viewports(bool p_swap_buffers) {
+ 		sorted_active_viewports_dirty = false;
+ 	}
+ 
++	{
++		Streamline *streamline = Streamline::get_singleton();
++		if (streamline->take_dlss_lost()) {
++			for (Viewport *vp : active_viewports) {
++				if (vp->scaling_3d_mode == RSE::VIEWPORT_SCALING_3D_MODE_DLSS) {
++					_configure_3d_render_buffers(vp);
++				}
++			}
++		}
++
++		// Frames are generated from the viewport that fills the main window, and only if it is the only one shown there.
++		RID target;
++		int shown = 0;
++		if (streamline->swap_chain_carries_frame_generation()) {
++			for (Viewport *vp : active_viewports) {
++				if (vp->viewport_to_screen == DisplayServerEnums::MAIN_WINDOW_ID && vp->view_count == 1) {
++					target = vp->render_target;
++					shown++;
++				}
++			}
++		}
++		streamline->set_frame_generation_target(shown == 1 ? target : RID());
++	}
++
+ 	HashMap<DisplayServerEnums::WindowID, Vector<RenderingServerTypes::BlitToScreen>> blit_to_screen_list;
+ 	//draw viewports
+ 	RENDER_TIMESTAMP("> Render Viewports");
+@@ -1032,6 +1081,10 @@ void RendererViewport::viewport_set_scaling_3d_mode(RID p_viewport, RSE::Viewpor
+ 			WARN_PRINT_ONCE_ED("FSR2 3D scaling is only available when using the Forward+ renderer.");
+ 			return;
+ 		}
++		if (p_mode == RSE::VIEWPORT_SCALING_3D_MODE_DLSS) {
++			WARN_PRINT_ONCE_ED("DLSS 3D scaling is only available when using the Forward+ renderer.");
++			return;
++		}
+ 		if (p_mode == RSE::VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL) {
+ 			WARN_PRINT_ONCE_ED("MetalFX Temporal 3D scaling is only available when using the Forward+ renderer.");
+ 			return;
+@@ -1065,6 +1118,14 @@ void RendererViewport::viewport_set_fsr_sharpness(RID p_viewport, float p_sharpn
+ 	_configure_3d_render_buffers(viewport);
+ }
+ 
++void RendererViewport::viewport_drop_temporal_history(RID p_viewport) {
++	Viewport *viewport = viewport_owner.get_or_null(p_viewport);
++	ERR_FAIL_NULL(viewport);
++	if (viewport->render_buffers.is_valid()) {
++		viewport->render_buffers->drop_temporal_history();
++	}
++}
++
+ void RendererViewport::viewport_set_texture_mipmap_bias(RID p_viewport, float p_mipmap_bias) {
+ 	Viewport *viewport = viewport_owner.get_or_null(p_viewport);
+ 	ERR_FAIL_NULL(viewport);
+diff --git a/servers/rendering/renderer_viewport.h b/servers/rendering/renderer_viewport.h
+index 2c70de5..7ac6685 100644
+--- a/servers/rendering/renderer_viewport.h
++++ b/servers/rendering/renderer_viewport.h
+@@ -235,6 +235,7 @@ public:
+ 	void viewport_set_scaling_3d_mode(RID p_viewport, RSE::ViewportScaling3DMode p_mode);
+ 	void viewport_set_scaling_3d_scale(RID p_viewport, float p_scaling_3d_scale);
+ 	void viewport_set_fsr_sharpness(RID p_viewport, float p_sharpness);
++	void viewport_drop_temporal_history(RID p_viewport);
+ 	void viewport_set_texture_mipmap_bias(RID p_viewport, float p_mipmap_bias);
+ 	void viewport_set_anisotropic_filtering_level(RID p_viewport, RSE::ViewportAnisotropicFiltering p_anisotropic_filtering_level);
+ 
+diff --git a/servers/rendering/rendering_device.cpp b/servers/rendering/rendering_device.cpp
+index d9e963c..75ae851 100644
+--- a/servers/rendering/rendering_device.cpp
++++ b/servers/rendering/rendering_device.cpp
+@@ -1195,6 +1195,12 @@ Error RenderingDevice::buffer_update(RID p_buffer, uint32_t p_offset, uint32_t p
+ 	return _buffer_update(buffer, p_buffer, p_offset, p_size, p_data);
+ }
+ 
++RDD::TextureID RenderingDevice::texture_get_driver_id(RID p_texture) {
++	const Texture *texture = texture_owner.get_or_null(p_texture);
++	ERR_FAIL_NULL_V(texture, RDD::TextureID());
++	return texture->driver_id;
++}
++
+ Error RenderingDevice::driver_callback_add(RDD::DriverCallback p_callback, void *p_userdata, VectorView<CallbackResource> p_resources) {
+ 	ERR_RENDER_THREAD_GUARD_V(ERR_UNAVAILABLE);
+ 
+diff --git a/servers/rendering/rendering_device.h b/servers/rendering/rendering_device.h
+index 96e5c92..e16dcc5 100644
+--- a/servers/rendering/rendering_device.h
++++ b/servers/rendering/rendering_device.h
+@@ -315,6 +315,8 @@ public:
+ 		CallbackResourceUsage usage = CALLBACK_RESOURCE_USAGE_NONE;
+ 	};
+ 
++	/// The driver's own texture, for a driver callback to work with.
++	RDD::TextureID texture_get_driver_id(RID p_texture);
+ 	Error driver_callback_add(RDD::DriverCallback p_callback, void *p_userdata, VectorView<CallbackResource> p_resources);
+ 
+ 	/*****************/
+diff --git a/servers/rendering/rendering_device_driver.h b/servers/rendering/rendering_device_driver.h
+index 45b482c..bb65b16 100644
+--- a/servers/rendering/rendering_device_driver.h
++++ b/servers/rendering/rendering_device_driver.h
+@@ -832,6 +832,26 @@ public:
+ 	virtual void command_timestamp_query_pool_reset(CommandBufferID p_cmd_buffer, QueryPoolID p_pool_id, uint32_t p_query_count) = 0;
+ 	virtual void command_timestamp_write(CommandBufferID p_cmd_buffer, QueryPoolID p_pool_id, uint32_t p_index) = 0;
+ 
++	/******************/
++	/**** EXTERNAL ****/
++	/******************/
++
++	/// A texture as a library that records its own commands has to be told about it.
++	struct ExternalTexture {
++		void *resource = nullptr;
++		uint32_t state = 0;
++		uint32_t native_format = 0;
++	};
++
++	/// Lets a library record into a command buffer, from within a driver callback. Returns the native command list, or null
++	/// if this driver has no support for it.
++	virtual void *command_external_begin(CommandBufferID p_cmd_buffer) { return nullptr; }
++	/// Makes a texture ready for that library, to be sampled in a compute shader or written as storage. The callback has to
++	/// be registered with the same use of it.
++	virtual ExternalTexture command_external_use_texture(CommandBufferID p_cmd_buffer, TextureID p_texture, bool p_write) { return ExternalTexture(); }
++	/// To be called when the library is done. Whatever it bound is bound again as needed.
++	virtual void command_external_end(CommandBufferID p_cmd_buffer) {}
++
+ 	/****************/
+ 	/**** LABELS ****/
+ 	/****************/
+diff --git a/servers/rendering/rendering_server.cpp b/servers/rendering/rendering_server.cpp
+index d2b235f..45b67ea 100644
+--- a/servers/rendering/rendering_server.cpp
++++ b/servers/rendering/rendering_server.cpp
+@@ -2862,6 +2862,7 @@ void RenderingServer::_bind_methods() {
+ 	ClassDB::bind_method(D_METHOD("viewport_set_scaling_3d_mode", "viewport", "scaling_3d_mode"), &RenderingServer::viewport_set_scaling_3d_mode);
+ 	ClassDB::bind_method(D_METHOD("viewport_set_scaling_3d_scale", "viewport", "scale"), &RenderingServer::viewport_set_scaling_3d_scale);
+ 	ClassDB::bind_method(D_METHOD("viewport_set_fsr_sharpness", "viewport", "sharpness"), &RenderingServer::viewport_set_fsr_sharpness);
++	ClassDB::bind_method(D_METHOD("viewport_drop_temporal_history", "viewport"), &RenderingServer::viewport_drop_temporal_history);
+ 	ClassDB::bind_method(D_METHOD("viewport_set_texture_mipmap_bias", "viewport", "mipmap_bias"), &RenderingServer::viewport_set_texture_mipmap_bias);
+ 	ClassDB::bind_method(D_METHOD("viewport_set_anisotropic_filtering_level", "viewport", "anisotropic_filtering_level"), &RenderingServer::viewport_set_anisotropic_filtering_level);
+ 	ClassDB::bind_method(D_METHOD("viewport_set_update_mode", "viewport", "update_mode"), &RenderingServer::viewport_set_update_mode);
+@@ -2920,6 +2921,7 @@ void RenderingServer::_bind_methods() {
+ 	BIND_ENUM_CONSTANT(RSE::VIEWPORT_SCALING_3D_MODE_METALFX_SPATIAL);
+ 	BIND_ENUM_CONSTANT(RSE::VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL);
+ 	BIND_ENUM_CONSTANT(RSE::VIEWPORT_SCALING_3D_MODE_NEAREST);
++	BIND_ENUM_CONSTANT(RSE::VIEWPORT_SCALING_3D_MODE_DLSS);
+ 	BIND_ENUM_CONSTANT(RSE::VIEWPORT_SCALING_3D_MODE_MAX);
+ 
+ 	BIND_ENUM_CONSTANT(RSE::VIEWPORT_UPDATE_DISABLED);
+diff --git a/servers/rendering/rendering_server.h b/servers/rendering/rendering_server.h
+index 4a5f852..ac58683 100644
+--- a/servers/rendering/rendering_server.h
++++ b/servers/rendering/rendering_server.h
+@@ -550,6 +550,7 @@ public:
+ 	virtual void viewport_set_scaling_3d_mode(RID p_viewport, RSE::ViewportScaling3DMode p_scaling_3d_mode) = 0;
+ 	virtual void viewport_set_scaling_3d_scale(RID p_viewport, float p_scaling_3d_scale) = 0;
+ 	virtual void viewport_set_fsr_sharpness(RID p_viewport, float p_fsr_sharpness) = 0;
++	virtual void viewport_drop_temporal_history(RID p_viewport) = 0;
+ 	virtual void viewport_set_texture_mipmap_bias(RID p_viewport, float p_texture_mipmap_bias) = 0;
+ 	virtual void viewport_set_anisotropic_filtering_level(RID p_viewport, RSE::ViewportAnisotropicFiltering p_anisotropic_filtering_level) = 0;
+ 
+diff --git a/servers/rendering/rendering_server_default.cpp b/servers/rendering/rendering_server_default.cpp
+index 49b80b1..6b15d62 100644
+--- a/servers/rendering/rendering_server_default.cpp
++++ b/servers/rendering/rendering_server_default.cpp
+@@ -33,6 +33,7 @@
+ #include "core/object/callable_mp.h"
+ #include "core/os/os.h"
+ #include "core/profiling/profiling.h"
++#include "drivers/streamline/streamline.h"
+ #include "servers/display/display_server.h"
+ #include "servers/rendering/renderer_canvas_cull.h"
+ #include "servers/rendering/renderer_scene_cull.h"
+@@ -73,7 +74,9 @@ void RenderingServerDefault::request_frame_drawn_callback(const Callable &p_call
+ 	frame_drawn_callbacks.push_back(p_callable);
+ }
+ 
+-void RenderingServerDefault::_draw(bool p_swap_buffers, double frame_step) {
++void RenderingServerDefault::_draw(bool p_swap_buffers, double frame_step, void *p_streamline_token) {
++	Streamline::get_singleton()->render_begin(p_streamline_token);
++
+ 	GodotProfileZoneGroupedFirst(_profile_zone, "rasterizer->begin_frame");
+ 	RSG::rasterizer->begin_frame(frame_step);
+ 
+@@ -445,10 +448,11 @@ void RenderingServerDefault::draw(bool p_present, double frame_step) {
+ 	// Needs to be done before changes is reset to 0, to not force the editor to redraw.
+ 	RS::get_singleton()->emit_signal(SNAME("frame_pre_draw"));
+ 	changes = 0;
++	void *streamline_token = Streamline::get_singleton()->main_take_draw_token();
+ 	if (create_thread) {
+-		command_queue.push(this, &RenderingServerDefault::_draw, p_present, frame_step);
++		command_queue.push(this, &RenderingServerDefault::_draw, p_present, frame_step, streamline_token);
+ 	} else {
+-		_draw(p_present, frame_step);
++		_draw(p_present, frame_step, streamline_token);
+ 	}
+ }
+ 
+diff --git a/servers/rendering/rendering_server_default.h b/servers/rendering/rendering_server_default.h
+index 9bc7181..19ed485 100644
+--- a/servers/rendering/rendering_server_default.h
++++ b/servers/rendering/rendering_server_default.h
+@@ -88,7 +88,7 @@ class RenderingServerDefault : public RenderingServer {
+ 	void _thread_exit();
+ 	void _thread_loop();
+ 
+-	void _draw(bool p_swap_buffers, double frame_step);
++	void _draw(bool p_swap_buffers, double frame_step, void *p_streamline_token);
+ 	void _run_post_draw_steps();
+ 	void _init();
+ 	void _finish();
+@@ -749,6 +749,7 @@ public:
+ 	FUNC2(viewport_set_scaling_3d_mode, RID, RSE::ViewportScaling3DMode)
+ 	FUNC2(viewport_set_scaling_3d_scale, RID, float)
+ 	FUNC2(viewport_set_fsr_sharpness, RID, float)
++	FUNC1(viewport_drop_temporal_history, RID)
+ 	FUNC2(viewport_set_texture_mipmap_bias, RID, float)
+ 	FUNC2(viewport_set_anisotropic_filtering_level, RID, RSE::ViewportAnisotropicFiltering)
+ 
+diff --git a/servers/rendering/rendering_server_enums.h b/servers/rendering/rendering_server_enums.h
+index 47d4dbf..6d31527 100644
+--- a/servers/rendering/rendering_server_enums.h
++++ b/servers/rendering/rendering_server_enums.h
+@@ -460,6 +460,7 @@ enum ViewportScaling3DMode {
+ 	VIEWPORT_SCALING_3D_MODE_METALFX_SPATIAL,
+ 	VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL,
+ 	VIEWPORT_SCALING_3D_MODE_NEAREST,
++	VIEWPORT_SCALING_3D_MODE_DLSS,
+ 	VIEWPORT_SCALING_3D_MODE_MAX,
+ 	VIEWPORT_SCALING_3D_MODE_OFF = 255, // for internal use only
+ };
+@@ -474,7 +475,7 @@ enum ViewportScaling3DType {
+ inline ViewportScaling3DType scaling_3d_mode_type(ViewportScaling3DMode p_mode) {
+ 	if (p_mode == VIEWPORT_SCALING_3D_MODE_NEAREST || p_mode == VIEWPORT_SCALING_3D_MODE_BILINEAR || p_mode == VIEWPORT_SCALING_3D_MODE_FSR || p_mode == VIEWPORT_SCALING_3D_MODE_METALFX_SPATIAL) {
+ 		return VIEWPORT_SCALING_3D_TYPE_SPATIAL;
+-	} else if (p_mode == VIEWPORT_SCALING_3D_MODE_FSR2 || p_mode == VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL) {
++	} else if (p_mode == VIEWPORT_SCALING_3D_MODE_FSR2 || p_mode == VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL || p_mode == VIEWPORT_SCALING_3D_MODE_DLSS) {
+ 		return VIEWPORT_SCALING_3D_TYPE_TEMPORAL;
+ 	}
+ 	return VIEWPORT_SCALING_3D_TYPE_NONE;
+diff --git a/servers/rendering/storage/render_scene_buffers.cpp b/servers/rendering/storage/render_scene_buffers.cpp
+index 3736709..3a91c7e 100644
+--- a/servers/rendering/storage/render_scene_buffers.cpp
++++ b/servers/rendering/storage/render_scene_buffers.cpp
+@@ -52,7 +52,7 @@ void RenderSceneBuffersConfiguration::_bind_methods() {
+ 
+ 	ClassDB::bind_method(D_METHOD("get_scaling_3d_mode"), &RenderSceneBuffersConfiguration::get_scaling_3d_mode);
+ 	ClassDB::bind_method(D_METHOD("set_scaling_3d_mode", "scaling_3d_mode"), &RenderSceneBuffersConfiguration::set_scaling_3d_mode);
+-	ADD_PROPERTY(PropertyInfo(Variant::INT, "scaling_3d_mode", PROPERTY_HINT_ENUM, "Nearest (Fastest):5,Bilinear (Fastest):0,FSR 1.0 (Fast):1,FSR 2.2 (Slow):2,MetalFX (Spatial - Fast):3,MetalFX (Temporal - Slow):4"), "set_scaling_3d_mode", "get_scaling_3d_mode"); // TODO VIEWPORT_SCALING_3D_MODE_OFF is possible here too, but we can't specify an enum string for it.
++	ADD_PROPERTY(PropertyInfo(Variant::INT, "scaling_3d_mode", PROPERTY_HINT_ENUM, "Nearest (Fastest):5,Bilinear (Fastest):0,FSR 1.0 (Fast):1,FSR 2.2 (Slow):2,MetalFX (Spatial - Fast):3,MetalFX (Temporal - Slow):4,DLSS (Slow):6"), "set_scaling_3d_mode", "get_scaling_3d_mode"); // TODO VIEWPORT_SCALING_3D_MODE_OFF is possible here too, but we can't specify an enum string for it.
+ 
+ 	ClassDB::bind_method(D_METHOD("get_msaa_3d"), &RenderSceneBuffersConfiguration::get_msaa_3d);
+ 	ClassDB::bind_method(D_METHOD("set_msaa_3d", "msaa_3d"), &RenderSceneBuffersConfiguration::set_msaa_3d);
+diff --git a/servers/rendering/storage/render_scene_buffers.h b/servers/rendering/storage/render_scene_buffers.h
+index c67a022..cd4801a 100644
+--- a/servers/rendering/storage/render_scene_buffers.h
++++ b/servers/rendering/storage/render_scene_buffers.h
+@@ -114,4 +114,7 @@ public:
+ 	virtual void set_texture_mipmap_bias(float p_texture_mipmap_bias) = 0;
+ 	virtual void set_anisotropic_filtering_level(RSE::ViewportAnisotropicFiltering p_anisotropic_filtering_level) = 0;
+ 	virtual void set_use_debanding(bool p_use_debanding) = 0;
++
++	/// The next frame shows something unrelated to the last one, so nothing may be carried over from it.
++	virtual void drop_temporal_history() {}
+ };

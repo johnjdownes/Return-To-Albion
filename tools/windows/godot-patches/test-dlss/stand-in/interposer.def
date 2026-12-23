@@ -1,0 +1,16 @@
+LIBRARY sl.interposer
+EXPORTS
+ slInit
+ slShutdown
+ slIsFeatureSupported
+ slSetFeatureLoaded
+ slGetFeatureFunction
+ slGetNewFrameToken
+ slSetD3DDevice
+ slSetConstants
+ slSetTagForFrame
+ slEvaluateFeature
+ slFreeResources
+ slGetNativeInterface
+ CreateDXGIFactory2=MockFactory
+ D3D12CreateDevice=MockDevice
