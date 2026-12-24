@@ -105,4 +105,37 @@ public class TestReportTests
 		AssertThat(TestReport.WithoutHome("/root/x", "/")).IsEqual("/root/x");
 		AssertThat(TestReport.WithoutHome("/root/x", "")).IsEqual("/root/x");
 	}
+
+	/// <summary>Non-ASCII home names match case-insensitively in UTF-8 logs, and binary rotated suffixes stay out.</summary>
+	[TestCase]
+	public void ScrubsUnicodeCaseAndSkipsNonNumericRotatedLogs()
+	{
+		string root = App();
+		File.WriteAllText(Path.Combine(root, "logs", "Fable2", "unicode.log"), @"path c:\users\élodie\Games\x");
+		File.WriteAllText(Path.Combine(root, "logs", "Fable2", "crash.log.dmp"), "dump");
+		File.WriteAllText(Path.Combine(root, "logs", "Fable2", "old.txt.zip"), "zip");
+		DateTime when = new(2026, 12, 24, 10, 0, 0);
+		string first = TestReport.Write(root, Path.Combine(root, "none"), Path.Combine(root, "logs"), "", @"C:\Users\Élodie", when);
+		string second = TestReport.Write(root, Path.Combine(root, "none"), Path.Combine(root, "logs"), "", @"C:\Users\Élodie", when);
+		AssertThat(Path.GetFileName(second)).IsEqual("refii-test-report-2026-12-24_10-00-00-2.zip");
+
+		using ZipArchive zip = ZipFile.OpenRead(first);
+		AssertThat(Read(zip, "logs/Fable2/unicode.log")).IsEqual(@"path ~\Games\x");
+		AssertThat(zip.GetEntry("logs/Fable2/crash.log.dmp")).IsNull();
+		AssertThat(zip.GetEntry("logs/Fable2/old.txt.zip")).IsNull();
+		AssertThat(zip.GetEntry("logs/Fable2/refii_001.log.1")).IsNotNull();
+	}
+
+	/// <summary>Single-line files without newlines keep their start chunk, and display name scrubbing handles CRLF and casing.</summary>
+	[TestCase]
+	public void KeepsSingleLineStartAndScrubsCrlfDisplayName()
+	{
+		string path = Path.Combine(App(), "logs", "oneline.log");
+		File.WriteAllText(path, "0123456789abcdefghijklmnopqrstuvwxyz");
+		AssertThat(Encoding.UTF8.GetString(TestReport.ReadEnds(path, 6, 6)))
+			.IsEqual("012345... the middle of this file was left out ...\nuvwxyz");
+
+		AssertThat(TestReport.WithoutDisplayName("REXNET_DISPLAY_NAME = \"Zoe\"\r\nrexnet_display_name_extra = \"keep\"\r\n"))
+			.IsEqual("rexnet_display_name = \"\"\r\nrexnet_display_name_extra = \"keep\"\r\n");
+	}
 }

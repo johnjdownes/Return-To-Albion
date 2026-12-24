@@ -34,7 +34,7 @@
 - [x] `Godot/tests/Refii.Tests/Core/EngineRtxTests.cs`: Assert `if (FABLE_IS_PBR && traced_finish != 1)` in `ReflectionsKnowMetalAsTheTexturePackerDoes`.
 
 ## Batch 2 — Launcher Conflicts, In-Game Settings UI Sync, Editor Picker, Vendor Offer
-> Status: Done (see commit `Fix Vulkan conflict rule, RT UI sync, editor picker, vendor offer`)
+> Status: Done (`e7028bb7`)
 
 - [x] `Godot/src/launcher/settings/SettingConflictRules.cs`: Make `rtx_vs_vulkan` bidirectional (matching `rtx_vs_drs`).
 - [x] `Godot/tests/Refii.Tests/Launcher/SettingConflictsAndInfoTests.cs`: Test switching `rendering_driver` to `vulkan` with DLSS + Frame Generation enabled, and test `Standing(..., "rendering_driver", ...)`.
@@ -45,15 +45,15 @@
 - [x] `Godot/src/launcher/settings/SettingsPanel.cs` & `README.md`: Offer only AMD FSR files on non-NVIDIA GPUs (keep DLSS first then FSR on NVIDIA).
 
 ## Batch 3 — `TestReport.cs` & `interposer.cpp` Fixes
-> Status: Pending
+> Status: Done (see commit `Harden TestReport and fix interposer dumpHudless leak`)
 
-- [ ] `Godot/src/launcher/core/TestReport.cs`: Strict UTF-8 decode with Latin-1 fallback for Unicode case-insensitive `WithoutHome`.
-- [ ] `Godot/src/launcher/core/TestReport.cs`: Preserve start chunk in `ReadEnds` when no `\n` is present.
-- [ ] `Godot/src/launcher/core/TestReport.cs`: Extract strict `IsTextLog` helper so rotated logs must end with numeric suffix (excluding `.log.dmp`, `.txt.zip`).
-- [ ] `Godot/src/launcher/core/TestReport.cs`: Make `WithoutDisplayName` case-insensitive with exact key boundary and CRLF preservation.
-- [ ] `Godot/src/launcher/core/TestReport.cs`: Avoid same-second filename collision in `Write` by appending `-2`, `-3`, etc.
-- [ ] `Godot/tests/Refii.Tests/Launcher/TestReportTests.cs`: Add unit tests for all 5 `TestReport` fixes.
-- [ ] `tools/godot-engine/tests/dlss/stand-in/interposer.cpp`: Null-check `hudless` and `o`, unmap/release/null readback buffer in `dumpHudless()`.
+- [x] `Godot/src/launcher/core/TestReport.cs`: Strict UTF-8 decode with Latin-1 fallback for Unicode case-insensitive `WithoutHome`.
+- [x] `Godot/src/launcher/core/TestReport.cs`: Preserve start chunk in `ReadEnds` when no `\n` is present.
+- [x] `Godot/src/launcher/core/TestReport.cs`: Extract strict `IsTextLog` helper so rotated logs must end with numeric suffix (excluding `.log.dmp`, `.txt.zip`).
+- [x] `Godot/src/launcher/core/TestReport.cs`: Make `WithoutDisplayName` case-insensitive with exact key boundary and CRLF preservation.
+- [x] `Godot/src/launcher/core/TestReport.cs`: Avoid same-second filename collision in `Write` by appending `-2`, `-3`, etc.
+- [x] `Godot/tests/Refii.Tests/Launcher/TestReportTests.cs`: Add unit tests for all 5 `TestReport` fixes.
+- [x] `tools/godot-engine/tests/dlss/stand-in/interposer.cpp`: Null-check `hudless` and `o`, unmap/release/null readback buffer in `dumpHudless()`.
 
 ## Batch 4 — `tools/godot-engine/engine.patch` & `tests/dlss/main.gd`
 > Status: Pending

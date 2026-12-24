@@ -177,13 +177,20 @@ EX Result slSetTagForFrame(const FrameToken &t, const ViewportHandle &v, const R
 }
 // MOCK_DUMP=<frame>: that frame's picture without the HUD, to compare with what is on the screen.
 static void dumpHudless() {
-	char *p;
-	hudless->Map(0, nullptr, (void **)&p);
-	auto &g = hudlessFp.Footprint;
-	FILE *o = fopen("mock_hudless.raw", "wb");
-	for (UINT y = 0; y < g.Height; y++) fwrite(p + y * g.RowPitch, 4, g.Width, o);
-	fclose(o);
-	L("hudless %ux%u format %u written", g.Width, g.Height, g.Format);
+	if (!hudless) return;
+	char *p = nullptr;
+	if (SUCCEEDED(hudless->Map(0, nullptr, (void **)&p))) {
+		auto &g = hudlessFp.Footprint;
+		FILE *o = fopen("mock_hudless.raw", "wb");
+		if (o) {
+			for (UINT y = 0; y < g.Height; y++) fwrite(p + y * g.RowPitch, 4, g.Width, o);
+			fclose(o);
+			L("hudless %ux%u format %u written", g.Width, g.Height, g.Format);
+		}
+		hudless->Unmap(0, nullptr);
+	}
+	hudless->Release();
+	hudless = nullptr;
 }
 static void readback(ID3D12GraphicsCommandList *cl, uint32_t view) {
 	for (int i = 0; i < 2; i++) rb[i] = copyOut(cl, tags[view][i], &fp[i]);

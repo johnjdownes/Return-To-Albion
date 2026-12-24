@@ -28,6 +28,7 @@ public static class TestReport
 
 	private const string DisplayNameKey = "rexnet_display_name";
 	private static readonly string[] TextSuffixes = { ".log", ".txt", ".json", ".jsonl", ".csv" };
+	private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
 	/// <summary>The files that go in, by their path in the zip.</summary>
 	/// <param name="appRoot">The app's folder, whose files keep their place.</param>
@@ -59,41 +60,73 @@ public static class TestReport
 	public static string Write(string appRoot, string launcherLogs, string folder, string system, string home, DateTime now)
 	{
 		Directory.CreateDirectory(folder);
-		string path = Path.Combine(folder, "refii-test-report-" + now.ToString("yyyy-MM-dd_HH-mm-ss", CultureInfo.InvariantCulture) + ".zip");
-		using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
-		try
+		(string path, FileStream file) = CreateUniqueReport(folder, now);
+		using (file)
 		{
-			using var zip = new ZipArchive(file, ZipArchiveMode.Create, leaveOpen: true);
-			Add(zip, "system.txt", Encoding.UTF8.GetBytes(WithoutHome(system, home)));
-			var unreadable = new StringBuilder();
-			foreach ((string name, string source) in Select(appRoot, launcherLogs))
+			try
 			{
-				try
+				using var zip = new ZipArchive(file, ZipArchiveMode.Create, leaveOpen: true);
+				Add(zip, "system.txt", Encoding.UTF8.GetBytes(WithoutHome(system, home)));
+				var unreadable = new StringBuilder();
+				foreach ((string name, string source) in Select(appRoot, launcherLogs))
 				{
-					// One character per byte, so whatever a log holds comes out as it went in.
-					string text = WithoutHome(Encoding.Latin1.GetString(ReadEnds(source, StartBytes, EndBytes)),
-						Encoding.Latin1.GetString(Encoding.UTF8.GetBytes(home)));
-					Add(zip, name, Encoding.Latin1.GetBytes(name.EndsWith(".toml", StringComparison.Ordinal) ? WithoutDisplayName(text) : text));
-				}
-				catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-				{
-					unreadable.Append(name).Append(": ").AppendLine(WithoutHome(exception.Message, home));
-				}
-			}
+					try
+					{
+						byte[] raw = ReadEnds(source, StartBytes, EndBytes);
+						byte[] cleaned;
+						bool isToml = name.EndsWith(".toml", StringComparison.OrdinalIgnoreCase);
+						try
+						{
+							// Prefer strict UTF-8 so Unicode case-insensitive home scrubbing catches non-ASCII names.
+							string text = WithoutHome(StrictUtf8.GetString(raw), home);
+							cleaned = Encoding.UTF8.GetBytes(isToml ? WithoutDisplayName(text) : text);
+						}
+						catch (DecoderFallbackException)
+						{
+							// Non-UTF-8 bytes fall back to one character per byte so raw content survives unchanged.
+							string text = WithoutHome(Encoding.Latin1.GetString(raw), Encoding.Latin1.GetString(Encoding.UTF8.GetBytes(home)));
+							cleaned = Encoding.Latin1.GetBytes(isToml ? WithoutDisplayName(text) : text);
+						}
 
-			if (unreadable.Length != 0)
-			{
-				Add(zip, "unreadable.txt", Encoding.UTF8.GetBytes(unreadable.ToString()));
+						Add(zip, name, cleaned);
+					}
+					catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+					{
+						unreadable.Append(name).Append(": ").AppendLine(WithoutHome(exception.Message, home));
+					}
+				}
+
+				if (unreadable.Length != 0)
+				{
+					Add(zip, "unreadable.txt", Encoding.UTF8.GetBytes(unreadable.ToString()));
+				}
 			}
-		}
-		catch
-		{
-			file.Dispose();
-			File.Delete(path);
-			throw;
+			catch
+			{
+				file.Dispose();
+				File.Delete(path);
+				throw;
+			}
 		}
 
 		return path;
+	}
+
+	private static (string Path, FileStream Stream) CreateUniqueReport(string folder, DateTime now)
+	{
+		string stem = "refii-test-report-" + now.ToString("yyyy-MM-dd_HH-mm-ss", CultureInfo.InvariantCulture);
+		for (int attempt = 1; ; attempt++)
+		{
+			string candidate = Path.Combine(folder, attempt == 1 ? stem + ".zip" : $"{stem}-{attempt}.zip");
+			try
+			{
+				return (candidate, new FileStream(candidate, FileMode.CreateNew, FileAccess.Write));
+			}
+			catch (IOException) when (File.Exists(candidate) && attempt < 1000)
+			{
+				// Another report was created in the same second; try the next suffix.
+			}
+		}
 	}
 
 	/// <summary><paramref name="text"/> with <paramref name="home"/> as <c>~</c>, however its slashes are written. Pure.</summary>
@@ -115,7 +148,18 @@ public static class TestReport
 
 	/// <summary>A settings file's text with the name shown to online friends emptied. Pure.</summary>
 	internal static string WithoutDisplayName(string toml) => string.Join('\n', toml.Split('\n').Select(line =>
-		line.TrimStart().StartsWith(DisplayNameKey, StringComparison.Ordinal) ? DisplayNameKey + " = \"\"" : line));
+	{
+		bool cr = line.EndsWith('\r');
+		string trimmed = line.TrimStart();
+		if (trimmed.StartsWith(DisplayNameKey, StringComparison.OrdinalIgnoreCase) &&
+			trimmed.Length > DisplayNameKey.Length &&
+			(trimmed[DisplayNameKey.Length] is '=' or ' ' or '\t'))
+		{
+			return DisplayNameKey + " = \"\"" + (cr ? "\r" : string.Empty);
+		}
+
+		return line;
+	}));
 
 	/// <summary>A file's first <paramref name="start"/> and last <paramref name="end"/> bytes in whole lines, or all of it when it is no longer.</summary>
 	internal static byte[] ReadEnds(string path, int start, int end)
@@ -135,16 +179,57 @@ public static class TestReport
 		file.Seek(-end, SeekOrigin.End);
 		file.ReadExactly(last);
 		int firstEnd = Array.LastIndexOf(first, (byte)'\n') + 1;
+		if (firstEnd == 0)
+		{
+			firstEnd = first.Length;
+		}
+
 		int lastStart = Array.IndexOf(last, (byte)'\n') + 1;
 		return [.. first[..firstEnd], .. "... the middle of this file was left out ...\n"u8, .. last[lastStart..]];
+	}
+
+	/// <summary>Whether <paramref name="name"/> is a supported text/log file or a numerically rotated copy (such as <c>.log.1</c>). Pure.</summary>
+	internal static bool IsTextLog(string name)
+	{
+		foreach (string suffix in TextSuffixes)
+		{
+			if (name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+			{
+				return true;
+			}
+
+			int dot = name.LastIndexOf(suffix + ".", StringComparison.OrdinalIgnoreCase);
+			if (dot >= 0)
+			{
+				ReadOnlySpan<char> rest = name.AsSpan(dot + suffix.Length + 1);
+				if (rest.Length > 0)
+				{
+					bool allDigits = true;
+					foreach (char c in rest)
+					{
+						if (!char.IsAsciiDigit(c))
+						{
+							allDigits = false;
+							break;
+						}
+					}
+
+					if (allDigits)
+					{
+						return true;
+					}
+				}
+			}
+		}
+
+		return false;
 	}
 
 	private static IEnumerable<string> Newest(string appRoot, string folder)
 	{
 		var directory = new DirectoryInfo(Path.Combine(appRoot, folder));
 		return !directory.Exists ? Array.Empty<string>() : directory.EnumerateFiles()
-			.Where(file => TextSuffixes.Any(suffix => file.Name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)
-				|| file.Name.Contains(suffix + ".", StringComparison.OrdinalIgnoreCase)))
+			.Where(file => IsTextLog(file.Name))
 			.OrderByDescending(file => file.LastWriteTimeUtc)
 			.ThenBy(file => file.Name, StringComparer.Ordinal)
 			.Take(NewestKept)
