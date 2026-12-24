@@ -249,8 +249,8 @@ public static partial class RuntimeCVarsGodot
             Capabilities: SettingCapabilities.ForwardPlus | SettingCapabilities.RayTracingEngine),
 
         new(Refii.Core.Engine_Rtx.ReflectionsKey, LightingCategory, RuntimeCVarType.String, "off",
-            "Finds what metal, polished and wet surfaces reflect by tracing rays, also what is behind the "
-            + "camera or out of the picture. Higher settings trace more rays. Needs a card with ray tracing "
+            "Finds what metal, glass, polished and wet surfaces reflect by tracing rays, also what is behind "
+            + "the camera or out of the picture. Higher settings trace more rays. Needs a card with ray tracing "
             + "and the modern lighting.",
             "off|Off,low|Low,medium|Medium,high|High",
             Capabilities: SettingCapabilities.ForwardPlus | SettingCapabilities.RayTracingEngine),

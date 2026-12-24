@@ -10,6 +10,7 @@
 #include <sl.h>
 #include <sl_consts.h>
 #include <sl_dlss.h>
+#include <sl_dlss_d.h>
 #include <sl_dlss_g.h>
 #include <sl_pcl.h>
 #include <sl_reflex.h>
@@ -71,6 +72,7 @@ static ID3D12Resource *hudless;
 static D3D12_PLACED_SUBRESOURCE_FOOTPRINT hudlessFp;
 static int hudlessWait = -1;
 static void dumpHudless();
+static void dumpGuides();
 
 EX Result slInit(const Preferences &p, uint64_t v) {
 	L("init version %llx flags %llx features %u project %s engine %s plugins %ls", (unsigned long long)v,
@@ -84,9 +86,11 @@ EX Result slShutdown() {
 EX Result slIsFeatureSupported(Feature ft, const AdapterInfo &a) {
 	int e = env("MOCK_UNSUP", 0);
 	int fge = env("MOCK_FG", 0);
+	int rre = env("MOCK_RR", 0);
 	L("supported? %u luid %u bytes", ft, a.deviceLUIDSizeInBytes);
 	if (e) return Result(e);
 	if (ft == kFeatureDLSS_G && fge) return Result(fge);
+	if (ft == kFeatureDLSS_RR && rre) return Result(rre);
 	return Result::eOk;
 }
 EX Result slSetFeatureLoaded(Feature ft, bool l) {
@@ -98,6 +102,7 @@ EX Result slSetFeatureLoaded(Feature ft, bool l) {
 EX Result slGetNewFrameToken(FrameToken *&t, const uint32_t *) {
 	if (rbWait >= 0 && rbWait-- == 0) check();
 	if (hudlessWait >= 0 && hudlessWait-- == 0) dumpHudless();
+	dumpGuides();
 	tn++;
 	Tok &k = toks[tn % 8];
 	k.n = tn;
@@ -236,6 +241,78 @@ static void check() {
 	  a[8], a[9], a[10], a[11], a[12], a[13], a[14], a[15]);
 	rbDone = true;
 }
+// MOCK_GUIDES=<frame>: what Ray Reconstruction is given in that frame, as mock_guide_<buffer type>.raw.
+struct Guide {
+	uint32_t type;
+	ID3D12Resource *r;
+	D3D12_PLACED_SUBRESOURCE_FOOTPRINT f;
+};
+static std::map<uint32_t, Guide> guides;
+static int guidesWait = -1;
+static void dumpGuides() {
+	if (guidesWait < 0 || guidesWait-- > 0) return;
+	for (auto &[type, g] : guides) {
+		char *p = nullptr, name[64];
+		if (FAILED(g.r->Map(0, nullptr, (void **)&p))) continue;
+		snprintf(name, 64, "mock_guide_%u.raw", type);
+		if (FILE *o = fopen(name, "wb")) {
+			fwrite(p, g.f.Footprint.RowPitch, g.f.Footprint.Height, o);
+			fclose(o);
+		}
+		L("GUIDE %u %u %u pitch %u format %u", type, g.f.Footprint.Width, g.f.Footprint.Height, g.f.Footprint.RowPitch,
+		  g.f.Footprint.Format);
+		g.r->Unmap(0, nullptr);
+	}
+}
+static std::map<uint32_t, DLSSDOptions> rrOptions;
+static void checkReconstruction(uint32_t v, uint32_t t, ID3D12GraphicsCommandList *cl) {
+	static const uint32_t needed[] = {kBufferTypeScalingInputColor, kBufferTypeDepth, kBufferTypeMotionVectors,
+									  kBufferTypeAlbedo, kBufferTypeSpecularAlbedo, kBufferTypeNormalRoughness,
+									  kBufferTypeColorBeforeTransparency};
+	Tag &c = tags[v][kBufferTypeScalingInputColor];
+	for (uint32_t type : needed) {
+		Tag &g = tags[v][type];
+		if (g.frame != t || !g.r) {
+			L("BAD reconstruct frame %u without buffer %u", t, type);
+			return;
+		}
+		if (g.w != c.w || g.h != c.h) L("BAD reconstruct buffer %u is %ux%u, color %ux%u", type, g.w, g.h, c.w, c.h);
+	}
+	D3D12_RESOURCE_DESC a, b;
+	c.r->GetDesc(&a);
+	tags[v][kBufferTypeColorBeforeTransparency].r->GetDesc(&b);
+	if (a.Format != b.Format) L("BAD color before transparency has format %u, color %u", b.Format, a.Format);
+	const DLSSDOptions &o = rrOptions[v];
+	const Constants &k = consts[v];
+	const float4x4 &w = o.cameraViewToWorld, &i = o.worldToCameraView;
+	if (o.normalRoughnessMode != DLSSDNormalRoughnessMode::ePacked || o.colorBuffersHDR != eTrue)
+		L("BAD reconstruct options");
+	double off = 0;
+	for (int r = 0; r < 4; r++)
+		for (int q = 0; q < 4; q++) {
+			double sum = 0;
+			for (int m = 0; m < 4; m++) sum += (&w[r].x)[m] * (&i[m].x)[q];
+			off = fmax(off, fabs(sum - (r == q)));
+		}
+	const float want[4][3] = {{k.cameraRight.x, k.cameraRight.y, k.cameraRight.z},
+							  {k.cameraUp.x, k.cameraUp.y, k.cameraUp.z},
+							  {k.cameraFwd.x, k.cameraFwd.y, k.cameraFwd.z},
+							  {k.cameraPos.x, k.cameraPos.y, k.cameraPos.z}};
+	for (int r = 0; r < 4; r++)
+		for (int q = 0; q < 3; q++) off = fmax(off, fabs((&w[r].x)[q] - want[r][q]));
+	if (off > 1e-3) L("BAD reconstruct camera matrices, off by %g", off);
+	const bool distance = tags[v][kBufferTypeSpecularHitDistance].frame == t;
+	static int last = -1;
+	if (last != (int)distance) L("frame %u view %u reconstruct, hit distance %d", t, v, distance);
+	last = distance;
+	if (t == (uint32_t)env("MOCK_GUIDES", 0)) {
+		for (auto &[type, g] : tags[v])
+			if (g.frame == t && g.r && type != kBufferTypeScalingOutputColor) {
+				guides[type].r = copyOut(cl, g, &guides[type].f);
+				guidesWait = 6;
+			}
+	}
+}
 EX Result slEvaluateFeature(Feature ft, const FrameToken &t, const BaseStructure **in, uint32_t n, CommandBuffer *cb) {
 	uint32_t v = *(const ViewportHandle *)in[0];
 	auto *cl = (ID3D12GraphicsCommandList *)cb;
@@ -243,6 +320,13 @@ EX Result slEvaluateFeature(Feature ft, const FrameToken &t, const BaseStructure
 	if (constFrame[v] != (uint32_t)t || c.frame != (uint32_t)t || o.frame != (uint32_t)t || o.state != 8)
 		L("BAD evaluate frame %u view %u", (uint32_t)t, v);
 	if (env("MOCK_EVALFAIL", 0) && (uint32_t)t > 20) return Result::eErrorNGXFailed;
+	if (ft == kFeatureDLSS_RR) {
+		if (env("MOCK_RRFAIL", 0) && (uint32_t)t > 40) return Result::eErrorNGXFailed;
+		checkReconstruction(v, t, cl);
+	}
+	static Feature lastFeature;
+	if (lastFeature != ft) L("frame %u view %u evaluates feature %u", (uint32_t)t, v, ft);
+	lastFeature = ft;
 	D3D12_RESOURCE_BARRIER b[2] = {};
 	b[0].Transition.pResource = c.r;
 	b[0].Transition.StateBefore = (D3D12_RESOURCE_STATES)c.state;
@@ -309,6 +393,28 @@ static Result dlssSet(const ViewportHandle &v, const DLSSOptions &o) {
 	last = (int)o.mode;
 	return Result::eOk;
 }
+// Like the real one, it takes only one size for each mode.
+static Result rrOptimal(const DLSSDOptions &o, DLSSDOptimalSettings &s) {
+	DLSSOptions d;
+	DLSSOptimalSettings e;
+	d.mode = o.mode;
+	d.outputWidth = o.outputWidth;
+	d.outputHeight = o.outputHeight;
+	Result result = optimal(d, e);
+	s.optimalRenderWidth = s.renderWidthMin = s.renderWidthMax = e.optimalRenderWidth;
+	s.optimalRenderHeight = s.renderHeightMin = s.renderHeightMax = e.optimalRenderHeight;
+	return result;
+}
+static Result rrSet(const ViewportHandle &v, const DLSSDOptions &o) {
+	if (rrOptions[v].mode != o.mode)
+		L("view %u reconstruct mode %d %ux%u", (uint32_t)v, (int)o.mode, o.outputWidth, o.outputHeight);
+	rrOptions[v] = o;
+	DLSSDOptimalSettings s;
+	Tag &c = tags[v][kBufferTypeScalingInputColor];
+	if (rrOptimal(o, s) == Result::eOk && (c.w != s.optimalRenderWidth || c.h != s.optimalRenderHeight))
+		L("BAD reconstruct from %ux%u, takes %ux%u", c.w, c.h, s.optimalRenderWidth, s.optimalRenderHeight);
+	return Result::eOk;
+}
 static Result fgState(const ViewportHandle &v, DLSSGState &s, const DLSSGOptions *) {
 	frameNo++;
 	s.numFramesToGenerateMax = env("MOCK_MAX", 3);
@@ -361,6 +467,8 @@ EX Result slGetFeatureFunction(Feature, const char *n, void *&fn) {
 	std::string s = n;
 	fn = s == "slDLSSGetOptimalSettings" ? (void *)optimal
 		 : s == "slDLSSSetOptions"		 ? (void *)dlssSet
+		 : s == "slDLSSDGetOptimalSettings" ? (void *)rrOptimal
+		 : s == "slDLSSDSetOptions"		 ? (void *)rrSet
 		 : s == "slDLSSGGetState"		 ? (void *)fgState
 		 : s == "slDLSSGSetOptions"		 ? (void *)fgSet
 		 : s == "slReflexSetOptions"	 ? (void *)rxSet

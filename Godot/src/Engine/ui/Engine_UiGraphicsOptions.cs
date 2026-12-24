@@ -36,6 +36,7 @@ public sealed class Engine_UiGraphicsOptions : Engine_UiSettingsPage
 		Spec("render_scaler"),
 		Spec("fsr_quality"),
 		Spec(Refii.Core.Engine_Rtx.FrameGenerationKey),
+		Spec(Refii.Core.Engine_Rtx.RayReconstructionKey),
 		Spec("render_scale_percent") with { Step = 5 },
 		Spec(Refii.Core.Engine_DynamicResolution.EnabledKey),
 		Spec(Refii.Core.Engine_DynamicResolution.TargetKey),

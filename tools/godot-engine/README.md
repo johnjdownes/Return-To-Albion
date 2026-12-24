@@ -69,6 +69,10 @@ A material that calls `screen_occlusion()` or `screen_reflection()` applies the 
   `Engine.GetSingleton("Streamline").Call(...)`.
 - Frame Generation follows one 3D view of the main window, pauses while no 3D is drawn, and needs Reflex, which is switched
   on with it. With HDR output the window switches to HDR10 while frames are generated.
+- `ray_reconstruction` (off by default) hands the unfiltered light of the ray tracing effects to DLSS Ray Reconstruction, which
+  cleans it and upscales in one step. `is_ray_reconstruction_available()` and `get_ray_reconstruction_status()` say whether it
+  can run and does. It needs DLSS, at least one traced effect that is noisy, and no VoxelGI; otherwise the engine's own
+  filters and plain DLSS are used, also when it stops working.
 - `particle_bias` (0 to 1) tells DLSS how much less to trust its history where blended particles were drawn.
 
 ### FSR 4 (Windows, Direct3D 12)
@@ -79,6 +83,12 @@ A material that calls `screen_occlusion()` or `screen_reflection()` applies the 
 - Blended particles are marked for it at up to 0.9, the most AMD advises.
 - `Viewport.scaling_3d_mode = 7` turns it on. Where it is not available, or stops working, the engine uses FSR 2.
 - The `FidelityFX` singleton has `is_upscaler_available()`, `get_status()` and `get_upscaler_version()`.
+
+### Compositor effects after upscaling
+
+`CompositorEffect.EFFECT_CALLBACK_TYPE_POST_UPSCALE` runs a compositor effect after TAA, FSR 2, DLSS, Ray Reconstruction or FSR 4,
+on the picture at its final size and still in HDR. Depth and the other buffers keep the size the scene was drawn at.
+Without a temporal upscaler, and on the Mobile renderer, it runs right after `POST_TRANSPARENT`.
 
 ### Two calls Godot lacks
 
@@ -116,8 +126,9 @@ Run each from its folder with a built editor: `<engine> --rendering-driver d3d12
 | `tests/d3d12-rays` | 55 ray tracing results against values worked out on the CPU. Exits with 1 if any failed |
 | `tests/rays` | Every ray tracing effect in one room; saves a picture of each |
 | `tests/refresh` | The two calls above: late geometry and camera cuts. Exits with 1 if any failed |
+| `tests/upscale` | A compositor effect after upscaling, with each scaling mode. Exits with 1 if it missed the shown picture |
 | `tests/sun` | Traced sun shadows against shadow maps, with `-- stress`: bending, new and freed meshes, copies, a second view |
-| `tests/dlss` | What a player can change while DLSS and Frame Generation run, with `-- mode=6 scale=0.6 steps`; `hdr` switches HDR with them, `mode=7 fsr` does the same for FSR 4. `mode=0 fg=1 hold=400` stands still, to compare the stand-in's `MOCK_DUMP` with the screen |
+| `tests/dlss` | What a player can change while DLSS and Frame Generation run, with `-- mode=6 scale=0.6 steps`; `rr=1` adds Ray Reconstruction with every traced effect, which have to be on in `override.cfg`; `hdr` switches HDR with them, `mode=7 fsr` does the same for FSR 4. `mode=0 fg=1 hold=400` stands still, to compare the stand-in's `MOCK_DUMP` with the screen |
 
 `tests/dlss/stand-in/` replaces NVIDIA's library on a machine without an RTX card. It is not signed, so the engine has to be
 built with the signature check in `streamline.cpp` taken out to load it.

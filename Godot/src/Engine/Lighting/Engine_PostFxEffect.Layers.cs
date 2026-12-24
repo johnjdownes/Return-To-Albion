@@ -283,7 +283,9 @@ public partial class Engine_PostFxEffect
         ++_frameIndex;
         float dt = Elapsed();
         Engine_PostFxParams.Snapshot(_derived);
-        EnsureTargets(size);
+        bool afterUpscale = WaitsForUpscaler(buffers, views);
+        _waiting = null;
+        EnsureTargets(afterUpscale ? buffers.GetTargetSize() : size, size);
         if (Refii.Core.Engine_RdHealth.IsDeviceLost || !_quarter.IsValid)
         {
             WriteDisabledMaterialExposure();
@@ -463,122 +465,37 @@ public partial class Engine_PostFxEffect
                     shaftUp);
             }
 
-            if (meterThisFrame || bloomOn || dofOn || raysOn)
+            var picture = new PictureInputs
             {
-                BeginBatch();
-                Downscale4(colour, size);
-            }
-
-            // THE RAYS ARE A RADIAL BLUR OF THE SUN LAYER — not of the scene, and not of a
-            // synthesized beams billboard. Decoded from the frame segment (sub_821CB750): the
-            // guest draws the depth-tested sun/moon discs into their own half-res [0,1] UNORM
-            // layer (off_8331A9A8), DOWNSCALE2Xes it and runs RADIALBLUR on it TWICE, and that
-            // buffer feeds the bright pass. SunLayer is the layer's content with the guest's
-            // own per-pixel Z test, so a hill in front of the sun kills the rays exactly as
-            // far as it covers.
-            // Under classic the layer holds what the title draws there, the SUN BEAMS (PS 0121,
-            // `sub_821CB750` 0x821CB958), and the glow layer takes the moon bloom and the sun disc
-            // (Engine_ClassicSkyLayers).
-            bool classicSky = Refii.Models.Engine_ClassicMaterial.Active && Engine_ClassicSkyLayers.Snapshot(_skyFrame);
-            if (Refii.Models.Engine_ClassicMaterial.Active)
-            {
-                EndBatch();
-                ClearRaysIfDirty();
-                if (classicSky && raysOn && ClassicBeams(depth, camBasis, camOrigin, projection, out Vector2 beamsUv))
-                {
-                    _raysZeroCleared = false;
-                    Radial(0, beamsUv);
-                    Radial(1, beamsUv);
-                }
-            }
-            else if (raysOn && sunOnScreen && sun.Disc.Active && sun.Disc.TextureRid.IsValid &&
-                RenderingServer.TextureGetRdTexture(sun.Disc.TextureRid) is var discRd && discRd.IsValid)
-            {
-                _raysZeroCleared = false;
-                BeginBatch();
-                SunLayer(depth, sunUv, sun.Disc, discRd, camBasis, camOrigin, projection);
-                Radial(0, sunUv);
-                Radial(1, sunUv);
-            }
-            else
-            {
-                ClearRaysIfDirty();
-            }
-
-            // The GLOW LAYER: every stated halo, rasterised with the scene depth in hand. Its
-            // only consumer is the brightcut (the guest's off_8331A9CC feeds nothing else), so
-            // with bloom off it need not exist at all.
-            if (runHalo)
-            {
-                BeginBatch();
-                DispatchHaloLayer(depth, camBasis, camOrigin, in invProjection, haloSpriteArray, haloCount, haloPx, haloPy);
-            }
-            else
-            {
-                ClearOcclIfDirty();
-            }
-            if (Refii.Models.Engine_ClassicMaterial.Active)
+                View = view,
+                Depth = depth,
+                CamBasis = camBasis,
+                CamOrigin = camOrigin,
+                Projection = projection,
+                InvProjection = invProjection,
+                Sun = sun,
+                SunOnScreen = sunOnScreen,
+                SunUv = sunUv,
+                Meter = meterThisFrame,
+                BloomOn = bloomOn,
+                RaysOn = raysOn,
+                DofOn = dofOn,
+                DofReady = dofReady,
+                RunHalo = runHalo,
+                HaloSprites = haloSpriteArray,
+                HaloCount = haloCount,
+                HaloPx = haloPx,
+                HaloPy = haloPy,
+                FrameTime = dt,
+            };
+            if (afterUpscale)
             {
                 EndBatch();
-                ClassicDecals(depth, camBasis, camOrigin, projection);
-                _occlZeroCleared = false;
-            }
-            if (classicSky)
-            {
-                // Drawn even with bloom off: the sun disc's and moon bloom's pixels are the
-                // glares' occlusion queries.
-                EndBatch();
-                ClassicGlow(depth, camBasis, camOrigin, projection);
-                _occlZeroCleared = false;
+                _waiting = picture;
+                return;
             }
 
-            if (bloomOn)
-            {
-                _bloomZeroCleared = false;
-                BeginBatch();
-                Brightcut();
-                Gauss(_gaussBloomHSet, _bloom[0], _bloom[1], new Vector2I(1, 0), _bloomWeightsH);
-                Gauss(_gaussBloomVSet, _bloom[1], _bloom[0], new Vector2I(0, 1), _bloomWeightsV);
-            }
-            else
-            {
-                ClearBloomIfDirty();
-            }
-
-            if (dofReady)
-            {
-                BeginBatch();
-                if (!ClassicPost)
-                {
-                    DofDownscale(colour, depth, size, invProjection);
-                }
-                Gauss(_gaussDofHSet, _quarter, _dof[0], new Vector2I(1, 0), _dofWeightsH);
-                Gauss(_gaussDofVSet, _dof[0], _dof[1], new Vector2I(0, 1), _dofWeightsV);
-            }
-
-            if (_maskWanted)
-            {
-                EndBatch();
-                Rid stencilDepth = buffers.GetMsaa3D() != RenderingServer.ViewportMsaa.Disabled
-                    ? buffers.GetDepthLayer(view, true)
-                    : depth;
-                if (!_satMask!.Build(stencilDepth))
-                {
-                    Clear(_satMask.Texture);
-                }
-            }
-
-            BeginBatch();
-            Composite(colour, depth, size, invProjection);
-            if (meterThisFrame)
-            {
-                Histogram();
-            }
-            if (_trapRatio > 0f && view == 0)
-            {
-                TrapCapture(colour, size);
-            }
-
+            FinishPicture(colour, size, buffers, in picture);
             EndBatch();
             if (staged)
             {
@@ -588,22 +505,7 @@ public partial class Engine_PostFxEffect
             }
         }
 
-        _firstFrame = false;
-        _historyResetSeen = _historyResetGeneration;
-        if (meterThisFrame)
-        {
-            _histogramValid = true;
-        }
-
-        if (_trapRatio > 0f)
-        {
-            TrapPoll();
-        }
-
-        if (_dumpPeriod > 0 && _frameIndex % _dumpPeriod == 0)
-        {
-            Dump(size, dt);
-        }
+        FinishFrame(meterThisFrame, size, dt);
     }
 
     /// <summary>Caches actual image routes and bounds fallback logging across buffer replacements.</summary>

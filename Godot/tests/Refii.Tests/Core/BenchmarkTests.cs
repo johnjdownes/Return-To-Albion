@@ -410,6 +410,13 @@ public class BenchmarkTests
 		AssertThat(plan.Steps[13].Settings[Engine_Rtx.FrameGenerationKey]).IsEqual("4x");
 		AssertThat(Engine_BenchmarkComparison.Plan(Settings(), Everything).Steps[0].Settings.ContainsKey("render_scaler")).IsFalse();
 
+		var reconstructs = Settings(("render_scaler", "dlss"), (Engine_Rtx.RayReconstructionKey, "true"));
+		plan = Engine_BenchmarkComparison.Plan(reconstructs, Everything with { RayReconstruction = true });
+		AssertThat(plan.Steps.Count).IsEqual(11 + 1 + 1);
+		AssertThat(plan.Steps[10].Settings[Engine_Rtx.RayReconstructionKey]).IsEqual("false");
+		AssertThat(plan.Steps[11].Settings[Engine_Rtx.RayReconstructionKey]).IsEqual("true");
+		AssertThat(Engine_BenchmarkComparison.Plan(reconstructs, Everything).Skipped.Count).IsEqual(1);
+
 		plan = Engine_BenchmarkComparison.Plan(uses, new("on", "on", false, true, 0));
 		AssertThat(plan.Steps.Count).IsEqual(11);
 		AssertThat(plan.Skipped.Count).IsEqual(2);

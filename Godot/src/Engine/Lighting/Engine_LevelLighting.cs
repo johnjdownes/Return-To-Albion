@@ -543,7 +543,12 @@ public static class Engine_LevelLighting
 
 		if (Engine_PostFxParams.ChainRequested)
 		{
-			effects.Add(new Engine_PostFxEffect { View = view, SplitCamera = splitCamera });
+			var postFx = new Engine_PostFxEffect { View = view, SplitCamera = splitCamera };
+			effects.Add(postFx);
+			if (postFx.AfterUpscale is { } afterUpscale)
+			{
+				effects.Add(afterUpscale);
+			}
 		}
 		else
 		{

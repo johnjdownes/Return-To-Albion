@@ -23,7 +23,8 @@ void main() {
     for (int y = 0; y < 4; y++) {
         for (int x = 0; x < 4; x++) {
             ivec2 at = min(coord * 4 + ivec2(x, y), params.full_size - 1);
-            float z = texelFetch(depth_tex, at, 0).r;
+            // The depth may be smaller than the picture, see fable_postfx_composite.glsl.
+            float z = texelFetch(depth_tex, (at * 2 + 1) * textureSize(depth_tex, 0) / (params.full_size * 2), 0).r;
             float view_w = params.depth.z * z + params.depth.w;
             if (z <= 0.0 || abs(view_w) < 1e-6) { continue; }
             float d = -(params.depth.x * z + params.depth.y) / view_w;

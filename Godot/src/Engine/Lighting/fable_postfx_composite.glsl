@@ -220,13 +220,16 @@ void main() {
 	float applied = classic ? 1.0 : max(state.v[S_APPLIED_FRAME], 1e-4);
 	vec3 c = texel.rgb;
 	vec2 uv = (vec2(coord) + 0.5) / vec2(push.size);
+	// The depth and the mask keep the size the scene was drawn at; the picture is larger when this runs after an upscaler
+	// (Engine_PostFxAfterUpscale). With one size this is `coord` itself.
+	ivec2 scene_coord = (coord * 2 + 1) * textureSize(depth_tex, 0) / (push.size * 2);
 	// THE CEILING IS THE DISPLAY'S (params.reserved0.z): 1 in SDR, peak / reference white with HDR
 	// output, where highlights above paper white roll off up to the display's peak.
 	float headroom = max(params.reserved0.z, 1.0);
 	bool hdr = headroom > 1.001;
 
 	if (params.bits.y > 0.5) {
-		float z = texelFetch(depth_tex, coord, 0).r;
+		float z = texelFetch(depth_tex, scene_coord, 0).r;
 		float d = linear_depth(z);
 		float near_w = min(max((params.dof.y - d) * params.dof.x, 0.0), params.dof2.y);
 		float far_w = min(max((d - params.dof.z) * params.dof.w, 0.0), params.dof2.x);
@@ -242,7 +245,7 @@ void main() {
 	// THE MASKED PAIR IS A DELTA (shader 0505): m = mask >= 0.5, then Brightness + 1 + m x
 	// BrightnessMasked and Saturation + m x SaturationMasked. The Cursed Snowglobe states -1 and
 	// +1: the world grey, its masked Shadows, hero and weapons in their own colour.
-	float m = (params.reserved1.w > 0.5 && texelFetch(satmask_tex, coord, 0).r >= 0.5) ? 1.0 : 0.0;
+	float m = (params.reserved1.w > 0.5 && texelFetch(satmask_tex, scene_coord, 0).r >= 0.5) ? 1.0 : 0.0;
 	float brightness = params.sat.y + (m * params.sat.w);
 	float saturation = params.sat.x + (m * params.sat.z);
 

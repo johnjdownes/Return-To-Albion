@@ -76,8 +76,10 @@ public static partial class Engine_Rtx
 	/// <param name="sunStatus">The engine's word on the sun's rays.</param>
 	/// <param name="sceneStatus">The engine's word on its scene for all other rays.</param>
 	/// <param name="fsr4Status">The engine's word on AMD's FSR.</param>
+	/// <param name="reconstructStatus">The engine's word on Ray Reconstruction.</param>
 	internal static List<string> StatusLines(
-		Func<string, string> value, string dlssStatus, int frames, string framesStatus, string sunStatus, string sceneStatus, string fsr4Status = "")
+		Func<string, string> value, string dlssStatus, int frames, string framesStatus, string sunStatus, string sceneStatus, string fsr4Status = "",
+		string reconstructStatus = "")
 	{
 		var lines = new List<string>();
 		string scaler = Token(value("render_scaler"));
@@ -90,6 +92,15 @@ public static partial class Engine_Rtx
 		else if (scaler == DlssScaler)
 		{
 			lines.Add("DLSS: " + (dlssStatus == Running ? Running : Reason(dlssStatus) + ", FSR 2.2 instead"));
+		}
+
+		if (NeedsLaunchSwitch(RayReconstructionKey, value(RayReconstructionKey)))
+		{
+			bool noisy = Array.Exists(NoisyKeys, key => ParseRayQuality(value(key)) > 0);
+			lines.Add("Ray Reconstruction: " + (scaler != DlssScaler ? "no effect, needs DLSS"
+				: !noisy ? "no effect, needs a ray-traced effect"
+				: reconstructStatus == Running ? Running
+				: "not running, " + (reconstructStatus == "ready" ? "no ray-traced effect in this view" : Reason(reconstructStatus))));
 		}
 
 		int asked = ParseGeneratedFrames(value(FrameGenerationKey));
@@ -119,12 +130,15 @@ public static partial class Engine_Rtx
 		return lines;
 	}
 
+	/// <summary>The effects whose noise Ray Reconstruction takes out.</summary>
+	internal static readonly string[] NoisyKeys = { SunShadowsKey, LampShadowsKey, AmbientOcclusionKey, BouncedLightKey, ReflectionsKey };
+
 	/// <summary>The engine's status as the reason something does not run: "off" means it was not asked at launch.</summary>
 	private static string Reason(string status) => status is "off" or "" ? "starts at the next launch" : status;
 
 	/// <summary>What a comparison of the effects can run here (<see cref="Engine_BenchmarkComparison.Plan"/>). Main thread.</summary>
 	public static Engine_BenchmarkComparison.Abilities AbilitiesNow() => new(
-		RayTracingBuilt ? SunShadowStatus : NotBuilt, RayTracingBuilt ? RaySceneStatus : NotBuilt, DlssAvailable, Fsr4Available, GeneratedFramesMax);
+		RayTracingBuilt ? SunShadowStatus : NotBuilt, RayTracingBuilt ? RaySceneStatus : NotBuilt, DlssAvailable, Fsr4Available, GeneratedFramesMax, RayReconstructionAvailable);
 
 	private const string NotBuilt = "not in this engine";
 
@@ -141,6 +155,7 @@ public static partial class Engine_Rtx
 			engine?.Call(Names.GetFrameGenerationStatus).AsString() ?? NoFiles,
 			RayTracingBuilt ? SunShadowStatus : NotBuilt,
 			RayTracingBuilt ? RaySceneStatus : NotBuilt,
-			Fsr4Status ?? "AMD's files are not installed");
+			Fsr4Status ?? "AMD's files are not installed",
+			engine is null ? NoFiles : RayReconstructionStatus);
 	}
 }

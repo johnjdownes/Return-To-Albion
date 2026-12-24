@@ -302,7 +302,7 @@ public sealed class Engine_Benchmark
 	public static readonly string[] ReportedSettings =
 	{
 		"graphics_preset", "display_resolution", "window_mode", "vsync", "max_fps",
-		"render_scaler", Engine_Rtx.FrameGenerationKey, "fsr_quality", "render_scale_percent", "drs_enabled", "drs_target_fps", "drs_min_scale",
+		"render_scaler", Engine_Rtx.RayReconstructionKey, Engine_Rtx.LatePostKey, Engine_Rtx.FrameGenerationKey, "fsr_quality", "render_scale_percent", "drs_enabled", "drs_target_fps", "drs_min_scale",
 		"drs_max_scale", "taa", "screen_space_aa", "msaa", "anisotropic_filtering", "screen_space_ao",
 		"sdfgi_enabled", "sdfgi_quality", "volumetric_fog", "shaft_quality", "sun_shadows", Engine_Rtx.SunShadowsKey,
 		Engine_Rtx.LeafShadowsKey, Engine_Rtx.LampShadowsKey, Engine_Rtx.LightShaftsKey, Engine_Rtx.AmbientOcclusionKey,

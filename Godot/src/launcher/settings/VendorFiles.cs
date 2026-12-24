@@ -35,10 +35,10 @@ public sealed record VendorFiles(
 	/// <summary>The suffix a file has until all of them are checked.</summary>
 	internal const string TempSuffix = ".download";
 
-	/// <summary>NVIDIA's files for DLSS and Frame Generation.</summary>
+	/// <summary>NVIDIA's files for DLSS, Ray Reconstruction and Frame Generation.</summary>
 	public static VendorFiles Dlss { get; } = new(
 		"Install DLSS Files",
-		"NVIDIA DLSS and Frame Generation need eight files that do not come with the game. " +
+		"NVIDIA DLSS, Ray Reconstruction and Frame Generation need ten files that do not come with the game. " +
 			$"This downloads them from NVIDIA's own page ({DlssFiles.DownloadMegabytes} MB) and puts them beside the game.",
 		"You need a GeForce RTX card. The files are NVIDIA's, under NVIDIA's licence.",
 		"Open NVIDIA's Page", DlssFiles.PageUrl,

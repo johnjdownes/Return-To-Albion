@@ -119,6 +119,24 @@ public class SettingConflictsAndInfoTests
 		AssertThat(SettingConflictRules.DetectConflicts(DefaultMap((sun, "low")), leaves, "true", true, false).Count).IsEqual(0);
 	}
 
+	/// <summary>Ray Reconstruction is a part of DLSS that cleans up what rays draw: it says so when either is missing, from both sides.</summary>
+	[TestCase]
+	public void RayReconstructionNamesDlssAndTheRaysItNeeds()
+	{
+		string rr = Refii.Core.Engine_Rtx.RayReconstructionKey;
+		string sun = Refii.Core.Engine_Rtx.SunShadowsKey;
+		string[] Fixes(Dictionary<string, string> map, string key, string value) => SettingConflictRules.DetectConflicts(map, key, value, true, false)
+			.Where(c => c.RuleId.StartsWith("ray_reconstruction", System.StringComparison.Ordinal))
+			.SelectMany(c => c.ConflictingSettings).Select(a => $"{a.Key}={a.SuggestedValue}").ToArray();
+
+		AssertThat(Fixes(DefaultMap(), rr, "true")).IsEqual(new[] { "render_scaler=dlss", $"{sun}=medium" });
+		var ready = DefaultMap(("render_scaler", "dlss"), (sun, "low"), (rr, "true"), ("lighting_model", "modern"));
+		AssertThat(Fixes(ready, rr, "true").Length).IsEqual(0);
+		AssertThat(Fixes(ready, "render_scaler", "fsr4")).IsEqual(new[] { $"{rr}=false" });
+		AssertThat(Fixes(ready, sun, "off")).IsEqual(new[] { $"{rr}=false" });
+		AssertThat(Fixes(ready, sun, "high").Length).IsEqual(0);
+	}
+
 	/// <summary>
 	/// A ray tracing effect that builds on an ordinary setting says so from both sides: turning it on asks for that
 	/// setting, and turning that setting off, alone or by a preset, asks to turn the effect off.

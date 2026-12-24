@@ -320,6 +320,9 @@ public partial class Engine_PostFxEffect : CompositorEffect
 
     private Vector2I _fullSize;
 
+    /// <summary>The size the scene is drawn at; <see cref="_fullSize"/> unless the chain ends after an upscaler.</summary>
+    private Vector2I _sceneSize;
+
     private Vector2I _quarterSize;
 
     private Vector2I _halfSize;

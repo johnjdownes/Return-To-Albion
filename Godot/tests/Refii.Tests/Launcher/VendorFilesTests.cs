@@ -184,7 +184,7 @@ public sealed class VendorFilesTests
 	[TestCase]
 	public void TheReleaseIsTheOneTheEngineIsBuiltWith()
 	{
-		AssertThat(DlssFiles.All.Count).IsEqual(8);
+		AssertThat(DlssFiles.All.Count).IsEqual(10);
 		AssertThat(DlssFiles.All[^1].Name).IsEqual(Marker);
 		foreach (VendorFile file in DlssFiles.All)
 		{

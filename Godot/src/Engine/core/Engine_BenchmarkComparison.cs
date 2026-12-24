@@ -41,7 +41,8 @@ public sealed class Engine_BenchmarkComparison
 	/// <param name="Dlss">Whether DLSS runs when asked.</param>
 	/// <param name="Fsr4">Whether FSR 4 runs when asked.</param>
 	/// <param name="GeneratedFramesMax">The most frames the card puts between two drawn ones.</param>
-	public readonly record struct Abilities(string SunRays, string SceneRays, bool Dlss, bool Fsr4, int GeneratedFramesMax);
+	/// <param name="RayReconstruction">Whether Ray Reconstruction runs when asked.</param>
+	public readonly record struct Abilities(string SunRays, string SceneRays, bool Dlss, bool Fsr4, int GeneratedFramesMax, bool RayReconstruction = false);
 
 	private const string PresetWords = "REFII_SET_RAY_TRACING_PRESET";
 	private readonly List<Result> _results = new();
@@ -85,6 +86,7 @@ public sealed class Engine_BenchmarkComparison
 		if (usesScaler)
 		{
 			none["render_scaler"] = "fsr2";
+			none[Engine_Rtx.RayReconstructionKey] = "false";
 		}
 
 		Dictionary<string, string> With(IReadOnlyDictionary<string, string> under, params (string Key, string Value)[] more)
@@ -154,6 +156,19 @@ public sealed class Engine_BenchmarkComparison
 			all = With(all, ("render_scaler", scaler));
 			together += " + " + scalerName;
 			steps.Add(new(together, "REFII_SET_RENDER_SCALER", string.Empty, all));
+		}
+
+		// It cleans up the rays' work, so it is only worth a run with all of them.
+		bool reconstructs = scaler == Engine_Rtx.DlssScaler && Engine_Rtx.NeedsLaunchSwitch(Engine_Rtx.RayReconstructionKey, value(Engine_Rtx.RayReconstructionKey));
+		if (reconstructs && !(can.Dlss && can.RayReconstruction))
+		{
+			skipped.Add(new("Ray Reconstruction", "does not run here"));
+		}
+		else if (reconstructs)
+		{
+			all = With(all, (Engine_Rtx.RayReconstructionKey, "true"));
+			together += " + Ray Reconstruction";
+			steps.Add(new(together, WordsOf(Engine_Rtx.RayReconstructionKey), string.Empty, all));
 		}
 
 		if (usesFrames && can.GeneratedFramesMax < 1)

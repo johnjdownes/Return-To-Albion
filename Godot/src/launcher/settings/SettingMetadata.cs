@@ -1088,6 +1088,14 @@ public static partial class SettingMetadata
                 SettingsTab.Display, "Upscaling & Anti-Aliasing", SettingTier.Essential, "Upscaler Quality",
                 "Internal 3D resolution the upscaler starts from before scaling up to your window.",
                 Order: 75, ContextualParentKey: "render_scaler"),
+            [Refii.Core.Engine_Rtx.RayReconstructionKey] = new(
+                SettingsTab.Display, "Upscaling & Anti-Aliasing", SettingTier.Essential, "DLSS Ray Reconstruction",
+                "NVIDIA's trained filter for ray-traced effects: sharper shadows and reflections in motion. Needs DLSS, an RTX card and ray tracing.",
+                Order: 78),
+            [Refii.Core.Engine_Rtx.LatePostKey] = new(
+                SettingsTab.Display, "Upscaling & Anti-Aliasing", SettingTier.Advanced, "Post Effects After Upscaling",
+                "Runs bloom, depth of field and tone mapping on the full-size picture. Cleaner highlights for a little more GPU time.",
+                Order: 79),
             [Refii.Core.Engine_Rtx.FrameGenerationKey] = new(
                 SettingsTab.Display, "Upscaling & Anti-Aliasing", SettingTier.Essential, "Frame Generation",
                 "DLSS puts 1, 2 or 3 extra frames between drawn ones for smoother motion. Needs an RTX 40 card for 2x or an RTX 50 card for up to 4x.",
@@ -1218,7 +1226,7 @@ public static partial class SettingMetadata
                 Order: 46),
             [Refii.Core.Engine_Rtx.ReflectionsKey] = new(
                 SettingsTab.Graphics, "Ray Tracing Effects", SettingTier.Advanced, "Ray-Traced Reflections",
-                "Metal, polished and wet surfaces reflect the world around them, also what is off screen. Modern lighting only.",
+                "Metal, glass, polished and wet surfaces reflect the world around them, also what is off screen. Modern lighting only.",
                 Order: 47),
             [Refii.Core.Engine_Rtx.WaterKey] = new(
                 SettingsTab.Graphics, "Ray Tracing Effects", SettingTier.Advanced, "Ray-Traced Water Reflections",

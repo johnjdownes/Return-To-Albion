@@ -910,6 +910,8 @@ public partial class GameWindow : Node
 			"msaa",
 			"render_scaler",
 			Engine_Rtx.FrameGenerationKey,
+			Engine_Rtx.RayReconstructionKey,
+			Engine_Rtx.LatePostKey,
 			Engine_Rtx.SunShadowsKey,
 			Engine_Rtx.LeafShadowsKey,
 			Engine_Rtx.LampShadowsKey,
@@ -1052,7 +1054,9 @@ public partial class GameWindow : Node
 			settings.Fsr4Asked,
 			settings.GeneratedFramesAsked,
 			settings.GeneratedFrames,
-			settings.Rays);
+			settings.Rays,
+			settings.RayReconstruction,
+			settings.LatePost);
 
 		bool canvasLayout = GameCanvasResolution.Apply(
 			root,

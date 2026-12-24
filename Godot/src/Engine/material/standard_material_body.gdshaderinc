@@ -95,8 +95,14 @@ uniform sampler2D specular_tex : hint_default_black, filter_linear_mipmap_anisot
 /// the flag: a material naming no cube gets the guest's fallback and the term multiplies out to
 /// nothing. `has_envmap` reproduces that, and the specular weight below makes it doubly true.
 uniform samplerCube envmap_tex : filter_linear_mipmap;
-#if defined(SCREEN_EFFECTS_AVAILABLE) && !defined(FABLE_LITE) && !defined(FABLE_TRANSLUCENT)
+#if defined(TRACE_LIGHT_AVAILABLE) && !defined(FABLE_LITE) && defined(FABLE_TRANSLUCENT)
+// What the engine finds for each pixel belongs to the solid surface behind the glass, so glass sends its own rays.
 #define FABLE_TRACED_REFLECTIONS
+#define FABLE_TRACES_ITSELF
+#elif defined(SCREEN_EFFECTS_AVAILABLE) && !defined(FABLE_LITE) && !defined(FABLE_TRANSLUCENT)
+#define FABLE_TRACED_REFLECTIONS
+#endif
+#ifdef FABLE_TRACED_REFLECTIONS
 /// Whether the engine finds reflections by rays (ray_traced_reflections). It reads each surface's ROUGHNESS to do so.
 global uniform bool fable_traced_reflections;
 
@@ -1128,6 +1134,27 @@ void fragment() {
     }
 
 #ifndef FABLE_LITE_NO_SPEC
+#if defined(FABLE_TRACED_REFLECTIONS) && !defined(FABLE_LITE_NO_ENVMAP)
+    // The light that rays found, and how much of it covers what the original shows (0 where they found only sky).
+    vec4 traced_light = vec4(0.0);
+#ifdef FABLE_TRACES_ITSELF
+    // One sharp ray suits glass. Hair is drawn by this shader too, and its highlight is no mirror.
+    if (!has_envmap && traced_finish < 2 && !FABLE_IS_PBR) {
+        traced_gloss = 0.0;
+    }
+#endif
+    if (traced_gloss > 0.0) {
+#ifdef FABLE_TRACES_ITSELF
+        vec3 traced_view = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
+        vec3 traced_normal = normalize((INV_VIEW_MATRIX * vec4(mapped_view, 0.0)).xyz);
+        traced_normal *= dot(traced_normal, traced_view) < 0.0 ? -1.0 : 1.0; // A pane has two sides.
+        traced_light = trace_light((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz + traced_normal * 0.02, reflect(-traced_view, traced_normal), 1000.0);
+        traced_light = traced_light.a > 0.0 ? vec4(traced_light.rgb, 1.0) : vec4(0.0);
+#else
+        traced_light = screen_reflection();
+#endif
+    }
+#endif
 #ifndef FABLE_LITE_NO_ENVMAP
     if (has_envmap && any(greaterThan(spec_colour, vec3(0.0)))) {
         // THE REFLECTION, exactly as the guest builds it:
@@ -1155,11 +1182,8 @@ void fragment() {
         FABLE_LITE_MP vec3 env = textureLod(envmap_tex, reflected, 0.0).rgb;
         FABLE_LITE_MP vec3 mirrored = env * env;
 #ifdef FABLE_TRACED_REFLECTIONS
-        if (traced_gloss > 0.0) {
-            // What the rays found covers the painted cube; where they found only sky the cube stays.
-            vec4 traced = screen_reflection();
-            mirrored = mirrored * (1.0 - traced.a) + traced.rgb;
-        }
+        // What the rays found covers the painted cube; where they found only sky the cube stays.
+        mirrored = mirrored * (1.0 - traced_light.a) + traced_light.rgb;
 #endif
         EMISSION += spec_colour * mirrored;
     }
@@ -1169,7 +1193,7 @@ void fragment() {
         // Rain and authored PBR surfaces mirror more at a glancing angle; the original's highlights do not.
         float traced_edge = 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0);
         float traced_fresnel = (traced_edge * traced_edge) * (traced_edge * traced_edge) * traced_edge * (FABLE_IS_PBR ? 1.0 : traced_wet);
-        EMISSION += mix(v_specular, vec3(1.0), traced_fresnel) * screen_reflection().rgb * traced_gloss;
+        EMISSION += mix(v_specular, vec3(1.0), traced_fresnel) * traced_light.rgb * traced_gloss;
     }
 #endif
 #endif

@@ -36,27 +36,30 @@ public partial class Engine_PostFxEffect
     /// <summary>Asks the armed trap to write its ring on the next rendered frame.</summary>
     public static void RequestTrapDump() => _trapDumpRequested = true;
 
-    private void EnsureTargets(Vector2I size)
+    /// <param name="size">The size of the picture the chain ends on.</param>
+    /// <param name="sceneSize">The size the scene was drawn at, smaller when the chain ends after an upscaler.</param>
+    private void EnsureTargets(Vector2I size, Vector2I sceneSize)
     {
         if (Refii.Core.Engine_RdHealth.IsDeviceLost || _rd is null)
         {
             return;
         }
 
-        int shaftDiv = ResolveShaftDiv(size, Engine_LevelLighting.SunShadowMap);
-        if (_quarter.IsValid && size == _fullSize && shaftDiv == _shaftDiv)
+        int shaftDiv = ResolveShaftDiv(sceneSize, Engine_LevelLighting.SunShadowMap);
+        if (_quarter.IsValid && size == _fullSize && sceneSize == _sceneSize && shaftDiv == _shaftDiv)
         {
             return;
         }
 
         FreeTargets();
         _fullSize = size;
+        _sceneSize = sceneSize;
         _shaftDiv = shaftDiv;
         _quarterSize = new Vector2I(Math.Max(size.X / 4, 1), Math.Max(size.Y / 4, 1));
-        _halfSize = new Vector2I(Math.Max(size.X / shaftDiv, 1), Math.Max(size.Y / shaftDiv, 1));
+        _halfSize = new Vector2I(Math.Max(sceneSize.X / shaftDiv, 1), Math.Max(sceneSize.Y / shaftDiv, 1));
 
         _quarter = CreateTexture(_quarterSize.X, _quarterSize.Y, RenderingDevice.DataFormat.R16G16B16A16Sfloat);
-        _satMask?.Resize(size);
+        _satMask?.Resize(sceneSize);
         _occl = CreateTexture(_quarterSize.X, _quarterSize.Y, RenderingDevice.DataFormat.R16G16B16A16Sfloat);
         for (int i = 0; i < 2; i++)
         {

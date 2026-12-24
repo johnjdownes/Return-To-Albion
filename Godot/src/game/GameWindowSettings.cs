@@ -116,6 +116,12 @@ public readonly partial struct GameWindowSettings
 	/// <summary>The same for FSR 4.</summary>
 	public bool Fsr4Asked { get; init; }
 
+	/// <summary><c>ray_reconstruction</c>, as the file has it (<see cref="Engine_Rtx.RayReconstructionKey"/>).</summary>
+	public bool RayReconstruction { get; init; }
+
+	/// <summary><c>post_effects_after_upscaling</c> (<see cref="Engine_Rtx.LatePostKey"/>).</summary>
+	public bool LatePost { get; init; }
+
 	/// <summary>The <c>ray_traced_…</c> settings; none with the Classic lighting.</summary>
 	public Engine_Rtx.RayTracing Rays { get; init; }
 
@@ -365,6 +371,8 @@ public readonly partial struct GameWindowSettings
 			Fsr4Asked = scaler == Engine_Rtx.Fsr4Scaler,
 			GeneratedFrames = generatedFrames,
 			GeneratedFramesAsked = generatedFrames,
+			RayReconstruction = Engine_RefiiConfig.Bool(values, Engine_Rtx.RayReconstructionKey, false),
+			LatePost = Engine_RefiiConfig.Bool(values, Engine_Rtx.LatePostKey, false),
 			Rays = Engine_Rtx.RayTracing.From(values, Refii.Models.Engine_ClassicMaterial.Active),
 			FsrQuality = Engine_RefiiConfig.String(values, "fsr_quality", "custom").Trim().ToLowerInvariant(),
 			FsrSharpness = Math.Clamp(Engine_RefiiConfig.Float(values, "fsr_sharpness", 0.2f), 0f, 2f),

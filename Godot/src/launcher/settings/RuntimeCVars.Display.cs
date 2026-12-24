@@ -218,6 +218,19 @@ public static partial class RuntimeCVarsGodot
             + "with each whole step up to 2. 0.2 is Godot's default.",
             Capabilities: SettingCapabilities.ForwardPlus),
 
+        new(Refii.Core.Engine_Rtx.RayReconstructionKey, DisplayCategory, RuntimeCVarType.Bool, "false",
+            "DLSS Ray Reconstruction: NVIDIA's trained filter cleans up the ray-traced effects and upscales "
+            + "in one step, in place of the engine's own filters. Shadows and reflections keep more "
+            + "detail in motion; it costs more than DLSS alone. Works on every RTX card, with the DLSS "
+            + "upscaler and at least one ray-traced effect. Post effects then run after the upscaler.",
+            Capabilities: SettingCapabilities.ForwardPlus | SettingCapabilities.RtxEngine | SettingCapabilities.RayTracingEngine),
+
+        new(Refii.Core.Engine_Rtx.LatePostKey, DisplayCategory, RuntimeCVarType.Bool, "false",
+            "Runs bloom, sun rays, depth of field and tone mapping after DLSS, FSR 4 or FSR 2.2, on the "
+            + "full-size picture, instead of before it. Highlights and edges against bright light are "
+            + "cleaner; it costs a little more. Always so with Ray Reconstruction. Not with the Classic look.",
+            Capabilities: SettingCapabilities.ForwardPlus | SettingCapabilities.RayTracingEngine),
+
         new(Refii.Core.Engine_Rtx.FrameGenerationKey, DisplayCategory, RuntimeCVarType.String, "off",
             "DLSS Frame Generation: the graphics card makes 1, 2 or 3 extra frames between two drawn "
             + "ones, which smooths motion. The game does not answer the controls any faster, and it "

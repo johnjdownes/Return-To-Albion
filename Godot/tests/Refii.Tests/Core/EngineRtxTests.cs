@@ -100,6 +100,9 @@ public sealed class EngineRtxTests
 		AssertThat(SettingMetadata.NeedsRestartAt("render_scaler", "fsr2")).IsFalse();
 		AssertThat(SettingMetadata.NeedsRestartAt(Engine_Rtx.FrameGenerationKey, "2x")).IsTrue();
 		AssertThat(SettingMetadata.NeedsRestartAt(Engine_Rtx.FrameGenerationKey, "off")).IsFalse();
+		AssertThat(SettingMetadata.NeedsRestartAt(Engine_Rtx.RayReconstructionKey, "true")).IsTrue();
+		AssertThat(SettingMetadata.NeedsRestartAt(Engine_Rtx.RayReconstructionKey, "false")).IsFalse();
+		AssertThat(SettingMetadata.NeedsRestartAt(Engine_Rtx.LatePostKey, "true")).IsFalse();
 		AssertThat(SettingMetadata.NeedsRestartAt(Engine_Rtx.SunShadowsKey, "low")).IsTrue();
 		AssertThat(SettingMetadata.NeedsRestartAt(Engine_Rtx.SunShadowsKey, "off")).IsFalse();
 		AssertThat(SettingMetadata.NeedsRestartAt(Engine_Rtx.ReflectionsKey, "high")).IsTrue();
@@ -157,6 +160,9 @@ public sealed class EngineRtxTests
 		AssertThat(Engine_Rtx.RayTracing.From(config, classicLighting: true)).IsEqual(default(Engine_Rtx.RayTracing));
 		AssertThat((default(Engine_Rtx.RayTracing) with { LeafShadows = true }).Scene).IsFalse();
 		AssertThat((Sun(1) with { LeafShadows = true }).Scene).IsTrue();
+		// Glass sends its own rays for its reflections; ambient occlusion and the rest need none from materials.
+		AssertThat((default(Engine_Rtx.RayTracing) with { Reflections = 1 }).ShaderRays).IsTrue();
+		AssertThat((Sun(3) with { AmbientOcclusion = 3, LampShadows = 3, BouncedLight = 3 }).ShaderRays).IsFalse();
 	}
 
 	private static string HelpOf(RuntimeCVarDefinition definition) => SettingHelpText.ForSetting(definition);
@@ -240,6 +246,16 @@ public sealed class EngineRtxTests
 		AssertThat(lines[1]).IsEqual("Frame Generation: 4x not running, starts at the next launch");
 		AssertThat(lines[2]).EndsWith("not running, unsupported: no ray queries");
 		AssertThat(lines[3]).EndsWith("not running, starts at the next launch");
+
+		string Reconstruct(string status, params (string, string)[] set) => Engine_Rtx.StatusLines(
+			Settings(set.Append((Engine_Rtx.RayReconstructionKey, "true")).ToArray()), "on", 0, "off", "on", "on", "", status)
+			.Single(line => line.StartsWith("Ray Reconstruction", System.StringComparison.Ordinal));
+		(string, string) rtx = ("render_scaler", "dlss"), sun = (Engine_Rtx.SunShadowsKey, "low");
+		AssertThat(Reconstruct("on", rtx, sun)).IsEqual("Ray Reconstruction: on");
+		AssertThat(Reconstruct("ready", rtx, sun)).EndsWith("no ray-traced effect in this view");
+		AssertThat(Reconstruct("unsupported: no files", rtx, sun)).EndsWith("not running, unsupported: no files");
+		AssertThat(Reconstruct("on", rtx)).EndsWith("no effect, needs a ray-traced effect");
+		AssertThat(Reconstruct("on", sun)).EndsWith("no effect, needs DLSS");
 
 		var fsr4 = Settings(("render_scaler", "fsr4"));
 		AssertThat(Engine_Rtx.StatusLines(fsr4, "off", 0, "off", "off", "off", "on, FSR 4.1.2").Single()).IsEqual("FSR 4: on, FSR 4.1.2");

@@ -35,6 +35,15 @@ public static partial class Engine_Rtx
 	/// <summary>The refii.toml key: <c>off</c>, <c>2x</c>, <c>3x</c> or <c>4x</c>, DLSS Frame Generation.</summary>
 	public const string FrameGenerationKey = "frame_generation";
 
+	/// <summary>
+	/// The refii.toml key: whether DLSS cleans up the ray-traced effects itself (Ray Reconstruction), in place of the
+	/// engine's own filters. Only with <see cref="DlssScaler"/> and a ray-traced effect.
+	/// </summary>
+	public const string RayReconstructionKey = "ray_reconstruction";
+
+	/// <summary>The refii.toml key: whether bloom, depth of field and tone mapping run after DLSS or FSR, on the full-size picture.</summary>
+	public const string LatePostKey = "post_effects_after_upscaling";
+
 	/// <summary>The refii.toml key: <c>off</c>, <c>low</c>, <c>medium</c> or <c>high</c>, the sun's shadow by tracing rays.</summary>
 	public const string SunShadowsKey = "ray_traced_sun_shadows";
 
@@ -44,7 +53,7 @@ public static partial class Engine_Rtx
 	/// <summary>The refii.toml key: <c>off</c>, <c>low</c>, <c>medium</c> or <c>high</c>, the live shadows of lamps, torches and spells by tracing rays.</summary>
 	public const string LampShadowsKey = "ray_traced_lamp_shadows";
 
-	/// <summary>The refii.toml key: <c>off</c>, <c>low</c>, <c>medium</c> or <c>high</c>, reflections on metal, polished and wet surfaces by tracing rays.</summary>
+	/// <summary>The refii.toml key: <c>off</c>, <c>low</c>, <c>medium</c> or <c>high</c>, reflections on metal, glass, polished and wet surfaces by tracing rays.</summary>
 	public const string ReflectionsKey = "ray_traced_reflections";
 
 	/// <summary>The refii.toml key: <c>off</c>, <c>low</c>, <c>medium</c> or <c>high</c>, light bounced from one surface to the next by tracing rays.</summary>
@@ -76,8 +85,11 @@ public static partial class Engine_Rtx
 		int SunShadows, bool LeafShadows, int LampShadows, bool LightShafts,
 		int AmbientOcclusion, int BouncedLight, int Reflections, bool Water)
 	{
-		/// <summary>Whether a material or one of our own passes sends rays of its own.</summary>
-		public bool ShaderRays => Water || LightShafts;
+		/// <summary>Whether a material or one of our own passes sends rays of its own: water, lamp shafts, and glass for its reflections.</summary>
+		public bool ShaderRays => Water || LightShafts || Reflections > 0;
+
+		/// <summary>Whether any effect has noise for Ray Reconstruction to take out. What materials trace for themselves has none.</summary>
+		public bool Noisy => SunShadows > 0 || LampShadows > 0 || AmbientOcclusion > 0 || BouncedLight > 0 || Reflections > 0;
 
 		/// <summary>Whether anything needs the engine's scene for rays; the sun's shadow alone has its own.</summary>
 		public bool Scene => LeafShadows && SunShadows > 0 || LampShadows > 0 || AmbientOcclusion > 0 ||
@@ -127,6 +139,8 @@ public static partial class Engine_Rtx
 	private static bool _filesJustInstalled;
 
 	private static int _generated;
+	private static bool _reconstructAsked;
+	private static bool _reconstructs;
 	private static bool _paused;
 	private static int _hudLayer = -1;
 	private static RayTracing? _rays;
@@ -197,6 +211,10 @@ public static partial class Engine_Rtx
 	/// <summary>Whether the engine is upscaling with DLSS when asked: the switch was on at launch and the card can.</summary>
 	public static bool DlssAvailable => Streamline.Value is { } engine && engine.Call(Names.IsDlssAvailable).AsBool();
 
+	/// <summary>Whether DLSS can clean up ray-traced effects here: the switch was on at launch, the card can, and NVIDIA's two files for it are there.</summary>
+	public static bool RayReconstructionAvailable =>
+		Streamline.Value is { } engine && engine.HasMethod(Names.IsRayReconstructionAvailable) && engine.Call(Names.IsRayReconstructionAvailable).AsBool();
+
 	/// <summary>The most frames the card puts between two drawn ones: 0 without frame generation, 3 for 4x.</summary>
 	public static int GeneratedFramesMax => Streamline.Value is { } engine ? engine.Call(Names.GetFrameGenerationMax).AsInt32() : 0;
 
@@ -233,7 +251,7 @@ public static partial class Engine_Rtx
 		"render_scaler" => Token(value) is DlssScaler or Fsr4Scaler,
 		FrameGenerationKey => ParseGeneratedFrames(value) > 0,
 		PresetKey or SunShadowsKey or LampShadowsKey or AmbientOcclusionKey or BouncedLightKey or ReflectionsKey => ParseRayQuality(value) > 0,
-		LeafShadowsKey or LightShaftsKey or WaterKey => Token(value) is "true" or "1" or "yes" or "on",
+		LeafShadowsKey or LightShaftsKey or WaterKey or RayReconstructionKey => Token(value) is "true" or "1" or "yes" or "on",
 		_ => false,
 	};
 
@@ -307,9 +325,22 @@ public static partial class Engine_Rtx
 	/// <param name="framesAsked">The generated frames the player chose.</param>
 	/// <param name="frames">The generated frames of those that are possible here (<c>GameWindowSettings.ForEngine</c>).</param>
 	/// <param name="rays">The ray tracing choices, all off with the Classic lighting.</param>
-	public static void Apply(bool dlssAsked, bool fsr4Asked, int framesAsked, int frames, RayTracing rays)
+	/// <param name="reconstruct">Whether the player chose Ray Reconstruction.</param>
+	/// <param name="latePost">Whether the player chose <see cref="LatePostKey"/>.</param>
+	public static void Apply(
+		bool dlssAsked, bool fsr4Asked, int framesAsked, int frames, RayTracing rays, bool reconstruct = false, bool latePost = false)
 	{
 		ApplyRays(rays);
+		_reconstructAsked = reconstruct && dlssAsked;
+		bool reconstructs = _reconstructAsked && rays.Noisy && RayReconstructionAvailable;
+		if (reconstructs != _reconstructs && Streamline.Value is { } reconstructor)
+		{
+			_reconstructs = reconstructs;
+			reconstructor.Call(Names.SetRayReconstruction, reconstructs);
+		}
+
+		// Ray Reconstruction works on light, not on a tone mapped picture.
+		Lighting.Engine_PostFxAfterUpscale.Wanted = latePost || reconstructs;
 		_dlssAsked = dlssAsked;
 		_fsr4Asked = fsr4Asked;
 		_framesAsked = framesAsked;
@@ -374,13 +405,14 @@ public static partial class Engine_Rtx
 	/// </summary>
 	internal static string Describe(
 		bool dlssAsked, string dlssStatus, int framesAsked, int frames, string framesStatus,
-		RayTracing rays, string sunStatus, string sceneStatus, string fsr4Status = "")
+		RayTracing rays, string sunStatus, string sceneStatus, string fsr4Status = "", string reconstructStatus = "")
 	{
 		string generation = framesAsked == 0 ? "off"
 			: frames == framesAsked ? $"{frames + 1}x, {framesStatus}"
 			: frames == 0 ? $"{framesAsked + 1}x asked, {framesStatus}"
 			: $"{framesAsked + 1}x asked, {frames + 1}x is the most this card does, {framesStatus}";
-		return $"[rtx] {(fsr4Status.Length != 0 ? $"FSR 4 {fsr4Status}" : $"DLSS {(dlssAsked ? dlssStatus : "not chosen")}")}; frame generation {generation}; " +
+		return $"[rtx] {(fsr4Status.Length != 0 ? $"FSR 4 {fsr4Status}" : $"DLSS {(dlssAsked ? dlssStatus : "not chosen")}")}" +
+			(reconstructStatus.Length != 0 ? $"; ray reconstruction {reconstructStatus}" : string.Empty) + $"; frame generation {generation}; " +
 			$"ray-traced sun shadows {(rays.SunShadows == 0 ? "off" : $"{rays.SunShadows}, {sunStatus}")}" +
 			(rays.Scene ? $"; other ray tracing {DescribeScene(rays)}, {sceneStatus}" : string.Empty);
 	}
@@ -432,7 +464,8 @@ public static partial class Engine_Rtx
 		string line = Describe(
 			_dlssAsked, engine?.Call(Names.GetStatus).AsString() ?? Missing,
 			_framesAsked, _generated, engine?.Call(Names.GetFrameGenerationStatus).AsString() ?? Missing,
-			_rays ?? default, SunShadowStatus, RaySceneStatus, _fsr4Asked ? Fsr4Status ?? Missing : string.Empty);
+			_rays ?? default, SunShadowStatus, RaySceneStatus, _fsr4Asked ? Fsr4Status ?? Missing : string.Empty,
+			_reconstructAsked ? RayReconstructionStatus : string.Empty);
 		if (line != _reported)
 		{
 			_reported = line;
@@ -509,6 +542,11 @@ public static partial class Engine_Rtx
 		}
 	}
 
+	/// <summary>The engine's word on Ray Reconstruction; one engine of ours did not have it yet.</summary>
+	private static string RayReconstructionStatus =>
+		Streamline.Value is not { } engine || !engine.HasMethod(Names.GetRayReconstructionStatus) ? NotBuilt
+			: engine.Call(Names.GetRayReconstructionStatus).AsString();
+
 	private static bool SunShadowsStarted => RayTracingBuilt && ProjectSettings.GetSetting(SunShadowSettings + "enabled", false).AsBool();
 
 	private static bool RaySceneStarted => RayTracingBuilt && ProjectSettings.GetSetting(RaySettings + "enabled", false).AsBool();
@@ -543,6 +581,9 @@ public static partial class Engine_Rtx
 	private static class Names
 	{
 		public static readonly StringName IsDlssAvailable = "is_dlss_available";
+		public static readonly StringName IsRayReconstructionAvailable = "is_ray_reconstruction_available";
+		public static readonly StringName SetRayReconstruction = "set_ray_reconstruction";
+		public static readonly StringName GetRayReconstructionStatus = "get_ray_reconstruction_status";
 		public static readonly StringName IsUpscalerAvailable = "is_upscaler_available";
 		public static readonly StringName GetUpscalerVersion = "get_upscaler_version";
 		public static readonly StringName GetStatus = "get_status";

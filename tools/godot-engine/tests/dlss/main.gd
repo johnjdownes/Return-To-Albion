@@ -1,6 +1,8 @@
 extends Node3D
 # User args: mode=N scaling mode (6 DLSS, 7 FSR 4), scale=F, fg=N, taa=1, smoke=1 blended surfaces, hdr=1 HDR output,
 # hold=1 stand still without the HUD, hdr2d=1 HDR viewport,
+# rr=1 Ray Reconstruction with every ray-traced effect (needs a device with ray queries, and "rays" in override.cfg),
+# own=1 with it, a floor that applies its reflection itself,
 # steps=1 walk through the changes a player can make, fsr=1 the same for FSR 4 without NVIDIA's library
 var args := {}
 var cam := Camera3D.new()
@@ -12,7 +14,7 @@ func frames(n: int) -> void:
 	for i in n:
 		await RenderingServer.frame_post_draw
 func say(what: String) -> void:
-	print("%s: dlss=%s [%s] fg=%s" % [what, sl.get_status() if sl else "?", get_viewport().scaling_3d_mode, sl.get_frame_generation_status() if sl else "?"],
+	print("%s: dlss=%s [%s] fg=%s rr=%s" % [what, sl.get_status() if sl else "?", get_viewport().scaling_3d_mode, sl.get_frame_generation_status() if sl else "?", sl.get_ray_reconstruction_status() if sl else "?"],
 		" fsr=%s (%s)" % [fsr.get_status(), fsr.get_upscaler_version()] if fsr else "", " hdr" if get_window().is_hdr_output_requested() else "")
 func shot(what: String) -> void:
 	get_viewport().get_texture().get_image().save_png("user://%s%s.png" % [args.get("out", "d"), what])
@@ -62,6 +64,34 @@ func _ready() -> void:
 	get_viewport().scaling_3d_scale = float(args.get("scale", "1"))
 	get_viewport().scaling_3d_mode = int(args.get("mode", "0")) as Viewport.Scaling3DMode
 	get_viewport().use_taa = args.has("taa")
+	if args.has("rr"):
+		for effect: String in ["ambient_occlusion", "lamp_shadows", "reflections", "bounced_light"]:
+			ProjectSettings.set_setting("rendering/ray_tracing/%s/quality" % effect, 2)
+		var world := WorldEnvironment.new()
+		world.environment = Environment.new()
+		world.environment.background_mode = Environment.BG_COLOR
+		world.environment.background_color = Color(0.3, 0.5, 0.8)
+		world.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		world.environment.ambient_light_color = Color.WHITE
+		world.environment.ambient_light_energy = 0.3
+		add_child(world)
+		sun.shadow_enabled = true
+		var floor_mesh := MeshInstance3D.new()
+		floor_mesh.mesh = BoxMesh.new()
+		floor_mesh.scale = Vector3(12, 0.1, 12)
+		floor_mesh.position.y = -0.4
+		var metal := StandardMaterial3D.new()
+		metal.albedo_color = Color(0.9, 0.8, 0.6)
+		metal.metallic = 1.0
+		metal.roughness = 0.2
+		floor_mesh.material_override = metal
+		if args.has("own"): # A material that applies its reflection itself and does not call itself metal.
+			var own := ShaderMaterial.new()
+			own.shader = Shader.new()
+			own.shader.code = "shader_type spatial; void fragment() { ALBEDO = vec3(0.05); SPECULAR = 0.0; ROUGHNESS = 0.2; EMISSION = vec3(0.8, 0.6, 0.2) * screen_reflection().rgb; }"
+			floor_mesh.material_override = own
+		add_child(floor_mesh)
+		sl.set_ray_reconstruction(true)
 	if args.has("fg"):
 		sl.set_generated_frames(int(args.fg))
 	await frames(60)
@@ -71,6 +101,22 @@ func _ready() -> void:
 	if args.has("hold"): # Stand still without the HUD, to compare the stand-in's MOCK_DUMP with the screen.
 		get_viewport().use_hdr_2d = args.has("hdr2d")
 		hud.hide(); set_process(false); await frames(5); print("held"); await frames(int(args.hold))
+	if args.has("rr"):
+		sl.set_ray_reconstruction(false); await frames(12); say("rr off")
+		sl.set_ray_reconstruction(true); await frames(12); say("rr on")
+		for effect: String in ["ambient_occlusion", "lamp_shadows", "reflections", "bounced_light"]:
+			ProjectSettings.set_setting("rendering/ray_tracing/%s/quality" % effect, 0)
+			await frames(6); say("without " + effect)
+		ProjectSettings.set_setting("rendering/lights_and_shadows/directional_shadow/ray_traced/quality", 0)
+		await frames(6); say("without the sun")
+		ProjectSettings.set_setting("rendering/ray_tracing/reflections/quality", 1); await frames(6); say("reflections")
+		get_viewport().msaa_3d = Viewport.MSAA_2X; await frames(6); say("msaa")
+		get_viewport().msaa_3d = Viewport.MSAA_DISABLED
+		for m in [0, 2, 6]:
+			get_viewport().scaling_3d_mode = m as Viewport.Scaling3DMode; await frames(8); say("mode %d" % m)
+		for s in [0.6, 0.55, 0.9, 1.0]:
+			get_viewport().scaling_3d_scale = s; await frames(6)
+		get_window().size = Vector2i(800, 500); await frames(12); say("resized"); shot("1")
 	if args.has("steps"):
 		sl.set_generated_frames(1); await frames(30); say("2x")
 		sl.set_generated_frames(3); await frames(10); say("4x")

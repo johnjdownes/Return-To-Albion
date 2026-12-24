@@ -454,6 +454,30 @@ public static class SettingConflictRules
 						: [Adj("render_scaler", "bilinear"), Adj(Refii.Core.Engine_Rtx.FrameGenerationKey, "off")]);
 			}
 
+			if (Traces(Refii.Core.Engine_Rtx.RayReconstructionKey))
+			{
+				bool chosen = IsChanged(Refii.Core.Engine_Rtx.RayReconstructionKey);
+				SettingAdjustment off = Adj(Refii.Core.Engine_Rtx.RayReconstructionKey, "false");
+				if (scaler != Refii.Core.Engine_Rtx.DlssScaler && (chosen || IsChanged("render_scaler")))
+				{
+					AddConflict(
+						"ray_reconstruction_needs_dlss",
+						"Ray Reconstruction Needs DLSS",
+						"Ray Reconstruction is a part of DLSS, so it does nothing with another upscaler.",
+						chosen ? Adj("render_scaler", Refii.Core.Engine_Rtx.DlssScaler) : off);
+				}
+
+				if (!classicLighting && !Array.Exists(Refii.Core.Engine_Rtx.NoisyKeys, Traces) &&
+					(chosen || Array.Exists(Refii.Core.Engine_Rtx.NoisyKeys, IsChanged)))
+				{
+					AddConflict(
+						"ray_reconstruction_needs_rays",
+						"Ray Reconstruction Needs a Ray-Traced Effect",
+						"It cleans up what rays draw. Without ray-traced sun or lamp shadows, ambient occlusion, bounced light or reflections, plain DLSS runs.",
+						chosen ? Adj(Refii.Core.Engine_Rtx.SunShadowsKey, "medium") : off);
+				}
+			}
+
 			if (classicLighting)
 			{
 				string[] traced = Array.FindAll(

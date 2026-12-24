@@ -244,7 +244,7 @@ public static partial class LauncherText
         ["settings.models.button"] = "Manage Models...",
         ["settings.models.tip"] = "Download, add or switch Real-ESRGAN models.",
         ["settings.dlss_files.button"] = "Install DLSS Files...",
-        ["settings.dlss_files.tip"] = "Download NVIDIA's files for DLSS and Frame Generation. For GeForce RTX cards.",
+        ["settings.dlss_files.tip"] = "Download NVIDIA's files for DLSS, Ray Reconstruction and Frame Generation. For GeForce RTX cards.",
         ["settings.fsr_files.button"] = "Install FSR 4 Files...",
         ["settings.fsr_files.tip"] = "Download AMD's files for FSR 4. Recent Radeon cards run FSR 4, all others FSR 3.1.",
         ["settings.finetune.button"] = "Fine-Tune...",

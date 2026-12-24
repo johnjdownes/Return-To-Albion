@@ -115,10 +115,11 @@ These are all off by default:
 | Ray-traced sun shadows | Shadows from the sun that match the shape of what casts them, with an option for exact shadows through leaves and fences | A card with ray tracing, any make |
 | Ray-traced ambient occlusion | Soft shading in corners and under objects, without halos | The same |
 | Ray-traced lamp shadows | People and creatures cast shadows from more of the lamps, torches and spells near you | The same |
-| Ray-traced reflections | Metal, polished and wet surfaces reflect what is really around them | The same |
+| Ray-traced reflections | Metal, glass, polished and wet surfaces reflect what is really around them | The same |
 | Ray-traced water reflections | Water reflects things that are off screen | The same |
 | Ray-traced bounced light | Light reflects from one surface onto another and reacts at once to doors and fires | The same |
 | NVIDIA DLSS | Upscaling, or anti-aliasing at full resolution (DLAA) | An RTX card, Windows x86_64, Direct3D 12 |
+| NVIDIA Ray Reconstruction | NVIDIA's own trained filter for the ray-traced effects, in place of ours | An RTX card, DLSS and at least one ray-traced effect |
 | AMD FSR 4 | The same as DLSS, for other cards | FSR 4 runs on recent Radeon cards; any other card gets FSR 3.1. Windows x86_64, Direct3D 12 |
 | Frame Generation | Adds 1, 2 or 3 generated frames for every drawn one (2x, 3x, 4x) | RTX 40 series for 2x, RTX 50 series for 3x and 4x, Windows x86_64, Direct3D 12 |
 
@@ -130,7 +131,7 @@ To send somebody the result of a test, choose **File > Save Test Report** in the
 
 Without the right card, the game uses its ordinary shadows, reflections and lighting, and FSR 2.2.
 
-So far these have only been tested in software, never on a real graphics card. NVIDIA's and AMD's files don't come with the game. For DLSS and Frame Generation, press **Install DLSS Files...** next to the Upscaler setting in the launcher: it downloads them from NVIDIA's own release page (36 MB), checks them and puts them beside the game. **Install FSR 4 Files...** does the same with AMD's (58 MB). On a GeForce card it appears once NVIDIA's files are there; on any other card only AMD's is offered.
+So far these have only been tested in software, never on a real graphics card. NVIDIA's and AMD's files don't come with the game. For DLSS, Ray Reconstruction and Frame Generation, press **Install DLSS Files...** next to the Upscaler setting in the launcher: it downloads them from NVIDIA's own release page (58 MB), checks them and puts them beside the game. **Install FSR 4 Files...** does the same with AMD's (58 MB). On a GeForce card it appears once NVIDIA's files are there; on any other card only AMD's is offered.
 
 ### Photo mode
 
