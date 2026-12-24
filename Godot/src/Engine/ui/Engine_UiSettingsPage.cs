@@ -591,6 +591,7 @@ public class Engine_UiSettingsPage : Engine_UiHostOptionsPage
 			previousCounts[i] = _rows[i].Choices.Count;
 		}
 
+		string changedKey = _rows[row].Spec.Key;
 		_pending[row] = _rows[row].Choices.Count > 0 && index >= 0
 			? Math.Clamp(index, 0, _rows[row].Choices.Count - 1)
 			: index;
@@ -622,8 +623,79 @@ public class Engine_UiSettingsPage : Engine_UiHostOptionsPage
 			}
 		}
 
+		int syncedRow = _rows.FindIndex(one => one.Spec.Key == changedKey);
+		SyncRayTracingPending(_rows, _pending, syncedRow, _values);
 		RefreshClashes();
 		RefreshVram();
+	}
+
+	/// <summary>
+	/// Keeps the ray tracing preset row and its eight effect rows in step while editing pending indices:
+	/// moving the preset sets its shown members; moving a member re-evaluates the preset. Pure.
+	/// </summary>
+	internal static void SyncRayTracingPending(
+		IReadOnlyList<Row> rows, int[] pending, int changedRow, IReadOnlyDictionary<string, string> stored)
+	{
+		if (changedRow < 0 || changedRow >= rows.Count || changedRow >= pending.Length || rows[changedRow].Choices.Count == 0)
+		{
+			return;
+		}
+
+		string changedKey = rows[changedRow].Spec.Key;
+		if (changedKey == Refii.Core.Engine_Rtx.PresetKey)
+		{
+			string chosen = rows[changedRow].Choices[Math.Clamp(pending[changedRow], 0, rows[changedRow].Choices.Count - 1)].Value;
+			if (RayTracingPresets.Values(chosen) is not { } members)
+			{
+				return;
+			}
+
+			for (int i = 0; i < rows.Count && i < pending.Length; i++)
+			{
+				if (members.TryGetValue(rows[i].Spec.Key, out string? memberValue) &&
+					FindChoiceIndex(rows[i].Choices, memberValue) is >= 0 and int match)
+				{
+					pending[i] = match;
+				}
+			}
+
+			return;
+		}
+
+		if (!RayTracingPresets.IsMember(changedKey))
+		{
+			return;
+		}
+
+		int presetRow = -1;
+		for (int i = 0; i < rows.Count; i++)
+		{
+			if (rows[i].Spec.Key == Refii.Core.Engine_Rtx.PresetKey)
+			{
+				presetRow = i;
+				break;
+			}
+		}
+
+		if (presetRow < 0 || presetRow >= pending.Length)
+		{
+			return;
+		}
+
+		var merged = new Dictionary<string, string>(stored, StringComparer.Ordinal);
+		for (int i = 0; i < rows.Count && i < pending.Length; i++)
+		{
+			if (rows[i].Choices.Count != 0 && RayTracingPresets.IsMember(rows[i].Spec.Key))
+			{
+				merged[rows[i].Spec.Key] = rows[i].Choices[Math.Clamp(pending[i], 0, rows[i].Choices.Count - 1)].Value;
+			}
+		}
+
+		string preset = RayTracingPresets.Current(merged);
+		if (FindChoiceIndex(rows[presetRow].Choices, preset) is >= 0 and int presetMatch)
+		{
+			pending[presetRow] = presetMatch;
+		}
 	}
 
 	public override int ReconcileIndex(int row, int current)
@@ -729,6 +801,7 @@ public class Engine_UiSettingsPage : Engine_UiHostOptionsPage
 
 		model.Values[GraphicsPresets.Key] = model.CurrentGraphicsPreset();
 		model.Values["lighting_preset"] = model.CurrentLightingPreset();
+		model.Values[Refii.Core.Engine_Rtx.PresetKey] = RayTracingPresets.Current(model.Values);
 		model.Save();
 		Godot.GD.Print($"[settings-page] {Name}: reverted: {string.Join(", ", before)}");
 		Refii.Core.Engine_RefiiConfig.NotifySaved(before);

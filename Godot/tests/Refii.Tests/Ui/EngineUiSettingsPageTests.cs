@@ -89,6 +89,22 @@ public class EngineUiSettingsPageTests
 			Apply(rows, row => row == sun ? other : rows[row].Index, values);
 			AssertThat(values[Refii.Core.Engine_Rtx.PresetKey]).IsEqual(expected);
 		}
+
+		// While editing before Apply, pending indices stay in step in both directions.
+		Dictionary<string, string> fresh = Defaults();
+		List<Row> editRows = Build(Engine_UiGraphicsOptions.PageRows(), fresh);
+		int[] pending = editRows.Select(row => row.Index).ToArray();
+		int editPreset = editRows.FindIndex(row => row.Spec.Key == Refii.Core.Engine_Rtx.PresetKey);
+		int editWater = editRows.FindIndex(row => row.Spec.Key == Refii.Core.Engine_Rtx.WaterKey);
+		int editSun = editRows.FindIndex(row => row.Spec.Key == Refii.Core.Engine_Rtx.SunShadowsKey);
+		pending[editPreset] = editRows[editPreset].Choices.ToList().FindIndex(choice => choice.Value == "medium");
+		SyncRayTracingPending(editRows, pending, editPreset, fresh);
+		AssertThat(editRows[editWater].Choices[pending[editWater]].Value).IsEqual("true");
+		AssertThat(editRows[editSun].Choices[pending[editSun]].Value).IsEqual("medium");
+
+		pending[editSun] = editRows[editSun].Choices.ToList().FindIndex(choice => choice.Value == "high");
+		SyncRayTracingPending(editRows, pending, editSun, fresh);
+		AssertThat(editRows[editPreset].Choices[pending[editPreset]].Value).IsEqual(RayTracingPresets.Custom);
 	}
 
 	[TestCase]

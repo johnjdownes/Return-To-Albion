@@ -128,7 +128,17 @@ public static class EditorWorkspace
 			return null;
 		}
 
+		return PickEditor(candidates, floor, OperatingSystem.IsWindows());
+	}
+
+	/// <summary>
+	/// Selects the highest matching editor binary from <paramref name="candidates"/>, preferring the GUI executable over
+	/// <c>_console.exe</c> on Windows so opening the editor does not pop up a console window. Pure.
+	/// </summary>
+	internal static string? PickEditor(IEnumerable<string> candidates, string floor, bool windows)
+	{
 		string? best = null;
+		string? bestConsole = null;
 		foreach (string candidate in candidates)
 		{
 			string name = Path.GetFileName(candidate);
@@ -139,18 +149,25 @@ public static class EditorWorkspace
 				continue;
 			}
 
-			if (OperatingSystem.IsWindows() != name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+			if (windows != name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
 			{
 				continue;
 			}
 
-			if (best is null || string.CompareOrdinal(name, Path.GetFileName(best)) > 0)
+			if (windows && name.EndsWith("_console.exe", StringComparison.OrdinalIgnoreCase))
+			{
+				if (bestConsole is null || string.CompareOrdinal(name, Path.GetFileName(bestConsole)) > 0)
+				{
+					bestConsole = candidate;
+				}
+			}
+			else if (best is null || string.CompareOrdinal(name, Path.GetFileName(best)) > 0)
 			{
 				best = candidate;
 			}
 		}
 
-		return best;
+		return best ?? bestConsole;
 	}
 
 	/// <summary>

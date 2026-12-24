@@ -448,7 +448,10 @@ public static class SettingConflictRules
 					"rtx_vs_vulkan",
 					$"{what} Needs Direct3D 12",
 					$"{what} only works with the Direct3D 12 renderer. With Vulkan it stays off.",
-					Adj("rendering_driver", "d3d12"));
+					rtxChanged ? [Adj("rendering_driver", "d3d12")]
+						: !dlss ? [Adj(Refii.Core.Engine_Rtx.FrameGenerationKey, "off")]
+						: !generates ? [Adj("render_scaler", "bilinear")]
+						: [Adj("render_scaler", "bilinear"), Adj(Refii.Core.Engine_Rtx.FrameGenerationKey, "off")]);
 			}
 
 			if (classicLighting)

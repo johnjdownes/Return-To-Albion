@@ -130,7 +130,7 @@ To send somebody the result of a test, choose **File > Save Test Report** in the
 
 Without the right card, the game uses its ordinary shadows, reflections and lighting, and FSR 2.2.
 
-So far these have only been tested in software, never on a real graphics card. NVIDIA's and AMD's files don't come with the game. For DLSS and Frame Generation, press **Install DLSS Files...** next to the Upscaler setting in the launcher: it downloads them from NVIDIA's own release page (36 MB), checks them and puts them beside the game. **Install FSR 4 Files...** does the same with AMD's (58 MB). On a GeForce card it appears once NVIDIA's files are there, on any other card it comes first.
+So far these have only been tested in software, never on a real graphics card. NVIDIA's and AMD's files don't come with the game. For DLSS and Frame Generation, press **Install DLSS Files...** next to the Upscaler setting in the launcher: it downloads them from NVIDIA's own release page (36 MB), checks them and puts them beside the game. **Install FSR 4 Files...** does the same with AMD's (58 MB). On a GeForce card it appears once NVIDIA's files are there; on any other card only AMD's is offered.
 
 ### Photo mode
 

@@ -23,7 +23,7 @@
 ---
 
 ## Batch 1 — Core RTX Status, FPS Counter, PostFX Safety, Surface Finish & Shader Override
-> Status: Done (see commit `Fix RTX status, FPS counter, PostFX set guard, surface finish`) — note: full Godot 4.9-refii compilation not available in this VM.
+> Status: Done (`f3c19878`) — note: full Godot 4.9-refii compilation not available in this VM.
 
 - [x] `Godot/src/Engine/core/Engine_Rtx.Status.cs`: Match Frame Generation `"on: 2x"` / `"on: 3x"` / `"on: 4x"` with `StartsWith(Running, ...)` and treat FSR 4 `"available"` cleanly instead of claiming FSR 2.2 fallback.
 - [x] `Godot/tests/Refii.Tests/Core/EngineRtxTests.cs`: Test `"on: 2x"` (both capped and matching) and FSR 4 `"available"` in `TheReadoutSaysWhatRunsAndWhyNot`.
@@ -34,15 +34,15 @@
 - [x] `Godot/tests/Refii.Tests/Core/EngineRtxTests.cs`: Assert `if (FABLE_IS_PBR && traced_finish != 1)` in `ReflectionsKnowMetalAsTheTexturePackerDoes`.
 
 ## Batch 2 — Launcher Conflicts, In-Game Settings UI Sync, Editor Picker, Vendor Offer
-> Status: Pending
+> Status: Done (see commit `Fix Vulkan conflict rule, RT UI sync, editor picker, vendor offer`)
 
-- [ ] `Godot/src/launcher/settings/SettingConflictRules.cs`: Make `rtx_vs_vulkan` bidirectional (matching `rtx_vs_drs`).
-- [ ] `Godot/tests/Refii.Tests/Launcher/SettingConflictsAndInfoTests.cs`: Test switching `rendering_driver` to `vulkan` with DLSS + Frame Generation enabled, and test `Standing(..., "rendering_driver", ...)`.
-- [ ] `Godot/src/Engine/ui/Engine_UiSettingsPage.cs`: Sync pending ray tracing preset/member rows in `Changed()` and update `RayTracingPresets.Current(...)` in `Revert()`.
-- [ ] `Godot/tests/Refii.Tests/Ui/EngineUiSettingsPageTests.cs`: Test pending row sync for ray tracing preset <-> member rows.
-- [ ] `Godot/src/launcher/editor/EditorWorkspace.cs`: Extract `PickEditor(...)` to prefer GUI `.exe` over `_console.exe` on Windows (falling back to `_console.exe` only if alone).
-- [ ] `Godot/tests/Refii.Tests/Launcher/ModdingAndDrawerScopeTests.cs`: Test `PickEditor` Windows GUI vs `_console.exe` precedence.
-- [ ] `Godot/src/launcher/settings/SettingsPanel.cs` & `README.md`: Offer only AMD FSR files on non-NVIDIA GPUs (keep DLSS first then FSR on NVIDIA).
+- [x] `Godot/src/launcher/settings/SettingConflictRules.cs`: Make `rtx_vs_vulkan` bidirectional (matching `rtx_vs_drs`).
+- [x] `Godot/tests/Refii.Tests/Launcher/SettingConflictsAndInfoTests.cs`: Test switching `rendering_driver` to `vulkan` with DLSS + Frame Generation enabled, and test `Standing(..., "rendering_driver", ...)`.
+- [x] `Godot/src/Engine/ui/Engine_UiSettingsPage.cs`: Sync pending ray tracing preset/member rows in `Changed()` (via pure `SyncRayTracingPending` helper) and update `RayTracingPresets.Current(...)` in `Revert()`.
+- [x] `Godot/tests/Refii.Tests/Ui/EngineUiSettingsPageTests.cs`: Test pending row sync for ray tracing preset <-> member rows.
+- [x] `Godot/src/launcher/editor/EditorWorkspace.cs`: Extract `PickEditor(...)` to prefer GUI `.exe` over `_console.exe` on Windows (falling back to `_console.exe` only if alone).
+- [x] `Godot/tests/Refii.Tests/Launcher/ModdingAndDrawerScopeTests.cs`: Test `PickEditor` Windows GUI vs `_console.exe` precedence.
+- [x] `Godot/src/launcher/settings/SettingsPanel.cs` & `README.md`: Offer only AMD FSR files on non-NVIDIA GPUs (keep DLSS first then FSR on NVIDIA).
 
 ## Batch 3 — `TestReport.cs` & `interposer.cpp` Fixes
 > Status: Pending

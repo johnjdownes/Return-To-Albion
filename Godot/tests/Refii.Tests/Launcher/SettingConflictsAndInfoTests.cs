@@ -91,6 +91,12 @@ public class SettingConflictsAndInfoTests
 		var both = new Dictionary<string, string>(dlss) { [frames] = "2x", ["drs_enabled"] = "false" };
 		AssertThat(SettingConflictRules.DetectConflicts(both, "drs_enabled", "true", true, false).Single(c => c.RuleId == "rtx_vs_drs")
 			.ConflictingSettings.Select(other => other.Key).ToArray()).IsEqual(new[] { "render_scaler", frames });
+		AssertThat(SettingConflictRules.DetectConflicts(both, "rendering_driver", "vulkan", true, false).Single(c => c.RuleId == "rtx_vs_vulkan")
+			.ConflictingSettings.Select(other => $"{other.Key}={other.SuggestedValue}").ToArray())
+			.IsEqual(new[] { "render_scaler=bilinear", $"{frames}=off" });
+		var bothVulkan = new Dictionary<string, string>(both) { ["rendering_driver"] = "vulkan" };
+		AssertThat(SettingConflictRules.Standing(bothVulkan, "rendering_driver", true, false).Single(c => c.RuleId == "rtx_vs_vulkan")
+			.ConflictingSettings.Select(other => other.Key).ToArray()).IsEqual(new[] { "render_scaler", frames });
 
 		var fsr4 = DefaultMap(("render_scaler", "fsr4"), ("rendering_driver", "d3d12"), ("taa", "false"), ("msaa", "0"), ("screen_space_aa", "off"), ("drs_enabled", "false"));
 		AssertThat(SettingConflictRules.DetectConflicts(fsr4, "fsr_quality", "quality", true, false).Count).IsEqual(0);

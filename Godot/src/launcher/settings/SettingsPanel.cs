@@ -1551,8 +1551,8 @@ public partial class SettingsPanel : VBoxContainer
 			}));
 
 	/// <summary>
-	/// The files the Upscaler's row offers to install: those the graphics card in use has a need for, AMD's for a Radeon or
-	/// Intel card and NVIDIA's for a GeForce, and the other maker's once those are there. Null when nothing is missing.
+	/// The files the Upscaler's row offers to install: NVIDIA's first on a GeForce card (then AMD's, which also runs
+	/// FSR 3.1 on GeForce), and AMD's alone on Radeon or Intel cards. Null when nothing relevant is missing.
 	/// </summary>
 	private static VendorFiles? OfferedFiles()
 	{
@@ -1560,7 +1560,7 @@ public partial class SettingsPanel : VBoxContainer
 		bool dlss = !DlssFiles.Installed(directory);
 		bool fsr = Refii.Core.Engine_Rtx.TakesFsrLibrary && !FsrFiles.Installed(directory);
 		bool nvidia = RenderingServer.GetVideoAdapterName().Contains("NVIDIA", StringComparison.OrdinalIgnoreCase);
-		return dlss && (nvidia || !fsr) ? VendorFiles.Dlss : fsr ? VendorFiles.Fsr : null;
+		return nvidia && dlss ? VendorFiles.Dlss : fsr ? VendorFiles.Fsr : null;
 	}
 
 	/// <summary>
