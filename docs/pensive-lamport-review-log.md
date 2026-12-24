@@ -56,11 +56,14 @@
 - [x] `tools/godot-engine/tests/dlss/stand-in/interposer.cpp`: Null-check `hudless` and `o`, unmap/release/null readback buffer in `dumpHudless()`.
 
 ## Batch 4 — `tools/godot-engine/engine.patch` & `tests/dlss/main.gd`
-> Status: Done (see commit `Fix FidelityFX depth/status, RT cutout fallback, share TemporalInputs`)
+> Status: Done (`3abe03b6`)
 
 - [x] `drivers/fidelityfx/fidelityfx.cpp`: Swap `cameraNear`/`cameraFar` for inverted depth, null-check `sdk` in `_destroy_context`, set `status = "on"` unconditionally on `context_create` success, enable `FFX_UPSCALE_ENABLE_DEBUG_CHECKING` in debug/verbose runs.
 - [x] `servers/rendering/renderer_rd/effects/rt_scene.cpp`: Return `-1` for cut-out materials with `layer == NONE` and non-empty texture even when `tiles_free` is empty; check `pending_tiles.size() >= TILES_PER_FRAME` before popping `tiles_free` in `_get_tile`.
 - [x] `servers/rendering/renderer_rd/effects/dlss.h`, `dlss.cpp`, `forward_clustered/render_forward_clustered.cpp`: Share `TemporalInputs::Textures` when FSR 4 upscaling + DLSS Frame Generation run together.
 - [x] `tools/godot-engine/tests/dlss/main.gd`: Toggle `hdr_output_requested` directly while Frame Generation (`2x`) stays active.
 - [x] Validate entire `tools/godot-engine/engine.patch` unified diff integrity with Python script (`927 file sections and 3068 hunks; errors: 0`).
-- [ ] Final verification & summary (`dotnet build tools/build_cache/Refii.BuildCache.csproj`, scratch pure-C# tests, clean `git status`).
+- [x] Final verification & summary:
+  - `dotnet build tools/build_cache/Refii.BuildCache.csproj` -> succeeded (`0 Warning(s), 0 Error(s)` on `net10.0`).
+  - Standalone `net10.0` scratch test (`TreatWarningsAsErrors=true`) compiling and running `Godot/src/launcher/core/TestReport.cs` -> `ALL TESTREPORT CHECKS PASSED` (Unicode case-insensitive home scrubbing, Latin-1 binary fallback preserving raw high bytes, CRLF/case-insensitive `WithoutDisplayName`, no-newline `ReadEnds`, strict numeric rotated-log matching, same-second zip collision suffixing).
+  - Full `Godot/refii-launcher.csproj` / `Godot/tests/Refii.Tests/Refii.Tests.csproj` build & GdUnit4 test run and real-GPU engine rebuild/tests still need to be run in an environment with `Godot.NET.Sdk/4.9.0-refii` built (`tools/godot-engine/build.py`).
