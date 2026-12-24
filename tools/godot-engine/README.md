@@ -141,7 +141,10 @@ Streamline rule, also with a separate render thread. With NVIDIA's real library 
 on without. HDR10 with Frame Generation ran against the stand-in on a screen that was only declared to be HDR. The
 picture without the HUD that goes to Frame Generation is the one on the screen, in both. AMD's real
 library ran, as FSR 3.1.6, through resizes, changes of mode and camera cuts, with a picture as close to full resolution as
-FSR 2's; FSR 4 itself needs a Radeon card. Godot's own unit tests pass, except one that needs IPv6.
+FSR 2's; FSR 4 itself needs a Radeon card. Ray Reconstruction ran only against the stand-in: on, off, stopped by an error and unsupported, with
+Frame Generation and a separate render thread. What it is handed (colours, reflectance, normals, roughness, hit distances, motion)
+was read back and is right, but its picture has never been seen. An effect after upscaling gets the full-size picture in every
+scaling mode. Godot's own unit tests pass, except one that needs IPv6.
 
 **Nothing has run on a real graphics card yet.** So speed, picture quality, NVIDIA's own DLLs at work and the behaviour of
 real drivers are not known.

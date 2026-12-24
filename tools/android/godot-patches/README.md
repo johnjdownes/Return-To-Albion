@@ -5,7 +5,8 @@ what is left to do. The patches themselves are moved: `4.9/` has the eleven our 
 order on top of `tools/godot-engine/engine.patch`. 0002 and 0004 to 0008 are in the engine already. The files beside this
 one are for 4.7.1, and `build-templates.py` uses only those.
 
-Checked for 4.9 without a phone: they apply in order; see `docs/android.md`.
+Checked for 4.9 without a phone, with the Mobile renderer on Linux: they build, and each switch, on or off, draws the same
+picture as the engine without them. 0001 and 0003 are phone-only code, which has not been compiled.
 
 The Android export uses Godot templates built with these patches. The desktop runs our own
 Godot 4.9 (`tools/godot-engine`).
