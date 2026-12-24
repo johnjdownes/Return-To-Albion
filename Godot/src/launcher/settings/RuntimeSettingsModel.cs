@@ -6,7 +6,7 @@ using Godot;
 
 namespace Refii.Launcher.Core;
 
-public sealed class RuntimeSettingsModel
+public sealed partial class RuntimeSettingsModel
 {
     public string ConfigPath { get; private set; } = string.Empty;
     public string SecondaryConfigPath { get; private set; } = string.Empty;
@@ -464,6 +464,7 @@ public sealed class RuntimeSettingsModel
         Values[Refii.Core.Engine_Rtx.PresetKey] = RayTracingPresets.Current(Values);
         ReadGraphicsPreset();
         _loadedValues = new SortedDictionary<string, string>(Values, StringComparer.Ordinal);
+        ForgetUndo();
     }
 
     private static bool IsPerTitleIsolatedRoot(string key) =>
@@ -530,6 +531,7 @@ public sealed class RuntimeSettingsModel
 
         _fable2StoredValues = RuntimeConfig.ReadValues(ConfigPath);
         _fable3StoredValues = RuntimeConfig.ReadValues(SecondaryConfigPath);
+        RememberForUndo(_loadedValues, changed.Keys);
         _loadedValues = new SortedDictionary<string, string>(Values, StringComparer.Ordinal);
         List<string> saved = fable2Set.Keys.Union(fable3Set.Keys).OrderBy(k => k, StringComparer.Ordinal).ToList();
         string files = string.Join(" & ", new[]

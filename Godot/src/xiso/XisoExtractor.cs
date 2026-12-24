@@ -46,6 +46,20 @@ public static class XisoExtractor
 	}
 
 	/// <summary>
+	/// Reads the image's list of files without writing anything: their size together, and how much of it is in
+	/// <paramref name="destinationDirectory"/> already, under the same names. False when the image cannot be read.
+	/// </summary>
+	public static bool MeasureImage(
+		string isoPath, string destinationDirectory, out long totalBytes, out long overwrittenBytes, out string error)
+	{
+		var extractor = new Extractor();
+		bool read = extractor.Extract(isoPath, destinationDirectory, out error, onlyMeasure: true);
+		totalBytes = extractor.TotalBytes;
+		overwrittenBytes = extractor.OverwrittenBytes;
+		return read;
+	}
+
+	/// <summary>
 	/// Reads the first <paramref name="maxBytes"/> of one file in the image's root directory
 	/// without extracting anything. The install dialog identifies <c>default.xex</c> this way
 	/// before the long extraction starts.
@@ -90,7 +104,13 @@ public static class XisoExtractor
 			OnProgress?.Invoke(_progress);
 		}
 
-		public bool Extract(string isoPath, string destinationDirectory, out string error)
+		/// <summary>The size of every file that is in the destination already and will be written over.</summary>
+		public long OverwrittenBytes { get; private set; }
+
+		/// <summary>The size of the image's files, once they have been counted.</summary>
+		public long TotalBytes => (long)_progress.TotalBytes;
+
+		public bool Extract(string isoPath, string destinationDirectory, out string error, bool onlyMeasure = false)
 		{
 			error = string.Empty;
 			_imagePath = isoPath;
@@ -136,6 +156,11 @@ public static class XisoExtractor
 				_progress.TotalBytes = _progress.CopiedBytes;
 				_progress.CompletedFiles = 0;
 				_progress.CopiedBytes = 0;
+				if (onlyMeasure)
+				{
+					return true;
+				}
+
 				Report();
 
 				return TraverseDirectory(
@@ -488,6 +513,15 @@ public static class XisoExtractor
 			{
 				_progress.CompletedFiles++;
 				_progress.CopiedBytes += entry.FileSize;
+				try
+				{
+					var existing = new FileInfo(entryPath);
+					OverwrittenBytes += existing.Exists ? Math.Min(existing.Length, entry.FileSize) : 0;
+				}
+				catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+				{
+					// Not counted as there; writing it will say what is wrong.
+				}
 			}
 			else
 			{

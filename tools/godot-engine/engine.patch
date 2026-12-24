@@ -150,7 +150,7 @@ index 9e5e2f728f..9e6acfb9c0 100644
  
  	void set_print_to_stdout(bool p_enabled);
 diff --git a/core/config/project_settings.cpp b/core/config/project_settings.cpp
-index 2acbf04caa..480b5e6614 100644
+index 2acbf04caa..5b252b1ad5 100644
 --- a/core/config/project_settings.cpp
 +++ b/core/config/project_settings.cpp
 @@ -1746,6 +1746,7 @@ ProjectSettings::ProjectSettings() {
@@ -161,7 +161,15 @@ index 2acbf04caa..480b5e6614 100644
  	GLOBAL_DEF_RST("application/config/use_hidden_project_data_directory", true);
  	GLOBAL_DEF("application/config/use_custom_user_dir", false);
  	GLOBAL_DEF("application/config/custom_user_dir_name", "");
-@@ -1902,10 +1903,12 @@ ProjectSettings::ProjectSettings() {
+@@ -1886,6 +1887,7 @@ ProjectSettings::ProjectSettings() {
+ 	custom_prop_info["rendering/rendering_device/d3d12/max_resource_descriptors"] = PropertyInfo(Variant::INT, "rendering/rendering_device/d3d12/max_resource_descriptors", PROPERTY_HINT_RANGE, "512,1000000");
+ 	GLOBAL_DEF_RST("rendering/rendering_device/d3d12/max_sampler_descriptors", 1024);
+ 	custom_prop_info["rendering/rendering_device/d3d12/max_sampler_descriptors"] = PropertyInfo(Variant::INT, "rendering/rendering_device/d3d12/max_sampler_descriptors", PROPERTY_HINT_RANGE, "256,2048");
++	GLOBAL_DEF_RST("rendering/rendering_device/d3d12/record_device_stops", false);
+ 
+ 	// The default value must match the minor part of the Agility SDK version
+ 	// installed by the scripts provided in the repository
+@@ -1902,10 +1904,12 @@ ProjectSettings::ProjectSettings() {
  	// Input settings
  	GLOBAL_DEF_BASIC("input_devices/pointing/android/enable_long_press_as_right_click", false);
  	GLOBAL_DEF_BASIC("input_devices/pointing/android/enable_pan_and_scale_gestures", false);
@@ -2433,7 +2441,7 @@ index e46741fb60..8e248c475c 100644
  	<tutorials>
  	</tutorials>
 diff --git a/doc/classes/ProjectSettings.xml b/doc/classes/ProjectSettings.xml
-index 38ab4b93ae..4b468ee461 100644
+index 38ab4b93ae..1f164f0892 100644
 --- a/doc/classes/ProjectSettings.xml
 +++ b/doc/classes/ProjectSettings.xml
 @@ -433,6 +433,11 @@
@@ -2688,7 +2696,17 @@ index 38ab4b93ae..4b468ee461 100644
  		</member>
  		<member name="rendering/reflections/sky_reflections/texture_array_reflections" type="bool" setter="" getter="" default="true">
  			If [code]true[/code], uses texture arrays instead of mipmaps for reflection probes and panorama backgrounds (sky). This reduces jitter noise and upscaling artifacts on reflections, but is significantly slower to compute and uses [member rendering/reflections/sky_reflections/roughness_layers] times more memory.
-@@ -3410,6 +3506,10 @@
+@@ -3363,6 +3459,9 @@
+ 			The number of entries in the sampler descriptor heap the Direct3D 12 rendering driver uses for most rendering operations.
+ 			Depending on the complexity of scenes, this value may be lowered or may need to be raised.
+ 		</member>
++		<member name="rendering/rendering_device/d3d12/record_device_stops" type="bool" setter="" getter="" default="false">
++			If [code]true[/code], Direct3D 12 keeps a record of what the graphics card is working on, and of the memory it uses, so that the error printed when the graphics driver stops responding or is reset says which rendering step it was in. This costs a little performance and memory, so only turn it on to look for the cause of such a stop. The reason for the stop is printed either way.
++		</member>
+ 		<member name="rendering/rendering_device/driver" type="String" setter="" getter="" default="&quot;vulkan&quot;">
+ 			Sets the driver to be used by the renderer when using a RenderingDevice-based renderer like the Forward+ or Mobile renderers. Editing this property has no effect in the default configuration, as first-party platforms each have platform-specific overrides. Use those overrides to configure the driver for each platform.
+ 			This can be overridden using the [code]--rendering-driver &lt;driver&gt;[/code] command line argument.
+@@ -3410,6 +3509,10 @@
  			- [code]d3d12[/code], Direct3D 12 from native drivers. If [member rendering/rendering_device/fallback_to_d3d12] is enabled, this is used as a fallback if Vulkan is not supported.
  			[b]Note:[/b] Starting with Godot 4.6, new projects are configured by default to use [code]d3d12[/code] on Windows. Projects created before Godot 4.6 keep [code]vulkan[/code] for compatibility reasons, but it is recommended to switch them manually to [code]d3d12[/code].
  		</member>
@@ -2699,7 +2717,7 @@ index 38ab4b93ae..4b468ee461 100644
  		<member name="rendering/rendering_device/fallback_to_d3d12" type="bool" setter="" getter="" default="true">
  			If [code]true[/code], the Forward+ renderer will fall back to Direct3D 12 if Vulkan is not supported. The fallback is always attempted regardless of this setting if Vulkan driver support was disabled at compile time.
  			[b]Note:[/b] This setting is implemented only on Windows.
-@@ -3468,10 +3568,12 @@
+@@ -3468,10 +3571,12 @@
  		</member>
  		<member name="rendering/scaling_3d/fsr_sharpness" type="float" setter="" getter="" default="0.2">
  			Determines how sharp the upscaled image will be when using the FSR upscaling mode. Sharpness halves with every whole number. Values go from 0.0 (sharpest) to 2.0. Values above 2.0 won't make a visible difference.
@@ -2712,7 +2730,7 @@ index 38ab4b93ae..4b468ee461 100644
  		</member>
  		<member name="rendering/scaling_3d/mode.ios" type="int" setter="" getter="">
  			iOS override for [member rendering/scaling_3d/mode]. This allows selecting the MetalFX spatial and MetalFX temporal scaling modes, which are exclusive to platforms where the Metal rendering driver is used.
-@@ -3482,6 +3584,7 @@
+@@ -3482,6 +3587,7 @@
  		<member name="rendering/scaling_3d/scale" type="float" setter="" getter="" default="1.0">
  			Scales the 3D render buffer based on the viewport size uses an image filter specified in [member rendering/scaling_3d/mode] to scale the output image to the full viewport size. Values lower than [code]1.0[/code] can be used to speed up 3D rendering at the cost of quality (undersampling). Values greater than [code]1.0[/code] are only valid for bilinear mode and can be used to improve 3D rendering quality at a high performance cost (supersampling). See also [member rendering/anti_aliasing/quality/msaa_3d] for multi-sample antialiasing, which is significantly cheaper but only smooths the edges of polygons.
  			[b]Note:[/b] When using the [b]Nearest[/b] scaling mode, to avoid uneven pixel scaling, it's highly recommended to use a value equal to an integer divisor with a dividend of [code]1[/code]. For example, it's best to use a scale of [code]0.5[/code] (1/2), [code]0.3333[/code] (1/3), [code]0.25[/code] (1/4), [code]0.2[/code] (1/5), and so on.
@@ -2720,7 +2738,7 @@ index 38ab4b93ae..4b468ee461 100644
  		</member>
  		<member name="rendering/shader_compiler/shader_cache/compress" type="bool" setter="" getter="" default="true">
  		</member>
-@@ -3508,7 +3611,6 @@
+@@ -3508,7 +3614,6 @@
  		</member>
  		<member name="rendering/textures/basis_universal/zstd_supercompression" type="bool" setter="" getter="" default="true">
  			If [code]true[/code], enables Zstandard supercompression to reduce file size when importing textures as Basis Universal.
@@ -2728,7 +2746,7 @@ index 38ab4b93ae..4b468ee461 100644
  		</member>
  		<member name="rendering/textures/basis_universal/zstd_supercompression_level" type="int" setter="" getter="" default="6">
  			Specify the compression level for Basis Universal Zstandard supercompression, ranging from [code]1[/code] to [code]22[/code].
-@@ -3516,9 +3618,11 @@
+@@ -3516,9 +3621,11 @@
  		<member name="rendering/textures/canvas_textures/default_texture_filter" type="int" setter="" getter="" default="1" keywords="nearest, linear">
  			The default texture filtering mode to use for [CanvasItem]'s built-in texture. In shaders, this texture is accessed as [code]TEXTURE[/code].
  			[b]Note:[/b] For pixel art aesthetics, see also [member rendering/2d/snap/snap_2d_vertices_to_pixel] and [member rendering/2d/snap/snap_2d_transforms_to_pixel].
@@ -2740,7 +2758,7 @@ index 38ab4b93ae..4b468ee461 100644
  		</member>
  		<member name="rendering/textures/decals/filter" type="int" setter="" getter="" default="3" keywords="nearest, linear, anisotropic">
  			The filtering quality to use for [Decal] nodes. When using one of the anisotropic filtering modes, the anisotropic filtering level is controlled by [member rendering/textures/default_filters/anisotropic_filtering_level].
-@@ -3529,12 +3633,14 @@
+@@ -3529,12 +3636,14 @@
  			[b]Note:[/b] In 3D, for this setting to have an effect, set [member BaseMaterial3D.texture_filter] to [constant BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC] or [constant BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS_ANISOTROPIC] on materials.
  			[b]Note:[/b] In 2D, for this setting to have an effect, set [member CanvasItem.texture_filter] to [constant CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC] or [constant CanvasItem.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS_ANISOTROPIC] on the [CanvasItem] node displaying the texture (or in [CanvasTexture]). However, anisotropic filtering is rarely useful in 2D, so only enable it for textures in 2D if it makes a meaningful visual difference.
  			[b]Note:[/b] This property is only read when the project starts. To change the anisotropic filtering level at runtime, set [member Viewport.anisotropic_filtering_level] on the root [Viewport] instead.
@@ -2755,7 +2773,7 @@ index 38ab4b93ae..4b468ee461 100644
  		</member>
  		<member name="rendering/textures/default_filters/use_nearest_mipmap_filter" type="bool" setter="" getter="" default="false">
  			If [code]true[/code], uses nearest-neighbor mipmap filtering when using mipmaps (also called "bilinear filtering"), which will result in visible seams appearing between mipmap stages. This may increase performance in mobile as less memory bandwidth is used. If [code]false[/code], linear mipmap filtering (also called "trilinear filtering") is used.
-@@ -3587,6 +3693,10 @@
+@@ -3587,6 +3696,10 @@
  			[b]Note:[/b] This setting is an override. The texture importer will always import the format the host platform needs, even if this is set to [code]false[/code].
  			[b]Note:[/b] Changing this setting does [i]not[/i] impact textures that were already imported before. To make this setting apply to textures that were already imported, exit the editor, remove the [code].godot/imported/[/code] folder located inside the project folder then restart the editor (see [member application/config/use_hidden_project_data_directory]).
  		</member>
@@ -2766,7 +2784,7 @@ index 38ab4b93ae..4b468ee461 100644
  		<member name="rendering/textures/webp_compression/compression_method" type="int" setter="" getter="" default="2">
  			The default compression method for WebP. Affects both lossy and lossless WebP. A higher value results in smaller files at the cost of compression speed. Decompression speed is mostly unaffected by the compression method. Supported values are 0 to 6. Note that compression methods above 4 are very slow and offer very little savings.
  		</member>
-@@ -3600,9 +3710,11 @@
+@@ -3600,9 +3713,11 @@
  		</member>
  		<member name="rendering/viewport/transparent_background" type="bool" setter="" getter="" default="false">
  			If [code]true[/code], enables [member Viewport.transparent_bg] on the root viewport. This allows per-pixel transparency to be effective after also enabling [member display/window/size/transparent] and [member display/window/per_pixel_transparency/allowed].
@@ -2778,7 +2796,7 @@ index 38ab4b93ae..4b468ee461 100644
  		</member>
  		<member name="rendering/vrs/texture" type="String" setter="" getter="" default="&quot;&quot;">
  			If [member rendering/vrs/mode] is set to [b]Texture[/b], this is the path to default texture loaded as the VRS image.
-@@ -3619,6 +3731,7 @@
+@@ -3619,6 +3734,7 @@
  			- 8×4 = rgb(255, 170, 0) - #ffaa00 - Not supported on most hardware
  			- 8×8 = rgb(255, 255, 0) - #ffff00 - Not supported on most hardware
  			[/codeblock]
@@ -2786,7 +2804,7 @@ index 38ab4b93ae..4b468ee461 100644
  		</member>
  		<member name="threading/worker_pool/low_priority_thread_ratio" type="float" setter="" getter="" default="0.3">
  			The ratio of [WorkerThreadPool]'s threads that will be reserved for low-priority tasks. For example, if 10 threads are available and this value is set to [code]0.3[/code], 3 of the worker threads will be reserved for low-priority tasks. The actual value won't exceed the number of CPU cores minus one, and if possible, at least one worker thread will be dedicated to low-priority tasks.
-@@ -3734,6 +3847,33 @@
+@@ -3734,6 +3850,33 @@
  			Enables the built-in logic for handling marker tracking for each selected marker type. Godot will query markers and manage [OpenXRMarkerTracker] instances for you. If disabled you'll need to create your own spatial context and perform your own discovery queries.
  			[b]Note:[/b] This functionality requires that marker tracking is supported and enabled.
  		</member>
@@ -3758,7 +3776,7 @@ index f948d56212..cef6095364 100644
  #include "servers/display/accessibility_server.h"
  
 diff --git a/drivers/d3d12/rendering_context_driver_d3d12.cpp b/drivers/d3d12/rendering_context_driver_d3d12.cpp
-index 93234d4afc..52244529c1 100644
+index 93234d4afc..0156b56a2d 100644
 --- a/drivers/d3d12/rendering_context_driver_d3d12.cpp
 +++ b/drivers/d3d12/rendering_context_driver_d3d12.cpp
 @@ -34,6 +34,7 @@
@@ -3769,7 +3787,15 @@ index 93234d4afc..52244529c1 100644
  
  GODOT_GCC_WARNING_PUSH_AND_IGNORE("-Wnon-virtual-dtor")
  GODOT_CLANG_WARNING_PUSH_AND_IGNORE("-Wnon-virtual-dtor")
-@@ -103,6 +104,10 @@ Error RenderingContextDriverD3D12::_init_device_factory() {
+@@ -54,6 +55,7 @@ using Microsoft::WRL::ComPtr;
+ // Note: symbols are not available in MinGW and old MSVC import libraries.
+ // GUID values from https://github.com/microsoft/DirectX-Headers/blob/7a9f4d06911d30eecb56a4956dab29dcca2709ed/include/directx/d3d12.idl#L5877-L5881
+ const GUID CLSID_D3D12DebugGodot = { 0xf2352aeb, 0xdd84, 0x49fe, { 0xb9, 0x7b, 0xa9, 0xdc, 0xfd, 0xcc, 0x1b, 0x4f } };
++const GUID CLSID_D3D12DeviceRemovedExtendedDataGodot = { 0x4a75bbc4, 0x9ff4, 0x4ad8, { 0x9f, 0x18, 0xab, 0xae, 0x84, 0xdc, 0x5f, 0xf2 } };
+ const GUID CLSID_D3D12SDKConfigurationGodot = { 0x7cda6aca, 0xa03e, 0x49c8, { 0x94, 0x58, 0x03, 0x34, 0xd2, 0x0e, 0x07, 0xce } };
+ 
+ #ifdef PIX_ENABLED
+@@ -103,6 +105,10 @@ Error RenderingContextDriverD3D12::_init_device_factory() {
  	ERR_FAIL_NULL_V(lib_dcomp, ERR_CANT_CREATE);
  #endif
  
@@ -3780,7 +3806,39 @@ index 93234d4afc..52244529c1 100644
  	// Note: symbol is not available in MinGW import library.
  	PFN_D3D12_GET_INTERFACE d3d_D3D12GetInterface = (PFN_D3D12_GET_INTERFACE)(void *)GetProcAddress(lib_d3d12, "D3D12GetInterface");
  	if (!d3d_D3D12GetInterface) {
-@@ -144,6 +149,9 @@ Error RenderingContextDriverD3D12::_create_dxgi_factory() {
+@@ -139,11 +145,41 @@ Error RenderingContextDriverD3D12::_initialize_debug_layers() {
+ 	return OK;
+ }
+ 
++// Must run before the device is made. Not having this is no reason to fail: the driver then only says why the device stopped, not where.
++void RenderingContextDriverD3D12::_initialize_device_stop_record() {
++	ComPtr<ID3D12DeviceRemovedExtendedDataSettings> settings;
++	HRESULT res = E_NOINTERFACE;
++	if (device_factory) {
++		res = device_factory->GetConfigurationInterface(CLSID_D3D12DeviceRemovedExtendedDataGodot, IID_PPV_ARGS(settings.GetAddressOf()));
++	} else {
++		PFN_D3D12_GET_DEBUG_INTERFACE d3d_D3D12GetDebugInterface = (PFN_D3D12_GET_DEBUG_INTERFACE)(void *)GetProcAddress(lib_d3d12, "D3D12GetDebugInterface");
++		if (d3d_D3D12GetDebugInterface) {
++			res = d3d_D3D12GetDebugInterface(IID_PPV_ARGS(settings.GetAddressOf()));
++		}
++	}
++	if (FAILED(res) || !settings) {
++		print_line("D3D12: This system cannot record what the graphics card is doing when its driver stops.");
++		return;
++	}
++
++	settings->SetAutoBreadcrumbsEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
++	settings->SetPageFaultEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
++	ComPtr<ID3D12DeviceRemovedExtendedDataSettings1> settings_1;
++	if (SUCCEEDED(settings.As(&settings_1)) && settings_1) {
++		settings_1->SetBreadcrumbContextEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON); // The names of the rendering steps.
++	}
++	device_stops_recorded = true;
++	print_line("D3D12: Recording what the graphics card is doing, in case its driver stops.");
++}
++
+ Error RenderingContextDriverD3D12::_create_dxgi_factory() {
+ 	const UINT dxgi_factory_flags = use_validation_layers() ? DXGI_CREATE_FACTORY_DEBUG : 0;
  
  	typedef HRESULT(WINAPI * PFN_DXGI_CREATE_DXGI_FACTORY2)(UINT, REFIID, void **);
  	PFN_DXGI_CREATE_DXGI_FACTORY2 dxgi_CreateDXGIFactory2 = (PFN_DXGI_CREATE_DXGI_FACTORY2)(void *)GetProcAddress(lib_dxgi, "CreateDXGIFactory2");
@@ -3790,7 +3848,7 @@ index 93234d4afc..52244529c1 100644
  	ERR_FAIL_NULL_V(dxgi_CreateDXGIFactory2, ERR_CANT_CREATE);
  
  	HRESULT res = dxgi_CreateDXGIFactory2(dxgi_factory_flags, IID_PPV_ARGS(&dxgi_factory));
-@@ -215,6 +223,8 @@ bool RenderingContextDriverD3D12::use_validation_layers() const {
+@@ -215,6 +251,8 @@ bool RenderingContextDriverD3D12::use_validation_layers() const {
  }
  
  Error RenderingContextDriverD3D12::initialize() {
@@ -3799,7 +3857,14 @@ index 93234d4afc..52244529c1 100644
  	Error err = _init_device_factory();
  	ERR_FAIL_COND_V(err != OK, ERR_CANT_CREATE);
  
-@@ -226,7 +236,7 @@ Error RenderingContextDriverD3D12::initialize() {
+@@ -223,10 +261,14 @@ Error RenderingContextDriverD3D12::initialize() {
+ 		ERR_FAIL_COND_V(err != OK, ERR_CANT_CREATE);
+ 	}
+ 
++	if (GLOBAL_GET("rendering/rendering_device/d3d12/record_device_stops")) {
++		_initialize_device_stop_record();
++	}
++
  	err = _initialize_devices();
  	ERR_FAIL_COND_V(err != OK, ERR_CANT_CREATE);
  
@@ -3808,8 +3873,41 @@ index 93234d4afc..52244529c1 100644
  }
  
  const RenderingContextDriver::Device &RenderingContextDriverD3D12::device_get(uint32_t p_device_index) const {
+@@ -351,7 +393,7 @@ bool RenderingContextDriverD3D12::is_debug_utils_enabled() const {
+ #ifdef PIX_ENABLED
+ 	return true;
+ #else
+-	return false;
++	return device_stops_recorded;
+ #endif
+ }
+ 
+diff --git a/drivers/d3d12/rendering_context_driver_d3d12.h b/drivers/d3d12/rendering_context_driver_d3d12.h
+index 3892a1b2a4..1f5d71fa79 100644
+--- a/drivers/d3d12/rendering_context_driver_d3d12.h
++++ b/drivers/d3d12/rendering_context_driver_d3d12.h
+@@ -49,9 +49,11 @@ class RenderingContextDriverD3D12 : public RenderingContextDriver {
+ 	Microsoft::WRL::ComPtr<IDXGIFactory2> dxgi_factory;
+ 	TightLocalVector<Device> driver_devices;
+ 	bool tearing_supported = false;
++	bool device_stops_recorded = false;
+ 
+ 	Error _init_device_factory();
+ 	Error _initialize_debug_layers();
++	void _initialize_device_stop_record();
+ 	Error _create_dxgi_factory();
+ 	Error _initialize_devices();
+ 
+@@ -121,6 +123,7 @@ public:
+ 	IDXGIFactory2 *dxgi_factory_get();
+ 	bool get_tearing_supported() const;
+ 	bool use_validation_layers() const;
++	bool records_device_stops() const { return device_stops_recorded; }
+ 
+ 	RenderingContextDriverD3D12();
+ 	virtual ~RenderingContextDriverD3D12() override;
 diff --git a/drivers/d3d12/rendering_device_driver_d3d12.cpp b/drivers/d3d12/rendering_device_driver_d3d12.cpp
-index 6aa0b1a9ef..c56f72f8d5 100644
+index 6aa0b1a9ef..02a7c3b0c4 100644
 --- a/drivers/d3d12/rendering_device_driver_d3d12.cpp
 +++ b/drivers/d3d12/rendering_device_driver_d3d12.cpp
 @@ -35,6 +35,8 @@
@@ -4052,7 +4150,18 @@ index 6aa0b1a9ef..c56f72f8d5 100644
  	D3D12_TEXTURE_BARRIER texture_barrier_d3d12 = {};
  	for (uint32_t i = 0; i < p_texture_barriers.size(); i++) {
  		const TextureBarrier &texture_barrier_rd = p_texture_barriers[i];
-@@ -2666,6 +2701,16 @@ Error RenderingDeviceDriverD3D12::command_queue_execute_and_present(CommandQueue
+@@ -2567,6 +2602,10 @@ Error RenderingDeviceDriverD3D12::fence_wait(FenceID p_fence) {
+ #ifdef PIX_ENABLED
+ 	PIXNotifyWakeFromFenceSignal(fence->event_handle);
+ #endif
++	if (unlikely(fence->d3d_fence->GetCompletedValue() == UINT64_MAX)) {
++		// Every fence jumps to this value when the device is removed.
++		_report_if_device_stopped();
++	}
+ 
+ 	return (res == WAIT_FAILED) ? FAILED : OK;
+ }
+@@ -2666,14 +2705,28 @@ Error RenderingDeviceDriverD3D12::command_queue_execute_and_present(CommandQueue
  
  	HRESULT res;
  	bool any_present_failed = false;
@@ -4069,7 +4178,9 @@ index 6aa0b1a9ef..c56f72f8d5 100644
  	for (uint32_t i = 0; i < p_swap_chains.size(); i++) {
  		SwapChain *swap_chain = (SwapChain *)(p_swap_chains[i].id);
  		res = swap_chain->d3d_swap_chain->Present(swap_chain->sync_interval, swap_chain->present_flags);
-@@ -2674,6 +2719,9 @@ Error RenderingDeviceDriverD3D12::command_queue_execute_and_present(CommandQueue
+ 		if (!SUCCEEDED(res)) {
+ 			print_verbose(vformat("D3D12: Presenting swapchain failed with error 0x%08ux.", (uint64_t)res));
++			_report_if_device_stopped();
  			any_present_failed = true;
  		}
  	}
@@ -4079,7 +4190,7 @@ index 6aa0b1a9ef..c56f72f8d5 100644
  
  	return any_present_failed ? FAILED : OK;
  }
-@@ -2707,6 +2755,7 @@ void RenderingDeviceDriverD3D12::command_pool_free(CommandPoolID p_cmd_pool) {
+@@ -2707,6 +2760,7 @@ void RenderingDeviceDriverD3D12::command_pool_free(CommandPoolID p_cmd_pool) {
  
  		cmd_buf_info->cmd_list.Reset();
  		cmd_buf_info->cmd_list_1.Reset();
@@ -4087,7 +4198,7 @@ index 6aa0b1a9ef..c56f72f8d5 100644
  		cmd_buf_info->cmd_list_5.Reset();
  		cmd_buf_info->cmd_list_7.Reset();
  		cmd_buf_info->cmd_allocator.Reset();
-@@ -2723,6 +2772,14 @@ void RenderingDeviceDriverD3D12::command_pool_free(CommandPoolID p_cmd_pool) {
+@@ -2723,6 +2777,14 @@ void RenderingDeviceDriverD3D12::command_pool_free(CommandPoolID p_cmd_pool) {
  
  // ----- BUFFER -----
  
@@ -4102,7 +4213,7 @@ index 6aa0b1a9ef..c56f72f8d5 100644
  RDD::CommandBufferID RenderingDeviceDriverD3D12::command_buffer_create(CommandPoolID p_cmd_pool) {
  	DEV_ASSERT(p_cmd_pool);
  
-@@ -2777,6 +2834,7 @@ RDD::CommandBufferID RenderingDeviceDriverD3D12::command_buffer_create(CommandPo
+@@ -2777,6 +2839,7 @@ RDD::CommandBufferID RenderingDeviceDriverD3D12::command_buffer_create(CommandPo
  	cmd_buf_info->cmd_list = cmd_list;
  
  	cmd_list->QueryInterface(cmd_buf_info->cmd_list_1.GetAddressOf());
@@ -4110,7 +4221,7 @@ index 6aa0b1a9ef..c56f72f8d5 100644
  	cmd_list->QueryInterface(cmd_buf_info->cmd_list_5.GetAddressOf());
  	cmd_list->QueryInterface(cmd_buf_info->cmd_list_7.GetAddressOf());
  
-@@ -2799,12 +2857,17 @@ bool RenderingDeviceDriverD3D12::command_buffer_begin(CommandBufferID p_cmd_buff
+@@ -2799,12 +2862,17 @@ bool RenderingDeviceDriverD3D12::command_buffer_begin(CommandBufferID p_cmd_buff
  	return true;
  }
  
@@ -4130,7 +4241,7 @@ index 6aa0b1a9ef..c56f72f8d5 100644
  	return true;
  }
  
-@@ -2813,26 +2876,35 @@ void RenderingDeviceDriverD3D12::command_buffer_end(CommandBufferID p_cmd_buffer
+@@ -2813,26 +2881,35 @@ void RenderingDeviceDriverD3D12::command_buffer_end(CommandBufferID p_cmd_buffer
  	HRESULT res = cmd_buf_info->cmd_list->Close();
  
  	ERR_FAIL_COND_MSG(!SUCCEEDED(res), "Close failed with error " + vformat("0x%08ux", (uint64_t)res) + ".");
@@ -4173,7 +4284,7 @@ index 6aa0b1a9ef..c56f72f8d5 100644
  void RenderingDeviceDriverD3D12::_swap_chain_release(SwapChain *p_swap_chain) {
  	_swap_chain_release_buffers(p_swap_chain);
  
-@@ -2841,7 +2913,11 @@ void RenderingDeviceDriverD3D12::_swap_chain_release(SwapChain *p_swap_chain) {
+@@ -2841,7 +2918,11 @@ void RenderingDeviceDriverD3D12::_swap_chain_release(SwapChain *p_swap_chain) {
  		p_swap_chain->render_pass = RenderPassID();
  	}
  
@@ -4185,7 +4296,7 @@ index 6aa0b1a9ef..c56f72f8d5 100644
  }
  
  void RenderingDeviceDriverD3D12::_swap_chain_release_buffers(SwapChain *p_swap_chain) {
-@@ -2882,7 +2958,11 @@ void RenderingDeviceDriverD3D12::_determine_swap_chain_format(SwapChain *p_swap_
+@@ -2882,7 +2963,11 @@ void RenderingDeviceDriverD3D12::_determine_swap_chain_format(SwapChain *p_swap_
  
  	// Direct3D Hardware level 10 mandates support for all these formats.
  	// Godot requires at least Hardware level 11, so these formats are guaranteed to be supported.
@@ -4198,7 +4309,7 @@ index 6aa0b1a9ef..c56f72f8d5 100644
  		r_format = DATA_FORMAT_R16G16B16A16_SFLOAT;
  		r_color_space = COLOR_SPACE_REC709_LINEAR;
  	} else {
-@@ -2942,11 +3022,25 @@ Error RenderingDeviceDriverD3D12::swap_chain_resize(CommandQueueID p_cmd_queue,
+@@ -2942,11 +3027,25 @@ Error RenderingDeviceDriverD3D12::swap_chain_resize(CommandQueueID p_cmd_queue,
  	RDD::ColorSpace new_color_space;
  	_determine_swap_chain_format(swap_chain, new_data_format, new_color_space);
  
@@ -4224,7 +4335,7 @@ index 6aa0b1a9ef..c56f72f8d5 100644
  	swap_chain->data_format = new_data_format;
  
  #ifdef DCOMP_ENABLED
-@@ -2985,27 +3079,43 @@ Error RenderingDeviceDriverD3D12::swap_chain_resize(CommandQueueID p_cmd_queue,
+@@ -2985,27 +3084,43 @@ Error RenderingDeviceDriverD3D12::swap_chain_resize(CommandQueueID p_cmd_queue,
  		swap_chain_desc.Width = surface->width;
  		swap_chain_desc.Height = surface->height;
  
@@ -4272,7 +4383,7 @@ index 6aa0b1a9ef..c56f72f8d5 100644
  		ERR_FAIL_COND_V(!SUCCEEDED(res), ERR_CANT_CREATE);
  	}
  
-@@ -3109,7 +3219,7 @@ RDD::FramebufferID RenderingDeviceDriverD3D12::swap_chain_acquire_framebuffer(Co
+@@ -3109,7 +3224,7 @@ RDD::FramebufferID RenderingDeviceDriverD3D12::swap_chain_acquire_framebuffer(Co
  	DEV_ASSERT(p_swap_chain.id != 0);
  
  	const SwapChain *swap_chain = (const SwapChain *)(p_swap_chain.id);
@@ -4281,7 +4392,7 @@ index 6aa0b1a9ef..c56f72f8d5 100644
  		r_resize_required = true;
  		return FramebufferID();
  	}
-@@ -3392,6 +3502,34 @@ void RenderingDeviceDriverD3D12::framebuffer_free(FramebufferID p_framebuffer) {
+@@ -3392,6 +3507,34 @@ void RenderingDeviceDriverD3D12::framebuffer_free(FramebufferID p_framebuffer) {
  /**** SHADER ****/
  /****************/
  
@@ -4316,7 +4427,7 @@ index 6aa0b1a9ef..c56f72f8d5 100644
  bool RenderingDeviceDriverD3D12::_shader_apply_specialization_constants(
  		const ShaderInfo *p_shader_info,
  		VectorView<PipelineSpecializationConstant> p_specialization_constants,
-@@ -3492,6 +3630,11 @@ RDD::ShaderID RenderingDeviceDriverD3D12::shader_create_from_container(const Ref
+@@ -3492,6 +3635,11 @@ RDD::ShaderID RenderingDeviceDriverD3D12::shader_create_from_container(const Ref
  		} else {
  			shader_info_in.stages_bytecode[shader.shader_stage] = shader.code_compressed_bytes;
  		}
@@ -4328,7 +4439,7 @@ index 6aa0b1a9ef..c56f72f8d5 100644
  	}
  
  	PFN_D3D12_CREATE_ROOT_SIGNATURE_DESERIALIZER d3d_D3D12CreateRootSignatureDeserializer = (PFN_D3D12_CREATE_ROOT_SIGNATURE_DESERIALIZER)(void *)GetProcAddress(context_driver->lib_d3d12, "D3D12CreateRootSignatureDeserializer");
-@@ -3509,7 +3652,7 @@ RDD::ShaderID RenderingDeviceDriverD3D12::shader_create_from_container(const Ref
+@@ -3509,7 +3657,7 @@ RDD::ShaderID RenderingDeviceDriverD3D12::shader_create_from_container(const Ref
  
  	// Bookkeep.
  	ShaderInfo *shader_info_ptr = VersatileResource::allocate<ShaderInfo>(resources_allocator);
@@ -4337,7 +4448,7 @@ index 6aa0b1a9ef..c56f72f8d5 100644
  	return ShaderID(shader_info_ptr);
  }
  
-@@ -3766,6 +3909,21 @@ RDD::UniformSetID RenderingDeviceDriverD3D12::uniform_set_create(VectorView<Boun
+@@ -3766,6 +3914,21 @@ RDD::UniformSetID RenderingDeviceDriverD3D12::uniform_set_create(VectorView<Boun
  					ns.states |= D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
  				}
  			} break;
@@ -4359,7 +4470,7 @@ index 6aa0b1a9ef..c56f72f8d5 100644
  			default: {
  				DEV_ASSERT(false);
  			}
-@@ -3813,31 +3971,6 @@ void RenderingDeviceDriverD3D12::uniform_set_free(UniformSetID p_uniform_set) {
+@@ -3813,31 +3976,6 @@ void RenderingDeviceDriverD3D12::uniform_set_free(UniformSetID p_uniform_set) {
  	VersatileResource::free(resources_allocator, uniform_set_info);
  }
  
@@ -4391,7 +4502,7 @@ index 6aa0b1a9ef..c56f72f8d5 100644
  // ----- COMMANDS -----
  
  void RenderingDeviceDriverD3D12::command_uniform_set_prepare_for_use(CommandBufferID p_cmd_buffer, UniformSetID p_uniform_set, ShaderID p_shader, uint32_t p_set_index) {
-@@ -4432,12 +4565,11 @@ void RenderingDeviceDriverD3D12::command_bind_push_constants(CommandBufferID p_c
+@@ -4432,12 +4570,11 @@ void RenderingDeviceDriverD3D12::command_bind_push_constants(CommandBufferID p_c
  	if (!shader_info_in->dxil_push_constant_size) {
  		return;
  	}
@@ -4406,7 +4517,7 @@ index 6aa0b1a9ef..c56f72f8d5 100644
  	} else {
  		ERR_FAIL_MSG("This pipeline type is not currently supported by the D3D12 driver.");
  	}
-@@ -5033,6 +5165,7 @@ void RenderingDeviceDriverD3D12::command_bind_render_pipeline(CommandBufferID p_
+@@ -5033,6 +5170,7 @@ void RenderingDeviceDriverD3D12::command_bind_render_pipeline(CommandBufferID p_
  
  		cmd_buf_info->graphics_pso = pipeline_info->pso.Get();
  		cmd_buf_info->compute_pso = nullptr;
@@ -4414,7 +4525,7 @@ index 6aa0b1a9ef..c56f72f8d5 100644
  
  		cmd_buf_info->nir_graphics_runtime_data_root_param_idx = shader_info_in->nir_runtime_data_root_param_idx;
  		cmd_buf_info->nir_compute_runtime_data_root_param_idx = UINT32_MAX;
-@@ -5068,7 +5201,7 @@ void RenderingDeviceDriverD3D12::command_bind_render_pipeline(CommandBufferID p_
+@@ -5068,7 +5206,7 @@ void RenderingDeviceDriverD3D12::command_bind_render_pipeline(CommandBufferID p_
  	cmd_buf_info->render_pass_state.vf_info = render_info.vf_info;
  }
  
@@ -4423,7 +4534,7 @@ index 6aa0b1a9ef..c56f72f8d5 100644
  	_command_check_descriptor_sets(p_cmd_buffer);
  
  	const CommandBufferInfo *cmd_buf_info = (const CommandBufferInfo *)p_cmd_buffer.id;
-@@ -5079,12 +5212,9 @@ void RenderingDeviceDriverD3D12::command_bind_render_uniform_sets(CommandBufferI
+@@ -5079,12 +5217,9 @@ void RenderingDeviceDriverD3D12::command_bind_render_uniform_sets(CommandBufferI
  		const ShaderInfo::UniformSet &uniform_set_shader_info = shader_info_in->sets[p_first_set_index + i];
  
  		for (const UniformSetInfo::DynamicBuffer &dynamic_buffer : uniform_set_info->dynamic_buffers) {
@@ -4437,7 +4548,7 @@ index 6aa0b1a9ef..c56f72f8d5 100644
  				switch (binding.res_class) {
  					case RES_CLASS_INVALID: {
  					} break;
-@@ -5174,7 +5304,7 @@ void RenderingDeviceDriverD3D12::command_render_draw_indirect_count(CommandBuffe
+@@ -5174,7 +5309,7 @@ void RenderingDeviceDriverD3D12::command_render_draw_indirect_count(CommandBuffe
  	cmd_buf_info->cmd_list->ExecuteIndirect(indirect_cmd_signatures.draw.Get(), p_max_draw_count, indirect_buf_info->resource, p_offset, count_buf_info->resource, p_count_buffer_offset);
  }
  
@@ -4446,7 +4557,7 @@ index 6aa0b1a9ef..c56f72f8d5 100644
  	CommandBufferInfo *cmd_buf_info = (CommandBufferInfo *)p_cmd_buffer.id;
  
  	DEV_ASSERT(cmd_buf_info->render_pass_state.current_subpass != UINT32_MAX);
-@@ -5188,9 +5318,8 @@ void RenderingDeviceDriverD3D12::command_render_bind_vertex_buffers(CommandBuffe
+@@ -5188,9 +5323,8 @@ void RenderingDeviceDriverD3D12::command_render_bind_vertex_buffers(CommandBuffe
  
  		uint32_t dynamic_offset = 0;
  		if (buffer_info->is_dynamic()) {
@@ -4458,7 +4569,7 @@ index 6aa0b1a9ef..c56f72f8d5 100644
  		}
  
  		cmd_buf_info->render_pass_state.vertex_buffer_views[i] = {};
-@@ -5616,8 +5745,9 @@ void RenderingDeviceDriverD3D12::command_bind_compute_pipeline(CommandBufferID p
+@@ -5616,8 +5750,9 @@ void RenderingDeviceDriverD3D12::command_bind_compute_pipeline(CommandBufferID p
  	if (cmd_buf_info->compute_pso != pipeline_info->pso.Get()) {
  		cmd_buf_info->cmd_list->SetPipelineState(pipeline_info->pso.Get());
  
@@ -4469,7 +4580,7 @@ index 6aa0b1a9ef..c56f72f8d5 100644
  
  		cmd_buf_info->nir_compute_runtime_data_root_param_idx = shader_info_in->nir_runtime_data_root_param_idx;
  		cmd_buf_info->nir_graphics_runtime_data_root_param_idx = UINT32_MAX;
-@@ -5629,7 +5759,7 @@ void RenderingDeviceDriverD3D12::command_bind_compute_pipeline(CommandBufferID p
+@@ -5629,7 +5764,7 @@ void RenderingDeviceDriverD3D12::command_bind_compute_pipeline(CommandBufferID p
  	}
  }
  
@@ -4478,7 +4589,7 @@ index 6aa0b1a9ef..c56f72f8d5 100644
  	_command_check_descriptor_sets(p_cmd_buffer);
  
  	const CommandBufferInfo *cmd_buf_info = (const CommandBufferInfo *)p_cmd_buffer.id;
-@@ -5640,12 +5770,9 @@ void RenderingDeviceDriverD3D12::command_bind_compute_uniform_sets(CommandBuffer
+@@ -5640,12 +5775,9 @@ void RenderingDeviceDriverD3D12::command_bind_compute_uniform_sets(CommandBuffer
  		const ShaderInfo::UniformSet &uniform_set_shader_info = shader_info_in->sets[p_first_set_index + i];
  
  		for (const UniformSetInfo::DynamicBuffer &dynamic_buffer : uniform_set_info->dynamic_buffers) {
@@ -4492,7 +4603,7 @@ index 6aa0b1a9ef..c56f72f8d5 100644
  				switch (binding.res_class) {
  					case RES_CLASS_INVALID: {
  					} break;
-@@ -5745,62 +5872,416 @@ RDD::PipelineID RenderingDeviceDriverD3D12::compute_pipeline_create(ShaderID p_s
+@@ -5745,62 +5877,416 @@ RDD::PipelineID RenderingDeviceDriverD3D12::compute_pipeline_create(ShaderID p_s
  /**** RAYTRACING ****/
  /********************/
  
@@ -4923,7 +5034,7 @@ index 6aa0b1a9ef..c56f72f8d5 100644
  }
  
  /*****************/
-@@ -5879,6 +6360,48 @@ void RenderingDeviceDriverD3D12::command_timestamp_write(CommandBufferID p_cmd_b
+@@ -5879,10 +6365,57 @@ void RenderingDeviceDriverD3D12::command_timestamp_write(CommandBufferID p_cmd_b
  	cmd_buf_info->cmd_list->ResolveQueryData(tqp_info->query_heap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, p_index, 1, results_buffer, p_index * sizeof(uint64_t));
  }
  
@@ -4972,7 +5083,28 @@ index 6aa0b1a9ef..c56f72f8d5 100644
  void RenderingDeviceDriverD3D12::command_begin_label(CommandBufferID p_cmd_buffer, const char *p_label_name, const Color &p_color) {
  #ifdef PIX_ENABLED
  	const CommandBufferInfo *cmd_buf_info = (const CommandBufferInfo *)p_cmd_buffer.id;
-@@ -5965,6 +6488,15 @@ void RenderingDeviceDriverD3D12::set_object_name(ObjectType p_type, ID p_driver_
+ 	PIXBeginEvent(cmd_buf_info->cmd_list.Get(), p_color.to_argb32(), p_label_name);
++#else
++	if (context_driver->records_device_stops()) {
++		const CommandBufferInfo *cmd_buf_info = (const CommandBufferInfo *)p_cmd_buffer.id;
++		cmd_buf_info->cmd_list->BeginEvent(1, p_label_name, strlen(p_label_name) + 1); // 1: The label is plain text.
++	}
+ #endif
+ }
+ 
+@@ -5890,6 +6423,11 @@ void RenderingDeviceDriverD3D12::command_end_label(CommandBufferID p_cmd_buffer)
+ #ifdef PIX_ENABLED
+ 	const CommandBufferInfo *cmd_buf_info = (const CommandBufferInfo *)p_cmd_buffer.id;
+ 	PIXEndEvent(cmd_buf_info->cmd_list.Get());
++#else
++	if (context_driver->records_device_stops()) {
++		const CommandBufferInfo *cmd_buf_info = (const CommandBufferInfo *)p_cmd_buffer.id;
++		cmd_buf_info->cmd_list->EndEvent();
++	}
+ #endif
+ }
+ 
+@@ -5965,6 +6503,15 @@ void RenderingDeviceDriverD3D12::set_object_name(ObjectType p_type, ID p_driver_
  			const PipelineInfo *pipeline_info = (const PipelineInfo *)p_driver_id.id;
  			_set_object_name(pipeline_info->pso.Get(), p_name);
  		} break;
@@ -4988,7 +5120,7 @@ index 6aa0b1a9ef..c56f72f8d5 100644
  		default: {
  			DEV_ASSERT(false);
  		}
-@@ -6112,6 +6644,18 @@ uint64_t RenderingDeviceDriverD3D12::api_trait_get(ApiTrait p_trait) {
+@@ -6112,6 +6659,18 @@ uint64_t RenderingDeviceDriverD3D12::api_trait_get(ApiTrait p_trait) {
  			return !barrier_capabilities.enhanced_barriers_supported;
  		case API_TRAIT_TEXTURE_OUTPUTS_REQUIRE_CLEARS:
  			return true;
@@ -5007,7 +5139,7 @@ index 6aa0b1a9ef..c56f72f8d5 100644
  		default:
  			return RenderingDeviceDriver::api_trait_get(p_trait);
  	}
-@@ -6131,6 +6675,10 @@ bool RenderingDeviceDriverD3D12::has_feature(Features p_feature) {
+@@ -6131,6 +6690,10 @@ bool RenderingDeviceDriverD3D12::has_feature(Features p_feature) {
  			return false;
  		case SUPPORTS_POINT_SIZE:
  			return false;
@@ -5018,7 +5150,7 @@ index 6aa0b1a9ef..c56f72f8d5 100644
  		case SUPPORTS_HDR_OUTPUT:
  			return true;
  		case SUPPORTS_GPU_MAPPABLE_BUFFER:
-@@ -6204,6 +6752,9 @@ RenderingDeviceDriverD3D12::~RenderingDeviceDriverD3D12() {
+@@ -6204,6 +6767,9 @@ RenderingDeviceDriverD3D12::~RenderingDeviceDriverD3D12() {
  		D3D12Hooks::get_singleton()->cleanup_device();
  	}
  
@@ -5028,7 +5160,134 @@ index 6aa0b1a9ef..c56f72f8d5 100644
  	glsl_type_singleton_decref();
  }
  
-@@ -6265,6 +6816,9 @@ Error RenderingDeviceDriverD3D12::_initialize_device() {
+@@ -6226,6 +6792,126 @@ bool RenderingDeviceDriverD3D12::is_in_developer_mode() {
+ 	return (value != 0);
+ }
+ 
++static String _device_stop_reason(HRESULT p_reason) {
++	switch (p_reason) {
++		case DXGI_ERROR_DEVICE_HUNG:
++			return "DXGI_ERROR_DEVICE_HUNG: the graphics card did not finish its work, or was given work it could not do";
++		case DXGI_ERROR_DEVICE_REMOVED:
++			return "DXGI_ERROR_DEVICE_REMOVED: the graphics card was disconnected or its driver was updated or restarted";
++		case DXGI_ERROR_DEVICE_RESET:
++			return "DXGI_ERROR_DEVICE_RESET: the graphics card was reset, perhaps because of another program";
++		case DXGI_ERROR_DRIVER_INTERNAL_ERROR:
++			return "DXGI_ERROR_DRIVER_INTERNAL_ERROR: the graphics driver had an internal error";
++		case DXGI_ERROR_INVALID_CALL:
++			return "DXGI_ERROR_INVALID_CALL: the graphics driver was used incorrectly";
++		case E_OUTOFMEMORY:
++			return "E_OUTOFMEMORY: out of video memory or memory";
++		default:
++			return vformat("error 0x%08x", uint32_t(p_reason));
++	}
++}
++
++static String _device_stop_operation(D3D12_AUTO_BREADCRUMB_OP p_operation) {
++	switch (p_operation) {
++		case D3D12_AUTO_BREADCRUMB_OP_DRAWINSTANCED:
++		case D3D12_AUTO_BREADCRUMB_OP_DRAWINDEXEDINSTANCED:
++			return "draw";
++		case D3D12_AUTO_BREADCRUMB_OP_EXECUTEINDIRECT:
++			return "indirect draw or compute";
++		case D3D12_AUTO_BREADCRUMB_OP_DISPATCH:
++			return "compute";
++		case D3D12_AUTO_BREADCRUMB_OP_COPYBUFFERREGION:
++		case D3D12_AUTO_BREADCRUMB_OP_COPYTEXTUREREGION:
++		case D3D12_AUTO_BREADCRUMB_OP_COPYRESOURCE:
++			return "copy";
++		case D3D12_AUTO_BREADCRUMB_OP_CLEARRENDERTARGETVIEW:
++		case D3D12_AUTO_BREADCRUMB_OP_CLEARUNORDEREDACCESSVIEW:
++		case D3D12_AUTO_BREADCRUMB_OP_CLEARDEPTHSTENCILVIEW:
++			return "clear";
++		case D3D12_AUTO_BREADCRUMB_OP_RESOURCEBARRIER:
++		case D3D12_AUTO_BREADCRUMB_OP_BARRIER:
++			return "barrier";
++		case D3D12_AUTO_BREADCRUMB_OP_PRESENT:
++			return "present";
++		case D3D12_AUTO_BREADCRUMB_OP_BUILDRAYTRACINGACCELERATIONSTRUCTURE:
++			return "build of the ray tracing scene";
++		case D3D12_AUTO_BREADCRUMB_OP_COPYRAYTRACINGACCELERATIONSTRUCTURE:
++			return "copy of the ray tracing scene";
++		case D3D12_AUTO_BREADCRUMB_OP_DISPATCHRAYS:
++			return "rays";
++		case D3D12_AUTO_BREADCRUMB_OP_EXECUTEMETACOMMAND:
++		case D3D12_AUTO_BREADCRUMB_OP_EXECUTEEXTENSIONCOMMAND:
++			return "driver extension (DLSS or alike)";
++		default:
++			return "operation " + itos(p_operation);
++	}
++}
++
++// The command lists that were begun and not finished, with the rendering steps they were in.
++static String _device_stop_record(const D3D12_AUTO_BREADCRUMB_NODE1 *p_first) {
++	constexpr uint32_t KEPT = 65536; // Longer lists write over their oldest operations.
++	String report;
++	int listed = 0;
++	for (const D3D12_AUTO_BREADCRUMB_NODE1 *node = p_first; node != nullptr && listed < 16; node = node->pNext) {
++		const uint32_t done = node->pLastBreadcrumbValue != nullptr ? *node->pLastBreadcrumbValue : 0;
++		if (done == 0 || done >= node->BreadcrumbCount || node->pCommandHistory == nullptr) {
++			continue; // Not begun, or finished.
++		}
++		listed++;
++		report += vformat("\nCommand list %d stopped after %d of %d operations.", listed, done, node->BreadcrumbCount);
++
++		// The rendering steps that were open at that point.
++		Vector<String> steps;
++		for (uint32_t i = done >= KEPT ? done - KEPT + 1 : 0, context = 0; i <= done; i++) {
++			while (context < node->BreadcrumbContextsCount && node->pBreadcrumbContexts[context].BreadcrumbIndex < i) {
++				context++;
++			}
++			if (node->pCommandHistory[i % KEPT] == D3D12_AUTO_BREADCRUMB_OP_BEGINEVENT) {
++				const bool named = context < node->BreadcrumbContextsCount && node->pBreadcrumbContexts[context].BreadcrumbIndex == i;
++				steps.push_back(named ? String::utf16((const char16_t *)node->pBreadcrumbContexts[context].pContextString) : String("unnamed"));
++			} else if (node->pCommandHistory[i % KEPT] == D3D12_AUTO_BREADCRUMB_OP_ENDEVENT && !steps.is_empty()) {
++				steps.remove_at(steps.size() - 1);
++			}
++		}
++		if (!steps.is_empty()) {
++			report += "\n   In: " + String(" > ").join(steps);
++		}
++		for (uint32_t i = done > 3 ? done - 3 : 0; i < MIN(done + 4, node->BreadcrumbCount); i++) {
++			const D3D12_AUTO_BREADCRUMB_OP operation = node->pCommandHistory[i % KEPT];
++			if (operation != D3D12_AUTO_BREADCRUMB_OP_BEGINEVENT && operation != D3D12_AUTO_BREADCRUMB_OP_ENDEVENT) {
++				report += vformat("\n   %s %s", i < done ? "finished:  " : (i == done ? "stopped at:" : "to do:     "), _device_stop_operation(operation));
++			}
++		}
++	}
++	return listed == 0 ? String("\nNo work was recorded as begun and not finished.") : report;
++}
++
++// Says why the device is gone, and ends the program: nothing can be drawn with it any more.
++void RenderingDeviceDriverD3D12::_report_if_device_stopped() {
++	MutexLock lock(device_stop_mutex);
++	const HRESULT reason = device->GetDeviceRemovedReason();
++	if (SUCCEEDED(reason)) {
++		return; // Something else failed.
++	}
++
++	ComPtr<ID3D12DeviceRemovedExtendedData1> recorded;
++	if (context_driver->records_device_stops() && SUCCEEDED(device.As(&recorded)) && recorded) {
++		String report = "** What the graphics card was doing **";
++		D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT1 breadcrumbs = {};
++		if (SUCCEEDED(recorded->GetAutoBreadcrumbsOutput1(&breadcrumbs))) {
++			report += _device_stop_record(breadcrumbs.pHeadAutoBreadcrumbNode);
++		}
++
++		D3D12_DRED_PAGE_FAULT_OUTPUT1 page_fault = {};
++		if (SUCCEEDED(recorded->GetPageFaultAllocationOutput1(&page_fault)) && page_fault.PageFaultVA != 0) {
++			report += vformat("\nIt used memory that is not there, at 0x%x%s.", uint64_t(page_fault.PageFaultVA), page_fault.pHeadRecentFreedAllocationNode != nullptr ? " (freed shortly before)" : "");
++		}
++		_err_print_error(FUNCTION_STR, __FILE__, __LINE__, report);
++	}
++
++	CRASH_NOW_MSG("Direct3D 12 device was lost. This could be due to a driver issue, a hardware issue, or the driver resetting itself because it was unresponsive for too long (TDR). Reason: " + _device_stop_reason(reason) + ".");
++}
++
+ Error RenderingDeviceDriverD3D12::_initialize_device() {
+ 	HRESULT res;
+ 
+@@ -6265,6 +6951,9 @@ Error RenderingDeviceDriverD3D12::_initialize_device() {
  		res = device_factory->CreateDevice(adapter.Get(), requested_feature_level, IID_PPV_ARGS(device.GetAddressOf()));
  	} else {
  		PFN_D3D12_CREATE_DEVICE d3d_D3D12CreateDevice = (PFN_D3D12_CREATE_DEVICE)(void *)GetProcAddress(context_driver->lib_d3d12, "D3D12CreateDevice");
@@ -5038,7 +5297,7 @@ index 6aa0b1a9ef..c56f72f8d5 100644
  		ERR_FAIL_NULL_V(d3d_D3D12CreateDevice, ERR_CANT_CREATE);
  
  		res = d3d_D3D12CreateDevice(adapter.Get(), requested_feature_level, IID_PPV_ARGS(device.GetAddressOf()));
-@@ -6445,6 +6999,13 @@ Error RenderingDeviceDriverD3D12::_check_capabilities() {
+@@ -6445,6 +7134,13 @@ Error RenderingDeviceDriverD3D12::_check_capabilities() {
  		shader_capabilities.native_16bit_ops = options4.Native16BitShaderOpsSupported;
  	}
  
@@ -5052,7 +5311,7 @@ index 6aa0b1a9ef..c56f72f8d5 100644
  	D3D12_FEATURE_DATA_D3D12_OPTIONS6 options6 = {};
  	res = device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS6, &options6, sizeof(options6));
  	if (SUCCEEDED(res)) {
-@@ -6681,6 +7242,8 @@ Error RenderingDeviceDriverD3D12::initialize(uint32_t p_device_index, uint32_t p
+@@ -6681,6 +7377,8 @@ Error RenderingDeviceDriverD3D12::initialize(uint32_t p_device_index, uint32_t p
  	Error err = _initialize_device();
  	ERR_FAIL_COND_V(err != OK, ERR_CANT_CREATE);
  
@@ -5061,7 +5320,7 @@ index 6aa0b1a9ef..c56f72f8d5 100644
  	err = _check_capabilities();
  	ERR_FAIL_COND_V(err != OK, ERR_CANT_CREATE);
  
-@@ -6696,5 +7259,7 @@ Error RenderingDeviceDriverD3D12::initialize(uint32_t p_device_index, uint32_t p
+@@ -6696,5 +7394,7 @@ Error RenderingDeviceDriverD3D12::initialize(uint32_t p_device_index, uint32_t p
  	err = _initialize_command_signatures();
  	ERR_FAIL_COND_V(err != OK, ERR_CANT_CREATE);
  
@@ -5070,7 +5329,7 @@ index 6aa0b1a9ef..c56f72f8d5 100644
  	return OK;
  }
 diff --git a/drivers/d3d12/rendering_device_driver_d3d12.h b/drivers/d3d12/rendering_device_driver_d3d12.h
-index 2a6da985b9..2be13b86af 100644
+index 2a6da985b9..c38bad1397 100644
 --- a/drivers/d3d12/rendering_device_driver_d3d12.h
 +++ b/drivers/d3d12/rendering_device_driver_d3d12.h
 @@ -116,6 +116,11 @@ class RenderingDeviceDriverD3D12 : public RenderingDeviceDriver {
@@ -5093,7 +5352,16 @@ index 2a6da985b9..2be13b86af 100644
  	RenderingShaderContainerFormatD3D12 shader_container_format;
  	String pipeline_cache_id;
  	D3D12_HEAP_TYPE dynamic_persistent_upload_heap = D3D12_HEAP_TYPE_UPLOAD;
-@@ -277,23 +283,22 @@ private:
+@@ -195,6 +201,8 @@ class RenderingDeviceDriverD3D12 : public RenderingDeviceDriver {
+ 
+ 	static void STDMETHODCALLTYPE _debug_message_func(D3D12_MESSAGE_CATEGORY p_category, D3D12_MESSAGE_SEVERITY p_severity, D3D12_MESSAGE_ID p_id, LPCSTR p_description, void *p_context);
+ 	void _set_object_name(ID3D12Object *p_object, String p_object_name);
++	Mutex device_stop_mutex;
++	void _report_if_device_stopped();
+ 	Error _initialize_device();
+ 	Error _check_capabilities();
+ 	Error _get_device_limits();
+@@ -277,23 +285,22 @@ private:
  	};
  
  	struct BufferDynamicInfo : BufferInfo {
@@ -5121,7 +5389,7 @@ index 2a6da985b9..2be13b86af 100644
  	virtual uint64_t buffer_get_device_address(BufferID p_buffer) override final;
  
  	/*****************/
-@@ -508,11 +513,13 @@ private:
+@@ -508,11 +515,13 @@ private:
  		Microsoft::WRL::ComPtr<ID3D12CommandAllocator> cmd_allocator;
  		Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> cmd_list;
  		Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList1> cmd_list_1;
@@ -5135,7 +5403,7 @@ index 2a6da985b9..2be13b86af 100644
  
  		uint32_t nir_graphics_runtime_data_root_param_idx = UINT32_MAX;
  		uint32_t nir_compute_runtime_data_root_param_idx = UINT32_MAX;
-@@ -536,10 +543,14 @@ private:
+@@ -536,10 +545,14 @@ private:
  		CPUDescriptorHeapPool::Allocation dsv_alloc;
  	};
  
@@ -5151,7 +5419,7 @@ index 2a6da985b9..2be13b86af 100644
  	virtual void command_buffer_end(CommandBufferID p_cmd_buffer) override final;
  	virtual void command_buffer_execute_secondary(CommandBufferID p_cmd_buffer, VectorView<CommandBufferID> p_secondary_cmd_buffers) override final;
  
-@@ -560,8 +571,10 @@ private:
+@@ -560,8 +573,10 @@ private:
  		TightLocalVector<FramebufferID> framebuffers;
  		RDD::DataFormat data_format = DATA_FORMAT_MAX;
  		RDD::ColorSpace color_space = COLOR_SPACE_MAX;
@@ -5162,7 +5430,7 @@ index 2a6da985b9..2be13b86af 100644
  	void _swap_chain_release(SwapChain *p_swap_chain);
  	void _swap_chain_release_buffers(SwapChain *p_swap_chain);
  	RenderPassID _swap_chain_create_render_pass(RDD::DataFormat p_format);
-@@ -665,8 +678,21 @@ private:
+@@ -665,8 +680,21 @@ private:
  		Microsoft::WRL::ComPtr<ID3D12RootSignatureDeserializer> root_signature_deserializer;
  		const D3D12_ROOT_SIGNATURE_DESC *root_signature_desc = nullptr; // Owned by the deserializer.
  		uint32_t root_signature_crc = 0;
@@ -5184,7 +5452,7 @@ index 2a6da985b9..2be13b86af 100644
  	bool _shader_apply_specialization_constants(
  			const ShaderInfo *p_shader_info,
  			VectorView<PipelineSpecializationConstant> p_specialization_constants,
-@@ -707,7 +733,6 @@ private:
+@@ -707,7 +735,6 @@ private:
  public:
  	virtual UniformSetID uniform_set_create(VectorView<BoundUniform> p_uniforms, ShaderID p_shader, uint32_t p_set_index, int p_linear_pool_index) override final;
  	virtual void uniform_set_free(UniformSetID p_uniform_set) override final;
@@ -5192,7 +5460,7 @@ index 2a6da985b9..2be13b86af 100644
  
  	// ----- COMMANDS -----
  
-@@ -799,7 +824,7 @@ public:
+@@ -799,7 +826,7 @@ public:
  
  	// Binding.
  	virtual void command_bind_render_pipeline(CommandBufferID p_cmd_buffer, PipelineID p_pipeline) override final;
@@ -5201,7 +5469,7 @@ index 2a6da985b9..2be13b86af 100644
  
  	// Drawing.
  	virtual void command_render_draw(CommandBufferID p_cmd_buffer, uint32_t p_vertex_count, uint32_t p_instance_count, uint32_t p_base_vertex, uint32_t p_first_instance) override final;
-@@ -810,7 +835,7 @@ public:
+@@ -810,7 +837,7 @@ public:
  	virtual void command_render_draw_indirect_count(CommandBufferID p_cmd_buffer, BufferID p_indirect_buffer, uint64_t p_offset, BufferID p_count_buffer, uint64_t p_count_buffer_offset, uint32_t p_max_draw_count, uint32_t p_stride) override final;
  
  	// Buffer binding.
@@ -5210,7 +5478,7 @@ index 2a6da985b9..2be13b86af 100644
  	virtual void command_render_bind_index_buffer(CommandBufferID p_cmd_buffer, BufferID p_buffer, IndexBufferFormat p_format, uint64_t p_offset) override final;
  
  private:
-@@ -846,7 +871,7 @@ public:
+@@ -846,7 +873,7 @@ public:
  
  	// Binding.
  	virtual void command_bind_compute_pipeline(CommandBufferID p_cmd_buffer, PipelineID p_pipeline) override final;
@@ -5219,7 +5487,7 @@ index 2a6da985b9..2be13b86af 100644
  
  	// Dispatching.
  	virtual void command_compute_dispatch(CommandBufferID p_cmd_buffer, uint32_t p_x_groups, uint32_t p_y_groups, uint32_t p_z_groups) override final;
-@@ -862,6 +887,18 @@ public:
+@@ -862,6 +889,18 @@ public:
  
  	// ---- ACCELERATION STRUCTURES ----
  
@@ -5238,7 +5506,7 @@ index 2a6da985b9..2be13b86af 100644
  	virtual AccelerationStructureID blas_create(VectorView<AccelerationStructureGeometry> p_geometries, BitField<AccelerationStructureFlagBits> p_flags) override final;
  	virtual AccelerationStructureID tlas_create(uint32_t p_max_instance_count, BitField<AccelerationStructureFlagBits> p_flags) override final;
  	virtual void acceleration_structure_instance_write(uint8_t *r_driver_instance, const AccelerationStructureInstance &p_instance) override final;
-@@ -869,16 +906,27 @@ public:
+@@ -869,16 +908,27 @@ public:
  	virtual uint32_t acceleration_structure_get_scratch_size_bytes(AccelerationStructureID p_acceleration_structure) override final;
  
  	// ----- PIPELINE -----
@@ -5268,7 +5536,7 @@ index 2a6da985b9..2be13b86af 100644
  	virtual void command_bind_raytracing_pipeline(CommandBufferID p_cmd_buffer, RaytracingPipelineID p_pipeline) override final;
  	virtual void command_bind_raytracing_uniform_set(CommandBufferID p_cmd_buffer, UniformSetID p_uniform_set, ShaderID p_shader, uint32_t p_set_index) override final;
  	virtual void command_trace_rays(CommandBufferID p_cmd_buffer, const ShaderBindingTable &p_raygen_sbt, const ShaderBindingTable &p_miss_sbt, const ShaderBindingTable &p_hit_sbt, uint32_t p_width, uint32_t p_height, uint32_t p_depth) override final;
-@@ -907,6 +955,18 @@ public:
+@@ -907,6 +957,18 @@ public:
  	virtual void command_timestamp_query_pool_reset(CommandBufferID p_cmd_buffer, QueryPoolID p_pool_id, uint32_t p_query_count) override final;
  	virtual void command_timestamp_write(CommandBufferID p_cmd_buffer, QueryPoolID p_pool_id, uint32_t p_index) override final;
  
@@ -5287,7 +5555,7 @@ index 2a6da985b9..2be13b86af 100644
  	/****************/
  	/**** LABELS ****/
  	/****************/
-@@ -977,6 +1037,8 @@ private:
+@@ -977,6 +1039,8 @@ private:
  			ShaderInfo,
  			UniformSetInfo,
  			RenderPassInfo,

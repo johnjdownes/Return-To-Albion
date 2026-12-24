@@ -129,7 +129,8 @@ public sealed partial class GameLaunchDock : VBoxContainer
 
 	/// <summary>
 	/// Pure state evaluator computing a title card's button label, status line, enablement, and badge
-	/// without touching the Godot scene tree or display server.
+	/// without touching the Godot scene tree or display server. <paramref name="played"/> is how long the game has been
+	/// played, for the status line of a game that is ready.
 	/// </summary>
 	public static TitleCardState EvaluateCardState(
 		Engine_Title title,
@@ -148,7 +149,8 @@ public sealed partial class GameLaunchDock : VBoxContainer
 		Engine_Title? pipelineTitle = null,
 		string pipelineLabel = "",
 		string pipelineStatus = "",
-		float pipelineFraction = 0.0f)
+		float pipelineFraction = 0.0f,
+		string played = "")
 	{
 		LauncherTitleScreen screen = LauncherTitleScreen.For(title);
 		string? badge = screen.StatusBadge;
@@ -316,7 +318,7 @@ public sealed partial class GameLaunchDock : VBoxContainer
 			title,
 			TitleCardActionKind.Play,
 			LauncherText.Get("launcher.dock.play"),
-			LauncherText.Get("launcher.dock.ready"),
+			played.Length == 0 ? LauncherText.Get("launcher.dock.ready") : LauncherText.Format("launcher.dock.ready_played", played),
 			PrimaryEnabled: true,
 			CompactButtonFont: false,
 			ShowRunAsAdminOption: OperatingSystem.IsWindows(),

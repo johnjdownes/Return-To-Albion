@@ -129,6 +129,8 @@ Metal, polished and dull surfaces are told apart by their texture names and high
 
 To send somebody the result of a test, choose **File > Save Test Report** in the launcher. It puts the logs, settings, surface lists, benchmark results and a description of the PC in one zip, without any saves.
 
+If the game or the graphics driver crashes, the launcher says what it can about the cause, offers to turn these effects off in one step, and has the game note what the graphics card is doing the next time you play.
+
 Without the right card, the game uses its ordinary shadows, reflections and lighting, and FSR 2.2.
 
 So far these have only been tested in software, never on a real graphics card. NVIDIA's and AMD's files don't come with the game. For DLSS, Ray Reconstruction and Frame Generation, press **Install DLSS Files...** next to the Upscaler setting in the launcher: it downloads them from NVIDIA's own release page (58 MB), checks them and puts them beside the game. **Install FSR 4 Files...** does the same with AMD's (58 MB). On a GeForce card it appears once NVIDIA's files are there; on any other card only AMD's is offered.
@@ -147,6 +149,10 @@ Photo mode can render at a higher resolution than the screen (supersampling), an
 - An audio tab with a dynamic range setting
 - A size setting for the launcher itself
 
+### Settings in the launcher
+
+**Actions** in the launcher's settings can take back the last changes one by one (a preset or a reset counts as one), show only what you changed, and save your settings to a file or load them from one. The file holds no folders, names or anything else tied to your PC. Each game's card shows how long you've played it.
+
 ### Saves
 
 Press F9 to quicksave and F8 to quickload. The launcher's Saves tab lets you manage save slots, and every save is written atomically, so a crash part-way through can't corrupt the file you already had.
@@ -162,7 +168,7 @@ Mods use the native `.f2mod` format, with conflict detection and archetype inher
 ### Android
 
 > [!WARNING]
-> The code in this branch can't be exported to Android at the moment. The game moved to a newer Godot, and the Android engine changes haven't been moved with it yet. See [docs/android.md](docs/android.md).
+> The code in this branch can't be exported to Android at the moment. The game moved to a newer Godot. The Android engine changes have been moved with it, but that engine hasn't been built for Android yet. See [docs/android.md](docs/android.md).
 
 The Android ARM64 build needs Android 12 or later and roughly a Snapdragon 855 or better. You can play with touch controls, which can be rearranged, or with a Bluetooth Xbox or PlayStation controller.
 

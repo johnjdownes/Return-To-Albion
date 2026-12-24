@@ -2203,7 +2203,8 @@ public partial class LauncherApp : Control
 					pipelineTitle: _pipeline.ActiveTitle,
 					pipelineLabel: pipelineLabel,
 					pipelineStatus: pipelineStatus,
-					pipelineFraction: pipelineFraction);
+					pipelineFraction: pipelineFraction,
+					played: PlayedText(title));
 			}
 
 			bool showStrip = isoInProgress || downloadInProgress;
@@ -2759,6 +2760,7 @@ public partial class LauncherApp : Control
 		}
 
 		_launch.AdoptGameProcess(handle, title);
+		NoteGameStarted(handle, title);
 		_launcherModeBeforePlay = DisplayServer.WindowGetMode((int)DisplayServer.MainWindowId);
 		if (_launcherModeBeforePlay == DisplayServer.WindowMode.Minimized)
 		{
@@ -3154,9 +3156,11 @@ public partial class LauncherApp : Control
 			new ChoiceDialog.Choice(LauncherText.Format("launcher.build_speed.all", threads), () => proceed(true)));
 	}
 
-	private void AskChoice(string heading, string text, params ChoiceDialog.Choice[] choices)
+	private void AskChoice(string heading, string text, params ChoiceDialog.Choice[] choices) =>
+		ShowChoice(new ChoiceDialog(null, LauncherScale.Font(LauncherTokens.BodySize), _baseStyle, heading, text, choices));
+
+	private void ShowChoice(ChoiceDialog dialog)
 	{
-		var dialog = new ChoiceDialog(null, LauncherScale.Font(LauncherTokens.BodySize), _baseStyle, heading, text, choices);
 		AddChild(dialog);
 		AnimateIn(dialog);
 	}
@@ -3194,7 +3198,7 @@ public partial class LauncherApp : Control
 				// process ends: the launcher always comes back.
 				DisplayServer.WindowSetMode(_launcherModeBeforePlay, (int)DisplayServer.MainWindowId);
 				DisplayServer.WindowMoveToForeground((int)DisplayServer.MainWindowId);
-				Log("The game closed; the launcher is back.");
+				NoteGameEnded();
 				RefreshState();
 			}
 			else

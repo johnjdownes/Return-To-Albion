@@ -99,6 +99,13 @@ A material that calls `screen_occlusion()` or `screen_reflection()` applies the 
 on the picture at its final size and still in HDR. Depth and the other buffers keep the size the scene was drawn at.
 Without a temporal upscaler, and on the Mobile renderer, it runs right after `POST_TRANSPARENT`.
 
+### When the graphics driver stops (Windows, Direct3D 12)
+
+Godot went on drawing with a device that was gone, without a word. Now it ends like the Vulkan renderer does, with the
+reason in the log. With `rendering/rendering_device/d3d12/record_device_stops` (off by default, read at launch) the log
+also has the rendering step the card was in, from Microsoft's Device Removed Extended Data. That costs a little speed; the
+game turns it on for the run after such a stop, or when `REFII_D3D12_RECORD_STOPS=1` is set.
+
 ### Two calls Godot lacks
 
 | Call on `RenderingServer` | What it does |

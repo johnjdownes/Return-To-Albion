@@ -21,6 +21,9 @@ public partial class ChoiceDialog : Control
 
 	public sealed record Choice(string Label, Action Chosen);
 
+	/// <summary>The label of the button that chooses nothing.</summary>
+	public string CancelLabel { get; init; } = "Cancel";
+
 	private readonly Font? _font;
 	private readonly int _fontSize;
 	private readonly SmartStyle _style;
@@ -95,7 +98,7 @@ public partial class ChoiceDialog : Control
 
 		column.AddChild(new Control { CustomMinimumSize = new Vector2(0, 4) });
 
-		Button cancel = MakeButton("Cancel");
+		Button cancel = MakeButton(CancelLabel);
 		cancel.Pressed += QueueFree;
 		column.AddChild(cancel);
 	}
@@ -112,9 +115,17 @@ public partial class ChoiceDialog : Control
 		button.AddThemeStyleboxOverride("normal", Fill(_style.Button));
 		button.AddThemeStyleboxOverride("hover", Fill(_style.ButtonHovered));
 		button.AddThemeStyleboxOverride("pressed", Fill(_style.ButtonActive));
-		button.AddThemeColorOverride("font_color", _style.Text);
+		foreach (string state in new[] { "font_color", "font_hover_color", "font_focus_color", "font_pressed_color", "font_hover_pressed_color" })
+		{
+			button.AddThemeColorOverride(state, TextOn(_style.Button, _style.Text));
+		}
+
 		return button;
 	}
+
+	/// <summary>The colour of a button's label: <paramref name="text"/> on a light button, cream on a dark one. Pure.</summary>
+	internal static Color TextOn(Color button, Color text) =>
+		Math.Abs(button.Luminance - text.Luminance) >= 0.4f ? text : button.Luminance < 0.5f ? LauncherTokens.Cream : LauncherTokens.Walnut;
 
 	private static StyleBoxFlat Fill(Color color)
 	{

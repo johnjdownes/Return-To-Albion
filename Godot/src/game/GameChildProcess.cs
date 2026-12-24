@@ -81,7 +81,9 @@ public static class GameChildProcess
 		// line too. Direct3D 12 is Windows-only; everywhere else the driver is Vulkan whatever
 		// refii.toml says. HDR output on Windows requires Direct3D 12 (Godot's Windows display
 		// server does not support HDR swapchains under Vulkan).
-		WriteRendererSettings(benchmarkFlag == Refii.Core.Engine_BenchmarkComparison.CommandLineFlag ? WithAllRays(config) : config);
+		WriteRendererSettings(
+			benchmarkFlag == Refii.Core.Engine_BenchmarkComparison.CommandLineFlag ? WithAllRays(config) : config,
+			new Refii.Launcher.Core.PlayTime(Refii.Core.Engine_AppRoot.Path).Of(title).GraphicsDriverStopped);
 
 		string driver = ResolveRenderingDriver(config, System.OperatingSystem.IsWindows());
 		if (System.OperatingSystem.IsWindows()
@@ -269,13 +271,16 @@ public static class GameChildProcess
 	/// Optional environment overrides (<c>REFII_D3D12_SOFT_SHADOW_QUALITY</c>,
 	/// <c>REFII_D3D12_MAX_RESOURCE_DESCRIPTORS</c>, <c>REFII_D3D12_MAX_RESOURCE_DESCRIPTORS_PER_FRAME</c>)
 	/// permit single-run D3D12 isolation without editing <c>project.godot</c>.
+	/// After a run that the graphics driver ended (<paramref name="recordDeviceStops"/>), the next one has the
+	/// engine note what the card is doing, so that a second stop says where it was.
 	/// DLSS, frame generation and ray-traced sun shadows add their engine switches only when chosen
 	/// (<see cref="Refii.Core.Engine_Rtx.LaunchSettings"/>).
 	/// </summary>
 	public static string BuildRendererSettingsContent(
 		IReadOnlyDictionary<string, string> config,
 		string forcedLightingModel = "",
-		IReadOnlyDictionary<string, string?>? envOverrides = null)
+		IReadOnlyDictionary<string, string?>? envOverrides = null,
+		bool recordDeviceStops = false)
 	{
 		string? GetEnv(string key) => envOverrides is not null
 			? (envOverrides.TryGetValue(key, out string? v) ? v : null)
@@ -308,6 +313,10 @@ public static class GameChildProcess
 		{
 			sb.Append($"lights_and_shadows/directional_shadow/soft_shadow_filter_quality={softShadowQuality}\n");
 		}
+		if (recordDeviceStops || GetEnv("REFII_D3D12_RECORD_STOPS") == "1")
+		{
+			sb.Append("rendering_device/d3d12/record_device_stops=true\n");
+		}
 		if (classic)
 		{
 			sb.Append("driver/depth_prepass/enable=false\n");
@@ -316,13 +325,13 @@ public static class GameChildProcess
 		return sb.ToString();
 	}
 
-	private static void WriteRendererSettings(IReadOnlyDictionary<string, string> config)
+	private static void WriteRendererSettings(IReadOnlyDictionary<string, string> config, bool recordDeviceStops)
 	{
 		string forced = OS.GetEnvironment("REFII_LIGHTING_MODEL");
 		string path = ProjectSettings.GlobalizePath(RendererSettingsPath);
 		try
 		{
-			string content = BuildRendererSettingsContent(config, forced);
+			string content = BuildRendererSettingsContent(config, forced, recordDeviceStops: recordDeviceStops);
 			System.IO.File.WriteAllText(path, content);
 		}
 		catch (System.Exception ex) when (ex is System.IO.IOException or System.UnauthorizedAccessException)

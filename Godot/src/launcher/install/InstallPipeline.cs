@@ -209,6 +209,18 @@ public sealed class InstallPipeline
 		return new Outcome(false, true, _current, "stopped");
 	}
 
+	/// <summary>What is kept free after the game's files: the steps that follow write their own.</summary>
+	internal const long InstallSpareBytes = 2L << 30;
+
+	/// <summary>
+	/// Why the image at <paramref name="isoPath"/> cannot be installed to <paramref name="destination"/>; empty when it can.
+	/// Files it writes over make their own room. Changes nothing on disk.
+	/// </summary>
+	internal static string InstallRefusal(string isoPath, string destination, long? free) =>
+		!Xiso.XisoExtractor.MeasureImage(isoPath, destination, out long total, out long overwritten, out string error)
+			? error
+			: Updates.ReleaseInstaller.SpaceError(total - overwritten + InstallSpareBytes, free, "the game");
+
 	private async Task<Outcome> InstallGameDataAsync(Refii.Core.Engine_Title title, Step step, Action<string> log)
 	{
 		_label = title.Name + ": Installing";
@@ -223,6 +235,14 @@ public sealed class InstallPipeline
 		string destination = Installer.GetGameDataDirectoryPath();
 		string failedMarker = Path.Combine(destination, Installer.InstallFailedFileName);
 		string okMarker = Path.Combine(destination, Installer.InstallOkFileName);
+
+		// Before anything is touched: a bad image or a full disk must leave the game that is there playable.
+		_status = "Checking the ISO and the free disk space...";
+		string refusal = await Task.Run(() => InstallRefusal(step.IsoPath, destination, Updates.ReleaseInstaller.FreeBytes(destination)));
+		if (refusal.Length != 0)
+		{
+			return Fail(StepKind.GameData, "The game was not installed.", refusal, log);
+		}
 
 		try
 		{

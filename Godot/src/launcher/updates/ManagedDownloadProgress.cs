@@ -339,10 +339,10 @@ public static class ReleaseInstaller
 		}
 	}
 
-	/// <summary>The refusal when <paramref name="free"/> is known and under <paramref name="needed"/>; empty otherwise.</summary>
-	public static string SpaceError(long needed, long? free) =>
+	/// <summary>The refusal when <paramref name="free"/> is known and under what <paramref name="what"/> needs; empty otherwise.</summary>
+	public static string SpaceError(long needed, long? free, string what = "the update") =>
 		free is { } available && available < needed
-			? "Not enough free disk space: the update needs " + Size(needed) + " and " + Size(available) + " is free."
+			? "Not enough free disk space: " + what + " needs " + Size(needed) + " and " + Size(available) + " is free."
 			: string.Empty;
 
 	private static string Size(long bytes) =>

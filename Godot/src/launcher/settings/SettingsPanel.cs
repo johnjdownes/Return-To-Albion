@@ -56,6 +56,11 @@ public partial class SettingsPanel : VBoxContainer
 	private const int ActionResetAll = 3;
 	private const int ActionToggleDev = 4;
 	private const int ActionCopyPath = 5;
+	private const int ActionUndo = 6;
+	private const int ActionOnlyChanged = 7;
+	private const int ActionSaveFile = 8;
+	private const int ActionLoadFile = 9;
+	private bool _onlyChanged;
 
 	/// <summary>Configures fonts and theme colors and (re)builds the settings panel UI.</summary>
 	public void Configure(Font? font, int fontSize, SmartStyle style)
@@ -337,6 +342,7 @@ public partial class SettingsPanel : VBoxContainer
 			Flat = false,
 		};
 		StyleSecondaryButton(_actionsMenu);
+		_actionsMenu.AboutToPopup += RefreshActionsMenu; // Undo names the last change.
 		PopupMenu popup = _actionsMenu.GetPopup();
 		StylePopupMenu(popup);
 		popup.IdPressed += OnActionMenuPressed;
@@ -385,6 +391,7 @@ public partial class SettingsPanel : VBoxContainer
 		{
 			_filterEdit.Text = string.Empty;
 			_model.Filter = string.Empty;
+			_onlyChanged = false;
 			Rebuild();
 		};
 		bannerRow.AddChild(clearSearchBtn);
@@ -448,6 +455,24 @@ public partial class SettingsPanel : VBoxContainer
 	{
 		PopupMenu popup = _actionsMenu.GetPopup();
 		popup.Clear();
+		IReadOnlyCollection<string> undo = _model.UndoKeys;
+		popup.AddItem(undo.Count switch
+		{
+			0 => LauncherText.Get("settings.action.undo"),
+			1 => LauncherText.Format("settings.action.undo_one", SettingConflictRules.LabelOf(undo.First())),
+			_ => LauncherText.Format("settings.action.undo_many", undo.Count),
+		}, ActionUndo);
+		popup.SetItemDisabled(popup.GetItemIndex(ActionUndo), undo.Count == 0);
+		popup.AddCheckItem(LauncherText.Get("settings.action.only_changed"), ActionOnlyChanged);
+		popup.SetItemChecked(popup.GetItemIndex(ActionOnlyChanged), _onlyChanged);
+		if (!SettingMetadata.IsTouchLayout)
+		{
+			popup.AddSeparator();
+			popup.AddItem(LauncherText.Get("settings.action.save_file"), ActionSaveFile);
+			popup.AddItem(LauncherText.Get("settings.action.load_file"), ActionLoadFile);
+		}
+
+		popup.AddSeparator();
 		popup.AddItem(LauncherText.Get("settings.action.reload"), ActionReload);
 		popup.AddItem(LauncherText.Format("settings.action.reset_tab", SettingMetadata.TabFullName(_model.ActiveTab)), ActionResetTab);
 		popup.AddItem(LauncherText.Get("settings.action.reset_all"), ActionResetAll);
@@ -503,6 +528,24 @@ public partial class SettingsPanel : VBoxContainer
 					_model.ActiveTab = SettingsTab.Display;
 				}
 				Rebuild();
+				break;
+
+			case ActionUndo:
+				UndoLastChange();
+				break;
+
+			case ActionOnlyChanged:
+				_onlyChanged = !_onlyChanged;
+				_scroll.ScrollVertical = 0;
+				Rebuild();
+				break;
+
+			case ActionSaveFile:
+				SaveToFile();
+				break;
+
+			case ActionLoadFile:
+				LoadFromFile();
 				break;
 
 			case ActionCopyPath:
@@ -720,12 +763,18 @@ public partial class SettingsPanel : VBoxContainer
 
 		string query = (_model.Filter ?? string.Empty).Trim();
 		bool searching = query.Length != 0;
-		_tabBar.Visible = !searching;
-		_searchBanner.Visible = searching;
+		_tabBar.Visible = !searching && !_onlyChanged;
+		_searchBanner.Visible = searching || _onlyChanged;
 
 		if (searching)
 		{
 			BuildSearchResults(query);
+			return;
+		}
+
+		if (_onlyChanged)
+		{
+			BuildChangedByPlayer();
 			return;
 		}
 
@@ -792,6 +841,12 @@ public partial class SettingsPanel : VBoxContainer
 			return;
 		}
 
+		BuildResultCards(results);
+	}
+
+	/// <summary>One card for each section of <paramref name="results"/>, named with its tab.</summary>
+	private void BuildResultCards(List<(SettingsTab Tab, string Section, List<RuntimeCVarDefinition> Rows)> results)
+	{
 		foreach ((SettingsTab tab, string section, List<RuntimeCVarDefinition> rows) in results)
 		{
 			VBoxContainer card = BuildSectionCard($"{SettingMetadata.TabFullName(tab)} \u203A {LauncherText.Section(section)}");
@@ -2571,6 +2626,7 @@ public partial class SettingsPanel : VBoxContainer
 		button.AddThemeColorOverride("font_color", LauncherTokens.Walnut);
 		button.AddThemeColorOverride("font_hover_color", LauncherTokens.Oak);
 		button.AddThemeColorOverride("font_pressed_color", LauncherTokens.Walnut);
+		button.AddThemeColorOverride("font_hover_pressed_color", LauncherTokens.Walnut);
 		button.AddThemeColorOverride("font_focus_color", LauncherTokens.Walnut);
 	}
 
