@@ -133,19 +133,24 @@ public static partial class SettingMetadata
                     ? SettingCapabilities.MobileRenderer
                     : SettingCapabilities.ForwardPlus)
                 | (Refii.Core.Engine_Rtx.EngineBuilt ? SettingCapabilities.RtxEngine : SettingCapabilities.None)
+                | (Refii.Core.Engine_Rtx.FsrBuilt ? SettingCapabilities.FsrEngine : SettingCapabilities.None)
                 | (Refii.Core.Engine_Rtx.RayTracingBuilt ? SettingCapabilities.RayTracingEngine : SettingCapabilities.None);
         }
     }
 
     /// <summary>
-    /// Whether <paramref name="key"/> offers <paramref name="value"/> here: DLSS only on the engine that has it, and
+    /// Whether <paramref name="key"/> offers <paramref name="value"/> here: DLSS and FSR 4 only on the engine that has them, and
     /// no more generated frames than the graphics card makes, once the card has been asked. A value already in the
     /// file still shows.
     /// </summary>
     public static bool OffersOption(string key, string value) => key switch
     {
-        "render_scaler" => value != Refii.Core.Engine_Rtx.DlssScaler ||
-            (ActiveCapabilities & SettingCapabilities.RtxEngine) != 0,
+        "render_scaler" => value switch
+        {
+            Refii.Core.Engine_Rtx.DlssScaler => (ActiveCapabilities & SettingCapabilities.RtxEngine) != 0,
+            Refii.Core.Engine_Rtx.Fsr4Scaler => (ActiveCapabilities & SettingCapabilities.FsrEngine) != 0,
+            _ => true,
+        },
         Refii.Core.Engine_Rtx.FrameGenerationKey => Refii.Core.Engine_Rtx.GeneratedFramesMax is var most &&
             (most == 0 || Refii.Core.Engine_Rtx.ParseGeneratedFrames(value) <= most),
         _ => true,
@@ -538,7 +543,7 @@ public static partial class SettingMetadata
         if (meta.ContextualParentKey == "render_scaler")
         {
             string scaler = values.TryGetValue("render_scaler", out string? s) ? s.Trim().Trim('"') : "bilinear";
-            return scaler is "fsr" or "fsr2" ||
+            return scaler is "fsr" or "fsr2" or Refii.Core.Engine_Rtx.Fsr4Scaler ||
                 (scaler == Refii.Core.Engine_Rtx.DlssScaler && definition.Name != "fsr_sharpness");
         }
 

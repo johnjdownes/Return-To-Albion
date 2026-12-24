@@ -68,7 +68,16 @@ A material that calls `screen_occlusion()` or `screen_reflection()` applies the 
   `is_frame_generation_vsync_supported()` and `get_displayed_frames()`. C# reaches it with
   `Engine.GetSingleton("Streamline").Call(...)`.
 - Frame Generation follows one 3D view of the main window, pauses while no 3D is drawn, and needs Reflex, which is switched
-  on with it.
+  on with it. With HDR output the window switches to HDR10 while frames are generated.
+- `particle_bias` (0 to 1) tells DLSS how much less to trust its history where blended particles were drawn.
+
+### FSR 4 (Windows, Direct3D 12)
+
+- `rendering/fidelityfx/enabled` is off by default and read at launch. While it is off, AMD's files are not opened.
+- `amd_fidelityfx_loader_dx12.dll` and `amd_fidelityfx_upscaler_dx12.dll` load only from beside the executable. They are not
+  part of the engine. AMD's library picks FSR 4 or FSR 3.1 by the card.
+- `Viewport.scaling_3d_mode = 7` turns it on. Where it is not available, or stops working, the engine uses FSR 2.
+- The `FidelityFX` singleton has `is_upscaler_available()`, `get_status()` and `get_upscaler_version()`.
 
 ### Two calls Godot lacks
 

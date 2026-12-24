@@ -123,9 +123,11 @@ NATIVE = [
          url="https://github.com/xinntao/Real-ESRGAN", spdx="BSD-3-Clause",
          files=["tools/licenses/texts/Real-ESRGAN-LICENSE.txt"]),
     # Compiled into the Windows engine. The DLLs they talk to are not in any release: a player's launcher
-    # downloads those from NVIDIA.
+    # downloads those from NVIDIA and AMD.
     dict(name="NVIDIA Streamline headers (in the Windows engine)", url="https://github.com/NVIDIA-RTX/Streamline", spdx="MIT",
          files=["tools/licenses/texts/Streamline-LICENSE.txt"]),
+    dict(name="AMD FidelityFX API headers (in the Windows engine)", url="https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK", spdx="MIT",
+         files=["tools/licenses/texts/FidelityFX-LICENSE.txt"]),
     # --- the bundled C++ toolchain ---------------------------------------------------------------
     dict(name="GNU libstdc++ headers (bin/recompile/stdcxx)", url="https://gcc.gnu.org/onlinedocs/libstdc++/",
          spdx="GPL-3.0-or-later WITH GCC-exception-3.1",

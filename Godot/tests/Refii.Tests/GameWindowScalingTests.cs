@@ -134,12 +134,31 @@ public sealed class GameWindowScalingTests
 		AssertThat(asked.ForEngine(true, 1).DrsEnabled).IsFalse();
 		AssertThat(asked.ForEngine(false, 1).TemporalInWorld(false)).IsTrue();
 		AssertThat(asked.ForEngine(false, 1).AccumulatesInWorld(false)).IsFalse();
-		AssertThat((asked with { Hdr = true }).ForEngine(true, 3).GeneratedFrames).IsEqual(0);
-		AssertThat((asked with { Hdr = true }).ForEngine(true, 3).DrsEnabled).IsTrue();
+		AssertThat((asked with { Hdr = true }).ForEngine(true, 3).GeneratedFrames).IsEqual(3);
 		AssertThat(asked.ForEngine(true, 1).GeneratedFramesAsked).IsEqual(3);
 		AssertThat(asked.ForEngine(false, 0).GeneratedFrames).IsEqual(0);
 		AssertThat(asked.ForEngine(false, 0).DrsEnabled).IsTrue();
 		AssertThat(asked.ForEngine(false, 0).TemporalInWorld(false)).IsFalse();
+	}
+
+	/// <summary>FSR 4 is drawn as such where the engine has it and as FSR 2.2 elsewhere, and smooths edges on its own.</summary>
+	[TestCase]
+	public void Fsr4FallsBackToFsr2()
+	{
+		var asked = GameWindowSettings.FromValues(new Dictionary<string, string>
+		{
+			["display_resolution"] = "native", ["render_scaler"] = "fsr4", ["fsr_quality"] = "performance",
+			["taa"] = "true", ["msaa"] = "4", ["screen_space_aa"] = "fxaa", ["drs_enabled"] = "true",
+		}, "refii.toml");
+		var size = new Vector2I(1920, 1080);
+		var with = asked.ForEngine(false, 0, true).ResolveRoot3DQuality(size, activeWorld: true, isMobileRenderer: false);
+		AssertThat(with.ScalingMode).IsEqual(Refii.Core.Engine_Rtx.Fsr4Mode);
+		AssertThat(with.ScalingScale).IsEqual(0.5f);
+		AssertThat(with.UseTaa).IsFalse();
+		AssertThat(asked.ForEngine(false, 0, true).Msaa).IsEqual(0);
+		AssertThat(asked.ForEngine(false, 0, true).DrsEnabled).IsFalse();
+		AssertThat(asked.ForEngine(true, 3).ResolveRoot3DQuality(size, activeWorld: true, isMobileRenderer: false).ScalingMode).IsEqual(Viewport.Scaling3DModeEnum.Fsr2);
+		AssertThat(asked.Fsr4Asked && !asked.DlssAsked).IsTrue();
 	}
 
 	[TestCase]

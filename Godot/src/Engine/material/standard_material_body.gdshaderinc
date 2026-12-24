@@ -100,6 +100,9 @@ uniform samplerCube envmap_tex : filter_linear_mipmap;
 /// Whether the engine finds reflections by rays (ray_traced_reflections). It reads each surface's ROUGHNESS to do so.
 global uniform bool fable_traced_reflections;
 
+/// What the surface's name says it is: 0 nothing, 1 dull, 2 polished, 3 metal (Engine_SurfaceFinish).
+uniform int traced_finish = 0;
+
 /// How much a raw specular texel is metal: bright AND coloured, as gold, copper and brass are. The same sum as
 /// Engine_TexOrm.Metallic, done here because not every surface has a packed texture and it must work without HD textures.
 float fable_metal(vec3 specular) {
@@ -111,7 +114,12 @@ float fable_metal(vec3 specular) {
 /// How much of the traced reflection a surface shows where the original painted none. Metal shows all of it. Steel is
 /// grey, and only its brightness tells it from the highlight that skin, cloth and wood have too, so a grey surface needs
 /// a strong and tight one. The exponent alone sorts nothing: nearly every shipped surface has the same one, 100.
+/// Where the name says what the surface is, its highlight only says where: a sword's grip has next to none.
 float fable_traced_gloss(vec3 specular, float power) {
+    if (traced_finish > 0) {
+        float bright = dot(specular, vec3(0.2126, 0.7152, 0.0722));
+        return traced_finish == 1 ? 0.0 : traced_finish == 2 ? smoothstep(0.20, 0.55, bright) : max(fable_metal(specular), smoothstep(0.10, 0.40, bright));
+    }
     float grey = smoothstep(0.45, 0.80, dot(specular, vec3(0.2126, 0.7152, 0.0722))) * smoothstep(24.0, 64.0, power);
     return max(fable_metal(specular), grey);
 }
@@ -964,7 +972,7 @@ void fragment() {
     float traced_wet = 0.0;
     if (fable_traced_reflections) {
         if (has_specular) {
-            traced_gloss = has_envmap ? 1.0 : fable_traced_gloss(sqrt(spec_colour), spec_power);
+            traced_gloss = has_envmap && traced_finish == 0 ? 1.0 : fable_traced_gloss(sqrt(spec_colour), spec_power);
         }
         if (FABLE_IS_PBR) {
             traced_gloss = max(traced_gloss, 1.0 - smoothstep(0.35, 0.6, ROUGHNESS));

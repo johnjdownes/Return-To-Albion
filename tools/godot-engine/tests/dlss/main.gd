@@ -1,14 +1,17 @@
 extends Node3D
-# User args: mode=N scaling mode, scale=F, fg=N, taa=1, steps=1 walk through the changes a player can make
+# User args: mode=N scaling mode (6 DLSS, 7 FSR 4), scale=F, fg=N, taa=1, smoke=1 blended surfaces, hdr=1 HDR output,
+# steps=1 walk through the changes a player can make, fsr=1 the same for FSR 4 without NVIDIA's library
 var args := {}
 var cam := Camera3D.new()
 var t := 0.0
 var sl: Object
+var fsr: Object
 func frames(n: int) -> void:
 	for i in n:
 		await RenderingServer.frame_post_draw
 func say(what: String) -> void:
-	print("%s: dlss=%s [%s] fg=%s" % [what, sl.get_status() if sl else "?", get_viewport().scaling_3d_mode, sl.get_frame_generation_status() if sl else "?"])
+	print("%s: dlss=%s [%s] fg=%s" % [what, sl.get_status() if sl else "?", get_viewport().scaling_3d_mode, sl.get_frame_generation_status() if sl else "?"],
+		" fsr=%s (%s)" % [fsr.get_status(), fsr.get_upscaler_version()] if fsr else "", " hdr" if get_window().is_hdr_output_requested() else "")
 func shot(what: String) -> void:
 	get_viewport().get_texture().get_image().save_png("user://%s%s.png" % [args.get("out", "d"), what])
 func _ready() -> void:
@@ -18,6 +21,18 @@ func _ready() -> void:
 		args[p[0]] = p[1] if p.size() > 1 else "1"
 	if Engine.has_singleton("Streamline"):
 		sl = Engine.get_singleton("Streamline")
+	if Engine.has_singleton("FidelityFX"):
+		fsr = Engine.get_singleton("FidelityFX")
+	get_window().hdr_output_requested = args.has("hdr")
+	if args.has("smoke"):
+		var quad := MeshInstance3D.new()
+		quad.mesh = QuadMesh.new()
+		quad.position = Vector3(0, 0.5, 1.5)
+		var see_through := StandardMaterial3D.new()
+		see_through.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		see_through.albedo_color = Color(1, 0.5, 0.1, 0.5)
+		quad.material_override = see_through
+		add_child(quad)
 	for i in 40:
 		var m := MeshInstance3D.new()
 		m.mesh = BoxMesh.new()
@@ -74,6 +89,22 @@ func _ready() -> void:
 		var w := Window.new(); w.size = Vector2i(200, 100); add_child(w); w.show(); await frames(20); say("second window")
 		w.queue_free(); await frames(25); say("second window closed")
 		sl.set_generated_frames(0); await frames(10); say("off"); shot("2")
+	if args.has("hdr"):
+		for on in [false, true]:
+			sl.set_generated_frames(0); get_window().hdr_output_requested = on; await frames(20); say("hdr %s, 1x" % on)
+			sl.set_generated_frames(1); await frames(20); say("hdr %s, 2x" % on)
+	if args.has("fsr"):
+		for size in [Vector2i(800, 500), Vector2i(500, 400)]:
+			get_window().size = size; await frames(20); say("resized")
+		shot("1")
+		for m in [2, 7, 0, 7]:
+			get_viewport().scaling_3d_mode = m as Viewport.Scaling3DMode
+			await frames(12); say("mode %d" % m)
+		for s in [0.55, 0.7, 0.5, 1.0]:
+			get_viewport().scaling_3d_scale = s; await frames(6)
+		say("many sizes")
+		RenderingServer.call("viewport_drop_temporal_history", get_viewport().get_viewport_rid()); await frames(12); say("camera cut")
+		shot("2")
 	print("done")
 	get_tree().quit()
 func _process(delta: float) -> void:

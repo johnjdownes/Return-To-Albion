@@ -21,7 +21,7 @@ using static GdUnit4.Assertions;
 /// the archive they lie in. A small archive on disk stands in for NVIDIA's, so nothing here needs the network.
 /// </summary>
 [TestSuite]
-public sealed class DlssFilesTests
+public sealed class VendorFilesTests
 {
 	private const string Marker = Engine_Rtx.LibraryName;
 
@@ -53,11 +53,11 @@ public sealed class DlssFilesTests
 		return data;
 	}
 
-	private static List<DlssFile> Files() => new[] { "nvngx_dlss.dll", "sl.common.dll", Marker }
-		.Select(name => new DlssFile(name, 20_000, Engine_Hash.Sha256Hex(new MemoryStream(Content(name))))).ToList();
+	private static List<VendorFile> Files() => new[] { "nvngx_dlss.dll", "sl.common.dll", Marker }
+		.Select(name => new VendorFile(name, 20_000, Engine_Hash.Sha256Hex(new MemoryStream(Content(name))))).ToList();
 
 	/// <summary>An archive like NVIDIA's: the files, a watermarked build of each beside them, and much we do not want.</summary>
-	private static Archive Build(IEnumerable<DlssFile> files, string? broken = null)
+	private static Archive Build(IEnumerable<VendorFile> files, string? broken = null)
 	{
 		using var stream = new MemoryStream();
 		using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
@@ -69,7 +69,7 @@ public sealed class DlssFilesTests
 			}
 
 			Add("docs/guide.pdf", Enumerable.Range(0, 20).SelectMany(i => Content("guide", i.ToString())).ToArray());
-			foreach (DlssFile file in files)
+			foreach (VendorFile file in files)
 			{
 				Add("bin/x64/development/" + file.Name, Content(file.Name, "development"));
 				Add("bin/x64/" + file.Name, Content(file.Name, file.Name == broken ? "broken" : ""));
@@ -99,20 +99,20 @@ public sealed class DlssFilesTests
 	[TestCase]
 	public async Task TheFilesArriveWithoutTheRestOfTheArchive() => await InFolder(async folder =>
 	{
-		List<DlssFile> files = Files();
+		List<VendorFile> files = Files();
 		Archive archive = Build(files);
 		long done = 0, total = 0;
 
-		AssertThat(DlssFiles.Installed(folder, files)).IsFalse();
+		AssertThat(VendorFiles.Installed(folder, files)).IsFalse();
 		AssertThat(await DlssFiles.InstallAsync(archive, files, folder, (d, t) => (done, total) = (d, t), CancellationToken.None)).IsEqual(string.Empty);
 
 		AssertThat(In(folder)).ContainsExactly(files.Select(file => file.Name).Order().ToArray());
-		foreach (DlssFile file in files)
+		foreach (VendorFile file in files)
 		{
 			AssertThat(File.ReadAllBytes(Path.Combine(folder, file.Name)).SequenceEqual(Content(file.Name))).OverrideFailureMessage(file.Name).IsTrue();
 		}
 
-		AssertThat(DlssFiles.Installed(folder, files)).IsTrue();
+		AssertThat(VendorFiles.Installed(folder, files)).IsTrue();
 		AssertThat(done).IsEqual(60_000L);
 		AssertThat(total).IsEqual(60_000L);
 		AssertThat(archive.Served).IsLess(200_000L);
@@ -122,24 +122,24 @@ public sealed class DlssFilesTests
 	[TestCase]
 	public async Task AWrongFileInstallsNothing() => await InFolder(async folder =>
 	{
-		List<DlssFile> files = Files();
+		List<VendorFile> files = Files();
 		File.WriteAllText(Path.Combine(folder, Marker), "older");
 
 		AssertThat(await DlssFiles.InstallAsync(Build(files, broken: "sl.common.dll"), files, folder, null, CancellationToken.None))
-			.IsEqual(DlssFiles.ChangedError);
+			.IsEqual(VendorFiles.ChangedError("NVIDIA"));
 		AssertThat(await DlssFiles.InstallAsync(Build(files.Skip(1)), files, folder, null, CancellationToken.None))
-			.IsEqual(DlssFiles.ChangedError);
+			.IsEqual(VendorFiles.ChangedError("NVIDIA"));
 
 		AssertThat(In(folder)).ContainsExactly(Marker);
 		AssertThat(File.ReadAllText(Path.Combine(folder, Marker))).IsEqual("older");
-		AssertThat(DlssFiles.Installed(folder, files)).IsFalse();
+		AssertThat(VendorFiles.Installed(folder, files)).IsFalse();
 	});
 
 	/// <summary>A cancelled or broken-off download leaves nothing behind.</summary>
 	[TestCase]
 	public async Task AStoppedDownloadLeavesNothing() => await InFolder(async folder =>
 	{
-		List<DlssFile> files = Files();
+		List<VendorFile> files = Files();
 		using var cancel = new CancellationTokenSource();
 		Archive cancelled = Build(files);
 		cancelled.OnPart = part =>
@@ -171,13 +171,13 @@ public sealed class DlssFilesTests
 	[TestCase]
 	public async Task AFileThatCannotBeReplacedLeavesNoSetToLoad() => await InFolder(async folder =>
 	{
-		List<DlssFile> files = Files();
+		List<VendorFile> files = Files();
 		File.WriteAllText(Path.Combine(folder, Marker), "older");
 		Directory.CreateDirectory(Path.Combine(folder, "sl.common.dll"));
 
 		AssertThat(await DlssFiles.InstallAsync(Build(files), files, folder, null, CancellationToken.None)).StartsWith("The files could not be put in place");
 		AssertThat(File.Exists(Path.Combine(folder, Marker))).IsFalse();
-		AssertThat(In(folder).Any(name => name.EndsWith(DlssFiles.TempSuffix, StringComparison.Ordinal))).IsFalse();
+		AssertThat(In(folder).Any(name => name.EndsWith(VendorFiles.TempSuffix, StringComparison.Ordinal))).IsFalse();
 	});
 
 	/// <summary>The files are the ones of the release the engine is built with, and the engine's own one is placed last.</summary>
@@ -186,7 +186,7 @@ public sealed class DlssFilesTests
 	{
 		AssertThat(DlssFiles.All.Count).IsEqual(8);
 		AssertThat(DlssFiles.All[^1].Name).IsEqual(Marker);
-		foreach (DlssFile file in DlssFiles.All)
+		foreach (VendorFile file in DlssFiles.All)
 		{
 			AssertThat(Regex.IsMatch(file.Sha256, "^[0-9a-f]{64}$")).OverrideFailureMessage(file.Name).IsTrue();
 		}
@@ -201,6 +201,27 @@ public sealed class DlssFilesTests
 		AssertThat(File.ReadAllText(Path.Combine(root!, "tools", "godot-engine", "build.py"))).Contains(DlssFiles.ArchiveUrl);
 	}
 
+	/// <summary>AMD's two files come one by one: a wrong one places nothing, right ones are placed with the loader last.</summary>
+	[TestCase]
+	public async Task AmdFilesArePlacedTogetherOrNotAtAll() => await InFolder(async folder =>
+	{
+		byte[][] data = [[1, 2, 3], [4, 5]];
+		VendorFile[] files = data.Select((bytes, i) =>
+			new VendorFile(FsrFiles.All[i].Name, bytes.Length, System.Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)))).ToArray();
+		Task<Stream> Open(string name, CancellationToken cancel) => Task.FromResult<Stream>(new MemoryStream(data[name == files[0].Name ? 0 : 1]));
+
+		AssertThat(await FsrFiles.InstallAsync(Open, files, folder, null, CancellationToken.None)).IsEqual(string.Empty);
+		AssertThat(VendorFiles.Installed(folder, files)).IsTrue();
+		AssertThat(File.ReadAllBytes(Path.Combine(folder, Refii.Core.Engine_Rtx.FsrLibraryName))).IsEqual(data[1]);
+		File.Delete(Path.Combine(folder, files[1].Name));
+		data[1] = [4, 6];
+		AssertThat(await FsrFiles.InstallAsync(Open, files, folder, null, CancellationToken.None)).IsEqual(VendorFiles.ChangedError("AMD"));
+		AssertThat(Directory.GetFiles(folder).Select(Path.GetFileName).ToArray()).IsEqual(new[] { files[0].Name });
+
+		AssertThat(FsrFiles.All[^1].Name).IsEqual(Refii.Core.Engine_Rtx.FsrLibraryName);
+		AssertThat(FsrFiles.All.Sum(file => file.Size) / 1_000_000).IsEqual(FsrFiles.DownloadMegabytes - 1L);
+	});
+
 	/// <summary>The dialog runs the download, shows a failure, lets the player try again, and says when it is done.</summary>
 	[TestCase, RequireGodotRuntime]
 	public async Task TheDialogInstallsAndSaysSo()
@@ -208,12 +229,12 @@ public sealed class DlssFilesTests
 		var tree = (SceneTree)Engine.GetMainLoop();
 		int installed = 0;
 		var results = new Queue<string>(["No connection.", string.Empty]);
-		var dialog = new DlssFilesDialog(SmartStyle.FromTheme(Colors.White, Colors.Black), null, 16, () => installed++)
+		var dialog = new VendorFilesDialog(VendorFiles.Dlss, SmartStyle.FromTheme(Colors.White, Colors.Black), null, 16, () => installed++)
 		{
 			Directory = "somewhere",
 			Install = (_, progress, _) =>
 			{
-				progress(50, 100);
+				progress?.Invoke(50, 100);
 				return Task.FromResult(results.Dequeue());
 			},
 		};

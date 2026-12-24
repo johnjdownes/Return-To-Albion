@@ -92,6 +92,75 @@ public class EngineUiSettingsPageTests
 	}
 
 	[TestCase]
+	public void ARowNamesWhatItClashesWith()
+	{
+		IReadOnlyList<RowSpec> shown = Engine_UiGraphicsOptions.PageRows();
+		Dictionary<string, string> values = Defaults();
+		values["rendering_driver"] = "d3d12";
+		values["render_scaler"] = "dlss";
+		values["taa"] = "true";
+		string Clash(string key) => ClashWords(key, values, shown, isWindows: true, isMobileRenderer: false);
+
+		// Another row of the page is named in the game's words, from both sides of the clash.
+		AssertThat(Clash("render_scaler")).IsEqual(Engine_OwnWords.Say("REFII_SET_CLASH", Engine_OwnWords.Say("REFII_SET_TAA"),
+			Engine_OwnWords.Say("REFII_SET_VALUE_ON"), Engine_OwnWords.Say("REFII_SET_VALUE_OFF")));
+		AssertThat(Clash("taa")).Contains(Engine_OwnWords.Say("REFII_SET_RENDER_SCALER"));
+		values["taa"] = "false";
+		values["msaa"] = "0";
+		values["screen_space_aa"] = "off";
+		values[Refii.Core.Engine_DynamicResolution.EnabledKey] = "false";
+		AssertThat(Clash("render_scaler")).IsEmpty();
+		AssertThat(Clash("taa")).IsEmpty();
+
+		// What only the launcher shows is named as it is there; the preset speaks for the effects it sets.
+		values["lighting_model"] = "classic";
+		string launcher = Engine_OwnWords.Say("REFII_SET_CLASH_LAUNCHER", SettingConflictRules.LabelOf("lighting_model"),
+			SettingConflictRules.FormatValue("lighting_model", "classic"), SettingConflictRules.FormatValue("lighting_model", "modern"));
+		values[Refii.Core.Engine_Rtx.SunShadowsKey] = "high";
+		AssertThat(Clash(Refii.Core.Engine_Rtx.SunShadowsKey)).IsEqual(launcher);
+		values[Refii.Core.Engine_Rtx.PresetKey] = "high";
+		AssertThat(Clash(Refii.Core.Engine_Rtx.PresetKey)).IsEqual(launcher);
+		values["lighting_model"] = "modern";
+		AssertThat(Clash(Refii.Core.Engine_Rtx.SunShadowsKey)).IsEmpty();
+	}
+
+	[TestCase]
+	public void EveryClashOfARowHasItsWords()
+	{
+		// Each row at each of its values, against each other row at each of its values: no caption may be a bare word key.
+		IReadOnlyList<RowSpec> shown = Engine_UiGraphicsOptions.PageRows();
+		Dictionary<string, string> values = Defaults();
+		int clashes = 0;
+		foreach (string lighting in new[] { "classic", "modern" })
+		{
+			values["lighting_model"] = lighting;
+			List<Row> rows = Build(shown, values);
+			foreach (Row row in rows)
+			{
+				foreach (Choice choice in row.Choices)
+				{
+					foreach (Row other in rows.Where(one => one != row))
+					{
+						foreach (Choice against in other.Choices)
+						{
+							values[row.Spec.Key] = choice.Value;
+							values[other.Spec.Key] = against.Value;
+							string words = ClashWords(row.Spec.Key, values, shown, isWindows: true, isMobileRenderer: false);
+							clashes += words.Length == 0 ? 0 : 1;
+							AssertThat(words.Contains("REFII_")).OverrideFailureMessage($"{row.Spec.Key}={choice.Value}, {other.Spec.Key}={against.Value}: {words}").IsFalse();
+							values[other.Spec.Key] = Chosen(other);
+						}
+					}
+				}
+
+				values[row.Spec.Key] = Chosen(row);
+			}
+		}
+
+		AssertThat(clashes).IsGreater(0);
+	}
+
+	[TestCase]
 	public void ARowChangedWithThePresetWinsOverIt()
 	{
 		Dictionary<string, string> values = Defaults();

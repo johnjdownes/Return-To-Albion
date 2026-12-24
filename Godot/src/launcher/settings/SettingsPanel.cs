@@ -1515,9 +1515,9 @@ public partial class SettingsPanel : VBoxContainer
 			AddUpscalerModelControls(row, editor);
 		}
 		else if (definition.Name == "render_scaler" && Refii.Core.Engine_Rtx.TakesLibrary &&
-			!DlssFiles.Installed(Refii.Core.Engine_Rtx.LibraryDirectory))
+			OfferedFiles() is { } files)
 		{
-			AddDlssFilesControls(row, editor);
+			AddVendorFilesControls(row, editor, files);
 		}
 		else if (definition.Name == Refii.Core.Engine_Rtx.PresetKey && !SettingMetadata.IsTouchLayout &&
 			Refii.Core.Engine_TitleGame.Active.BenchmarkRoute is not null && _model.CurrentLook() != "classic")
@@ -1551,16 +1551,42 @@ public partial class SettingsPanel : VBoxContainer
 			}));
 
 	/// <summary>
-	/// An "Install DLSS Files..." button in front of the Upscaler's editor, only while NVIDIA's files are missing.
-	/// Once <see cref="DlssFilesDialog"/> has them in place, the rebuilt page offers DLSS and Frame Generation.
+	/// The files the Upscaler's row offers to install: those the graphics card in use has a need for, AMD's for a Radeon or
+	/// Intel card and NVIDIA's for a GeForce, and the other maker's once those are there. Null when nothing is missing.
 	/// </summary>
-	private void AddDlssFilesControls(HBoxContainer row, Control editor) =>
-		AddDialogButton(row, editor, LauncherText.Get("settings.dlss_files.button"), LauncherText.Get("settings.dlss_files.tip"),
-			() => new DlssFilesDialog(_style, _font, _fontSize, () =>
+	private static VendorFiles? OfferedFiles()
+	{
+		string directory = Refii.Core.Engine_Rtx.LibraryDirectory;
+		bool dlss = !DlssFiles.Installed(directory);
+		bool fsr = Refii.Core.Engine_Rtx.TakesFsrLibrary && !FsrFiles.Installed(directory);
+		bool nvidia = RenderingServer.GetVideoAdapterName().Contains("NVIDIA", StringComparison.OrdinalIgnoreCase);
+		return dlss && (nvidia || !fsr) ? VendorFiles.Dlss : fsr ? VendorFiles.Fsr : null;
+	}
+
+	/// <summary>
+	/// An "Install DLSS Files..." or "Install FSR 4 Files..." button in front of the Upscaler's editor, only while files
+	/// are missing. Once <see cref="VendorFilesDialog"/> has them in place, the rebuilt page offers what they are for.
+	/// </summary>
+	private void AddVendorFilesControls(HBoxContainer row, Control editor, VendorFiles files)
+	{
+		bool dlss = files == VendorFiles.Dlss;
+		AddDialogButton(row, editor,
+			dlss ? LauncherText.Get("settings.dlss_files.button") : LauncherText.Get("settings.fsr_files.button"),
+			dlss ? LauncherText.Get("settings.dlss_files.tip") : LauncherText.Get("settings.fsr_files.tip"),
+			() => new VendorFilesDialog(files, _style, _font, _fontSize, () =>
 			{
-				Refii.Core.Engine_Rtx.LibraryInstalled();
+				if (dlss)
+				{
+					Refii.Core.Engine_Rtx.LibraryInstalled();
+				}
+				else
+				{
+					Refii.Core.Engine_Rtx.FsrLibraryInstalled();
+				}
+
 				Rebuild();
 			}));
+	}
 
 	/// <summary>A button in front of <paramref name="editor"/>, sharing its column, that opens a dialog over the launcher.</summary>
 	/// <param name="row">The setting's row.</param>
@@ -1979,7 +2005,7 @@ public partial class SettingsPanel : VBoxContainer
 
 		double val = RuntimeSettingsModel.ParseDouble(current, definition.DefaultValue);
 		bool isFsrFixedScale = definition.Name == "render_scale_percent" &&
-			_model.GetValueOrDefault("render_scaler", "bilinear").Trim().Trim('"') is "fsr" or "fsr2" or Refii.Core.Engine_Rtx.DlssScaler &&
+			_model.GetValueOrDefault("render_scaler", "bilinear").Trim().Trim('"') is "fsr" or "fsr2" or Refii.Core.Engine_Rtx.DlssScaler or Refii.Core.Engine_Rtx.Fsr4Scaler &&
 			_model.GetValueOrDefault("fsr_quality", "custom").Trim().Trim('"') != "custom";
 
 		var slider = new HSlider

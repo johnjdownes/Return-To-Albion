@@ -362,7 +362,7 @@ public class BenchmarkTests
 		return Refii.Launcher.Core.RuntimeCVarSet.DefaultOf(key);
 	};
 
-	private static readonly Engine_BenchmarkComparison.Abilities Everything = new("on", "on", true, 3);
+	private static readonly Engine_BenchmarkComparison.Abilities Everything = new("on", "on", true, true, 3);
 
 	/// <summary>The comparison flies the same route without ray tracing, with each effect alone, with all, and without again.</summary>
 	[TestCase]
@@ -410,16 +410,22 @@ public class BenchmarkTests
 		AssertThat(plan.Steps[13].Settings[Engine_Rtx.FrameGenerationKey]).IsEqual("4x");
 		AssertThat(Engine_BenchmarkComparison.Plan(Settings(), Everything).Steps[0].Settings.ContainsKey("render_scaler")).IsFalse();
 
-		plan = Engine_BenchmarkComparison.Plan(uses, new("on", "on", false, 0));
+		plan = Engine_BenchmarkComparison.Plan(uses, new("on", "on", false, true, 0));
 		AssertThat(plan.Steps.Count).IsEqual(11);
 		AssertThat(plan.Skipped.Count).IsEqual(2);
+
+		plan = Engine_BenchmarkComparison.Plan(Settings(("render_scaler", "fsr4")), new("on", "on", false, true, 0));
+		AssertThat(plan.Steps[0].Settings["render_scaler"]).IsEqual("fsr2");
+		AssertThat(plan.Steps[10].Settings["render_scaler"]).IsEqual("fsr4");
+		AssertThat(plan.Steps[10].Name).EndsWith("+ FSR 4");
+		AssertThat(plan.Skipped.Count).IsEqual(0);
 	}
 
 	[TestCase]
 	public void TheComparisonLeavesOutWhatCannotRunAndSaysWhy()
 	{
 		const string NoRays = "unsupported: no ray queries";
-		var plan = Engine_BenchmarkComparison.Plan(Settings(), new(NoRays, NoRays, false, 0));
+		var plan = Engine_BenchmarkComparison.Plan(Settings(), new(NoRays, NoRays, false, false, 0));
 		AssertThat(plan.Steps.Count).IsEqual(0);
 		AssertThat(plan.Skipped.Count).IsEqual(8);
 		AssertThat(plan.Skipped[0].Value).IsEqual(NoRays);

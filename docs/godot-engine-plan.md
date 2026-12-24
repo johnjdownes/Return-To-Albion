@@ -11,7 +11,7 @@ the pictures have only been seen in small test rooms.
 | | Before | Now |
 |---|---|---|
 | Lamps, torches, fires, spells | Characters cast live shadows from the nearest 2 by default, 16 at most | Optional traced shadows of people and creatures from more of the lights near you |
-| Metal, polished and wet surfaces | One fixed picture of surroundings | Optional traced reflections. Metal is known by its bright, coloured or very bright highlight |
+| Metal, polished and wet surfaces | One fixed picture of surroundings | Optional traced reflections. Metal is known by its texture's name, or its bright, coloured or very bright highlight |
 | Water | A second drawing of the scene, plus what is on screen | Optional traced reflections with things that are off screen. The mirror stays where it is off |
 | Corners and creases | A screen effect with halos, plus baked shading | Optional traced shading |
 | Bounced light | SDFGI | Optional traced light that reacts at once. SDFGI now takes in late geometry without starting over |
@@ -40,9 +40,15 @@ Keep an effect only if it looks better and you would accept its cost.
 
 ## Still open
 
-- **Surfaces with cut-out holes** (leaves, fences, grilles, trim) get no traced reflections and no traced ambient occlusion.
-  Godot draws them in its transparent pass, where our engine does not hand those two out. While traced ambient occlusion is on
-  they have no screen-space shade at all. Needs a change in the engine and a new build of it.
+- **See-through surfaces** (a fading object, smoke, glass without a cut-out edge) get no traced reflections or ambient
+  occlusion: rays are found per pixel of what is solid behind them. Leaves, fences, hair and water do get them.
+- **The sorting of surfaces by name** has never seen the game's own texture names. `surfaces.txt` in the log folder lists what
+  it decided and why; wrong words belong in `Engine_SurfaceFinish`.
+- **NVIDIA Ray Reconstruction** would replace the noise filters of all the traced effects with NVIDIA's own, trained one. It
+  needs DLSS, the unfiltered light and four more pictures of every surface. Whether the result is better can only be judged
+  on a real card, and DLSS itself has not passed there yet. Decide after the play test.
+- **AMD Frame Generation** works on any card but takes over how the engine shows its pictures, as NVIDIA's does. Worth doing
+  once FSR 4 has run on a real card and someone with a Radeon can test it.
 - **Android** cannot be exported from this version until its patches are moved to 4.9. `android.md` has the details.
 - **No engine release is published**, so the builds on GitHub fail until one is. The `Engine` workflow makes it.
 - **Not planned:** full path tracing (the game's baked light and colours are not physical, so it would mean relighting the

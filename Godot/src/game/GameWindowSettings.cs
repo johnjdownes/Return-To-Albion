@@ -101,7 +101,7 @@ public readonly partial struct GameWindowSettings
 	/// <summary>MSAA samples on the 3D world: 0, 2, 4 or 8.</summary>
 	public int Msaa { get; init; }
 
-	/// <summary>`render_scaler`: bilinear, fsr, fsr2, dlss or nearest — how the 3D world is scaled to the window.</summary>
+	/// <summary>`render_scaler`: bilinear, fsr, fsr2, fsr4, dlss or nearest — how the 3D world is scaled to the window.</summary>
 	public string Scaler { get; init; }
 
 	/// <summary><c>frame_generation</c>: the frames DLSS puts between two drawn ones, 0 for none (<see cref="Engine_Rtx"/>).</summary>
@@ -112,6 +112,9 @@ public readonly partial struct GameWindowSettings
 
 	/// <summary>Whether the file asks for DLSS, before <see cref="ForEngine"/>.</summary>
 	public bool DlssAsked { get; init; }
+
+	/// <summary>The same for FSR 4.</summary>
+	public bool Fsr4Asked { get; init; }
 
 	/// <summary>The <c>ray_traced_…</c> settings; none with the Classic lighting.</summary>
 	public Engine_Rtx.RayTracing Rays { get; init; }
@@ -205,7 +208,7 @@ public readonly partial struct GameWindowSettings
 	/// that moves each frame smooths out. Frame generation only shows frames and does not. Pure.
 	/// </summary>
 	public bool AccumulatesInWorld(bool isMobileRenderer) =>
-		!isMobileRenderer && (Taa || Scaler is "fsr2" or Engine_Rtx.DlssScaler);
+		!isMobileRenderer && (Taa || Scaler is "fsr2" or Engine_Rtx.DlssScaler or Engine_Rtx.Fsr4Scaler);
 
 	/// <summary>
 	/// The MSAA the world draws with once it is in play. Off while dynamic resolution runs (Forward+ only):
@@ -226,22 +229,23 @@ public readonly partial struct GameWindowSettings
 		IReadOnlyDictionary<string, string> values = path.Length == 0
 			? new Dictionary<string, string>()
 			: Engine_RefiiConfig.Read(out _);
-		return FromValues(values, path).ForEngine(Engine_Rtx.DlssAvailable, Engine_Rtx.GeneratedFramesMax);
+		return FromValues(values, path).ForEngine(Engine_Rtx.DlssAvailable, Engine_Rtx.GeneratedFramesMax, Engine_Rtx.Fsr4Available);
 	}
 
 	/// <summary>
-	/// These settings as this engine and graphics card can carry them out: FSR 2.2 where DLSS is not available, and
-	/// no more generated frames than the card makes, none with HDR output. DLSS smooths edges itself, so MSAA and the post-process
-	/// anti-aliasing are off with it; and dynamic resolution is off with DLSS and frame generation, because each
-	/// change of size makes them start over. Pure.
+	/// These settings as this engine and graphics card can carry them out: FSR 2.2 where DLSS or FSR 4 is not
+	/// available, and no more generated frames than the card makes. Both smooth edges themselves, so MSAA and the
+	/// post-process anti-aliasing are off with them; and dynamic resolution is off with them and with frame generation,
+	/// because each change of size makes them start over. Pure.
 	/// </summary>
 	/// <param name="dlssAvailable">Whether the engine upscales with DLSS (<see cref="Engine_Rtx.DlssAvailable"/>).</param>
 	/// <param name="generatedFramesMax">The most generated frames (<see cref="Engine_Rtx.GeneratedFramesMax"/>).</param>
-	public GameWindowSettings ForEngine(bool dlssAvailable, int generatedFramesMax)
+	/// <param name="fsr4Available">Whether the engine upscales with AMD's current FSR (<see cref="Engine_Rtx.Fsr4Available"/>).</param>
+	public GameWindowSettings ForEngine(bool dlssAvailable, int generatedFramesMax, bool fsr4Available = false)
 	{
-		bool dlss = Scaler == Engine_Rtx.DlssScaler;
-		int frames = Hdr ? 0 : Math.Min(GeneratedFrames, generatedFramesMax);
-		if (dlss && !dlssAvailable)
+		bool temporal = Scaler is Engine_Rtx.DlssScaler or Engine_Rtx.Fsr4Scaler;
+		int frames = Math.Min(GeneratedFrames, generatedFramesMax);
+		if (temporal && !(Scaler == Engine_Rtx.DlssScaler ? dlssAvailable : fsr4Available))
 		{
 			return this with { Scaler = "fsr2", GeneratedFrames = frames, DrsEnabled = DrsEnabled && frames == 0 };
 		}
@@ -249,9 +253,9 @@ public readonly partial struct GameWindowSettings
 		return this with
 		{
 			GeneratedFrames = frames,
-			DrsEnabled = DrsEnabled && !dlss && frames == 0,
-			Msaa = dlss ? 0 : Msaa,
-			ScreenSpaceAa = dlss ? "off" : ScreenSpaceAa,
+			DrsEnabled = DrsEnabled && !temporal && frames == 0,
+			Msaa = temporal ? 0 : Msaa,
+			ScreenSpaceAa = temporal ? "off" : ScreenSpaceAa,
 		};
 	}
 
@@ -358,6 +362,7 @@ public readonly partial struct GameWindowSettings
 			Msaa = Engine_RefiiConfig.Int(values, "msaa", 0),
 			Scaler = scaler,
 			DlssAsked = scaler == Engine_Rtx.DlssScaler,
+			Fsr4Asked = scaler == Engine_Rtx.Fsr4Scaler,
 			GeneratedFrames = generatedFrames,
 			GeneratedFramesAsked = generatedFrames,
 			Rays = Engine_Rtx.RayTracing.From(values, Refii.Models.Engine_ClassicMaterial.Active),
@@ -460,12 +465,13 @@ public readonly partial struct GameWindowSettings
 			"fsr" => isMobileRenderer ? Viewport.Scaling3DModeEnum.Bilinear : Viewport.Scaling3DModeEnum.Fsr,
 			"fsr2" => isMobileRenderer ? Viewport.Scaling3DModeEnum.Bilinear : Viewport.Scaling3DModeEnum.Fsr2,
 			Engine_Rtx.DlssScaler => isMobileRenderer ? Viewport.Scaling3DModeEnum.Bilinear : Engine_Rtx.DlssMode,
+			Engine_Rtx.Fsr4Scaler => isMobileRenderer ? Viewport.Scaling3DModeEnum.Bilinear : Engine_Rtx.Fsr4Mode,
 			"nearest" => Viewport.Scaling3DModeEnum.Nearest,
 			_ => Viewport.Scaling3DModeEnum.Bilinear,
 		};
 
 		(float scaling3D, float lodThreshold) = ComputeViewport3DParameters(actualWindowSize, isMobileRenderer);
-		if (scaling3D > 1.0f && scalingMode is Viewport.Scaling3DModeEnum.Fsr or Viewport.Scaling3DModeEnum.Fsr2 or Engine_Rtx.DlssMode or Viewport.Scaling3DModeEnum.Nearest)
+		if (scaling3D > 1.0f && scalingMode is Viewport.Scaling3DModeEnum.Fsr or Viewport.Scaling3DModeEnum.Fsr2 or Engine_Rtx.DlssMode or Engine_Rtx.Fsr4Mode or Viewport.Scaling3DModeEnum.Nearest)
 		{
 			scalingMode = Viewport.Scaling3DModeEnum.Bilinear;
 		}
@@ -481,7 +487,7 @@ public readonly partial struct GameWindowSettings
 			_ => Viewport.ScreenSpaceAAEnum.Disabled,
 		};
 
-		bool useTaa = !isMobileRenderer && Taa && scalingMode is not (Viewport.Scaling3DModeEnum.Fsr2 or Engine_Rtx.DlssMode);
+		bool useTaa = !isMobileRenderer && Taa && scalingMode is not (Viewport.Scaling3DModeEnum.Fsr2 or Engine_Rtx.DlssMode or Engine_Rtx.Fsr4Mode);
 		return (scalingMode, scaling3D, lodThreshold, msaaMode, ssaaMode, useTaa);
 	}
 
@@ -496,7 +502,7 @@ public readonly partial struct GameWindowSettings
 		Viewport.Scaling3DModeEnum scalingMode,
 		bool useTaa)
 	{
-		bool temporalReconstruction = useTaa || scalingMode is Viewport.Scaling3DModeEnum.Fsr2 or Engine_Rtx.DlssMode;
+		bool temporalReconstruction = useTaa || scalingMode is Viewport.Scaling3DModeEnum.Fsr2 or Engine_Rtx.DlssMode or Engine_Rtx.Fsr4Mode;
 		float compensation = !temporalReconstruction && scaling3DScale < 1f && scaling3DScale > 0f
 			? -MathF.Log2(scaling3DScale)
 			: 0f;
@@ -509,7 +515,7 @@ public readonly partial struct GameWindowSettings
 	/// <see cref="RenderScalePercent"/>.
 	/// </summary>
 	public float RenderScale =>
-		Scaler is "fsr" or "fsr2" or Engine_Rtx.DlssScaler ? FsrQuality switch
+		Scaler is "fsr" or "fsr2" or Engine_Rtx.DlssScaler or Engine_Rtx.Fsr4Scaler ? FsrQuality switch
 		{
 			"native" => 1.0f,
 			"ultra_quality" => 1.0f / 1.3f,

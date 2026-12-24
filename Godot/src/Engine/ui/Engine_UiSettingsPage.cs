@@ -429,14 +429,21 @@ public class Engine_UiSettingsPage : Engine_UiHostOptionsPage
 		string stored = one.Choices.Count == 0 ? string.Empty : one.Choices[one.Index].Value;
 		string pending = PendingValue(row) ?? stored;
 		string note = NoteKey(one, stored, pending, _values);
-		var lines = new List<string>(3);
+		string clash = _clashes.TryGetValue(one.Spec.Key, out string? found) ? found : string.Empty;
+		var lines = new List<string>(4);
+		if (clash.Length != 0)
+		{
+			lines.Add(clash);
+		}
+
 		string first = note.Length == 0 ? text : (text.Length == 0 ? Engine_OwnWords.Say(note) : text + " " + Engine_OwnWords.Say(note));
 		if (first.Length != 0)
 		{
 			lines.Add(first);
 		}
 
-		if (CostWords(SettingMetadata.CostOf(one.Spec.Key) ?? SettingMetadata.CostOf(one.Spec.Definition)) is { Length: > 0 } cost)
+		// The clash takes the cost's line, so the text stays as long as it was.
+		if (clash.Length == 0 && CostWords(SettingMetadata.CostOf(one.Spec.Key) ?? SettingMetadata.CostOf(one.Spec.Definition)) is { Length: > 0 } cost)
 		{
 			lines.Add(cost);
 		}
@@ -478,6 +485,56 @@ public class Engine_UiSettingsPage : Engine_UiHostOptionsPage
 		};
 	}
 
+	/// <summary>
+	/// In our words, the first clash that <paramref name="key"/> has at <paramref name="values"/>, by the launcher's own
+	/// rules (<see cref="SettingConflictRules"/>); empty when it has none. Another setting that <paramref name="shown"/>
+	/// does not hold can only be changed in the launcher, which is in English, so it is named as it is there. Pure.
+	/// </summary>
+	public static string ClashWords(
+		string key, IReadOnlyDictionary<string, string> values, IReadOnlyList<RowSpec> shown, bool isWindows, bool isMobileRenderer)
+	{
+		IReadOnlyDictionary<string, string>? members = key == Refii.Core.Engine_Rtx.PresetKey && values.TryGetValue(key, out string? preset)
+			? RayTracingPresets.Values(preset)
+			: null;
+		SettingConflict? clash = (members is null
+			? SettingConflictRules.Standing(values, key, isWindows, isMobileRenderer)
+			: SettingConflictRules.DetectBatchConflicts(values, members, isWindows, isMobileRenderer)).FirstOrDefault();
+		if (clash is null)
+		{
+			return string.Empty;
+		}
+
+		SettingAdjustment other = clash.ConflictingSettings.FirstOrDefault(one => members?.ContainsKey(one.Key) != true);
+		if (other.Key is null)
+		{
+			return string.Empty;
+		}
+
+		return shown.FirstOrDefault(spec => spec.Key == other.Key) is { } row
+			? Engine_OwnWords.Say("REFII_SET_CLASH", Engine_OwnWords.Say(row.LabelKey),
+				CaptionFor(other.Key, other.CurrentValue, other.CurrentDisplay), CaptionFor(other.Key, other.SuggestedValue, other.SuggestedDisplay))
+			: Engine_OwnWords.Say("REFII_SET_CLASH_LAUNCHER", other.SettingLabel, other.CurrentDisplay, other.SuggestedDisplay);
+	}
+
+	/// <summary>Each clashing row's line, by key: worked out when the page is read and when a row changes, not per frame.</summary>
+	private readonly Dictionary<string, string> _clashes = new(StringComparer.Ordinal);
+
+	private void RefreshClashes()
+	{
+		_clashes.Clear();
+		// As a commit would leave them, so a preset that is still pending counts with what it sets.
+		var values = new Dictionary<string, string>(_values, StringComparer.Ordinal);
+		Apply(_rows, row => row < _pending.Length ? _pending[row] : _rows[row].Index, values);
+		IReadOnlyList<RowSpec> shown = VisibleSpecs();
+		foreach (Row row in _rows)
+		{
+			if (ClashWords(row.Spec.Key, values, shown, OperatingSystem.IsWindows(), SettingMetadata.IsMobileRenderer) is { Length: > 0 } words)
+			{
+				_clashes[row.Spec.Key] = words;
+			}
+		}
+	}
+
 	private string _vramLine = string.Empty;
 
 	/// <summary>Re-estimates the pending settings at the window's size against the GPU (at most a fresh query every few seconds).</summary>
@@ -507,6 +564,7 @@ public class Engine_UiSettingsPage : Engine_UiHostOptionsPage
 		_values = new Dictionary<string, string>(_model.Values, StringComparer.Ordinal);
 		Rebuild(null);
 		_pending = _rows.Select(row => row.Index).ToArray();
+		RefreshClashes();
 		RefreshVram();
 		return (int[])_pending.Clone();
 	}
@@ -564,6 +622,7 @@ public class Engine_UiSettingsPage : Engine_UiHostOptionsPage
 			}
 		}
 
+		RefreshClashes();
 		RefreshVram();
 	}
 

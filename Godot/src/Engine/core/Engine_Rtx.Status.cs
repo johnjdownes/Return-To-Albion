@@ -66,7 +66,7 @@ public static partial class Engine_Rtx
 	}
 
 	/// <summary>
-	/// One line for DLSS, frame generation and each ray tracing effect that is chosen: "name: what it does now or why it
+	/// One line for DLSS or FSR 4, frame generation and each ray tracing effect that is chosen: "name: what it does now or why it
 	/// does nothing". Empty when none is chosen. Pure.
 	/// </summary>
 	/// <param name="value">A setting's value in force, by its key.</param>
@@ -75,11 +75,17 @@ public static partial class Engine_Rtx
 	/// <param name="framesStatus">The engine's word on frame generation.</param>
 	/// <param name="sunStatus">The engine's word on the sun's rays.</param>
 	/// <param name="sceneStatus">The engine's word on its scene for all other rays.</param>
+	/// <param name="fsr4Status">The engine's word on AMD's FSR.</param>
 	internal static List<string> StatusLines(
-		Func<string, string> value, string dlssStatus, int frames, string framesStatus, string sunStatus, string sceneStatus)
+		Func<string, string> value, string dlssStatus, int frames, string framesStatus, string sunStatus, string sceneStatus, string fsr4Status = "")
 	{
 		var lines = new List<string>();
-		if (NeedsLaunchSwitch("render_scaler", value("render_scaler")))
+		string scaler = Token(value("render_scaler"));
+		if (scaler == Fsr4Scaler)
+		{
+			lines.Add("FSR 4: " + (fsr4Status.StartsWith(Running, StringComparison.Ordinal) ? fsr4Status : Reason(fsr4Status) + ", FSR 2.2 instead"));
+		}
+		else if (scaler == DlssScaler)
 		{
 			lines.Add("DLSS: " + (dlssStatus == Running ? Running : Reason(dlssStatus) + ", FSR 2.2 instead"));
 		}
@@ -87,9 +93,7 @@ public static partial class Engine_Rtx
 		int asked = ParseGeneratedFrames(value(FrameGenerationKey));
 		if (asked > 0)
 		{
-			bool hdr = RuntimeConfig.NormalizeBoolValue(value("hdr_output")) == "true";
-			lines.Add("Frame Generation: " + (hdr ? $"{asked + 1}x not running, needs {SettingConflictRules.LabelOf("hdr_output")}: Off"
-				: frames == 0 ? $"{asked + 1}x not running, {Reason(framesStatus)}"
+			lines.Add("Frame Generation: " + (frames == 0 ? $"{asked + 1}x not running, {Reason(framesStatus)}"
 				: framesStatus != Running ? $"{frames + 1}x, {framesStatus}"
 				: frames < asked ? $"{frames + 1}x, the most this card does"
 				: $"{frames + 1}x"));
@@ -118,7 +122,7 @@ public static partial class Engine_Rtx
 
 	/// <summary>What a comparison of the effects can run here (<see cref="Engine_BenchmarkComparison.Plan"/>). Main thread.</summary>
 	public static Engine_BenchmarkComparison.Abilities AbilitiesNow() => new(
-		RayTracingBuilt ? SunShadowStatus : NotBuilt, RayTracingBuilt ? RaySceneStatus : NotBuilt, DlssAvailable, GeneratedFramesMax);
+		RayTracingBuilt ? SunShadowStatus : NotBuilt, RayTracingBuilt ? RaySceneStatus : NotBuilt, DlssAvailable, Fsr4Available, GeneratedFramesMax);
 
 	private const string NotBuilt = "not in this engine";
 
@@ -134,6 +138,7 @@ public static partial class Engine_Rtx
 			_generated,
 			engine?.Call(Names.GetFrameGenerationStatus).AsString() ?? NoFiles,
 			RayTracingBuilt ? SunShadowStatus : NotBuilt,
-			RayTracingBuilt ? RaySceneStatus : NotBuilt);
+			RayTracingBuilt ? RaySceneStatus : NotBuilt,
+			Fsr4Status ?? "AMD's files are not installed");
 	}
 }

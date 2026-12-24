@@ -89,19 +89,21 @@ public class SettingConflictsAndInfoTests
 		AssertHasRule(SettingConflictRules.DetectConflicts(dlss, "drs_enabled", "true", true, false), "rtx_vs_drs");
 		AssertHasRule(SettingConflictRules.DetectConflicts(dlss, "rendering_driver", "vulkan", true, false), "rtx_vs_vulkan");
 
-		var hdr = DefaultMap(("hdr_output", "true"), ("drs_enabled", "false"));
-		IReadOnlyList<SettingConflict> found = SettingConflictRules.DetectConflicts(hdr, frames, "2x", true, false);
-		AssertHasRule(found, "frame_generation_vs_hdr");
-		AssertThat(found.First(c => c.RuleId == "frame_generation_vs_hdr").ConflictingSettings[0].Key).IsEqual("hdr_output");
-		var generates = DefaultMap((frames, "3x"));
-		found = SettingConflictRules.DetectConflicts(generates, "hdr_output", "true", true, false);
-		AssertThat(found.First(c => c.RuleId == "frame_generation_vs_hdr").ConflictingSettings[0].Key).IsEqual(frames);
+		var fsr4 = DefaultMap(("render_scaler", "fsr4"), ("rendering_driver", "d3d12"), ("taa", "false"), ("msaa", "0"), ("screen_space_aa", "off"), ("drs_enabled", "false"));
+		AssertThat(SettingConflictRules.DetectConflicts(fsr4, "fsr_quality", "quality", true, false).Count).IsEqual(0);
+		AssertThat(SettingConflictRules.DetectConflicts(fsr4, "fsr_sharpness", "1", true, false).Count).IsEqual(0);
+		AssertThat(SettingConflictRules.DetectConflicts(fsr4, "taa", "true", true, false).Single(c => c.RuleId == "dlss_vs_aa").Title).Contains("FSR 4");
+		AssertHasRule(SettingConflictRules.DetectConflicts(fsr4, "drs_enabled", "true", true, false), "rtx_vs_drs");
+		AssertHasRule(SettingConflictRules.DetectConflicts(fsr4, "rendering_driver", "vulkan", true, false), "rtx_vs_vulkan");
+
+		var hdr = DefaultMap(("hdr_output", "true"), ("hdr_2d", "true"), ("rendering_driver", "d3d12"), ("drs_enabled", "false"));
+		AssertThat(SettingConflictRules.DetectConflicts(hdr, frames, "2x", true, false).Count).IsEqual(0);
 
 		AssertHasRule(SettingConflictRules.DetectConflicts(DefaultMap(("lighting_model", "classic")), sun, "high", true, false),
 			"ray_tracing_vs_classic");
 		string leaves = Refii.Core.Engine_Rtx.LeafShadowsKey;
 		var classicToBe = DefaultMap((Refii.Core.Engine_Rtx.WaterKey, "true"), (Refii.Core.Engine_Rtx.ReflectionsKey, "low"));
-		found = SettingConflictRules.DetectConflicts(classicToBe, "lighting_model", "classic", true, false);
+		IReadOnlyList<SettingConflict> found = SettingConflictRules.DetectConflicts(classicToBe, "lighting_model", "classic", true, false);
 		AssertThat(found.First(c => c.RuleId == "ray_tracing_vs_classic").ConflictingSettings.Select(a => $"{a.Key}={a.SuggestedValue}").ToArray())
 			.IsEqual(new[] { "ray_traced_reflections=off", "ray_traced_water=false" });
 		AssertHasRule(SettingConflictRules.DetectConflicts(DefaultMap((sun, "off")), leaves, "true", true, false), "ray_traced_leaves_vs_sun");

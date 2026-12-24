@@ -53,6 +53,21 @@ public static class SettingConflictRules
 		return EvaluateConflicts(currentValues, proposed, changedKey, proposedValue, isWindows, isMobileRenderer);
 	}
 
+	/// <summary>
+	/// The conflicts that <paramref name="key"/> has as things stand, each with what else could change instead of it.
+	/// Unlike <see cref="DetectConflicts"/>, which is asked before a change, this describes values that are already chosen.
+	/// </summary>
+	public static IReadOnlyList<SettingConflict> Standing(
+		IReadOnlyDictionary<string, string> values, string key, bool isWindows, bool isMobileRenderer)
+	{
+		string value = ValueOf(values, key);
+		var chosen = new Dictionary<string, string>(StringComparer.Ordinal) { [key] = value };
+		return EvaluateConflicts(values, chosen, key, value, isWindows, isMobileRenderer)
+			.Select(conflict => conflict with { ConflictingSettings = conflict.ConflictingSettings.Where(other => other.Key != key).ToList() })
+			.Where(conflict => conflict.ConflictingSettings.Count != 0)
+			.ToList();
+	}
+
 	/// <summary>Detects conflicts between a batch of proposed changes (such as a Look or Graphics Preset) and remaining settings.</summary>
 	public static IReadOnlyList<SettingConflict> DetectBatchConflicts(
 		IReadOnlyDictionary<string, string> currentValues,
@@ -387,29 +402,31 @@ public static class SettingConflictRules
 		// 4b. DLSS, frame generation and ray tracing (Forward+ only)
 		if (!isMobileRenderer)
 		{
-			bool dlss = scaler == Refii.Core.Engine_Rtx.DlssScaler;
+			bool dlss = scaler is Refii.Core.Engine_Rtx.DlssScaler or Refii.Core.Engine_Rtx.Fsr4Scaler;
 			bool generates = Refii.Core.Engine_Rtx.ParseGeneratedFrames(Get(Refii.Core.Engine_Rtx.FrameGenerationKey)) > 0;
 			bool Traces(string key) => Refii.Core.Engine_Rtx.NeedsLaunchSwitch(key, Get(key));
 			bool rtxChanged = IsChanged("render_scaler") || IsChanged(Refii.Core.Engine_Rtx.FrameGenerationKey);
-			string what = dlss ? "DLSS" : "Frame Generation";
+			string what = scaler == Refii.Core.Engine_Rtx.Fsr4Scaler ? "FSR 4" : dlss ? "DLSS" : "Frame Generation";
 
 			if (dlss && (taa || msaa > 0 || ssaa is "fxaa" or "smaa") &&
 				(IsChanged("render_scaler") || IsChanged("taa") || IsChanged("msaa") || IsChanged("screen_space_aa")))
 			{
 				AddConflict(
 					"dlss_vs_aa",
-					"DLSS Already Smooths Edges",
-					"DLSS is anti-aliasing as well as upscaling, so Temporal AA, MSAA, FXAA and SMAA are not used while it is on.",
-					Adj("taa", "false"), Adj("msaa", "0"), Adj("screen_space_aa", "off"));
+					$"{what} Already Smooths Edges",
+					$"{what} is anti-aliasing as well as upscaling, so Temporal AA, MSAA, FXAA and SMAA are not used while it is on.",
+					IsChanged("render_scaler")
+						? new[] { Adj("taa", "false"), Adj("msaa", "0"), Adj("screen_space_aa", "off") }
+						: new[] { Adj("render_scaler", "bilinear") });
 			}
 
 			if (dlss && !drsEnabled && fsrQuality == "custom" && renderScale > 100 && scalerOrScaleChanged)
 			{
 				AddConflict(
 					"dlss_vs_supersample",
-					"DLSS Requires Render Scale At or Below 100%",
-					"DLSS cannot shrink a larger picture, so above 100% scaling falls back to Bilinear.",
-					Adj("render_scale_percent", "100"));
+					$"{what} Requires Render Scale At or Below 100%",
+					$"{what} cannot shrink a larger picture, so above 100% scaling falls back to Bilinear.",
+					IsChanged("render_scaler") ? Adj("render_scale_percent", "100") : Adj("render_scaler", "bilinear"));
 			}
 
 			if ((dlss || generates) && drsEnabled &&
@@ -419,7 +436,9 @@ public static class SettingConflictRules
 					"rtx_vs_drs",
 					$"{what} Turns Dynamic Resolution Off",
 					$"Every change of resolution makes {what} start over, so Dynamic Resolution does nothing while it is on.",
-					Adj(Refii.Core.Engine_DynamicResolution.EnabledKey, "false"));
+					rtxChanged ? Adj(Refii.Core.Engine_DynamicResolution.EnabledKey, "false")
+						: dlss ? Adj("render_scaler", "bilinear")
+						: Adj(Refii.Core.Engine_Rtx.FrameGenerationKey, "off"));
 			}
 
 			if ((dlss || generates) && driver == "vulkan" && (rtxChanged || IsChanged("rendering_driver")))
@@ -429,18 +448,6 @@ public static class SettingConflictRules
 					$"{what} Needs Direct3D 12",
 					$"{what} only works with the Direct3D 12 renderer. With Vulkan it stays off.",
 					Adj("rendering_driver", "d3d12"));
-			}
-
-			if (generates && hdrOutput &&
-				(IsChanged(Refii.Core.Engine_Rtx.FrameGenerationKey) || IsChanged("hdr_output")))
-			{
-				AddConflict(
-					"frame_generation_vs_hdr",
-					"Frame Generation Does Not Work with HDR Output",
-					"Frame Generation cannot use the game's HDR picture, so no extra frames are made while HDR Output is on.",
-					IsChanged("hdr_output")
-						? Adj(Refii.Core.Engine_Rtx.FrameGenerationKey, "off")
-						: Adj("hdr_output", "false"));
 			}
 
 			if (classicLighting)
@@ -1363,7 +1370,7 @@ public static class SettingConflictRules
 					Adj(Refii.Core.Engine_DynamicResolution.EnabledKey, "true"));
 			}
 
-			if (!isMobileRenderer && scaler is not ("fsr" or "fsr2") &&
+			if (!isMobileRenderer && scaler is not ("fsr" or "fsr2" or Refii.Core.Engine_Rtx.Fsr4Scaler) &&
 				((SingleEdit("fsr_quality") && fsrQuality != "custom" && scaler != Refii.Core.Engine_Rtx.DlssScaler) ||
 				 (SingleEdit("fsr_sharpness") && GetDouble("fsr_sharpness", 0.0) > 0.001)))
 			{

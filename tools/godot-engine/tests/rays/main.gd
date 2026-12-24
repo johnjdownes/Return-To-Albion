@@ -48,6 +48,25 @@ func checks() -> ImageTexture:
 	image.generate_mipmaps()
 	return ImageTexture.create_from_image(image)
 
+## A surface that is cut out by its texture but drawn with blending, as the game's hair, capes and foliage are.
+func blended_cutout() -> ShaderMaterial:
+	var m := shader_material("""
+shader_type spatial;
+render_mode depth_prepass_alpha, cull_disabled;
+uniform sampler2D cut;
+uniform vec4 color = vec4(0.8);
+uniform float rough = 0.9;
+uniform float metal = 0.0;
+uniform bool holes = false;
+void fragment() {
+	ALBEDO = color.rgb;
+	ROUGHNESS = rough;
+	METALLIC = metal;
+	ALPHA = holes ? texture(cut, UV * 4.0).a : 1.0;
+}""")
+	m.set_shader_parameter("cut", checks())
+	return m
+
 func build() -> void:
 	box(Vector3(0, -0.1, 0), Vector3(8, 0.2, 8), material(Color(0.7, 0.7, 0.7), 0.0, 0.9))
 	box(Vector3(2.0, 0.01, 1.5), Vector3(3, 0.02, 3), material(Color(0.9, 0.9, 0.9), 1.0, 0.08)) # Polished metal.
@@ -87,6 +106,30 @@ void fragment() {
 	ALBEDO = a < 0.0 ? vec3(1.0, 0.0, 1.0) : (a == 0.0 ? vec3(0.0, 0.2, 0.2) : seen);
 }"""))
 	pool.name = "Pool"
+	# The same pool drawn over the scene, as the game's water really is.
+	box(Vector3(-2.6, 0.02, 2.4), Vector3(1.4, 0.04, 1.2), shader_material("""
+shader_type spatial;
+render_mode unshaded;
+uniform sampler2D screen : hint_screen_texture;
+varying vec3 world;
+void vertex() { world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	vec3 up = vec3(0.0, 1.0, 0.0);
+	vec4 seen = trace_light(world + up * 0.02, reflect(normalize(world - CAMERA_POSITION_WORLD), up), 100.0);
+	vec3 below = texture(screen, SCREEN_UV).rgb;
+	ALBEDO = seen.a < 0.0 ? vec3(1.0, 0.0, 1.0) : mix(below, seen.rgb, 0.8 * seen.a);
+	ALPHA = 1.0;
+}""")).name = "BlendedPool"
+	# Two halves that have to look alike: one opaque, one a cut-out that is blended. Upright, and on the floor in metal.
+	if not args.has("nohalves"):
+		var cut := blended_cutout()
+		box(Vector3(-0.5, 2.0, -3.0), Vector3(0.9, 0.9, 0.9), material(Color(0.8, 0.8, 0.8), 0.0, 0.9))
+		box(Vector3(0.5, 2.0, -3.0), Vector3(0.9, 0.9, 0.9), cut)
+		var metal := blended_cutout()
+		metal.set_shader_parameter("rough", 0.08)
+		metal.set_shader_parameter("metal", 1.0)
+		metal.set_shader_parameter("color", Color(0.9, 0.9, 0.9))
+		box(Vector3(2.0, 0.02, 3.3), Vector3(3, 0.02, 0.5), metal)
 	# And a panel that shows the engine's occlusion and reflection for itself.
 	box(Vector3(0.6, 0.02, 2.2), Vector3(0.8, 0.04, 1.2), shader_material("""
 shader_type spatial;

@@ -34,10 +34,10 @@ The three settings on the graphics page:
 4. **NVIDIA's files load only from beside the executable, and only with NVIDIA's signature.** They are never committed
    and never packaged: the launcher downloads them from NVIDIA's release page when the player asks.
 
-Known limits: Frame Generation is off in menus, videos, loading screens and split screen, and with HDR output. Dynamic
-resolution is off with DLSS and with Frame Generation. The Classic lighting keeps its own shadows.
-With Vulkan, DLSS and Frame Generation do not run; ray tracing does. The launcher warns about that; the in-game page only says
-to restart.
+Known limits: Frame Generation is off in menus, videos, loading screens and split screen. Dynamic
+resolution is off with DLSS, with FSR 4 and with Frame Generation. While Frame Generation and HDR output are both on, the
+screen gets HDR10 in place of the wider format Windows prefers, because Frame Generation takes nothing else. The Classic lighting keeps its own shadows.
+With Vulkan, DLSS, FSR 4 and Frame Generation do not run; ray tracing does. The settings pages warn about that.
 
 ## Make a package to test
 
@@ -64,13 +64,15 @@ Change one thing at a time. Restart the game after turning a setting on for the 
 | 2 | Upscaler: DLSS, Quality | Log says DLSS is on. Compare with FSR 2.2 Quality: frame time, sharpness, shimmer |
 | 3 | DLSS, Native (DLAA) | Compare with TAA |
 | 4 | DLSS; turn the camera fast, run, roll, swing a sword | Ghost trails on the hero and enemies |
-| 5 | DLSS; spells, fire, rain, fog, trees, hair, water | Smearing and flicker: particles have no motion vectors |
+| 5 | DLSS; spells, fire, rain, fog, trees, hair, water | Smearing and flicker: particles have no motion vectors, so DLSS is told where they are and to trust them less there |
 | 6 | DLSS; cutscene cuts, fast travel, doors | A flash of the previous picture |
 | 7 | Frame Generation 2x, then 3x, then 4x | The frame counter shows both rates, such as "60 (240)". Interface text stays still and sharp |
 | 8 | Frame Generation; open and close menus, resize, alt-tab | It pauses and comes back; no crash |
 | 9 | Ray-Traced Sun Shadows, each quality | Hero, trees and buildings cast shadows that match their shape. Check foliage, and frame time |
 | 10 | Everything on, for half an hour | Crashes, memory growing |
-| 11 | Split screen, HDR output, photo mode | Falls back as the limits above say; no wrong brightness |
+| 11 | Split screen, photo mode | Falls back as the limits above say |
+| 12 | HDR output, then Frame Generation with it, switched on and off | Brightness and colours stay the same; menus are not too bright or grey |
+| 13 | Upscaler: FSR 4, after **Install FSR 4 Files...** | The readout names the version. A GeForce gets FSR 3.1: compare with DLSS and FSR 2.2 |
 
 The **Compare...** button beside Ray Tracing in the launcher's settings measures all of it at once: it flies the benchmark's route without ray
 tracing, with each effect alone and with all of them, plus DLSS and Frame Generation if they are chosen, and writes one table

@@ -363,6 +363,7 @@ public static class SettingHelpText
 			O("fsr", "FSR 1.0", "AMD spatial upscaling with edge sharpening (works only when rendering below 100%)."),
 			O("fsr2", "FSR 2.2", "AMD temporal upscaling and reconstruction across frames (also acts as temporal AA at 100% Native)."),
 			O("dlss", "NVIDIA DLSS", "NVIDIA's trained upscaler for RTX cards (Native is DLAA). Uses FSR 2.2 where the card or driver cannot."),
+			O("fsr4", "AMD FSR 4", "AMD's trained upscaler on recent Radeon cards, FSR 3.1 on any other card. Uses FSR 2.2 where neither runs."),
 			O("nearest", "Nearest", "Sharp pixel-duplicated scaling without blurring (works only below 100%)."),
 		},
 

@@ -2,15 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Refii.Launcher.Updates;
 
 namespace Refii.Launcher.Core;
-
-/// <summary>One of NVIDIA's files: its name, its size and the SHA-256 it must have (hex).</summary>
-public sealed record DlssFile(string Name, long Size, string Sha256);
 
 /// <summary>
 /// NVIDIA's files for DLSS and Frame Generation, which no package of ours holds. A player who wants them has the
@@ -18,9 +14,8 @@ public sealed record DlssFile(string Name, long Size, string Sha256);
 /// engine loads them from.
 /// </summary>
 /// <remarks>
-/// Only the eight files are downloaded, about 36 of the archive's 276 MB (<see cref="RemoteZip"/>). NOTHING
-/// HALF-INSTALLED: each file is checked against its pinned hash before any is placed, and the one the engine looks
-/// for goes last, after an older one was taken away first. Runs off the main thread and touches no Godot object.
+/// Only the eight files are downloaded, about 36 of the archive's 276 MB (<see cref="RemoteZip"/>), by the rules of
+/// <see cref="VendorFiles"/>.
 /// </remarks>
 public static class DlssFiles
 {
@@ -43,13 +38,8 @@ public static class DlssFiles
 	/// <summary>Where the files lie in the archive. Beside them are development builds that draw a watermark.</summary>
 	internal const string ArchiveFolder = "bin/x64/";
 
-	/// <summary>The suffix a file has until all of them are checked.</summary>
-	internal const string TempSuffix = ".download";
-
-	internal const string ChangedError = "NVIDIA's download is not the one this game was made for. Nothing was installed.";
-
 	/// <summary>The files, in the order they are placed. The last is <see cref="Refii.Core.Engine_Rtx.LibraryName"/>, which says the rest are there.</summary>
-	public static readonly IReadOnlyList<DlssFile> All =
+	public static readonly IReadOnlyList<VendorFile> All =
 	[
 		new("nvngx_dlss.dll", 58_956_912, "d00b5b0ab29c3ca101b70c3a5ecb3a01b7ef33766a3383a28a18623083e6123e"),
 		new("nvngx_dlssg.dll", 7_506_544, "8d59d49b36410dd6b62fef2503a5871d347415bd85d943fa0848563a95dd50c7"),
@@ -62,8 +52,7 @@ public static class DlssFiles
 	];
 
 	/// <summary>Whether every file is in <paramref name="directory"/> at its exact size, so a set from another release counts as missing.</summary>
-	public static bool Installed(string directory, IReadOnlyList<DlssFile>? files = null) =>
-		(files ?? All).All(file => new FileInfo(Path.Combine(directory, file.Name)) is { Exists: true } found && found.Length == file.Size);
+	public static bool Installed(string directory) => VendorFiles.Installed(directory, All);
 
 	/// <summary>Downloads the files from NVIDIA into <paramref name="directory"/>.</summary>
 	/// <param name="directory">The executable's folder.</param>
@@ -74,125 +63,31 @@ public static class DlssFiles
 		InstallAsync(new HttpRangeSource(ReleaseInstaller.Client, ArchiveUrl, ArchiveBytes), All, directory, progress, cancel);
 
 	/// <summary>The same for any archive and list of files.</summary>
-	internal static async Task<string> InstallAsync(
-		IRangeSource source, IReadOnlyList<DlssFile> files, string directory, Action<long, long>? progress, CancellationToken cancel)
-	{
-		long total = files.Sum(file => file.Size);
-		if (ReleaseInstaller.WriteError(directory) is { Length: > 0 } writeError)
+	internal static Task<string> InstallAsync(
+		IRangeSource source, IReadOnlyList<VendorFile> files, string directory, Action<long, long>? progress, CancellationToken cancel) =>
+		VendorFiles.InstallAsync(files, directory, "NVIDIA", async (save, token) =>
 		{
-			return writeError;
-		}
-
-		if (ReleaseInstaller.FreeBytes(directory) is { } free && free < total + ReleaseInstaller.SpaceMargin)
-		{
-			return "There is not enough free disk space for NVIDIA's files.";
-		}
-
-		try
-		{
-			if (await RemoteZip.OpenAsync(source, cancel).ConfigureAwait(false) is not { } archive)
+			if (await RemoteZip.OpenAsync(source, token).ConfigureAwait(false) is not { } archive)
 			{
-				return ChangedError;
+				return false;
 			}
 
-			long done = 0;
-			foreach (DlssFile file in files)
+			foreach (VendorFile file in files)
 			{
 				RemoteZip.Entry? entry = archive.Entries.FirstOrDefault(e => e.Name == ArchiveFolder + file.Name);
 				if (entry is null || entry.Size != file.Size || !archive.CanRead(entry))
 				{
-					return ChangedError;
-				}
-
-				await using Stream extent = await source.OpenRangeAsync(entry.LocalOffset, entry.Extent, cancel).ConfigureAwait(false);
-				await using Stream data = await RemoteZip.OpenEntryDataAsync(extent, entry, cancel).ConfigureAwait(false);
-				if (!await SaveAsync(data, file, Path.Combine(directory, file.Name + TempSuffix),
-					read => progress?.Invoke(done += read, total), cancel).ConfigureAwait(false))
-				{
-					return ChangedError;
-				}
-			}
-
-			cancel.ThrowIfCancellationRequested();
-			return Place(files, directory);
-		}
-		catch (OperationCanceledException) when (cancel.IsCancellationRequested)
-		{
-			return "The download was cancelled.";
-		}
-		catch (Exception exception) when (exception is HttpRequestException or IOException or InvalidDataException
-			or UnauthorizedAccessException or OperationCanceledException)
-		{
-			return exception is OperationCanceledException
-				? "The download timed out. Try again."
-				: "The download failed: " + exception.Message;
-		}
-		finally
-		{
-			foreach (DlssFile file in files)
-			{
-				TryDelete(Path.Combine(directory, file.Name + TempSuffix));
-			}
-		}
-	}
-
-	/// <summary>Writes <paramref name="data"/> to <paramref name="path"/>; false when it is not <paramref name="file"/>.</summary>
-	private static async Task<bool> SaveAsync(Stream data, DlssFile file, string path, Action<int> report, CancellationToken cancel)
-	{
-		// Engine_Hash, not System.Security.Cryptography: the platform hash needs OpenSSL, which some builds lack.
-		using Refii.Core.Engine_Hash.Incremental hash = Refii.Core.Engine_Hash.CreateIncrementalSha256();
-		long written = 0;
-		await using (var destination = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16))
-		{
-			var buffer = new byte[1 << 16];
-			int read;
-			while ((read = await data.ReadAsync(buffer, cancel).ConfigureAwait(false)) > 0)
-			{
-				written += read;
-				if (written > file.Size)
-				{
 					return false;
 				}
 
-				hash.AppendData(buffer.AsSpan(0, read));
-				await destination.WriteAsync(buffer.AsMemory(0, read), cancel).ConfigureAwait(false);
-				report(read);
-			}
-		}
-
-		return written == file.Size &&
-			string.Equals(Convert.ToHexString(hash.GetHashAndReset()), file.Sha256, StringComparison.OrdinalIgnoreCase);
-	}
-
-	/// <summary>Moves the checked files into place. Windows refuses while the launcher itself has an older set loaded.</summary>
-	private static string Place(IReadOnlyList<DlssFile> files, string directory)
-	{
-		try
-		{
-			File.Delete(Path.Combine(directory, files[^1].Name));
-			foreach (DlssFile file in files)
-			{
-				File.Move(Path.Combine(directory, file.Name + TempSuffix), Path.Combine(directory, file.Name), overwrite: true);
+				await using Stream extent = await source.OpenRangeAsync(entry.LocalOffset, entry.Extent, token).ConfigureAwait(false);
+				await using Stream data = await RemoteZip.OpenEntryDataAsync(extent, entry, token).ConfigureAwait(false);
+				if (!await save(data, file).ConfigureAwait(false))
+				{
+					return false;
+				}
 			}
 
-			return string.Empty;
-		}
-		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-		{
-			return "The files could not be put in place: " + exception.Message +
-				" If the game is running, close it. If DLSS is on, choose another Upscaler and restart the launcher. Then try again.";
-		}
-	}
-
-	private static void TryDelete(string path)
-	{
-		try
-		{
-			File.Delete(path);
-		}
-		catch (Exception)
-		{
-			// Best effort: the engine never loads a file with this suffix, and the next try writes over it.
-		}
-	}
+			return true;
+		}, progress, cancel);
 }

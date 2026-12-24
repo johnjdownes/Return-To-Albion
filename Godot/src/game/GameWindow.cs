@@ -1049,9 +1049,9 @@ public partial class GameWindow : Node
 
 		Engine_Rtx.Apply(
 			settings.DlssAsked,
+			settings.Fsr4Asked,
 			settings.GeneratedFramesAsked,
 			settings.GeneratedFrames,
-			settings.Hdr,
 			settings.Rays);
 
 		bool canvasLayout = GameCanvasResolution.Apply(

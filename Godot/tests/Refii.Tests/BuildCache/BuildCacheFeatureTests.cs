@@ -3,6 +3,7 @@ namespace Refii.Tests.BuildCache;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.IO.Compression;
 using System.Text;
 using GdUnit4;
@@ -39,7 +40,7 @@ public sealed class BuildCacheFeatureTests
             File.WriteAllText(Path.Combine(projectDir, "project.godot"), "config_version=5\n");
             File.WriteAllText(Path.Combine(stagingRoot, "bin", "refii_core.dll"), "core");
             File.WriteAllText(Path.Combine(appDir, "App.exe"), "exe");
-            foreach (DlssFile file in DlssFiles.All)
+            foreach (VendorFile file in DlssFiles.All.Concat(FsrFiles.All))
             {
                 File.WriteAllText(Path.Combine(appDir, file.Name), "dll");
             }
@@ -65,7 +66,7 @@ public sealed class BuildCacheFeatureTests
                 PreservedExportFiles: new HashSet<string>(StringComparer.Ordinal) { "App.exe" });
 
             AssertThat(StagePackageCommand.Execute(options, new FileHashIndex(), out _)).IsEqual(0);
-            foreach (DlssFile file in DlssFiles.All)
+            foreach (VendorFile file in DlssFiles.All.Concat(FsrFiles.All))
             {
                 AssertThat(File.Exists(Path.Combine(appDir, file.Name))).OverrideFailureMessage(file.Name).IsFalse();
             }

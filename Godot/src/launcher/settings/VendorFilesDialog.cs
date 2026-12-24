@@ -7,18 +7,19 @@ using Refii.Launcher.Core;
 namespace Refii.Launcher;
 
 /// <summary>
-/// Offers to download NVIDIA's files for DLSS and Frame Generation (<see cref="DlssFiles"/>): says what they are and
-/// where they come from, then shows the download. Built in code like <see cref="UpscalerModelsDialog"/>.
+/// Offers to download a graphics card maker's files (<see cref="VendorFiles"/>): says what they are and where they come
+/// from, then shows the download. Built in code like <see cref="UpscalerModelsDialog"/>.
 /// </summary>
 /// <remarks>
 /// LAUNCHER ONLY, so English only. The worker touches no Godot object: it writes fields that <see cref="_Process"/>
 /// reads. Cancel and Escape stop a running download; a click beside the dialog does not.
 /// </remarks>
 [Tool]
-public partial class DlssFilesDialog : Control
+public partial class VendorFilesDialog : Control
 {
 	private const int PopupWidth = 520;
 
+	private readonly VendorFiles _files;
 	private readonly SmartStyle _style;
 	private readonly Font? _font;
 	private readonly int _fontSize;
@@ -36,17 +37,19 @@ public partial class DlssFilesDialog : Control
 	/// <summary>Where the files go. A seam for tests, as <see cref="Install"/> is.</summary>
 	internal string Directory { get; set; } = Refii.Core.Engine_Rtx.LibraryDirectory;
 
-	/// <summary>Fetches the files: <see cref="DlssFiles.InstallAsync(string, Action{long, long}?, CancellationToken)"/>.</summary>
-	internal Func<string, Action<long, long>, CancellationToken, Task<string>> Install { get; set; } =
-		static (directory, progress, cancel) => DlssFiles.InstallAsync(directory, progress, cancel);
+	/// <summary>Fetches the files: <see cref="VendorFiles.Install"/>.</summary>
+	internal Func<string, Action<long, long>?, CancellationToken, Task<string>> Install { get; set; }
 
 	/// <summary>Creates the dialog; nothing is built until it enters the tree.</summary>
+	/// <param name="files">The files it offers.</param>
 	/// <param name="style">The launcher's colours.</param>
 	/// <param name="font">The launcher's font, or null for the theme's.</param>
 	/// <param name="fontSize">The base font size.</param>
 	/// <param name="onInstalled">Called on the main thread once the files are in place.</param>
-	public DlssFilesDialog(SmartStyle style, Font? font, int fontSize, Action onInstalled)
+	public VendorFilesDialog(VendorFiles files, SmartStyle style, Font? font, int fontSize, Action onInstalled)
 	{
+		_files = files;
+		Install = files.Install;
 		_style = style;
 		_font = font;
 		_fontSize = fontSize;
@@ -96,18 +99,17 @@ public partial class DlssFilesDialog : Control
 		column.AddThemeConstantOverride("separation", LauncherTokens.Sp3);
 		frame.AddChild(column);
 
-		Label title = AddLabel(column, "Install DLSS Files", _style.TabSelected);
+		Label title = AddLabel(column, _files.Title, _style.TabSelected);
 		title.AddThemeFontSizeOverride("font_size", _fontSize + 3);
-		AddLabel(column, "NVIDIA DLSS and Frame Generation need eight files that do not come with the game. " +
-			$"This downloads them from NVIDIA's own page ({DlssFiles.DownloadMegabytes} MB) and puts them beside the game.", _style.Text);
-		AddLabel(column, "You need a GeForce RTX card. The files are NVIDIA's, under NVIDIA's licence.", _style.TextDisabled);
+		AddLabel(column, _files.Intro, _style.Text);
+		AddLabel(column, _files.Note, _style.TextDisabled);
 		_message = AddLabel(column, string.Empty, _style.Text);
 		_message.Visible = false;
 
 		var footer = new HBoxContainer();
 		footer.AddThemeConstantOverride("separation", LauncherTokens.Sp2);
 		column.AddChild(footer);
-		AddButton(footer, "Open NVIDIA's Page").Pressed += () => OS.ShellOpen(DlssFiles.PageUrl);
+		AddButton(footer, _files.PageButton).Pressed += () => OS.ShellOpen(_files.PageUrl);
 		footer.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
 		_close = AddButton(footer, "Cancel");
 		_close.Pressed += Dismiss;
@@ -141,7 +143,7 @@ public partial class DlssFilesDialog : Control
 
 		_install.Visible = false;
 		_close.Text = "Done";
-		Say("Installed. Choose NVIDIA DLSS as the Upscaler, or turn on Frame Generation, then start the game.", LauncherTokens.EmeraldLit);
+		Say(_files.Next, LauncherTokens.EmeraldLit);
 		_onInstalled();
 	}
 

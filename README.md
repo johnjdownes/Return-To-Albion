@@ -106,7 +106,7 @@ Game textures can be upscaled with Real-ESRGAN models (not yet in the Windows AR
 
 Shaders are compiled on a warm-up screen before you reach the world, so there's less stutter the first time an effect appears. The built-in benchmark records frame times along with the settings that produced them.
 
-#### Ray tracing, DLSS and Frame Generation (experimental)
+#### Ray tracing, DLSS, FSR 4 and Frame Generation (experimental)
 
 These are all off by default:
 
@@ -119,13 +119,16 @@ These are all off by default:
 | Ray-traced water reflections | Water reflects things that are off screen | The same |
 | Ray-traced bounced light | Light reflects from one surface onto another and reacts at once to doors and fires | The same |
 | NVIDIA DLSS | Upscaling, or anti-aliasing at full resolution (DLAA) | An RTX card, Windows x86_64, Direct3D 12 |
+| AMD FSR 4 | The same as DLSS, for other cards | FSR 4 runs on recent Radeon cards; any other card gets FSR 3.1. Windows x86_64, Direct3D 12 |
 | Frame Generation | Adds 1, 2 or 3 generated frames for every drawn one (2x, 3x, 4x) | RTX 40 series for 2x, RTX 50 series for 3x and 4x, Windows x86_64, Direct3D 12 |
 
 One setting, **Ray Tracing**, turns all of its effects on at Low, Medium or High; each can also be set by itself under Advanced. The **Compare...** button beside it in the launcher runs the benchmark once per effect and writes a table of what each one costs on your computer. The detailed performance readout (F5) shows what is running, and why something isn't.
 
+Metal, polished and dull surfaces are told apart by their texture names and highlights. `surfaces.txt` in the game's log folder lists what each one was taken for and says how to change any of them.
+
 Without the right card, the game uses its ordinary shadows, reflections and lighting, and FSR 2.2.
 
-So far these have only been tested in software, never on a real graphics card. NVIDIA's files don't come with the game. For DLSS and Frame Generation, press **Install DLSS Files...** next to the Upscaler setting in the launcher: it downloads them from NVIDIA's own release page (36 MB), checks them and puts them beside the game.
+So far these have only been tested in software, never on a real graphics card. NVIDIA's and AMD's files don't come with the game. For DLSS and Frame Generation, press **Install DLSS Files...** next to the Upscaler setting in the launcher: it downloads them from NVIDIA's own release page (36 MB), checks them and puts them beside the game. **Install FSR 4 Files...** does the same with AMD's (58 MB). On a GeForce card it appears once NVIDIA's files are there, on any other card it comes first.
 
 ### Photo mode
 
@@ -247,7 +250,7 @@ A preset build compiles the native libraries, stages the Godot runtime into `God
 
 ### The engine
 
-The game runs on its own build of Godot 4.9 (.NET), made from Godot's development code with ray tracing, DLSS support, fixes and speed-ups added. [Its README](tools/godot-engine/README.md) says what is in it. The official Godot can't open or export this project.
+The game runs on its own build of Godot 4.9 (.NET), made from Godot's development code with ray tracing, DLSS and FSR 4 support, fixes and speed-ups added. [Its README](tools/godot-engine/README.md) says what is in it. The official Godot can't open or export this project.
 
 A build looks for the engine in two places:
 
@@ -260,7 +263,7 @@ A build looks for the engine in two places:
 
 2. Otherwise, a release of this repository. **No engine release has been published yet**, so for now you have to build it yourself.
 
-NVIDIA's DLLs for DLSS and Frame Generation are never in a package or in this repository. Players install them from the launcher. What to test is in [docs/dlss-plan.md](docs/dlss-plan.md).
+NVIDIA's DLLs for DLSS and Frame Generation and AMD's for FSR 4 are never in a package or in this repository. Players install them from the launcher. What to test is in [docs/dlss-plan.md](docs/dlss-plan.md).
 
 ---
 

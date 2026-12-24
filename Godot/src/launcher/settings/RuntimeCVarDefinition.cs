@@ -26,6 +26,9 @@ public enum SettingCapabilities
 
     /// <summary>Our engine on any system, with ray tracing (<see cref="Refii.Core.Engine_Rtx.RayTracingBuilt"/>).</summary>
     RayTracingEngine = 1 << 6,
+
+    /// <summary>Our engine on Windows with AMD's files for FSR 4 (<see cref="Refii.Core.Engine_Rtx.FsrBuilt"/>).</summary>
+    FsrEngine = 1 << 7,
 }
 
 /// <summary>When a changed setting takes effect.</summary>

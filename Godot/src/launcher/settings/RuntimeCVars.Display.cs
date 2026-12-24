@@ -200,7 +200,7 @@ public static partial class RuntimeCVarsGodot
             + "sharpens each frame on its own; FSR 2.2 accumulates detail over frames and, at "
             + "Native, is anti-aliasing at full resolution. Nearest is a crisp pixel scale. "
             + "Off by default: the game reaches its frame rate at native resolution.",
-            "bilinear|Bilinear,fsr|FSR 1.0,fsr2|FSR 2.2,dlss|NVIDIA DLSS,nearest|Nearest",
+            "bilinear|Bilinear,fsr|FSR 1.0,fsr2|FSR 2.2,dlss|NVIDIA DLSS,fsr4|AMD FSR 4,nearest|Nearest",
             Capabilities: SettingCapabilities.ForwardPlus),
 
         new("fsr_quality", DisplayCategory, RuntimeCVarType.String, "custom",
@@ -214,7 +214,7 @@ public static partial class RuntimeCVarsGodot
             Capabilities: SettingCapabilities.ForwardPlus),
 
         new("fsr_sharpness", DisplayCategory, RuntimeCVarType.Double, "0.2",
-            "Sharpening for FSR 1.0 and FSR 2.2: 0 is the sharpest, and sharpness halves "
+            "Sharpening for FSR 1.0, FSR 2.2 and FSR 4: 0 is the sharpest, and sharpness halves "
             + "with each whole step up to 2. 0.2 is Godot's default.",
             Capabilities: SettingCapabilities.ForwardPlus),
 
@@ -223,8 +223,7 @@ public static partial class RuntimeCVarsGodot
             + "ones, which smooths motion. The game does not answer the controls any faster, and it "
             + "looks best from about 60 drawn frames a second. 2x needs an RTX 40 card, 3x and 4x an "
             + "RTX 50 card; the game never makes more than the card can. It pauses in menus, loading "
-            + "screens, videos and split screen, and does not work with HDR output. max_fps counts the "
-            + "drawn frames, before the extra ones.",
+            + "screens, videos and split screen. max_fps counts the drawn frames, before the extra ones.",
             "off|Off,2x|2x,3x|3x,4x|4x",
             Capabilities: SettingCapabilities.ForwardPlus | SettingCapabilities.RtxEngine),
 

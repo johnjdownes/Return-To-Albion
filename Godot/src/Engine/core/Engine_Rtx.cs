@@ -6,14 +6,14 @@ using Godot;
 namespace Refii.Core;
 
 /// <summary>
-/// WHAT OUR ENGINE ADDS: NVIDIA DLSS, DLSS Frame Generation and ray tracing. Stock Godot has none of them, and
-/// most graphics cards have only some, so everything here answers "no" by itself: DLSS becomes FSR 2.2, no frames
+/// WHAT OUR ENGINE ADDS: NVIDIA DLSS, DLSS Frame Generation, AMD's current FSR and ray tracing. Stock Godot has none of
+/// them, and most graphics cards have only some, so everything here answers "no" by itself: DLSS and FSR 4 become FSR 2.2, no frames
 /// are generated, and light and shadow are drawn as they are without rays. All of it is off by default.
 /// </summary>
 /// <remarks>
-/// The engine reads three switches before any of our code runs (<see cref="LaunchSettings"/>), so turning one of
+/// The engine reads four switches before any of our code runs (<see cref="LaunchSettings"/>), so turning one of
 /// these on in a game that started without it waits for the next launch (<see cref="WaitsForLaunch"/>). While
-/// they are off, the engine does not open NVIDIA's files.
+/// they are off, the engine does not open NVIDIA's or AMD's files.
 /// </remarks>
 public static partial class Engine_Rtx
 {
@@ -25,6 +25,12 @@ public static partial class Engine_Rtx
 	/// it, so it is only set while <see cref="DlssAvailable"/>.
 	/// </summary>
 	public const Viewport.Scaling3DModeEnum DlssMode = (Viewport.Scaling3DModeEnum)6;
+
+	/// <summary>The <c>render_scaler</c> value for AMD's current FSR: FSR 4, or FSR 3.1 on the cards that cannot run it.</summary>
+	public const string Fsr4Scaler = "fsr4";
+
+	/// <summary><c>Viewport.SCALING_3D_MODE_FSR4</c>, for which <see cref="DlssMode"/>'s words hold; only set while <see cref="Fsr4Available"/>.</summary>
+	public const Viewport.Scaling3DModeEnum Fsr4Mode = (Viewport.Scaling3DModeEnum)7;
 
 	/// <summary>The refii.toml key: <c>off</c>, <c>2x</c>, <c>3x</c> or <c>4x</c>, DLSS Frame Generation.</summary>
 	public const string FrameGenerationKey = "frame_generation";
@@ -112,7 +118,12 @@ public static partial class Engine_Rtx
 	/// <summary>The library the engine loads first, and with it NVIDIA's other files beside it.</summary>
 	public const string LibraryName = "sl.interposer.dll";
 
+	/// <summary>AMD's library that the engine loads, which loads the upscaler beside it.</summary>
+	public const string FsrLibraryName = "amd_fidelityfx_loader_dx12.dll";
+
 	private static Lazy<GodotObject?> Streamline = new(FindStreamline);
+	private static Lazy<GodotObject?> FidelityFx = new(FindFidelityFx);
+	private static bool _fsrFilesJustInstalled;
 	private static bool _filesJustInstalled;
 
 	private static int _generated;
@@ -122,8 +133,8 @@ public static partial class Engine_Rtx
 	private const ulong ReportEveryMsec = 2000;
 
 	private static bool _dlssAsked;
+	private static bool _fsr4Asked;
 	private static int _framesAsked;
-	private static bool _hdrOutput;
 	private static ulong _reportedAt;
 	private static string _reported = string.Empty;
 
@@ -148,6 +159,22 @@ public static partial class Engine_Rtx
 		Streamline = new(FindStreamline);
 		_filesJustInstalled = true;
 	}
+
+	/// <summary><see cref="EngineBuilt"/> for AMD's files (<c>FsrFiles</c>): until they are there, no FSR 4 is offered.</summary>
+	public static bool FsrBuilt => FidelityFx.Value is not null;
+
+	/// <summary>Whether this engine runs FSR 4 once AMD's files are there: ours, on Windows x86_64.</summary>
+	public static bool TakesFsrLibrary => TakesLibrary && Engine.HasSingleton("FidelityFX");
+
+	/// <summary><see cref="LibraryInstalled"/> for AMD's files.</summary>
+	public static void FsrLibraryInstalled()
+	{
+		FidelityFx = new(FindFidelityFx);
+		_fsrFilesJustInstalled = true;
+	}
+
+	/// <summary>Whether the engine upscales with AMD's current FSR when asked: the switch was on at launch and the card can.</summary>
+	public static bool Fsr4Available => FidelityFx.Value is { } engine && engine.Call(Names.IsUpscalerAvailable).AsBool();
 
 	/// <summary>Whether this engine can trace rays at all, whatever the graphics card can do. True on every system our engine runs on.</summary>
 	public static bool RayTracingBuilt => !Engine_AppRoot.IsTestHost && ProjectSettings.HasSetting(RaySettings + "enabled");
@@ -203,12 +230,14 @@ public static partial class Engine_Rtx
 	/// <summary>Whether <paramref name="key"/> at <paramref name="value"/> needs a switch the engine reads at launch. Pure.</summary>
 	public static bool NeedsLaunchSwitch(string key, string? value) => key switch
 	{
-		"render_scaler" => Token(value) == DlssScaler,
+		"render_scaler" => Token(value) is DlssScaler or Fsr4Scaler,
 		FrameGenerationKey => ParseGeneratedFrames(value) > 0,
 		PresetKey or SunShadowsKey or LampShadowsKey or AmbientOcclusionKey or BouncedLightKey or ReflectionsKey => ParseRayQuality(value) > 0,
 		LeafShadowsKey or LightShaftsKey or WaterKey => Token(value) is "true" or "1" or "yes" or "on",
 		_ => false,
 	};
+
+	private static bool IsFsr4(string key, string? value) => key == "render_scaler" && Token(value) == Fsr4Scaler;
 
 	private static bool IsRayTracing(string key) => key == PresetKey || Array.IndexOf(RayTracingKeys, key) >= 0;
 
@@ -221,10 +250,12 @@ public static partial class Engine_Rtx
 		NeedsLaunchSwitch(key, value) &&
 		(Launcher.Core.SettingMetadata.ActiveCapabilities & (IsRayTracing(key)
 			? Launcher.Core.SettingCapabilities.RayTracingEngine
+			: IsFsr4(key, value) ? Launcher.Core.SettingCapabilities.FsrEngine
 			: Launcher.Core.SettingCapabilities.RtxEngine)) != 0 &&
 		!(key == SunShadowsKey ? SunShadowsStarted
 			: key == PresetKey ? SunShadowsStarted && RaySceneStarted
-			: IsRayTracing(key) ? RaySceneStarted : StreamlineStarted);
+			: IsRayTracing(key) ? RaySceneStarted
+			: IsFsr4(key, value) ? FidelityFxStarted : StreamlineStarted);
 
 	/// <summary>
 	/// The engine's launch switches for <paramref name="config"/>, as lines of the <c>[rendering]</c> section, or
@@ -233,8 +264,13 @@ public static partial class Engine_Rtx
 	public static string LaunchSettings(IReadOnlyDictionary<string, string> config, bool classicLighting)
 	{
 		string lines = string.Empty;
-		if (NeedsLaunchSwitch("render_scaler", Engine_RefiiConfig.String(config, "render_scaler", string.Empty)) ||
-			NeedsLaunchSwitch(FrameGenerationKey, Engine_RefiiConfig.String(config, FrameGenerationKey, string.Empty)))
+		string scaler = Token(Engine_RefiiConfig.String(config, "render_scaler", string.Empty));
+		if (scaler == Fsr4Scaler)
+		{
+			lines += "fidelityfx/enabled=true\n";
+		}
+
+		if (scaler == DlssScaler || NeedsLaunchSwitch(FrameGenerationKey, Engine_RefiiConfig.String(config, FrameGenerationKey, string.Empty)))
 		{
 			lines += "streamline/enabled=true\n";
 		}
@@ -267,16 +303,16 @@ public static partial class Engine_Rtx
 	/// The settings, taken by the engine, and one log line that says what became of them.
 	/// </summary>
 	/// <param name="dlssAsked">Whether the player chose DLSS, whether or not the card can do it.</param>
+	/// <param name="fsr4Asked">The same for FSR 4.</param>
 	/// <param name="framesAsked">The generated frames the player chose.</param>
 	/// <param name="frames">The generated frames of those that are possible here (<c>GameWindowSettings.ForEngine</c>).</param>
-	/// <param name="hdrOutput">Whether HDR output is on, which frame generation does not work with.</param>
 	/// <param name="rays">The ray tracing choices, all off with the Classic lighting.</param>
-	public static void Apply(bool dlssAsked, int framesAsked, int frames, bool hdrOutput, RayTracing rays)
+	public static void Apply(bool dlssAsked, bool fsr4Asked, int framesAsked, int frames, RayTracing rays)
 	{
 		ApplyRays(rays);
 		_dlssAsked = dlssAsked;
+		_fsr4Asked = fsr4Asked;
 		_framesAsked = framesAsked;
-		_hdrOutput = hdrOutput;
 		if (Streamline.Value is { } engine && frames != _generated)
 		{
 			_generated = frames;
@@ -337,15 +373,14 @@ public static partial class Engine_Rtx
 	/// The log line: for each feature asked for, what it does now or why it does nothing. Pure.
 	/// </summary>
 	internal static string Describe(
-		bool dlssAsked, string dlssStatus, int framesAsked, int frames, bool hdrOutput, string framesStatus,
-		RayTracing rays, string sunStatus, string sceneStatus)
+		bool dlssAsked, string dlssStatus, int framesAsked, int frames, string framesStatus,
+		RayTracing rays, string sunStatus, string sceneStatus, string fsr4Status = "")
 	{
 		string generation = framesAsked == 0 ? "off"
-			: hdrOutput ? $"{framesAsked + 1}x asked, off: it does not work with HDR output"
 			: frames == framesAsked ? $"{frames + 1}x, {framesStatus}"
 			: frames == 0 ? $"{framesAsked + 1}x asked, {framesStatus}"
 			: $"{framesAsked + 1}x asked, {frames + 1}x is the most this card does, {framesStatus}";
-		return $"[rtx] DLSS {(dlssAsked ? dlssStatus : "not chosen")}; frame generation {generation}; " +
+		return $"[rtx] {(fsr4Status.Length != 0 ? $"FSR 4 {fsr4Status}" : $"DLSS {(dlssAsked ? dlssStatus : "not chosen")}")}; frame generation {generation}; " +
 			$"ray-traced sun shadows {(rays.SunShadows == 0 ? "off" : $"{rays.SunShadows}, {sunStatus}")}" +
 			(rays.Scene ? $"; other ray tracing {DescribeScene(rays)}, {sceneStatus}" : string.Empty);
 	}
@@ -387,7 +422,7 @@ public static partial class Engine_Rtx
 	private static void Report()
 	{
 		GodotObject? engine = Streamline.Value;
-		if (engine is null && !RayTracingBuilt)
+		if (engine is null && !FsrBuilt && !RayTracingBuilt)
 		{
 			return;
 		}
@@ -396,8 +431,8 @@ public static partial class Engine_Rtx
 		_reportedAt = Time.GetTicksMsec();
 		string line = Describe(
 			_dlssAsked, engine?.Call(Names.GetStatus).AsString() ?? Missing,
-			_framesAsked, _generated, _hdrOutput, engine?.Call(Names.GetFrameGenerationStatus).AsString() ?? Missing,
-			_rays ?? default, SunShadowStatus, RaySceneStatus);
+			_framesAsked, _generated, engine?.Call(Names.GetFrameGenerationStatus).AsString() ?? Missing,
+			_rays ?? default, SunShadowStatus, RaySceneStatus, _fsr4Asked ? Fsr4Status ?? Missing : string.Empty);
 		if (line != _reported)
 		{
 			_reported = line;
@@ -410,11 +445,11 @@ public static partial class Engine_Rtx
 	/// <paramref name="filtered"/>, an effect covers the interface too (the colour-blind filter), so the picture from
 	/// before the interface would not match the finished one and is not used. Calls the engine only on a change, but
 	/// for the log line, whose reasons can change while the game runs: that is looked at every two seconds, and only
-	/// while DLSS or frame generation is chosen.
+	/// while DLSS, FSR 4 or frame generation is chosen.
 	/// </summary>
 	public static void Follow(bool worldShown, bool menuUp, bool splitScreen, bool filtered)
 	{
-		if ((!_dlssAsked && _framesAsked == 0) || Streamline.Value is not { } engine)
+		if (!_dlssAsked && !_fsr4Asked && _framesAsked == 0)
 		{
 			return;
 		}
@@ -424,7 +459,7 @@ public static partial class Engine_Rtx
 			Report();
 		}
 
-		if (_generated == 0)
+		if (_generated == 0 || Streamline.Value is not { } engine)
 		{
 			return;
 		}
@@ -447,10 +482,32 @@ public static partial class Engine_Rtx
 	/// <summary>Whether V-Sync has to be off for frame generation: frames are asked for and the driver cannot do both.</summary>
 	public static bool NeedsVsyncOff => _generated > 0 && Streamline.Value is { } engine && !engine.Call(Names.IsVsyncSupported).AsBool();
 
-	/// <summary>A scaling mode by name, for logs: the bindings print DLSS as a number.</summary>
-	public static string ModeName(Viewport.Scaling3DModeEnum mode) => mode == DlssMode ? "Dlss" : mode.ToString();
+	/// <summary>A scaling mode by name, for logs: the bindings print ours as a number.</summary>
+	public static string ModeName(Viewport.Scaling3DModeEnum mode) => mode switch
+	{
+		DlssMode => "Dlss",
+		Fsr4Mode => "Fsr4",
+		_ => mode.ToString(),
+	};
 
 	private static bool StreamlineStarted => !_filesJustInstalled && Streamline.Value is { } engine && engine.Call(Names.GetStatus).AsString() != "off";
+
+	private static bool FidelityFxStarted => !_fsrFilesJustInstalled && Fsr4Status is { } status && status != "off";
+
+	/// <summary>The engine's word on AMD's FSR, with the version once it draws ("on, FSR 3.1.6"); null without the files.</summary>
+	private static string? Fsr4Status
+	{
+		get
+		{
+			if (FidelityFx.Value is not { } engine)
+			{
+				return null;
+			}
+
+			string status = engine.Call(Names.GetStatus).AsString();
+			return status == Running ? $"{Running}, FSR {engine.Call(Names.GetUpscalerVersion).AsString()}" : status;
+		}
+	}
 
 	private static bool SunShadowsStarted => RayTracingBuilt && ProjectSettings.GetSetting(SunShadowSettings + "enabled", false).AsBool();
 
@@ -474,6 +531,11 @@ public static partial class Engine_Rtx
 			? Engine.GetSingleton("Streamline")
 			: null;
 
+	private static GodotObject? FindFidelityFx() =>
+		TakesFsrLibrary && File.Exists(Path.Combine(LibraryDirectory, FsrLibraryName))
+			? Engine.GetSingleton("FidelityFX")
+			: null;
+
 	/// <summary>
 	/// The engine's method names. A <see cref="StringName"/> needs a running engine, and the settings code asks this
 	/// class questions without one, so they are only made once there is a method to call.
@@ -481,6 +543,8 @@ public static partial class Engine_Rtx
 	private static class Names
 	{
 		public static readonly StringName IsDlssAvailable = "is_dlss_available";
+		public static readonly StringName IsUpscalerAvailable = "is_upscaler_available";
+		public static readonly StringName GetUpscalerVersion = "get_upscaler_version";
 		public static readonly StringName GetStatus = "get_status";
 		public static readonly StringName GetFrameGenerationMax = "get_frame_generation_max";
 		public static readonly StringName GetFrameGenerationStatus = "get_frame_generation_status";

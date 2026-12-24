@@ -44,6 +44,7 @@ public sealed class EngineRtxTests
 		{
 			SettingMetadata.CapabilitiesOverride = SettingMetadata.DesktopForwardPlus;
 			AssertThat(SettingMetadata.OffersOption("render_scaler", "dlss")).IsFalse();
+			AssertThat(SettingMetadata.OffersOption("render_scaler", "fsr4")).IsFalse();
 			AssertThat(SettingMetadata.OffersOption("render_scaler", "fsr2")).IsTrue();
 			AssertThat(Engine_Rtx.RayTracingBuilt).IsFalse();
 			AssertThat(Engine_Rtx.RayTracingKeys.Length).IsEqual(8);
@@ -58,6 +59,9 @@ public sealed class EngineRtxTests
 
 			SettingMetadata.CapabilitiesOverride = SettingMetadata.DesktopForwardPlus | SettingCapabilities.RtxEngine;
 			AssertThat(SettingMetadata.OffersOption("render_scaler", "dlss")).IsTrue();
+			AssertThat(SettingMetadata.OffersOption("render_scaler", "fsr4")).IsFalse();
+			SettingMetadata.CapabilitiesOverride = SettingMetadata.DesktopForwardPlus | SettingCapabilities.FsrEngine;
+			AssertThat(SettingMetadata.OffersOption("render_scaler", "fsr4")).IsTrue();
 		}
 		finally
 		{
@@ -77,8 +81,10 @@ public sealed class EngineRtxTests
 		{
 			SettingMetadata.CapabilitiesOverride = SettingMetadata.DesktopForwardPlus;
 			AssertThat(SettingMetadata.NeedsRestartAt("render_scaler", "dlss")).IsFalse();
+			AssertThat(SettingMetadata.NeedsRestartAt("render_scaler", "fsr4")).IsFalse();
 			AssertThat(SettingMetadata.NeedsRestartAt(Engine_Rtx.FrameGenerationKey, "2x")).IsFalse();
-			SettingMetadata.CapabilitiesOverride = SettingMetadata.DesktopForwardPlus | SettingCapabilities.RtxEngine | SettingCapabilities.RayTracingEngine;
+			SettingMetadata.CapabilitiesOverride = SettingMetadata.DesktopForwardPlus | SettingCapabilities.RtxEngine |
+				SettingCapabilities.FsrEngine | SettingCapabilities.RayTracingEngine;
 			AssertWaitsForLaunch();
 		}
 		finally
@@ -90,6 +96,7 @@ public sealed class EngineRtxTests
 	private static void AssertWaitsForLaunch()
 	{
 		AssertThat(SettingMetadata.NeedsRestartAt("render_scaler", "dlss")).IsTrue();
+		AssertThat(SettingMetadata.NeedsRestartAt("render_scaler", "fsr4")).IsTrue();
 		AssertThat(SettingMetadata.NeedsRestartAt("render_scaler", "fsr2")).IsFalse();
 		AssertThat(SettingMetadata.NeedsRestartAt(Engine_Rtx.FrameGenerationKey, "2x")).IsTrue();
 		AssertThat(SettingMetadata.NeedsRestartAt(Engine_Rtx.FrameGenerationKey, "off")).IsFalse();
@@ -104,16 +111,16 @@ public sealed class EngineRtxTests
 	[TestCase]
 	public void TheLogSaysWhatRunsAndWhyNot()
 	{
-		AssertThat(Engine_Rtx.Describe(false, "off", 0, 0, false, "off", default, "off", "off"))
+		AssertThat(Engine_Rtx.Describe(false, "off", 0, 0, "off", default, "off", "off"))
 			.IsEqual("[rtx] DLSS not chosen; frame generation off; ray-traced sun shadows off");
-		AssertThat(Engine_Rtx.Describe(true, "on", 1, 0, false, "scheduling is off", Sun(3), "on", "off"))
+		AssertThat(Engine_Rtx.Describe(true, "on", 1, 0, "scheduling is off", Sun(3), "on", "off"))
 			.IsEqual("[rtx] DLSS on; frame generation 2x asked, scheduling is off; ray-traced sun shadows 3, on");
-		AssertThat(Engine_Rtx.Describe(true, "on", 3, 1, false, "on", default, "off", "off"))
+		AssertThat(Engine_Rtx.Describe(true, "on", 3, 1, "on", default, "off", "off"))
 			.IsEqual("[rtx] DLSS on; frame generation 4x asked, 2x is the most this card does, on; ray-traced sun shadows off");
-		AssertThat(Engine_Rtx.Describe(true, "on", 3, 3, false, "on", default, "off", "off")).Contains("frame generation 4x, on;");
-		AssertThat(Engine_Rtx.Describe(true, "on", 1, 0, true, "off", default, "off", "off")).Contains("2x asked, off: it does not work with HDR");
+		AssertThat(Engine_Rtx.Describe(true, "on", 3, 3, "on", default, "off", "off")).Contains("frame generation 4x, on;");
+		AssertThat(Engine_Rtx.Describe(false, "off", 0, 0, "off", default, "off", "off", "on, FSR 3.1.6")).StartsWith("[rtx] FSR 4 on, FSR 3.1.6; frame");
 		var rays = Sun(1) with { LeafShadows = true, Reflections = 2, Water = true };
-		AssertThat(Engine_Rtx.Describe(false, "off", 0, 0, false, "off", rays, "on", "the card has no ray tracing"))
+		AssertThat(Engine_Rtx.Describe(false, "off", 0, 0, "off", rays, "on", "the card has no ray tracing"))
 			.EndsWith("ray-traced sun shadows 1, on; other ray tracing reflections 2, water, leaf shadows, the card has no ray tracing");
 	}
 
@@ -234,8 +241,13 @@ public sealed class EngineRtxTests
 		AssertThat(lines[2]).EndsWith("not running, unsupported: no ray queries");
 		AssertThat(lines[3]).EndsWith("not running, starts at the next launch");
 
+		var fsr4 = Settings(("render_scaler", "fsr4"));
+		AssertThat(Engine_Rtx.StatusLines(fsr4, "off", 0, "off", "off", "off", "on, FSR 4.1.2").Single()).IsEqual("FSR 4: on, FSR 4.1.2");
+		AssertThat(Engine_Rtx.StatusLines(fsr4, "off", 0, "off", "off", "off", "off").Single()).IsEqual("FSR 4: starts at the next launch, FSR 2.2 instead");
+
+		// HDR output does not stand in the way: the engine shows HDR10 while it makes frames.
 		var hdr = Settings((Engine_Rtx.FrameGenerationKey, "2x"), ("hdr_output", "true"));
-		AssertThat(Engine_Rtx.StatusLines(hdr, "on", 0, "on", "off", "off").Single()).Contains("not running, needs").EndsWith("Off");
+		AssertThat(Engine_Rtx.StatusLines(hdr, "on", 1, "on", "off", "off").Single()).IsEqual("Frame Generation: 2x");
 	}
 
 	/// <summary>
@@ -256,6 +268,7 @@ public sealed class EngineRtxTests
 		packer = packer[packer.IndexOf("byte Metallic(", System.StringComparison.Ordinal)..packer.IndexOf("float Smoothstep(", System.StringComparison.Ordinal)];
 		AssertThat(Ramps(packer).Length).IsEqual(2);
 		AssertThat(Ramps(Body(shader, "float fable_metal("))).IsEqual(Ramps(packer));
-		AssertThat(shader).Contains("has_envmap ? 1.0 : fable_traced_gloss(sqrt(spec_colour), spec_power)");
+		AssertThat(shader).Contains("has_envmap && traced_finish == 0 ? 1.0 : fable_traced_gloss(sqrt(spec_colour), spec_power)");
+		AssertThat(shader).Contains($"uniform int {Refii.Models.Engine_SurfaceFinish.ShaderParameter} = 0;");
 	}
 }

@@ -836,6 +836,13 @@ public static partial class Engine_MdlMaterial
                 {
                     mat.SetShaderParameter(Refii.Hero.Engine_SkinSurfaces.ShaderParameter, skin);
                 }
+                // Ray-traced reflections: only a surface whose name says what it is carries the parameter.
+                Engine_SurfaceFinish.Finish finish =
+                    Engine_SurfaceFinish.Of(material.Diffuse, material.EnvironmentMap.Length != 0);
+                if (finish != Engine_SurfaceFinish.Finish.ByHighlight)
+                {
+                    mat.SetShaderParameter(Engine_SurfaceFinish.ShaderParameter, (int)finish);
+                }
                 if (albedo is not null)
                 {
                     mat.SetShaderParameter("albedo_tex", albedo);

@@ -39,8 +39,9 @@ public sealed class Engine_BenchmarkComparison
 	/// <param name="SunRays">The engine's word on the sun's rays; "on" when they run.</param>
 	/// <param name="SceneRays">The engine's word on all other rays.</param>
 	/// <param name="Dlss">Whether DLSS runs when asked.</param>
+	/// <param name="Fsr4">Whether FSR 4 runs when asked.</param>
 	/// <param name="GeneratedFramesMax">The most frames the card puts between two drawn ones.</param>
-	public readonly record struct Abilities(string SunRays, string SceneRays, bool Dlss, int GeneratedFramesMax);
+	public readonly record struct Abilities(string SunRays, string SceneRays, bool Dlss, bool Fsr4, int GeneratedFramesMax);
 
 	private const string PresetWords = "REFII_SET_RAY_TRACING_PRESET";
 	private readonly List<Result> _results = new();
@@ -69,7 +70,10 @@ public sealed class Engine_BenchmarkComparison
 	/// <param name="can">What runs on this computer.</param>
 	public static Engine_BenchmarkComparison Plan(Func<string, string> value, Abilities can)
 	{
-		bool usesDlss = Engine_Rtx.NeedsLaunchSwitch("render_scaler", value("render_scaler"));
+		// DLSS or FSR 4 gets a run of its own, after the others with FSR 2.2.
+		string scaler = value("render_scaler").Trim().Trim('"').ToLowerInvariant();
+		bool usesScaler = Engine_Rtx.NeedsLaunchSwitch("render_scaler", scaler);
+		string scalerName = scaler == Engine_Rtx.Fsr4Scaler ? "FSR 4" : "DLSS";
 		bool usesFrames = Engine_Rtx.NeedsLaunchSwitch(Engine_Rtx.FrameGenerationKey, value(Engine_Rtx.FrameGenerationKey));
 		var none = new Dictionary<string, string>(RayTracingPresets.Values(RayTracingPresets.Off)!, StringComparer.Ordinal)
 		{
@@ -78,7 +82,7 @@ public sealed class Engine_BenchmarkComparison
 			[Engine_DynamicResolution.EnabledKey] = "false",
 			[Engine_Rtx.FrameGenerationKey] = "off",
 		};
-		if (usesDlss)
+		if (usesScaler)
 		{
 			none["render_scaler"] = "fsr2";
 		}
@@ -141,22 +145,18 @@ public sealed class Engine_BenchmarkComparison
 			together = steps[^1].Name;
 		}
 
-		if (usesDlss && !can.Dlss)
+		if (usesScaler && !(scaler == Engine_Rtx.Fsr4Scaler ? can.Fsr4 : can.Dlss))
 		{
-			skipped.Add(new("DLSS", "does not run here"));
+			skipped.Add(new(scalerName, "does not run here"));
 		}
-		else if (usesDlss)
+		else if (usesScaler)
 		{
-			all = With(all, ("render_scaler", value("render_scaler").Trim().Trim('"').ToLowerInvariant()));
-			together += " + DLSS";
+			all = With(all, ("render_scaler", scaler));
+			together += " + " + scalerName;
 			steps.Add(new(together, "REFII_SET_RENDER_SCALER", string.Empty, all));
 		}
 
-		if (usesFrames && RuntimeConfig.NormalizeBoolValue(value("hdr_output")) == "true")
-		{
-			skipped.Add(new("Frame Generation", $"needs {SettingConflictRules.LabelOf("hdr_output")}: Off"));
-		}
-		else if (usesFrames && can.GeneratedFramesMax < 1)
+		if (usesFrames && can.GeneratedFramesMax < 1)
 		{
 			skipped.Add(new("Frame Generation", "does not run here"));
 		}
