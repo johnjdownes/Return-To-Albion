@@ -761,6 +761,7 @@ public partial class FableFx : Node3D
 			_visibilitySlot = -1;
 		}
 		_system.Clear();
+		ClearGlow();
 		FreeLayerInstances();
 	}
 
@@ -827,6 +828,7 @@ public partial class FableFx : Node3D
 		if (what == NotificationTransformChanged)
 		{
 			_transformDirty = true;
+			Engine_RayGlow.Dirty |= _glow.Count != 0;
 			Transform3D world = CachedGlobalTransform;
 			_addInstance?.SetTransform(world);
 			_dispInstance?.SetTransform(world);
@@ -838,6 +840,7 @@ public partial class FableFx : Node3D
 		else if (what == NotificationVisibilityChanged)
 		{
 			bool visible = IsVisibleInTree();
+			Engine_RayGlow.Dirty |= _glow.Count != 0;
 			_addInstance?.SetVisible(visible);
 			_dispInstance?.SetVisible(visible);
 			foreach (Engine_FxLayerInstance instance in _meshInstances.Values)
@@ -991,6 +994,7 @@ public partial class FableFx : Node3D
 				_hasActiveMeshParticles = false;
 				_meshParticleWorldBox = null;
 			}
+			ClearGlow();
 			bool hideLights = culledByFade || SuppressLights;
 			if (_lights.Count == 0 || hideLights)
 			{
@@ -1025,14 +1029,27 @@ public partial class FableFx : Node3D
 		bool frozen = !OnUiStage && cullCamera is not null &&
 			!InAnyView(cullCamera, sharedCameraPos, out bool farOnly, out hideRender) &&
 			(!farOnly || _emitted || HasGeometry || lightsOnly);
+		// Its light on what is behind the camera shows in mirrors and as bounced light, so near the eye it goes on.
+		bool forRays = frozen && hideRender && RaysSeeLights(sharedCameraPos);
 		if (!Refii.Core.Engine_CullingAudit.FreezeFreeCamActive)
 		{
 			SetRenderHidden(frozen && hideRender);
+			SetLightsForRays(forRays);
+		}
+		if (forRays)
+		{
+			_unseenSeconds += delta;
+			frozen = _unseenSeconds < UnseenStepSeconds;
 		}
 		if (frozen)
 		{
 			++FrozenThisFrame;
 			return;
+		}
+		if (_unseenSeconds > 0.0)
+		{
+			delta = forRays ? _unseenSeconds : delta;
+			_unseenSeconds = 0.0;
 		}
 
 		FrameWork.Lap(1, ref lapAt);
@@ -1287,8 +1304,8 @@ public partial class FableFx : Node3D
 		bool meshArrived = DrainLoadedMeshes();
 		if (_system.LastSteps == 0 && !_system.LastRebased && !turned && !ribbonDirty && (addMesh is null) == _emitAddNull && !meshArrived)
 		{
-			if (_emitDispActive) Engine_DisplacementGate.WakeEffect(this, CachedGlobalTransform, _dispMesh);
-			if (_emitAddActive) Engine_FxAdditiveLayer.NotifyActive();
+			if (_emitDispActive && !_renderHidden) Engine_DisplacementGate.WakeEffect(this, CachedGlobalTransform, _dispMesh);
+			if (_emitAddActive && !_renderHidden) Engine_FxAdditiveLayer.NotifyActive();
 			if (fast) PublishStepAlphaFast();
 			FrameWork.Lap(4, ref lapAt);
 			if (_hasActiveMeshParticles || _meshNodes.Count > 0)
@@ -1338,12 +1355,13 @@ public partial class FableFx : Node3D
 			_mesh, _lookupMaterial, cameraPos, Vector3.Right, Vector3.Up, _meshData, _dispMesh, addMesh, true, groundConform);
 		lapAt = System.Diagnostics.Stopwatch.GetTimestamp();
 		bool wasAddActive = _emitAddActive;
+		GatherGlow();
 		_emitMainActive = _system.HasUsedSurfaces(_mesh);
 		_emitDispActive = _dispMesh is not null && _system.HasUsedSurfaces(_dispMesh);
 		_emitAddActive = addMesh is not null && _system.HasUsedSurfaces(addMesh);
 		if (!fast) PublishStepAlpha();
-		if (_emitDispActive) Engine_DisplacementGate.WakeEffect(this, CachedGlobalTransform, _dispMesh);
-		if (_emitAddActive)
+		if (_emitDispActive && !_renderHidden) Engine_DisplacementGate.WakeEffect(this, CachedGlobalTransform, _dispMesh);
+		if (_emitAddActive && !_renderHidden)
 		{
 			Engine_FxAdditiveLayer.NotifyActive();
 			Engine_FxAdditiveLayer.NotifyDirty();
@@ -2249,6 +2267,7 @@ public partial class FableFx : Node3D
 			_lightCache.Add(default);
 			AddChild(light);
 			Engine_FxLightLimit.Track(light);
+			Refii.Lighting.Engine_RayLights.TrackFlame(light);
 
 			// THE GLOW LAYER. The guest gives every in-range, in-frustum, non-black light a
 			// glow quad, gated on a per-light texture key the shipped FX data never states —

@@ -34,6 +34,10 @@ namespace Refii.Lighting;
 /// ranks visibility and maps from its own eye with its own limits, and the union is applied: a
 /// lamp in either player's view is in view, and neither player's share shrinks for the other's.
 ///
+/// TRACED SHADOWS NEED NO BUDGET. While the engine traces them, no fixture gets a map, every one with somebody in its
+/// pool may have a traced shadow, and the engine picks among them and the fires and spells. And while rays see what is
+/// behind the camera, a near fixture there stays on for them alone (<see cref="Engine_RayLights"/>).
+///
 /// ONE PASS A FRAME, WHATEVER THE REGION COUNT. Every streamed region that spawned a light mounts
 /// one of these, and the registry it walks is the whole level's, so the state is static and the
 /// first node to run a frame does the frame's work. Nothing here allocates per pass: the
@@ -213,6 +217,12 @@ public partial class Engine_LightShadowBudget : Node
 		public float LastFogFar;
 		public bool Shown;
 		public bool Casting;
+
+		/// <summary>Whether it may have a traced shadow, which takes the place of a map (<see cref="Engine_RayLights"/>).</summary>
+		public bool RayShadow;
+
+		/// <summary>Whether it is off camera and on for rays alone.</summary>
+		public bool OnlyRays;
 		public byte InFrustumBy;
 		public byte VisibleBy;
 		public byte WantedBy;

@@ -199,6 +199,55 @@ public sealed class FxFastPathsTests
 	}
 
 	/// <summary>
+	/// What ray tracing is told of the flames: exactly the quads of the additive batches that face the camera, each with
+	/// the corners, picture and colour it is drawn with.
+	/// </summary>
+	[TestCase]
+	public void RaysAreToldOfEveryGlowingQuad()
+	{
+		FxBank bank = Bank();
+		foreach (FxSystemDef lit in bank.Systems) lit.Visuals[0].Alpha = 0.8f; // As faint as they are for the other tests, none would glow.
+		Engine_FxSystem system = Built(bank, ("fastpaths", Vector3.Zero));
+		int checkedQuads = 0;
+		for (int frame = 0; frame < 45; frame++)
+		{
+			Step(system, 1);
+			system.Assemble(Eyes[0], Vector3.Right, Vector3.Up, new Dictionary<string, Engine_FxSystem.MeshInstanceData>(), true, true);
+			var glow = new List<Engine_RayGlow.Quad>();
+			system.GatherGlow(glow, layerPresent: true);
+			var expected = new List<(string Mode, (Vector3 Pos, Vector2 Uv, Color Col, Vector2 Off, Vector4 Motion)[] Corners)>();
+			foreach (Batch batch in Snapshot(system).Values.Where(b => b.Mode is "add" or "addone"))
+			{
+				expected.AddRange(batch.Vertices.Chunk(6)
+					.Where(c => c.All(v => v.Off != Vector2.Zero) && c[0].Col.A * Math.Max(c[0].Col.R, Math.Max(c[0].Col.G, c[0].Col.B)) > 0.01f)
+					.Select(c => (batch.Mode, c)));
+			}
+
+			AssertThat(glow.Count).IsEqual(expected.Count);
+			for (int i = 0; i < glow.Count; i++)
+			{
+				Engine_RayGlow.Quad quad = glow[i];
+				(string mode, var corners) = expected[i];
+				AssertThat(quad.InLayer).IsEqual(mode == "addone");
+				foreach ((Vector3 pos, Vector2 uv, Color col, Vector2 off, _) in corners)
+				{
+					// The engine's shader: along the sprite's own axes, right and up, the picture's top row at the top.
+					Vector2 at = off.Rotated(-quad.Roll) / new Vector2(quad.HalfWidth, quad.HalfHeight);
+					AssertThat(MathF.Abs(MathF.Abs(at.X) - 1f) + MathF.Abs(MathF.Abs(at.Y) - 1f)).IsLess(1e-3f);
+					Vector2 seen = quad.UvOffset + (quad.UvSize * ((new Vector2(at.X, -at.Y) * 0.5f) + new Vector2(0.5f, 0.5f)));
+					AssertThat(seen.DistanceTo(uv)).IsLess(1e-3f);
+					AssertThat(pos).IsEqual(quad.Position);
+					AssertThat(quad.Colour.G).IsEqualApprox(col.G * col.A, 1e-5f);
+				}
+
+				checkedQuads++;
+			}
+		}
+
+		AssertThat(checkedQuads).IsGreater(50);
+	}
+
+	/// <summary>
 	/// Bit-identical batches at every age, distance and intensity, with most particles rejected
 	/// early and whole emitters passed over (one placement sits past its fade from most eyes).
 	/// </summary>

@@ -850,6 +850,29 @@ public sealed partial class Engine_FxSystem
         rotUp = (up * c) - (right * s);
     }
 
+    /// <summary>
+    /// Adds the glowing quads of the last emit to <paramref name="into"/>: those of additive batches that face the
+    /// camera. <paramref name="layerPresent"/> says whether the additive layer composites the ONE/ONE ones.
+    /// </summary>
+    internal void GatherGlow(List<Engine_RayGlow.Quad> into, bool layerPresent)
+    {
+        foreach (KeyValuePair<DrawKey, List<(Vector3 Pos, Vector2 Uv, Color Col, Vector2 Off, Vector4 Motion)>> batch in _batches)
+        {
+            if (batch.Key.Mode is not ("add" or "addone")) continue;
+            List<(Vector3 Pos, Vector2 Uv, Color Col, Vector2 Off, Vector4 Motion)> corners = batch.Value;
+            for (int i = 0; i + 5 < corners.Count; i += 6)
+            {
+                // EmitBillboard's order. A quad built out in the world has no offsets, and no size here.
+                if (Engine_RayGlow.TryQuad(
+                    corners[i].Pos, corners[i].Off, corners[i + 2].Off, corners[i + 4].Off, corners[i].Uv, corners[i + 1].Uv,
+                    corners[i].Col, batch.Key.Texture, layerPresent && batch.Key.Mode == "addone", out Engine_RayGlow.Quad quad))
+                {
+                    into.Add(quad);
+                }
+            }
+        }
+    }
+
     private static void EmitBillboard(
         List<(Vector3, Vector2, Color, Vector2, Vector4)> sink, VisualRuntime vis, Vector3 centre, ParticleState pt, float hx, float hy,
         float[] col, float alpha, float tLife, Vector3 cameraRight, Vector3 cameraUp, Vector4 motion,

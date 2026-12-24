@@ -205,6 +205,12 @@ public static partial class Engine_Rtx
 	/// <summary>Whether the engine's rays give the ambient occlusion now, in place of <c>Engine_ScreenSpaceAoEffect</c>.</summary>
 	public static bool AmbientOcclusionTraced { get; private set; }
 
+	/// <summary>Whether lamps, fires and spells get their shadows from rays now (<see cref="LampShadowsKey"/>).</summary>
+	public static bool LampShadowsTraced { get; private set; }
+
+	/// <summary>Whether something traced now shows what lights shine on off camera: bounced light, reflections or water.</summary>
+	public static bool OffCameraLightTraced { get; private set; }
+
 	/// <summary>Raised on the main thread when one of the <c>…Traced</c> answers changes.</summary>
 	public static event Action? TracedChanged;
 
@@ -363,6 +369,13 @@ public static partial class Engine_Rtx
 		return (runs && rays.Reflections > 0, runs && rays.Water, runs && rays.LightShafts, runs && rays.AmbientOcclusion > 0);
 	}
 
+	/// <summary>The same for our lights: whether rays cast their shadows, and whether rays see what they light off camera. Pure.</summary>
+	internal static (bool LampShadows, bool OffCamera) TracedLights(RayTracing rays, string sceneStatus)
+	{
+		bool runs = sceneStatus == "on";
+		return (runs && rays.LampShadows > 0, runs && (rays.BouncedLight > 0 || rays.Reflections > 0 || rays.Water));
+	}
+
 	/// <summary>Hands the ray tracing choices to the engine and to our shaders, when they changed.</summary>
 	private static void ApplyRays(RayTracing rays)
 	{
@@ -397,6 +410,7 @@ public static partial class Engine_Rtx
 		WaterTraced = water;
 		LightShaftsTraced = shafts;
 		AmbientOcclusionTraced = occlusion;
+		(LampShadowsTraced, OffCameraLightTraced) = TracedLights(rays, RaySceneStatus);
 		TracedChanged?.Invoke();
 	}
 

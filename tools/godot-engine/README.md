@@ -39,7 +39,7 @@ the rest can change at any time. Without a suitable card the ordinary effects ar
 | `reflections/quality` | Reflections that also show what is off screen, in place of SSR |
 | `bounced_light/quality` | Light from one surface onto another, in place of SDFGI, VoxelGI and SSIL |
 | `leaf_shadows` | Exact sunlight through leaves and fences |
-| `shader_rays` | `trace_light(origin, direction, max_distance)` in spatial shaders, and `RenderSceneBuffersRD.get_ray_tracing_scene()` for compositor effects |
+| `shader_rays` | `trace_light(origin, direction, max_distance)` in spatial shaders, `trace_glow()` for the flames on the way, and `RenderSceneBuffersRD.get_ray_tracing_scene()` for compositor effects |
 | `distance`, `bias` | How far from the camera rays see, and how far they start from a surface |
 
 Quality is 0 (off) to 3. Sun shadows have their own settings, under
@@ -54,6 +54,15 @@ A material tells rays about itself by the names of its uniforms:
 | `ray_traced_rest_pose` | Its vertex shader's movement can be ignored |
 | `ray_traced_exact_pose` | Its vertex shader's movement matters |
 | `ray_traced_solid_caster` | It discards, but only casts shadows and casts them as if solid |
+
+Two methods of `RenderingServer` tell rays about fire:
+
+| Method | What it does |
+|---|---|
+| `light_set_ray_traced_shadow(light, enabled, source_size)` | The light competes for one of the eight traced shadows without having a shadow map. `source_size` is the radius of the flame |
+| `scenario_set_ray_traced_glow(scenario, sprites, textures)` | Glowing sprites that reflections show. Rays see solid things only |
+
+Omni and spot lights off screen light what reflections and bounced light find there. A light on no visual layer does only that.
 
 A material that calls `screen_occlusion()` or `screen_reflection()` applies the result itself.
 

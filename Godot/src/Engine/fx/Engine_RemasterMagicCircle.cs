@@ -1355,6 +1355,7 @@ public static class Engine_RemasterMagicCircle
 			Visible = false,
 		};
 		Engine_FxLightLimit.Track(light);
+		Refii.Lighting.Engine_RayLights.TrackFlame(light);
 
 		root.AddChild(ringNode);
 		root.AddChild(motes);

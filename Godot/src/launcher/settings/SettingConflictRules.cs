@@ -528,7 +528,7 @@ public static class SettingConflictRules
 				"Rays only replace the shadows the sun already casts. With Directional Sun & Moon Shadows off, or their distance at 0, there are none to replace in most places.");
 			Builds("ray_traced_lamps_need_lamp_shadows", Refii.Core.Engine_Rtx.LampShadowsKey,
 				"Ray-Traced Lamp Shadows Need Lamp Shadows",
-				"Rays only replace the shadows lamps already cast. With Dynamic Torch & Lamp Shadows off, only a few of the original lamps cast any.");
+				"With Dynamic Torch & Lamp Shadows off, only fires, spells and a few of the original lamps cast a shadow, whether by rays or not.");
 			Builds("ray_traced_shafts_need_fog", Refii.Core.Engine_Rtx.LightShaftsKey,
 				"Ray-Traced Lamp Shafts Need Volumetric Fog",
 				"The glow in the air around lamps is part of 3D Volumetric Fog & Light Rays, and the Ultra Low surface shaders leave it out. Without it, there is nothing for rays to cut into.");

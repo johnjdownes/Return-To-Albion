@@ -58,6 +58,8 @@ public partial class Engine_LightShadowBudget
 					fixture.ShadowSeen0 = was[slot].ShadowSeen0;
 					fixture.ShadowSeen1 = was[slot].ShadowSeen1;
 					fixture.ShaftActive = was[slot].ShaftActive;
+					fixture.RayShadow = was[slot].RayShadow;
+					fixture.OnlyRays = was[slot].OnlyRays;
 					fixture.VisibilitySlot = was[slot].VisibilitySlot;
 					fixture.VolumetricSlot = was[slot].VolumetricSlot;
 					was[slot].VisibilitySlot = -1;
@@ -193,9 +195,9 @@ public partial class Engine_LightShadowBudget
 
 				// Treat a light whose budget eviction fade target is 0 as not currently held on, so
 				// looking back at it triggers `Apply` to immediately ramp it back up to 1.
-				f.Shown = f.Node.Visible &&
+				f.Shown = f.Node.Visible && !f.OnlyRays &&
 					(!_visibilityTarget.TryGetValue(f.Node, out float visTarget) || visTarget > 0.0f);
-				f.Casting = f.Node.ShadowEnabled;
+				f.Casting = f.Node.ShadowEnabled || f.RayShadow;
 				if (!f.Omni && f.SpotDir.LengthSquared() < 0.5f)
 				{
 					f.SpotDir = (-f.Node.GlobalBasis.Z).Normalized();
@@ -234,7 +236,7 @@ public partial class Engine_LightShadowBudget
 		// Lights with no characters/entities in their pool cannot cast dynamic shadows and are culled.
 		// Each view ranks from its own player — player one's from the hero, player two's from player
 		// two — and takes the whole budget; the union casts.
-		int maxShadows = Budget > 0 ? Budget : (MaxDynamicEntityShadowLights > 0 ? MaxDynamicEntityShadowLights : int.MaxValue);
+		int maxShadows = Engine_RayLights.ShadowsTraced ? int.MaxValue : Budget > 0 ? Budget : (MaxDynamicEntityShadowLights > 0 ? MaxDynamicEntityShadowLights : int.MaxValue);
 		for (int v = 0; v < views; v++)
 		{
 			Vector3 eye = _views[v].GlobalPosition;
@@ -257,16 +259,79 @@ public partial class Engine_LightShadowBudget
 		Eligible = eligible;
 	}
 
+	/// <summary>Whether a fixture that no view shows stays on for rays: near one of the eyes, while rays look off camera.</summary>
+	private static bool StaysForRays(in Fixture fixture, bool seenOffCamera)
+	{
+		if (!seenOffCamera || !LightsEnabled || !fixture.InTree || fixture.BaseEnergy <= 0.0001f)
+		{
+			return false;
+		}
+
+		for (int v = 0; v < _viewsLast; v++)
+		{
+			if (Engine_RayLights.Near(_lastCameraPos[v].DistanceTo(fixture.At)))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/// <summary>Turns a fixture on for rays alone, or ends that.</summary>
+	private static void SetOnlyRays(ref Fixture fixture, bool only)
+	{
+		if (only == fixture.OnlyRays)
+		{
+			return;
+		}
+
+		Light3D light = fixture.Node;
+		fixture.OnlyRays = only;
+		light.Visible = only;
+		light.LightEnergy = only ? fixture.BaseEnergy : 0.0f;
+		Engine_RayLights.KeepForRays(light, only);
+	}
+
+	/// <summary>Lets a fixture compete for a traced shadow in place of a map, or ends that.</summary>
+	private static void SetRayShadow(ref Fixture fixture, bool enabled)
+	{
+		Light3D light = fixture.Node;
+		if (enabled && light.ShadowEnabled)
+		{
+			light.ShadowEnabled = false;
+			_fading.Remove(light);
+		}
+
+		if (enabled == fixture.RayShadow)
+		{
+			return;
+		}
+
+		fixture.RayShadow = enabled;
+		fixture.Casting = enabled;
+		light.ShadowOpacity = enabled ? 1.0f : 0.0f;
+		Engine_RayLights.SetShadow(light, enabled, Engine_RayLights.LampSize);
+	}
+
 	/// <summary>Writes the visible set and the shadow set to the nodes, starting each fade.</summary>
 	private static void Apply()
 	{
 		int casting = 0;
 		int wanted = 0;
+		bool shadowsTraced = Engine_RayLights.ShadowsTraced;
+		bool seenOffCamera = Engine_RayLights.SeenOffCamera;
 		for (int i = 0; i < _count; i++)
 		{
 			ref Fixture f = ref _fixtures[i];
 			Light3D light = f.Node;
 			bool show = f.VisibleBy != 0 && f.RuntimeActive;
+			SetOnlyRays(ref f, f.InFrustumBy == 0 && f.RuntimeActive && StaysForRays(f, seenOffCamera));
+			if (f.RayShadow && (!shadowsTraced || f.WantedBy == 0 || f.InFrustumBy == 0 || !f.RuntimeActive))
+			{
+				SetRayShadow(ref f, false);
+			}
+
 			if (!f.RuntimeActive)
 			{
 				if (f.Shown || light.Visible)
@@ -289,7 +354,7 @@ public partial class Engine_LightShadowBudget
 			{
 				// Strict off-camera culling: any placed light outside every active camera frustum
 				// is turned off immediately (`Visible = false`, `LightEnergy = 0`) with zero hold or fade linger.
-				if (f.Shown || light.Visible)
+				if (!f.OnlyRays && (f.Shown || light.Visible))
 				{
 					light.LightEnergy = 0.0f;
 					light.Visible = false;
@@ -343,7 +408,6 @@ public partial class Engine_LightShadowBudget
 			if (f.WantedBy != 0)
 			{
 				wanted++;
-				casting++;
 				uint desiredMask = Engine_LevelLights.CasterMaskOf(
 					includeDynamicEntities: !f.FloatingAmbient,
 					isIndoorLight: f.IndoorBit,
@@ -356,6 +420,15 @@ public partial class Engine_LightShadowBudget
 					f.ShadowMask = desiredMask;
 				}
 
+				ApplyMode(light, f.Omni);
+				if (shadowsTraced)
+				{
+					SetRayShadow(ref f, true);
+					continue;
+				}
+
+				casting++;
+
 				// Its map is about to render, unless the lite shaders are built without shadow sampling (lite_shadowless).
 				if (!f.Casting && Refii.Models.Engine_ShaderSpecialisation.ShadowCast("a placed light"))
 				{
@@ -364,7 +437,6 @@ public partial class Engine_LightShadowBudget
 					f.Casting = true;
 				}
 
-				ApplyMode(light, f.Omni);
 				_fading[light] = 1.0f;
 			}
 			else if (f.Casting)
@@ -373,7 +445,7 @@ public partial class Engine_LightShadowBudget
 			}
 		}
 
-		Casting = casting;
+		Casting = wanted;
 		_wantedCount = wanted;
 		if (casting > 0)
 		{

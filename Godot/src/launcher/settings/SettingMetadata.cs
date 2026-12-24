@@ -1210,7 +1210,7 @@ public static partial class SettingMetadata
                 Order: 42),
             [Refii.Core.Engine_Rtx.LampShadowsKey] = new(
                 SettingsTab.Graphics, "Ray Tracing Effects", SettingTier.Advanced, "Ray-Traced Lamp Shadows",
-                "Lamps, torches and spells cast live shadows by tracing rays, up to eight lights at once. Modern lighting only.",
+                "Lamps, fires, torches and spells cast live shadows by tracing rays: up to eight lights at once, four on Low. Modern lighting only.",
                 Order: 43),
             [Refii.Core.Engine_Rtx.LightShaftsKey] = new(
                 SettingsTab.Graphics, "Ray Tracing Effects", SettingTier.Advanced, "Ray-Traced Lamp Shafts",

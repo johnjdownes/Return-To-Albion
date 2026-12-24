@@ -626,6 +626,7 @@ public static class Engine_FxRecipes
 				ShadowEnabled = false,
 			};
 			node.AddChild(light);
+			Refii.Lighting.Engine_RayLights.TrackFlame(light);
 			children.Add(light);
 		}
 
