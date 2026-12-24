@@ -324,12 +324,17 @@ public static class ReleaseInstaller
 		}
 	}
 
-	/// <summary>The space free for <paramref name="path"/>'s disk; null when the system does not say.</summary>
+	/// <summary>The space free for <paramref name="path"/>'s disk, whether or not the path is there yet; null when the system does not say.</summary>
 	public static long? FreeBytes(string path)
 	{
 		try
 		{
 			string full = Path.GetFullPath(path);
+			while (!OperatingSystem.IsWindows() && !Directory.Exists(full) && Path.GetDirectoryName(full) is { Length: > 0 } parent)
+			{
+				full = parent; // Only a folder that exists has a disk there.
+			}
+
 			string name = OperatingSystem.IsWindows() ? Path.GetPathRoot(full) ?? full : full;
 			return new DriveInfo(name).AvailableFreeSpace;
 		}

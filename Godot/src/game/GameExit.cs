@@ -22,10 +22,13 @@ public static class GameExit
 	/// </summary>
 	public static void ToDesktop(SceneTree tree)
 	{
-		GD.Print("[game-exit] quitting the game; the launcher comes back");
+		GD.Print(QuittingLine);
 		Quitting = true;
 		tree.Quit();
 	}
+
+	/// <summary>What the log says once the player has chosen to quit: a fault after it is no crash to tell them about.</summary>
+	internal const string QuittingLine = "[game-exit] quitting the game; the launcher comes back";
 
 	/// <summary>True once the game has been asked to end: a session stopping after that is the exit, not a failure.</summary>
 	public static bool Quitting { get; private set; }

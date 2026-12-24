@@ -25,7 +25,7 @@ public enum GameEndCause
 /// </summary>
 /// <remarks>
 /// Every ordinary end of the game leaves exit code 0 (<see cref="Refii.Game.GameExit.EndChildProcess"/>), so any other code is
-/// a failure, apart from the ones a system gives a program it asked to stop. What kind of failure is read from the end of the
+/// a failure, apart from the ones a system gives a program it asked to stop, and faults after the player chose to quit. What kind of failure is read from the end of the
 /// game's own log: the engine names a lost graphics device there before it ends.
 /// </remarks>
 public static class GameEnding
@@ -39,7 +39,8 @@ public static class GameEnding
 	/// <param name="windows">Whether the code is a Windows one.</param>
 	public static GameEndCause CauseOf(int? exitCode, string log, bool windows)
 	{
-		if (exitCode is not { } code || code == 0 || AskedToStop(code, windows))
+		if (exitCode is not { } code || code == 0 || AskedToStop(code, windows) ||
+			log.Contains(Refii.Game.GameExit.QuittingLine, StringComparison.Ordinal))
 		{
 			return GameEndCause.Normal;
 		}

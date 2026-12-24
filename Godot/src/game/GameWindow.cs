@@ -324,6 +324,7 @@ public partial class GameWindow : Node
 			GetTree().Root.CloseRequested += () =>
 			{
 				GD.Print("[window] close_requested from the window manager");
+				GD.Print(GameExit.QuittingLine);
 				GetTree().Quit();
 			};
 		}

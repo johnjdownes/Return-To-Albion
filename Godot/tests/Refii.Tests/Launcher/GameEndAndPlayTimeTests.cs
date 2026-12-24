@@ -39,6 +39,7 @@ public class GameEndAndPlayTimeTests
 		AssertThat(GameEnding.CauseOf(unchecked((int)0xC000013A), "", true)).IsEqual(GameEndCause.Normal);
 		AssertThat(GameEnding.CauseOf(0x40010004, "", true)).IsEqual(GameEndCause.Normal);
 		AssertThat(GameEnding.CauseOf(143, "", false)).IsEqual(GameEndCause.Normal);
+		AssertThat(GameEnding.CauseOf(139, "x\n" + Refii.Game.GameExit.QuittingLine + "\nhandle_crash: signal 11", false)).IsEqual(GameEndCause.Normal);
 
 		AssertThat(GameEnding.CauseOf(unchecked((int)0xC0000005), "", true)).IsEqual(GameEndCause.Error);
 		AssertThat(GameEnding.CauseOf(139, "", false)).IsEqual(GameEndCause.Error);
@@ -118,6 +119,7 @@ public class GameEndAndPlayTimeTests
 		AssertThat(overwritten).IsEqual(600L);
 
 		AssertThat(InstallPipeline.InstallRefusal(image, game, null)).IsEqual("");
+		AssertThat(Refii.Launcher.Updates.ReleaseInstaller.FreeBytes(Path.Combine(_folder, "not", "there", "yet")) > 0).IsTrue();
 		AssertThat(InstallPipeline.InstallRefusal(image, game, InstallPipeline.InstallSpareBytes + 428)).IsEqual("");
 		AssertThat(InstallPipeline.InstallRefusal(image, game, InstallPipeline.InstallSpareBytes + 427).Contains("Not enough free disk space: the game needs 2.0 GB", StringComparison.Ordinal)).IsTrue();
 		File.WriteAllText(image, "not a disc");
