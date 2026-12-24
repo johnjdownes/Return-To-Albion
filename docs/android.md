@@ -40,9 +40,10 @@ co-op work, with the gaps listed at the end.
 - **Godot. ANDROID CANNOT BE EXPORTED RIGHT NOW.** The game moved to our own Godot 4.9 and .NET 10
   (`tools/godot-engine`), while the Android templates, the scripts in `tools/android` and the steps
   below are still for 4.7.1 and .NET 9. Of the seventeen engine patches
-  (`tools/android/godot-patches/README.md`), 0002 and 0004 to 0008 are in the new engine already;
-  0001, 0003, 0011, 0012 and 0013 apply to it as they are; 0009, 0010 and 0014 to 0017 have to be
-  moved by hand. After that the templates need building and a phone to test on.
+  (`tools/android/godot-patches/README.md`), 0002 and 0004 to 0008 are in the new engine already, and
+  the other eleven are moved to it, in `tools/android/godot-patches/4.9`. Still to do: build the
+  templates from our engine's source with NDK r29, move the scripts to those templates and to
+  .NET 10, and test on a phone.
 
 Shared C# that runs on Android must also work under NativeAOT: no reflection-based
 System.Text.Json (use `Engine_Json` and the source-generated contexts), no OpenSSL (hash

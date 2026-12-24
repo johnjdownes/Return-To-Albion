@@ -1,7 +1,11 @@
 # Godot 4.7.1 patches for the Android templates
 
-**The game is on Godot 4.9 now, and these are not moved to it yet, so Android cannot be exported.** `docs/android.md` has
-what is left to do.
+**The game is on Godot 4.9 now, and the templates and scripts are not, so Android cannot be exported.** `docs/android.md` has
+what is left to do. The patches themselves are moved: `4.9/` has the eleven our engine does not have yet, to apply in name
+order on top of `tools/godot-engine/engine.patch`. 0002 and 0004 to 0008 are in the engine already. The files beside this
+one are for 4.7.1, and `build-templates.py` uses only those.
+
+Checked for 4.9 without a phone: they apply in order; see `docs/android.md`.
 
 The Android export uses Godot templates built with these patches. The desktop runs our own
 Godot 4.9 (`tools/godot-engine`).
