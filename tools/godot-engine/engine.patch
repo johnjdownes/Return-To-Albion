@@ -5715,7 +5715,7 @@ index 0000000000..8f47fba449
 +env_fidelityfx.add_source_files(env.drivers_sources, "*.cpp")
 diff --git a/drivers/fidelityfx/fidelityfx.cpp b/drivers/fidelityfx/fidelityfx.cpp
 new file mode 100644
-index 0000000000..b89494aa56
+index 0000000000..4370087cb9
 --- /dev/null
 +++ b/drivers/fidelityfx/fidelityfx.cpp
 @@ -0,0 +1,363 @@
@@ -48868,7 +48868,7 @@ index 49b039a997..3c9c016a4f 100644
  	void set_shared(ClusterBuilderSharedDataRD *p_shared);
 diff --git a/servers/rendering/renderer_rd/effects/dlss.cpp b/servers/rendering/renderer_rd/effects/dlss.cpp
 new file mode 100644
-index 0000000000..6342de37b8
+index 0000000000..f5beaa8af3
 --- /dev/null
 +++ b/servers/rendering/renderer_rd/effects/dlss.cpp
 @@ -0,0 +1,215 @@
@@ -49089,7 +49089,7 @@ index 0000000000..6342de37b8
 +}
 diff --git a/servers/rendering/renderer_rd/effects/dlss.h b/servers/rendering/renderer_rd/effects/dlss.h
 new file mode 100644
-index 0000000000..2caf69b9d2
+index 0000000000..4f3ca9d133
 --- /dev/null
 +++ b/servers/rendering/renderer_rd/effects/dlss.h
 @@ -0,0 +1,107 @@
@@ -49400,7 +49400,7 @@ index 0000000000..cf52f7f011
 +} // namespace RendererRD
 diff --git a/servers/rendering/renderer_rd/effects/rt_scene.cpp b/servers/rendering/renderer_rd/effects/rt_scene.cpp
 new file mode 100644
-index 0000000000..ba281a889c
+index 0000000000..8ba019d4af
 --- /dev/null
 +++ b/servers/rendering/renderer_rd/effects/rt_scene.cpp
 @@ -0,0 +1,1120 @@
@@ -52044,7 +52044,7 @@ index cea319251b..2c8a828972 100644
  	RendererRD::MaterialStorage::ShaderData *_create_sky_shader_func();
  	static RendererRD::MaterialStorage::ShaderData *_create_sky_shader_funcs();
 diff --git a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
-index f13a6f2f06..a3f659a03b 100644
+index f13a6f2f06..31452f5bb8 100644
 --- a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
 +++ b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
 @@ -31,6 +31,7 @@
