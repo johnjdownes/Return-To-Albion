@@ -24,6 +24,7 @@ public partial class LauncherApp
 
 		_testReportRunning = true;
 		string root = Engine_AppRoot.Path, logs = Engine_AppRoot.LogsDirectory, system = DescribeSystem();
+		string launcherLogs = Path.Combine(OS.GetUserDataDir(), "logs");
 		string home = System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile);
 		Task.Run(() =>
 		{
@@ -31,7 +32,7 @@ public partial class LauncherApp
 			bool ok = false;
 			try
 			{
-				said = LauncherText.Format("launcher.test_report.done", TestReport.Write(root, logs, system, home, DateTime.Now));
+				said = LauncherText.Format("launcher.test_report.done", Path.GetFileName(TestReport.Write(root, launcherLogs, logs, system, home, DateTime.Now)));
 				ok = true;
 			}
 			catch (Exception exception)

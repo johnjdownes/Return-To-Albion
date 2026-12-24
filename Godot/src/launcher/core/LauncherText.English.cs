@@ -95,7 +95,7 @@ public static partial class LauncherText
         ["launcher.menu.open_saves_folder"] = "Open Saves Folder",
         ["launcher.menu.open_logs_folder"] = "Open Logs Folder",
         ["launcher.menu.save_test_report"] = "Save Test Report",
-        ["launcher.test_report.done"] = "Saved the test report:\n{0}\nSend that file. It holds the logs, settings and benchmark results, but no saves. The logs can name people you played online with, so look through it before posting it in public.",
+        ["launcher.test_report.done"] = "Saved the test report in the logs folder, as {0}.\n\nSend that file. It holds the logs, settings and benchmark results, but no saves. The logs can name people you played online with, so look through it before posting it in public.",
         ["launcher.test_report.failed"] = "The test report could not be saved: {0}",
         ["launcher.menu.survey_character_textures"] = "Survey Character Textures",
         ["launcher.survey.already_running"] = "The character texture survey is already running.",

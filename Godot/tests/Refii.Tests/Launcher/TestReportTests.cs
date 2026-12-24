@@ -37,6 +37,7 @@ public class TestReportTests
 		Put("refii.surfaces.txt", "a = metal");
 		Put("benchmarks/run.json", "{}");
 		Put("assets/saves/default/hero.sav", "save");
+		Put("user/godot.log", "launcher");
 		Put("notes.txt", "mine");
 		return root;
 	}
@@ -52,13 +53,13 @@ public class TestReportTests
 	public void HoldsWhatATestNeedsAndNothingPrivate()
 	{
 		string root = App();
-		string path = TestReport.Write(root, Path.Combine(root, "logs"), $"Folder {Home}\\x", Home, new DateTime(2026, 12, 24, 9, 5, 7));
+		string path = TestReport.Write(root, Path.Combine(root, "user"), Path.Combine(root, "logs"), $"Folder {Home}\\x", Home, new DateTime(2026, 12, 24, 9, 5, 7));
 		AssertThat(Path.GetFileName(path)).IsEqual("refii-test-report-2026-12-24_09-05-07.zip");
 
 		using ZipArchive zip = ZipFile.OpenRead(path);
 		AssertThat(zip.Entries.Select(entry => entry.FullName).OrderBy(name => name, StringComparer.Ordinal).ToArray()).IsEqual(new[]
 		{
-			"benchmarks/run.json", "logs/Fable2/godot.log", "logs/Fable2/refii_001.log.1", "logs/Fable2/surfaces.txt",
+			"benchmarks/run.json", "launcher/godot.log", "logs/Fable2/godot.log", "logs/Fable2/refii_001.log.1", "logs/Fable2/surfaces.txt",
 			"logs/Fable3/godot.log", "logs/refii-launcher.log", "refii.surfaces.txt", "refii.toml", "system.txt",
 		});
 		AssertThat(Read(zip, "system.txt")).IsEqual(@"Folder ~\x");
@@ -79,7 +80,7 @@ public class TestReportTests
 		}
 
 		using var open = new FileStream(Path.Combine(root, "logs", "Fable2", "godot.log"), FileMode.Append, FileAccess.Write, FileShare.Read);
-		using ZipArchive zip = ZipFile.OpenRead(TestReport.Write(root, Path.Combine(root, "logs"), "", "", DateTime.Now));
+		using ZipArchive zip = ZipFile.OpenRead(TestReport.Write(root, Path.Combine(root, "none"), Path.Combine(root, "logs"), "", "", DateTime.Now));
 		string[] newest = zip.Entries.Select(entry => entry.FullName).Where(name => name.StartsWith("logs/Fable3/", StringComparison.Ordinal)).ToArray();
 		AssertThat(newest.Length).IsEqual(TestReport.NewestKept);
 		AssertThat(newest[0]).IsEqual($"logs/Fable3/refiii_{TestReport.NewestKept + 2:000}.log");

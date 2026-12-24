@@ -29,8 +29,10 @@ public static class TestReport
 	private const string DisplayNameKey = "rexnet_display_name";
 	private static readonly string[] TextSuffixes = { ".log", ".txt", ".json", ".jsonl", ".csv" };
 
-	/// <summary>The files under <paramref name="appRoot"/> that go in, by their path in the zip.</summary>
-	internal static List<string> Select(string appRoot)
+	/// <summary>The files that go in, by their path in the zip.</summary>
+	/// <param name="appRoot">The app's folder, whose files keep their place.</param>
+	/// <param name="launcherLogs">The folder with the launcher's own engine logs, which go in as <c>launcher/</c>.</param>
+	internal static List<(string Name, string Path)> Select(string appRoot, string launcherLogs)
 	{
 		var files = Newest(appRoot, "logs").ToList();
 		foreach (Engine_Title title in Engine_Title.All)
@@ -41,17 +43,20 @@ public static class TestReport
 		}
 
 		files.AddRange(Newest(appRoot, Engine_BenchmarkReport.FolderName));
-		return files.Where(file => File.Exists(Path.Combine(appRoot, file))).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+		return files.Select(name => (name, Path.Combine(appRoot, name)))
+			.Concat(Newest(launcherLogs, string.Empty).Select(name => ("launcher/" + name, Path.Combine(launcherLogs, name))))
+			.Where(file => File.Exists(file.Item2)).ToList();
 	}
 
 	/// <summary>Writes the zip and returns its path.</summary>
 	/// <param name="appRoot">The app's folder (<see cref="Engine_AppRoot.Path"/>).</param>
+	/// <param name="launcherLogs">The folder with the launcher's own engine logs.</param>
 	/// <param name="folder">Where the zip goes.</param>
 	/// <param name="system">The page about the PC, <c>system.txt</c>.</param>
 	/// <param name="home">The player's home folder; empty replaces nothing.</param>
 	/// <param name="now">The local time it is named by.</param>
 	/// <exception cref="IOException">The zip could not be written; nothing is left behind.</exception>
-	public static string Write(string appRoot, string folder, string system, string home, DateTime now)
+	public static string Write(string appRoot, string launcherLogs, string folder, string system, string home, DateTime now)
 	{
 		Directory.CreateDirectory(folder);
 		string path = Path.Combine(folder, "refii-test-report-" + now.ToString("yyyy-MM-dd_HH-mm-ss", CultureInfo.InvariantCulture) + ".zip");
@@ -61,12 +66,12 @@ public static class TestReport
 			using var zip = new ZipArchive(file, ZipArchiveMode.Create, leaveOpen: true);
 			Add(zip, "system.txt", Encoding.UTF8.GetBytes(WithoutHome(system, home)));
 			var unreadable = new StringBuilder();
-			foreach (string name in Select(appRoot))
+			foreach ((string name, string source) in Select(appRoot, launcherLogs))
 			{
 				try
 				{
 					// One character per byte, so whatever a log holds comes out as it went in.
-					string text = WithoutHome(Encoding.Latin1.GetString(ReadEnds(Path.Combine(appRoot, name), StartBytes, EndBytes)),
+					string text = WithoutHome(Encoding.Latin1.GetString(ReadEnds(source, StartBytes, EndBytes)),
 						Encoding.Latin1.GetString(Encoding.UTF8.GetBytes(home)));
 					Add(zip, name, Encoding.Latin1.GetBytes(name.EndsWith(".toml", StringComparison.Ordinal) ? WithoutDisplayName(text) : text));
 				}
@@ -143,7 +148,7 @@ public static class TestReport
 			.OrderByDescending(file => file.LastWriteTimeUtc)
 			.ThenBy(file => file.Name, StringComparer.Ordinal)
 			.Take(NewestKept)
-			.Select(file => folder + "/" + file.Name);
+			.Select(file => folder.Length == 0 ? file.Name : folder + "/" + file.Name);
 	}
 
 	private static void Add(ZipArchive zip, string name, byte[] data)
