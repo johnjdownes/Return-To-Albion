@@ -67,6 +67,10 @@ static D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp[2];
 static Constants rc;
 static int rbWait = -1;
 static bool rbDone;
+static ID3D12Resource *hudless;
+static D3D12_PLACED_SUBRESOURCE_FOOTPRINT hudlessFp;
+static int hudlessWait = -1;
+static void dumpHudless();
 
 EX Result slInit(const Preferences &p, uint64_t v) {
 	L("init version %llx flags %llx features %u project %s engine %s plugins %ls", (unsigned long long)v,
@@ -93,6 +97,7 @@ EX Result slSetFeatureLoaded(Feature ft, bool l) {
 }
 EX Result slGetNewFrameToken(FrameToken *&t, const uint32_t *) {
 	if (rbWait >= 0 && rbWait-- == 0) check();
+	if (hudlessWait >= 0 && hudlessWait-- == 0) dumpHudless();
 	tn++;
 	Tok &k = toks[tn % 8];
 	k.n = tn;
@@ -115,6 +120,38 @@ EX Result slSetConstants(const Constants &c, const FrameToken &t, const Viewport
 	if (c.reset == eTrue) L("frame %u view %u reset", (uint32_t)t, id);
 	return Result::eOk;
 }
+// Copies a texture to where the CPU can read it a few frames later.
+static ID3D12Resource *copyOut(ID3D12GraphicsCommandList *cl, const Tag &t, D3D12_PLACED_SUBRESOURCE_FOOTPRINT *f) {
+	ID3D12Resource *made;
+	D3D12_RESOURCE_DESC d;
+	t.r->GetDesc(&d);
+	UINT64 total;
+	dev->GetCopyableFootprints(&d, 0, 1, 0, f, nullptr, nullptr, &total);
+	D3D12_HEAP_PROPERTIES hp = {};
+	hp.Type = D3D12_HEAP_TYPE_READBACK;
+	D3D12_RESOURCE_DESC b = {};
+	b.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+	b.Width = total;
+	b.Height = b.DepthOrArraySize = b.MipLevels = 1;
+	b.SampleDesc.Count = 1;
+	b.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+	dev->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &b, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&made));
+	D3D12_RESOURCE_BARRIER br = {};
+	br.Transition.pResource = t.r;
+	br.Transition.StateBefore = (D3D12_RESOURCE_STATES)t.state;
+	br.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
+	cl->ResourceBarrier(1, &br);
+	D3D12_TEXTURE_COPY_LOCATION s = {}, o = {};
+	s.pResource = t.r;
+	s.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+	o.pResource = made;
+	o.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+	o.PlacedFootprint = *f;
+	cl->CopyTextureRegion(&o, 0, 0, 0, &s, nullptr);
+	std::swap(br.Transition.StateBefore, br.Transition.StateAfter);
+	cl->ResourceBarrier(1, &br);
+	return made;
+}
 EX Result slSetTagForFrame(const FrameToken &t, const ViewportHandle &v, const ResourceTag *g, uint32_t n,
 						   CommandBuffer *cb) {
 	if (!cb) L("BAD no command list");
@@ -131,41 +168,25 @@ EX Result slSetTagForFrame(const FrameToken &t, const ViewportHandle &v, const R
 			  g[i].extent.width, g[i].extent.height, d.Format, g[i].resource->nativeFormat, g[i].resource->state,
 			  g[i].lifecycle);
 		old = {r, g[i].resource->state, g[i].extent.width, g[i].extent.height, g[i].lifecycle, t};
+		if (g[i].type == kBufferTypeHUDLessColor && (uint32_t)t == (uint32_t)env("MOCK_DUMP", 0)) {
+			hudless = copyOut((ID3D12GraphicsCommandList *)cb, old, &hudlessFp);
+			hudlessWait = 6;
+		}
 	}
 	return Result::eOk;
 }
+// MOCK_DUMP=<frame>: that frame's picture without the HUD, to compare with what is on the screen.
+static void dumpHudless() {
+	char *p;
+	hudless->Map(0, nullptr, (void **)&p);
+	auto &g = hudlessFp.Footprint;
+	FILE *o = fopen("mock_hudless.raw", "wb");
+	for (UINT y = 0; y < g.Height; y++) fwrite(p + y * g.RowPitch, 4, g.Width, o);
+	fclose(o);
+	L("hudless %ux%u format %u written", g.Width, g.Height, g.Format);
+}
 static void readback(ID3D12GraphicsCommandList *cl, uint32_t view) {
-	for (int i = 0; i < 2; i++) {
-		Tag &t = tags[view][i];
-		D3D12_RESOURCE_DESC d;
-		t.r->GetDesc(&d);
-		UINT64 total;
-		dev->GetCopyableFootprints(&d, 0, 1, 0, &fp[i], nullptr, nullptr, &total);
-		D3D12_HEAP_PROPERTIES hp = {};
-		hp.Type = D3D12_HEAP_TYPE_READBACK;
-		D3D12_RESOURCE_DESC b = {};
-		b.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-		b.Width = total;
-		b.Height = b.DepthOrArraySize = b.MipLevels = 1;
-		b.SampleDesc.Count = 1;
-		b.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-		dev->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &b, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
-									 IID_PPV_ARGS(&rb[i]));
-		D3D12_RESOURCE_BARRIER br = {};
-		br.Transition.pResource = t.r;
-		br.Transition.StateBefore = (D3D12_RESOURCE_STATES)t.state;
-		br.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
-		cl->ResourceBarrier(1, &br);
-		D3D12_TEXTURE_COPY_LOCATION s = {}, o = {};
-		s.pResource = t.r;
-		s.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-		o.pResource = rb[i];
-		o.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-		o.PlacedFootprint = fp[i];
-		cl->CopyTextureRegion(&o, 0, 0, 0, &s, nullptr);
-		std::swap(br.Transition.StateBefore, br.Transition.StateAfter);
-		cl->ResourceBarrier(1, &br);
-	}
+	for (int i = 0; i < 2; i++) rb[i] = copyOut(cl, tags[view][i], &fp[i]);
 	rc = consts[view];
 	rbWait = 6;
 }

@@ -96,8 +96,8 @@ public static class Engine_SurfaceFinish
 
 	/// <summary>
 	/// The finish of the texture at <paramref name="path"/>, and what decided it: the first matching line of
-	/// <paramref name="list"/>, a painted reflection, or a word in the file name. A name with words for two finishes
-	/// ("steel_cloth") says nothing. Pure.
+	/// <paramref name="list"/>, a painted reflection, or a word in the file name. A name that is both
+	/// a mirror and dull ("steel_cloth") says nothing. Pure.
 	/// </summary>
 	internal static (Finish Finish, string Why) Sort(string path, bool paintedReflection, IReadOnlyList<KeyValuePair<string, Finish>> list)
 	{
@@ -130,6 +130,11 @@ public static class Engine_SurfaceFinish
 			if (word is null)
 			{
 				continue;
+			}
+
+			if (found.Finish == Finish.Metal && finish == Finish.Polished)
+			{
+				continue; // "polished_steel": both mirror, and steel is what it is made of.
 			}
 
 			if (found.Finish != Finish.ByHighlight)

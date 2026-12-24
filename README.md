@@ -126,6 +126,8 @@ One setting, **Ray Tracing**, turns all of its effects on at Low, Medium or High
 
 Metal, polished and dull surfaces are told apart by their texture names and highlights. `surfaces.txt` in the game's log folder lists what each one was taken for and says how to change any of them.
 
+To send somebody the result of a test, choose **File > Save Test Report** in the launcher. It puts the logs, settings, surface lists, benchmark results and a description of the PC in one zip, without any saves.
+
 Without the right card, the game uses its ordinary shadows, reflections and lighting, and FSR 2.2.
 
 So far these have only been tested in software, never on a real graphics card. NVIDIA's and AMD's files don't come with the game. For DLSS and Frame Generation, press **Install DLSS Files...** next to the Upscaler setting in the launcher: it downloads them from NVIDIA's own release page (36 MB), checks them and puts them beside the game. **Install FSR 4 Files...** does the same with AMD's (58 MB). On a GeForce card it appears once NVIDIA's files are there, on any other card it comes first.

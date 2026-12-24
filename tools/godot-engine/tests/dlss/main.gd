@@ -1,11 +1,13 @@
 extends Node3D
 # User args: mode=N scaling mode (6 DLSS, 7 FSR 4), scale=F, fg=N, taa=1, smoke=1 blended surfaces, hdr=1 HDR output,
+# hold=1 stand still without the HUD, hdr2d=1 HDR viewport,
 # steps=1 walk through the changes a player can make, fsr=1 the same for FSR 4 without NVIDIA's library
 var args := {}
 var cam := Camera3D.new()
 var t := 0.0
 var sl: Object
 var fsr: Object
+var hud: CanvasLayer
 func frames(n: int) -> void:
 	for i in n:
 		await RenderingServer.frame_post_draw
@@ -48,6 +50,7 @@ func _ready() -> void:
 	add_child(cam)
 	for layer in [0, 5]:
 		var c := CanvasLayer.new()
+		hud = c
 		c.layer = layer
 		var l := Label.new()
 		l.text = "layer %d" % layer
@@ -65,6 +68,9 @@ func _ready() -> void:
 	say("start")
 	print("max ", sl.get_frame_generation_max(), " shown ", sl.get_displayed_frames(), " drawn ", Engine.get_frames_drawn())
 	shot("0")
+	if args.has("hold"): # Stand still without the HUD, to compare the stand-in's MOCK_DUMP with the screen.
+		get_viewport().use_hdr_2d = args.has("hdr2d")
+		hud.hide(); set_process(false); await frames(5); print("held"); await frames(int(args.hold))
 	if args.has("steps"):
 		sl.set_generated_frames(1); await frames(30); say("2x")
 		sl.set_generated_frames(3); await frames(10); say("4x")

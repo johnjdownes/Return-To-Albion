@@ -88,6 +88,9 @@ public class SettingConflictsAndInfoTests
 		AssertHasRule(SettingConflictRules.DetectConflicts(dlss, "render_scale_percent", "150", true, false), "dlss_vs_supersample");
 		AssertHasRule(SettingConflictRules.DetectConflicts(dlss, "drs_enabled", "true", true, false), "rtx_vs_drs");
 		AssertHasRule(SettingConflictRules.DetectConflicts(dlss, "rendering_driver", "vulkan", true, false), "rtx_vs_vulkan");
+		var both = new Dictionary<string, string>(dlss) { [frames] = "2x", ["drs_enabled"] = "false" };
+		AssertThat(SettingConflictRules.DetectConflicts(both, "drs_enabled", "true", true, false).Single(c => c.RuleId == "rtx_vs_drs")
+			.ConflictingSettings.Select(other => other.Key).ToArray()).IsEqual(new[] { "render_scaler", frames });
 
 		var fsr4 = DefaultMap(("render_scaler", "fsr4"), ("rendering_driver", "d3d12"), ("taa", "false"), ("msaa", "0"), ("screen_space_aa", "off"), ("drs_enabled", "false"));
 		AssertThat(SettingConflictRules.DetectConflicts(fsr4, "fsr_quality", "quality", true, false).Count).IsEqual(0);

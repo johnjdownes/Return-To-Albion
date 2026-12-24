@@ -22,6 +22,8 @@ public class SurfaceFinishTests
 	[TestCase("art/props/marblefloor02.tex", Finish.Polished)]
 	[TestCase("art/ironworks/villager_cloth.tex", Finish.Dull)]
 	[TestCase("art/props/steel_cloth.tex", Finish.ByHighlight)]
+	[TestCase("art/props/polished_steel.tex", Finish.Metal)]
+	[TestCase("art/props/polished_steel_cloth.tex", Finish.ByHighlight)]
 	[TestCase("art/props/wooden_table.tex", Finish.ByHighlight)]
 	[TestCase("art/characters/heros/unclothed male/pictures/_sharedtextures/mhero_face_01.tex", Finish.Dull)]
 	public void ANameSaysWhatASurfaceIs(string path, Finish expected) =>

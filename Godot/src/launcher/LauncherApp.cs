@@ -30,6 +30,7 @@ public partial class LauncherApp : Control
 		"Open Fable 3 Folder",
 		"Open Saves Folder",
 		"Open Logs Folder",
+		"Save Test Report",
 		"Survey Character Textures",
 		"",
 		"Show Announcements",
@@ -48,6 +49,7 @@ public partial class LauncherApp : Control
 		"Open Fable 3 Folder" => LauncherText.Get("launcher.menu.open_fable3_folder"),
 		"Open Saves Folder" => LauncherText.Get("launcher.menu.open_saves_folder"),
 		"Open Logs Folder" => LauncherText.Get("launcher.menu.open_logs_folder"),
+		"Save Test Report" => LauncherText.Get("launcher.menu.save_test_report"),
 		"Survey Character Textures" => LauncherText.Get("launcher.menu.survey_character_textures"),
 		"Show Announcements" => LauncherText.Get("launcher.menu.show_announcements"),
 		"Show Debug Panel" => LauncherText.Get("launcher.menu.show_debug_panel"),
@@ -1735,6 +1737,10 @@ public partial class LauncherApp : Control
 				OS.ShellOpen(Refii.Core.Engine_AppRoot.LogsDirectory);
 				break;
 
+			case "Save Test Report":
+				SaveTestReport();
+				break;
+
 			case "Survey Character Textures":
 				StartCharacterTextureSurvey();
 				break;
@@ -1767,11 +1773,14 @@ public partial class LauncherApp : Control
 	private static string _characterSurveyStatus = string.Empty;
 
 	/// <summary>A dialog the player cannot miss (the launcher has no visible console).</summary>
-	private void ShowSurveyDialog(string text)
+	private void ShowSurveyDialog(string text) => ShowNotice(LauncherText.Get("launcher.menu.survey_character_textures"), text);
+
+	/// <summary>A dialog that only says something.</summary>
+	private void ShowNotice(string title, string text)
 	{
 		var dialog = new AcceptDialog
 		{
-			Title = LauncherText.Get("launcher.menu.survey_character_textures"),
+			Title = title,
 			DialogText = text,
 			DialogAutowrap = true,
 			MinSize = new Vector2I(520, 0),

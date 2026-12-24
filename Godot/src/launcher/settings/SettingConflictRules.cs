@@ -436,9 +436,10 @@ public static class SettingConflictRules
 					"rtx_vs_drs",
 					$"{what} Turns Dynamic Resolution Off",
 					$"Every change of resolution makes {what} start over, so Dynamic Resolution does nothing while it is on.",
-					rtxChanged ? Adj(Refii.Core.Engine_DynamicResolution.EnabledKey, "false")
-						: dlss ? Adj("render_scaler", "bilinear")
-						: Adj(Refii.Core.Engine_Rtx.FrameGenerationKey, "off"));
+					rtxChanged ? [Adj(Refii.Core.Engine_DynamicResolution.EnabledKey, "false")]
+						: !dlss ? [Adj(Refii.Core.Engine_Rtx.FrameGenerationKey, "off")]
+						: !generates ? [Adj("render_scaler", "bilinear")]
+						: [Adj("render_scaler", "bilinear"), Adj(Refii.Core.Engine_Rtx.FrameGenerationKey, "off")]);
 			}
 
 			if ((dlss || generates) && driver == "vulkan" && (rtxChanged || IsChanged("rendering_driver")))
