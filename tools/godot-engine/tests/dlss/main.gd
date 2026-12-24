@@ -99,6 +99,9 @@ func _ready() -> void:
 		for on in [false, true]:
 			sl.set_generated_frames(0); get_window().hdr_output_requested = on; await frames(20); say("hdr %s, 1x" % on)
 			sl.set_generated_frames(1); await frames(20); say("hdr %s, 2x" % on)
+		get_window().hdr_output_requested = false; await frames(20); say("hdr false while 2x")
+		get_window().hdr_output_requested = true; await frames(20); say("hdr true while 2x")
+		sl.set_generated_frames(0); await frames(10)
 	if args.has("fsr"):
 		for size in [Vector2i(800, 500), Vector2i(500, 400)]:
 			get_window().size = size; await frames(20); say("resized")

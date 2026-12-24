@@ -5718,7 +5718,7 @@ new file mode 100644
 index 0000000000..b89494aa56
 --- /dev/null
 +++ b/drivers/fidelityfx/fidelityfx.cpp
-@@ -0,0 +1,352 @@
+@@ -0,0 +1,363 @@
 +/**************************************************************************/
 +/*  fidelityfx.cpp                                                        */
 +/**************************************************************************/
@@ -5952,7 +5952,7 @@ index 0000000000..b89494aa56
 +
 +void FidelityFX::_destroy_context(Context *p_context) {
 +#ifdef FIDELITYFX_ENABLED
-+	if (p_context->context != nullptr) {
++	if (p_context->context != nullptr && sdk != nullptr) {
 +		sdk->destroy_context(&p_context->context, nullptr);
 +	}
 +#endif
@@ -6002,6 +6002,13 @@ index 0000000000..b89494aa56
 +	desc.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE;
 +	desc.header.pNext = &backend.header;
 +	desc.flags = FFX_UPSCALE_ENABLE_HIGH_DYNAMIC_RANGE | FFX_UPSCALE_ENABLE_DEPTH_INVERTED | FFX_UPSCALE_ENABLE_AUTO_EXPOSURE;
++#ifdef DEBUG_ENABLED
++	desc.flags |= FFX_UPSCALE_ENABLE_DEBUG_CHECKING;
++#else
++	if (OS::get_singleton()->is_stdout_verbose()) {
++		desc.flags |= FFX_UPSCALE_ENABLE_DEBUG_CHECKING;
++	}
++#endif
 +	desc.maxRenderSize = { uint32_t(p_render_size.width), uint32_t(p_render_size.height) };
 +	desc.maxUpscaleSize = { uint32_t(p_output_size.width), uint32_t(p_output_size.height) };
 +	desc.fpMessage = _fidelityfx_message;
@@ -6016,9 +6023,12 @@ index 0000000000..b89494aa56
 +
 +	ffxQueryGetProviderVersion provider = {};
 +	provider.header.type = FFX_API_QUERY_DESC_TYPE_GET_PROVIDER_VERSION;
-+	if (sdk->query(&context->context, &provider.header) == FFX_API_RETURN_OK && provider.versionName != nullptr) {
++	const bool got_version = sdk->query(&context->context, &provider.header) == FFX_API_RETURN_OK && provider.versionName != nullptr;
++	{
 +		MutexLock text_lock(text_mutex);
-+		version = String::utf8(provider.versionName);
++		if (got_version) {
++			version = String::utf8(provider.versionName);
++		}
 +		status = "on";
 +	}
 +	return context;
@@ -6061,8 +6071,9 @@ index 0000000000..b89494aa56
 +	desc.frameTimeDelta = p_parameters.delta * 1000.0f;
 +	desc.preExposure = 1.0f;
 +	desc.reset = p_parameters.reset;
-+	desc.cameraNear = p_parameters.z_near;
-+	desc.cameraFar = p_parameters.z_far;
++	// Depth is inverted [1..0] (FFX_UPSCALE_ENABLE_DEPTH_INVERTED): FidelityFX expects near and far swapped.
++	desc.cameraNear = p_parameters.z_far;
++	desc.cameraFar = p_parameters.z_near;
 +	desc.cameraFovAngleVertical = p_parameters.fov_y;
 +	desc.viewSpaceToMetersFactor = 1.0f;
 +	const ffxReturnCode_t result = sdk->dispatch(&p_context->context, &desc.header);
@@ -48860,7 +48871,7 @@ new file mode 100644
 index 0000000000..6342de37b8
 --- /dev/null
 +++ b/servers/rendering/renderer_rd/effects/dlss.cpp
-@@ -0,0 +1,210 @@
+@@ -0,0 +1,215 @@
 +/**************************************************************************/
 +/*  dlss.cpp                                                              */
 +/**************************************************************************/
@@ -48967,17 +48978,22 @@ index 0000000000..6342de37b8
 +	ERR_FAIL_NULL(context);
 +	RD *rd = RD::get_singleton();
 +
-+	rd->draw_command_begin_label("DLSS Inputs");
-+	TemporalInputs::Parameters input_parameters = p_parameters.inputs;
-+	input_parameters.blended_scale = Streamline::get_singleton()->get_particle_bias();
-+	inputs.fill(context->inputs, input_parameters);
-+	rd->draw_command_end_label();
++	const TemporalInputs::Textures &used_inputs = (!p_parameters.upscale && p_parameters.shared_inputs != nullptr)
++			? *p_parameters.shared_inputs
++			: context->inputs;
++	if (&used_inputs == &context->inputs) {
++		rd->draw_command_begin_label("DLSS Inputs");
++		TemporalInputs::Parameters input_parameters = p_parameters.inputs;
++		input_parameters.blended_scale = Streamline::get_singleton()->get_particle_bias();
++		inputs.fill(context->inputs, input_parameters);
++		rd->draw_command_end_label();
++	}
 +
 +	Job *job = memnew(Job);
 +	job->view = context->view;
 +	job->set_constants = true;
 +	job->upscale = p_parameters.upscale;
-+	job->internal_size = context->inputs.size;
++	job->internal_size = used_inputs.size;
 +	job->target_size = p_parameters.target_size;
 +
 +	const Projection &projection = p_parameters.inputs.projection;
@@ -49001,8 +49017,8 @@ index 0000000000..6342de37b8
 +	context->fresh = false;
 +
 +	LocalVector<RD::CallbackResource> uses;
-+	_add_texture(job, uses, Streamline::BUFFER_DEPTH, context->inputs.depth, context->inputs.size);
-+	_add_texture(job, uses, Streamline::BUFFER_MOTION_VECTORS, context->inputs.motion, context->inputs.size);
++	_add_texture(job, uses, Streamline::BUFFER_DEPTH, used_inputs.depth, used_inputs.size);
++	_add_texture(job, uses, Streamline::BUFFER_MOTION_VECTORS, used_inputs.motion, used_inputs.size);
 +	if (p_parameters.upscale) {
 +		_add_texture(job, uses, Streamline::BUFFER_COLOR, p_parameters.color, context->inputs.size);
 +		_add_texture(job, uses, Streamline::BUFFER_BIAS, context->inputs.bias, context->inputs.size);
@@ -49015,7 +49031,7 @@ index 0000000000..6342de37b8
 +
 +	hudless_view = 0;
 +	if (p_parameters.generate_frames) {
-+		Streamline::get_singleton()->view_ready_for_frame_generation(context->view, context->inputs.size);
++		Streamline::get_singleton()->view_ready_for_frame_generation(context->view, used_inputs.size);
 +		hudless_view = context->view;
 +	}
 +}
@@ -49076,7 +49092,7 @@ new file mode 100644
 index 0000000000..2caf69b9d2
 --- /dev/null
 +++ b/servers/rendering/renderer_rd/effects/dlss.h
-@@ -0,0 +1,106 @@
+@@ -0,0 +1,107 @@
 +/**************************************************************************/
 +/*  dlss.h                                                                */
 +/**************************************************************************/
@@ -49161,6 +49177,7 @@ index 0000000000..2caf69b9d2
 +		RID color; // Only for upscaling.
 +		RID output; // Only for upscaling.
 +		TemporalInputs::Parameters inputs; // All but `blended_scale`.
++		const TemporalInputs::Textures *shared_inputs = nullptr; // Reused when only generating frames.
 +		Size2i target_size;
 +		Vector2 jitter; // In render pixels.
 +		float z_near = 0.0;
@@ -49723,7 +49740,7 @@ index 0000000000..ba281a889c
 +		return NONE;
 +	}
 +	if (!tile) {
-+		if (tiles_free.is_empty() || RD::get_singleton()->texture_get_format(source).texture_type != RD::TEXTURE_TYPE_2D) {
++		if (tiles_free.is_empty() || pending_tiles.size() >= TILES_PER_FRAME || RD::get_singleton()->texture_get_format(source).texture_type != RD::TEXTURE_TYPE_2D) {
 +			return NONE;
 +		}
 +		Tile added;
@@ -49949,8 +49966,8 @@ index 0000000000..ba281a889c
 +		return -1; // Without its holes it would be a solid card.
 +	}
 +	if ((p_flags & INSTANCE_CUTOUT) && materials_data[material_index].layer == NONE) {
-+		if (material && material->texture.is_valid() && !tiles_free.is_empty()) {
-+			return -1; // Its picture is on the way.
++		if (material && material->texture.is_valid()) {
++			return -1; // Picture is on the way, or atlas is full: let the shadow-map fallback draw it instead of a solid card.
 +		}
 +	}
 +
@@ -52563,7 +52580,7 @@ index f13a6f2f06..a3f659a03b 100644
  
  				mfx_temporal_effect->process(rb_data->get_mfx_temporal_context(), params);
  			}
-@@ -2648,11 +2842,61 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
+@@ -2648,11 +2842,66 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
  		} else if (using_taa) {
  			RD::get_singleton()->draw_command_begin_label("TAA");
  			RENDER_TIMESTAMP("TAA");
@@ -52585,6 +52602,7 @@ index f13a6f2f06..a3f659a03b 100644
 +		temporal_inputs.previous_transform = p_render_data->scene_data->prev_cam_transform;
 +	}
 +
++	const RendererRD::TemporalInputs::Textures *fsr4_inputs = nullptr;
 +	if (rb_data.is_valid() && scale_type == SCALE_FSR4) {
 +		RENDER_TIMESTAMP("FSR 4");
 +		RD::get_singleton()->draw_command_begin_label("FSR 4");
@@ -52601,6 +52619,9 @@ index f13a6f2f06..a3f659a03b 100644
 +		params.sharpness = CLAMP(1.0f - (rb->get_fsr_sharpness() / 2.0f), 0.0f, 1.0f);
 +		params.reset = history_dropped;
 +		fsr4_effect->upscale(params);
++		if (params.context != nullptr && params.context->context != nullptr) {
++			fsr4_inputs = &params.context->inputs;
++		}
 +		RD::get_singleton()->draw_command_end_label();
 +	}
 +
@@ -52615,6 +52636,7 @@ index f13a6f2f06..a3f659a03b 100644
 +			params.output = rb->get_upscaled_texture();
 +		}
 +		params.inputs = temporal_inputs;
++		params.shared_inputs = fsr4_inputs;
 +		params.target_size = rb->get_target_size();
 +		params.jitter = temporal_jitter;
 +		params.z_near = p_render_data->scene_data->z_near;
@@ -52626,7 +52648,7 @@ index f13a6f2f06..a3f659a03b 100644
  	if (rb_data.is_valid()) {
  		_debug_draw_cluster(rb);
  
-@@ -2784,7 +3028,7 @@ void RenderForwardClustered::_render_shadow_pass(RID p_light, RID p_shadow_atlas
+@@ -2784,7 +3033,7 @@ void RenderForwardClustered::_render_shadow_pass(RID p_light, RID p_shadow_atlas
  
  		zfar = RSG::light_storage->light_get_param(base, RSE::LIGHT_PARAM_RANGE);
  
@@ -52635,7 +52657,7 @@ index f13a6f2f06..a3f659a03b 100644
  		render_texture = RID();
  		flip_y = true;
  
-@@ -2904,6 +3148,280 @@ void RenderForwardClustered::_render_shadow_pass(RID p_light, RID p_shadow_atlas
+@@ -2904,6 +3153,280 @@ void RenderForwardClustered::_render_shadow_pass(RID p_light, RID p_shadow_atlas
  	}
  }
  
@@ -52916,7 +52938,7 @@ index f13a6f2f06..a3f659a03b 100644
  void RenderForwardClustered::_render_shadow_begin() {
  	scene_state.shadow_passes.clear();
  	RD::get_singleton()->draw_command_begin_label("Shadow Setup");
-@@ -2934,7 +3452,7 @@ void RenderForwardClustered::_render_shadow_append(RID p_framebuffer, const Page
+@@ -2934,7 +3457,7 @@ void RenderForwardClustered::_render_shadow_append(RID p_framebuffer, const Page
  
  	RenderDataRD render_data;
  	render_data.scene_data = &scene_data;
@@ -52925,7 +52947,7 @@ index f13a6f2f06..a3f659a03b 100644
  	render_data.cluster_max_elements = 32;
  	render_data.instances = &p_instances;
  	render_data.render_info = p_render_info;
-@@ -3038,7 +3556,7 @@ void RenderForwardClustered::_render_particle_collider_heightfield(RID p_fb, con
+@@ -3038,7 +3561,7 @@ void RenderForwardClustered::_render_particle_collider_heightfield(RID p_fb, con
  
  	RenderDataRD render_data;
  	render_data.scene_data = &scene_data;
@@ -52934,7 +52956,7 @@ index f13a6f2f06..a3f659a03b 100644
  	render_data.cluster_max_elements = 32;
  	render_data.instances = &p_instances;
  
-@@ -3084,7 +3602,7 @@ void RenderForwardClustered::_render_material(const Transform3D &p_cam_transform
+@@ -3084,7 +3607,7 @@ void RenderForwardClustered::_render_material(const Transform3D &p_cam_transform
  
  	RenderDataRD render_data;
  	render_data.scene_data = &scene_data;
@@ -52943,7 +52965,7 @@ index f13a6f2f06..a3f659a03b 100644
  	render_data.cluster_max_elements = 32;
  	render_data.instances = &p_instances;
  
-@@ -3140,7 +3658,7 @@ void RenderForwardClustered::_render_uv2(const PagedArray<RenderGeometryInstance
+@@ -3140,7 +3663,7 @@ void RenderForwardClustered::_render_uv2(const PagedArray<RenderGeometryInstance
  
  	RenderDataRD render_data;
  	render_data.scene_data = &scene_data;
@@ -52952,7 +52974,7 @@ index f13a6f2f06..a3f659a03b 100644
  	render_data.cluster_max_elements = 32;
  	render_data.instances = &p_instances;
  
-@@ -3216,7 +3734,7 @@ void RenderForwardClustered::_render_sdfgi(Ref<RenderSceneBuffersRD> p_render_bu
+@@ -3216,7 +3739,7 @@ void RenderForwardClustered::_render_sdfgi(Ref<RenderSceneBuffersRD> p_render_bu
  
  	RenderDataRD render_data;
  	render_data.scene_data = &scene_data;
@@ -52961,7 +52983,7 @@ index f13a6f2f06..a3f659a03b 100644
  	render_data.cluster_max_elements = 32;
  	render_data.instances = &p_instances;
  
-@@ -3748,6 +4266,9 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
+@@ -3748,6 +4271,9 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
  		u.binding = 27;
  		u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
  		RID aot = rb.is_valid() && rb->has_texture(RB_SCOPE_SSAO, RB_FINAL) ? rb->get_texture(RB_SCOPE_SSAO, RB_FINAL) : RID();
@@ -52971,7 +52993,7 @@ index f13a6f2f06..a3f659a03b 100644
  		RID texture = aot.is_valid() ? aot : texture_storage->texture_rd_get_default(is_multiview ? RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_2D_ARRAY_BLACK : RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_BLACK);
  		u.append_id(texture);
  		uniforms.push_back(u);
-@@ -3834,6 +4355,9 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
+@@ -3834,6 +4360,9 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
  		u.binding = 34;
  		u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
  		RID ssil = rb.is_valid() && rb->has_texture(RB_SCOPE_SSIL, RB_FINAL) ? rb->get_texture(RB_SCOPE_SSIL, RB_FINAL) : RID();
@@ -52981,7 +53003,7 @@ index f13a6f2f06..a3f659a03b 100644
  		RID texture = ssil.is_valid() ? ssil : texture_storage->texture_rd_get_default(is_multiview ? RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_2D_ARRAY_BLACK : RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_BLACK);
  		u.append_id(texture);
  		uniforms.push_back(u);
-@@ -3854,6 +4378,9 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
+@@ -3854,6 +4383,9 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
  					ssr = rb->get_texture(RB_SCOPE_SSR, RB_SSR);
  				}
  			}
@@ -52991,7 +53013,7 @@ index f13a6f2f06..a3f659a03b 100644
  		}
  
  		RID texture = ssr.is_valid() ? ssr : texture_storage->texture_rd_get_default(is_multiview ? RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_2D_ARRAY_BLACK : RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_BLACK);
-@@ -3900,6 +4427,21 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
+@@ -3900,6 +4432,21 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
  	}
  #endif // MODULE_TEXTURE_STREAMING_ENABLED
  
@@ -53013,7 +53035,7 @@ index f13a6f2f06..a3f659a03b 100644
  	return UniformSetCacheRD::get_singleton()->get_cache_vec(scene_shader.get_default_shader_rd(is_multiview), RENDER_PASS_UNIFORM_SET, uniforms);
  }
  
-@@ -4178,6 +4720,9 @@ void RenderForwardClustered::sdfgi_update(const Ref<RenderSceneBuffers> &p_rende
+@@ -4178,6 +4725,9 @@ void RenderForwardClustered::sdfgi_update(const Ref<RenderSceneBuffers> &p_rende
  	}
  
  	bool needs_sdfgi = p_environment.is_valid() && environment_get_sdfgi_enabled(p_environment);
@@ -53023,7 +53045,7 @@ index f13a6f2f06..a3f659a03b 100644
  	bool needs_reset = sdfgi.is_valid() ? sdfgi->version != gi.sdfgi_current_version : false;
  
  	if (!needs_sdfgi || needs_reset) {
-@@ -4211,8 +4756,10 @@ void RenderForwardClustered::sdfgi_update(const Ref<RenderSceneBuffers> &p_rende
+@@ -4211,8 +4761,10 @@ void RenderForwardClustered::sdfgi_update(const Ref<RenderSceneBuffers> &p_rende
  		rb->set_custom_data(RB_SCOPE_SDFGI, sdfgi);
  	} else {
  		//check for updates
@@ -53034,7 +53056,7 @@ index f13a6f2f06..a3f659a03b 100644
  }
  
  int RenderForwardClustered::sdfgi_get_pending_region_count(const Ref<RenderSceneBuffers> &p_render_buffers) const {
-@@ -5306,6 +5853,15 @@ RenderForwardClustered::RenderForwardClustered() {
+@@ -5306,6 +5858,15 @@ RenderForwardClustered::RenderForwardClustered() {
  		}
  #endif
  
@@ -53050,7 +53072,7 @@ index f13a6f2f06..a3f659a03b 100644
  		scene_shader.init(defines);
  	}
  
-@@ -5397,9 +5953,26 @@ RenderForwardClustered::RenderForwardClustered() {
+@@ -5397,9 +5958,26 @@ RenderForwardClustered::RenderForwardClustered() {
  
  	taa = memnew(RendererRD::TAA);
  	fsr2_effect = memnew(RendererRD::FSR2Effect);
@@ -53078,7 +53100,7 @@ index f13a6f2f06..a3f659a03b 100644
  	mfx_temporal_effect = memnew(RendererRD::MFXTemporalEffect);
  #endif
  }
-@@ -5415,22 +5988,42 @@ RenderForwardClustered::~RenderForwardClustered() {
+@@ -5415,22 +5993,42 @@ RenderForwardClustered::~RenderForwardClustered() {
  		taa = nullptr;
  	}
  
@@ -53122,7 +53144,7 @@ index f13a6f2f06..a3f659a03b 100644
  
  	RD::get_singleton()->free_rid(shadow_sampler);
  	RSG::light_storage->directional_shadow_atlas_set_size(0);
-@@ -5469,4 +6062,8 @@ RenderForwardClustered::~RenderForwardClustered() {
+@@ -5469,4 +6067,8 @@ RenderForwardClustered::~RenderForwardClustered() {
  		RD::get_singleton()->free_rid(sdfgi_framebuffer_size_cache.begin()->value);
  		sdfgi_framebuffer_size_cache.remove(sdfgi_framebuffer_size_cache.begin());
  	}

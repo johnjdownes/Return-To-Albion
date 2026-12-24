@@ -45,7 +45,7 @@
 - [x] `Godot/src/launcher/settings/SettingsPanel.cs` & `README.md`: Offer only AMD FSR files on non-NVIDIA GPUs (keep DLSS first then FSR on NVIDIA).
 
 ## Batch 3 — `TestReport.cs` & `interposer.cpp` Fixes
-> Status: Done (see commit `Harden TestReport and fix interposer dumpHudless leak`)
+> Status: Done (`e0f11fdb`)
 
 - [x] `Godot/src/launcher/core/TestReport.cs`: Strict UTF-8 decode with Latin-1 fallback for Unicode case-insensitive `WithoutHome`.
 - [x] `Godot/src/launcher/core/TestReport.cs`: Preserve start chunk in `ReadEnds` when no `\n` is present.
@@ -56,11 +56,11 @@
 - [x] `tools/godot-engine/tests/dlss/stand-in/interposer.cpp`: Null-check `hudless` and `o`, unmap/release/null readback buffer in `dumpHudless()`.
 
 ## Batch 4 — `tools/godot-engine/engine.patch` & `tests/dlss/main.gd`
-> Status: Pending
+> Status: Done (see commit `Fix FidelityFX depth/status, RT cutout fallback, share TemporalInputs`)
 
-- [ ] `drivers/fidelityfx/fidelityfx.cpp`: Swap `cameraNear`/`cameraFar` for inverted depth, null-check `sdk` in `_destroy_context`, set `status = "on"` unconditionally on `context_create` success, enable `FFX_UPSCALE_ENABLE_DEBUG_CHECKING` in debug/verbose runs.
-- [ ] `servers/rendering/renderer_rd/effects/rt_scene.cpp`: Return `-1` for cut-out materials with `layer == NONE` and non-empty texture even when `tiles_free` is empty; check `pending_tiles.size() >= TILES_PER_FRAME` before popping `tiles_free` in `_get_tile`.
-- [ ] `servers/rendering/renderer_rd/effects/dlss.h`, `dlss.cpp`, `forward_clustered/render_forward_clustered.cpp`: Share `TemporalInputs::Textures` when FSR 4 upscaling + DLSS Frame Generation run together.
-- [ ] `tools/godot-engine/tests/dlss/main.gd`: Toggle `hdr_output_requested` directly while Frame Generation (`2x`) stays active.
-- [ ] Validate entire `tools/godot-engine/engine.patch` unified diff integrity with Python script.
+- [x] `drivers/fidelityfx/fidelityfx.cpp`: Swap `cameraNear`/`cameraFar` for inverted depth, null-check `sdk` in `_destroy_context`, set `status = "on"` unconditionally on `context_create` success, enable `FFX_UPSCALE_ENABLE_DEBUG_CHECKING` in debug/verbose runs.
+- [x] `servers/rendering/renderer_rd/effects/rt_scene.cpp`: Return `-1` for cut-out materials with `layer == NONE` and non-empty texture even when `tiles_free` is empty; check `pending_tiles.size() >= TILES_PER_FRAME` before popping `tiles_free` in `_get_tile`.
+- [x] `servers/rendering/renderer_rd/effects/dlss.h`, `dlss.cpp`, `forward_clustered/render_forward_clustered.cpp`: Share `TemporalInputs::Textures` when FSR 4 upscaling + DLSS Frame Generation run together.
+- [x] `tools/godot-engine/tests/dlss/main.gd`: Toggle `hdr_output_requested` directly while Frame Generation (`2x`) stays active.
+- [x] Validate entire `tools/godot-engine/engine.patch` unified diff integrity with Python script (`927 file sections and 3068 hunks; errors: 0`).
 - [ ] Final verification & summary (`dotnet build tools/build_cache/Refii.BuildCache.csproj`, scratch pure-C# tests, clean `git status`).
