@@ -199,8 +199,8 @@ public class ModdingAndDrawerScopeTests
             AssertThat(EditorWorkspace.OpensProject(name, "4.9")).OverrideFailureMessage(name).IsFalse();
         }
 
-        string[] both = { @"C:\tools\Godot_v4.9-refii_mono_win64_console.exe", @"C:\tools\Godot_v4.9-refii_mono_win64.exe" };
-        AssertThat(EditorWorkspace.PickEditor(both, "4.9", windows: true)).IsEqual(@"C:\tools\Godot_v4.9-refii_mono_win64.exe");
+        string[] both = { "tools/Godot_v4.9-refii_mono_win64_console.exe", "tools/Godot_v4.9-refii_mono_win64.exe" };
+        AssertThat(EditorWorkspace.PickEditor(both, "4.9", windows: true)).IsEqual("tools/Godot_v4.9-refii_mono_win64.exe");
         AssertThat(EditorWorkspace.PickEditor(new[] { both[0] }, "4.9", windows: true)).IsEqual(both[0]);
     }
 
