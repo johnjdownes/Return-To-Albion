@@ -974,7 +974,7 @@ void fragment() {
         if (has_specular) {
             traced_gloss = has_envmap && traced_finish == 0 ? 1.0 : fable_traced_gloss(sqrt(spec_colour), spec_power);
         }
-        if (FABLE_IS_PBR) {
+        if (FABLE_IS_PBR && traced_finish != 1) {
             traced_gloss = max(traced_gloss, 1.0 - smoothstep(0.35, 0.6, ROUGHNESS));
         }
     }

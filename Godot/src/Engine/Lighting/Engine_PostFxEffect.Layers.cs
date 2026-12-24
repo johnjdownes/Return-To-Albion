@@ -892,18 +892,30 @@ public partial class Engine_PostFxEffect
         _shaftPingPong ^= 1;
 
         bool rays = rayScene.IsValid;
+        if (rays)
+        {
+            if (!_volShaftsSceneSet.Matches(rd, rayScene, default))
+            {
+                var scene = new RDUniform { UniformType = RenderingDevice.UniformType.AccelerationStructure, Binding = 0 };
+                scene.AddId(rayScene);
+                _volShaftsSceneSet.Replace(rd, rayScene, default, _volShaftsRaysShader, new[] { scene }, 1);
+            }
+
+            if (!_volShaftsSceneSet.Set.IsValid)
+            {
+                rays = false;
+            }
+        }
+
         if (rays != _volShaftsRaysDrew)
         {
             _volShaftsRaysDrew = rays;
             _volShaftsSets[0].Release(rd);
             _volShaftsSets[1].Release(rd);
-        }
-
-        if (rays && !_volShaftsSceneSet.Matches(rd, rayScene, default))
-        {
-            var scene = new RDUniform { UniformType = RenderingDevice.UniformType.AccelerationStructure, Binding = 0 };
-            scene.AddId(rayScene);
-            _volShaftsSceneSet.Replace(rd, rayScene, default, _volShaftsRaysShader, new[] { scene }, 1);
+            if (!rays)
+            {
+                _volShaftsSceneSet.Release(rd);
+            }
         }
 
         KeyedSet shaftSet = _volShaftsSets[currIdx];

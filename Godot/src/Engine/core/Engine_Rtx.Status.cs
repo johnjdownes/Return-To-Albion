@@ -83,7 +83,9 @@ public static partial class Engine_Rtx
 		string scaler = Token(value("render_scaler"));
 		if (scaler == Fsr4Scaler)
 		{
-			lines.Add("FSR 4: " + (fsr4Status.StartsWith(Running, StringComparison.Ordinal) ? fsr4Status : Reason(fsr4Status) + ", FSR 2.2 instead"));
+			lines.Add("FSR 4: " + (fsr4Status.StartsWith(Running, StringComparison.Ordinal) || fsr4Status == "available"
+				? fsr4Status
+				: Reason(fsr4Status) + ", FSR 2.2 instead"));
 		}
 		else if (scaler == DlssScaler)
 		{
@@ -94,7 +96,7 @@ public static partial class Engine_Rtx
 		if (asked > 0)
 		{
 			lines.Add("Frame Generation: " + (frames == 0 ? $"{asked + 1}x not running, {Reason(framesStatus)}"
-				: framesStatus != Running ? $"{frames + 1}x, {framesStatus}"
+				: !framesStatus.StartsWith(Running, StringComparison.Ordinal) ? $"{frames + 1}x, {framesStatus}"
 				: frames < asked ? $"{frames + 1}x, the most this card does"
 				: $"{frames + 1}x"));
 		}

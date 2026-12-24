@@ -64,6 +64,7 @@ public static class Engine_SurfaceFinish
 	private static readonly ConcurrentDictionary<string, (Finish Finish, string Why)> Seen = new(StringComparer.OrdinalIgnoreCase);
 	private static readonly Lazy<List<KeyValuePair<string, Finish>>> List = new(ReadList);
 	private static int _reportWaits;
+	private static int _subscribed;
 
 	/// <summary>The player's own list, <c>refii.surfaces.txt</c> beside <c>refii.toml</c> (<c>refiii</c> for Fable 3).</summary>
 	public static string ListPath => Path.ChangeExtension(Refii.Launcher.Core.Installer.GetRuntimeConfigPath(Refii.Core.Engine_Title.Active), ".surfaces.txt");
@@ -84,14 +85,27 @@ public static class Engine_SurfaceFinish
 			return Finish.ByHighlight;
 		}
 
+		if (Interlocked.Exchange(ref _subscribed, 1) == 0)
+		{
+			Refii.Core.Engine_Rtx.TracedChanged += ScheduleReportIfTraced;
+		}
+
 		(Finish Finish, string Why) found = Sort(diffuse, paintedReflection, List.Value);
-		if (Seen.TryAdd(diffuse, found) && Interlocked.Exchange(ref _reportWaits, 1) == 0)
+		if (Seen.TryAdd(diffuse, found))
+		{
+			ScheduleReportIfTraced();
+		}
+
+		return found.Finish;
+	}
+
+	private static void ScheduleReportIfTraced()
+	{
+		if (Refii.Core.Engine_Rtx.ReflectionsTraced && !Seen.IsEmpty && Interlocked.Exchange(ref _reportWaits, 1) == 0)
 		{
 			// A level builds its materials in one burst: one report for all of them.
 			_ = Task.Delay(TimeSpan.FromSeconds(10)).ContinueWith(_ => WriteReport(), TaskScheduler.Default);
 		}
-
-		return found.Finish;
 	}
 
 	/// <summary>

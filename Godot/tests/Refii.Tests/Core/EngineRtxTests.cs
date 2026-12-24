@@ -228,7 +228,7 @@ public sealed class EngineRtxTests
 
 		var all = Settings(("render_scaler", "dlss"), (Engine_Rtx.FrameGenerationKey, "4x"),
 			(Engine_Rtx.SunShadowsKey, "high"), (Engine_Rtx.WaterKey, "true"), ("water_quality", "low"));
-		string[] lines = Engine_Rtx.StatusLines(all, "on", 1, "on", "on", "on").ToArray();
+		string[] lines = Engine_Rtx.StatusLines(all, "on", 1, "on: 2x", "on", "on").ToArray();
 		AssertThat(lines.Length).IsEqual(4);
 		AssertThat(lines[0]).IsEqual("DLSS: on");
 		AssertThat(lines[1]).IsEqual("Frame Generation: 2x, the most this card does");
@@ -243,11 +243,12 @@ public sealed class EngineRtxTests
 
 		var fsr4 = Settings(("render_scaler", "fsr4"));
 		AssertThat(Engine_Rtx.StatusLines(fsr4, "off", 0, "off", "off", "off", "on, FSR 4.1.2").Single()).IsEqual("FSR 4: on, FSR 4.1.2");
+		AssertThat(Engine_Rtx.StatusLines(fsr4, "off", 0, "off", "off", "off", "available").Single()).IsEqual("FSR 4: available");
 		AssertThat(Engine_Rtx.StatusLines(fsr4, "off", 0, "off", "off", "off", "off").Single()).IsEqual("FSR 4: starts at the next launch, FSR 2.2 instead");
 
 		// HDR output does not stand in the way: the engine shows HDR10 while it makes frames.
 		var hdr = Settings((Engine_Rtx.FrameGenerationKey, "2x"), ("hdr_output", "true"));
-		AssertThat(Engine_Rtx.StatusLines(hdr, "on", 1, "on", "off", "off").Single()).IsEqual("Frame Generation: 2x");
+		AssertThat(Engine_Rtx.StatusLines(hdr, "on", 1, "on: 2x", "off", "off").Single()).IsEqual("Frame Generation: 2x");
 	}
 
 	/// <summary>
@@ -269,6 +270,7 @@ public sealed class EngineRtxTests
 		AssertThat(Ramps(packer).Length).IsEqual(2);
 		AssertThat(Ramps(Body(shader, "float fable_metal("))).IsEqual(Ramps(packer));
 		AssertThat(shader).Contains("has_envmap && traced_finish == 0 ? 1.0 : fable_traced_gloss(sqrt(spec_colour), spec_power)");
+		AssertThat(shader).Contains("if (FABLE_IS_PBR && traced_finish != 1)");
 		AssertThat(shader).Contains($"uniform int {Refii.Models.Engine_SurfaceFinish.ShaderParameter} = 0;");
 	}
 }

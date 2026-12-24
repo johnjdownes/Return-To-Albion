@@ -95,7 +95,7 @@ public partial class GameFpsCounter : CanvasLayer
 
         ulong frames = Engine_Rtx.DisplayedFrames;
         ulong now = Time.GetTicksUsec();
-        double rate = _shownAt == 0 || now == _shownAt ? 0.0 : (frames - _shownFrames) * 1_000_000.0 / (now - _shownAt);
+        double rate = _shownAt == 0 || now <= _shownAt || frames < _shownFrames ? 0.0 : (frames - _shownFrames) * 1_000_000.0 / (now - _shownAt);
         _shownFrames = frames;
         _shownAt = now;
         return rate;
