@@ -48857,10 +48857,10 @@ index 49b039a997..3c9c016a4f 100644
  	void set_shared(ClusterBuilderSharedDataRD *p_shared);
 diff --git a/servers/rendering/renderer_rd/effects/dlss.cpp b/servers/rendering/renderer_rd/effects/dlss.cpp
 new file mode 100644
-index 0000000000..136fa95031
+index 0000000000..6342de37b8
 --- /dev/null
 +++ b/servers/rendering/renderer_rd/effects/dlss.cpp
-@@ -0,0 +1,209 @@
+@@ -0,0 +1,210 @@
 +/**************************************************************************/
 +/*  dlss.cpp                                                              */
 +/**************************************************************************/
@@ -49050,7 +49050,8 @@ index 0000000000..136fa95031
 +		format.format = wanted_format;
 +		format.width = size.width;
 +		format.height = size.height;
-+		format.usage_bits = RD::TEXTURE_USAGE_SAMPLING_BIT | (convert ? RD::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT : RD::TEXTURE_USAGE_CAN_COPY_TO_BIT);
++		// Both ways to fill it: HDR can come or go without a change of size or format.
++		format.usage_bits = RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT | RD::TEXTURE_USAGE_CAN_COPY_TO_BIT;
 +		hudless = rd->texture_create(format, RD::TextureView());
 +		rd->set_resource_name(hudless, "DLSS Picture Without HUD");
 +		hudless_size = size;

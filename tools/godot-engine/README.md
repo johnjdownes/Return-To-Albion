@@ -116,16 +116,18 @@ Run each from its folder with a built editor: `<engine> --rendering-driver d3d12
 | `tests/rays` | Every ray tracing effect in one room; saves a picture of each |
 | `tests/refresh` | The two calls above: late geometry and camera cuts. Exits with 1 if any failed |
 | `tests/sun` | Traced sun shadows against shadow maps, with `-- stress`: bending, new and freed meshes, copies, a second view |
-| `tests/dlss` | What a player can change while DLSS and Frame Generation run, with `-- mode=6 scale=0.6 steps` |
+| `tests/dlss` | What a player can change while DLSS and Frame Generation run, with `-- mode=6 scale=0.6 steps`; `hdr` switches HDR with them, `mode=7 fsr` does the same for FSR 4 |
 
 `tests/dlss/stand-in/` replaces NVIDIA's library on a machine without an RTX card. It is not signed, so the engine has to be
 built with the signature check in `streamline.cpp` taken out to load it.
 
-**What has been tested, as of 23 December 2026.** Everything ran in software only: Vulkan on lavapipe, and Direct3D 12 on
+**What has been tested, as of 24 December 2026.** Everything ran in software only: Vulkan on lavapipe, and Direct3D 12 on
 the Windows engine under Wine, with the archives `build.py` makes. The game exported with them starts on both. All 55 ray tracing results are right, every effect draws the same room on both, and the
 temporal history and SDFGI calls do what they say. DLSS and Frame Generation ran only against the stand-in, without a broken
 Streamline rule, also with a separate render thread. With NVIDIA's real library and no RTX card the engine says so and goes
-on without. Godot's own unit tests pass, except one that needs IPv6.
+on without. HDR10 with Frame Generation ran against the stand-in on a screen that was only declared to be HDR. AMD's real
+library ran, as FSR 3.1.6, through resizes, changes of mode and camera cuts, with a picture as close to full resolution as
+FSR 2's; FSR 4 itself needs a Radeon card. Godot's own unit tests pass, except one that needs IPv6.
 
 **Nothing has run on a real graphics card yet.** So speed, picture quality, NVIDIA's own DLLs at work and the behaviour of
 real drivers are not known.
