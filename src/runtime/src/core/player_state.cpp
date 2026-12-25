@@ -236,12 +236,16 @@ bool ParseFloat(std::string_view text, float& out) {
   }
   const char* const begin = text.data();
   const char* const end = begin + text.size();
+#ifdef __cpp_lib_to_chars  // The Android NDK's libc++ has std::from_chars for whole numbers only.
   float value = 0.0f;
   const auto [ptr, ec] = std::from_chars(begin, end, value);
   if (ec == std::errc{} && ptr == end) {
     out = value;
     return true;
   }
+#else
+  (void)end;
+#endif
   // Fallback for non-finite/legacy spellings that need null termination.
   if (text.size() < 64) {
     char buf[64];

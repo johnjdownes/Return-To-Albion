@@ -602,6 +602,12 @@ def main() -> int:
     if not (args.godot.parent / "GodotSharp").is_dir():
         raise ValueError("Use our .NET Godot editor with adjacent GodotSharp directory")
     shutil.copytree(args.godot.parent / "GodotSharp", editor_dir / "GodotSharp")
+    # The engine's own C# packages are on no server; the staged project takes them from the copied editor.
+    packages = project / "nuget.config"
+    desktop_packages, copied_packages = "../tools/godot/GodotSharp/Tools/nupkgs", "../editor/GodotSharp/Tools/nupkgs"
+    if desktop_packages not in packages.read_text(encoding="utf-8"):
+        raise ValueError("Godot/nuget.config no longer names " + desktop_packages)
+    packages.write_text(packages.read_text(encoding="utf-8").replace(desktop_packages, copied_packages), encoding="utf-8")
     (editor_dir / "_sc_").write_text("", encoding="utf-8")
     settings = editor_dir / "editor_data/editor_settings-4.9.tres"
     settings.parent.mkdir()

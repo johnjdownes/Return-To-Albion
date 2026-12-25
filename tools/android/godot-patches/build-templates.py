@@ -12,7 +12,7 @@ the debug library is the only one the game ships.
 The build needs Python with SCons, JDK 17 as JAVA_HOME or on PATH, and ANDROID_HOME pointing at an SDK with NDK r29
 (29.0.14206865), platform 36 and build-tools 36.1.0. Swappy (frame pacing) is downloaded from Godot's own release of it.
 """
-import argparse, hashlib, importlib.util, os, re, shutil, subprocess, sys
+import argparse, hashlib, importlib.util, os, re, shutil, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -37,16 +37,19 @@ def engine_tool():
     return module
 
 
-def apply_patches(source: Path) -> None:
+def fetch(engine, source: Path) -> None:
+    """The engine's source with this folder's patches, unless the tree carries this version of both."""
+    stamp = source / ".refii-android-patches"
+    record = patch_record()
+    if stamp.is_file() and stamp.read_text(encoding="utf-8") == record:
+        return
+    stamp.unlink(missing_ok=True)
+    if (source / engine.STAMP).is_file():
+        (source / engine.STAMP).write_text("incomplete\n")  # So that it takes the old patches out first.
+    engine.fetch_godot(source)
     for patch in sorted(PATCHES.glob("*.diff")):
-        reverse = subprocess.run(["git", "apply", "--reverse", "--check", str(patch)], cwd=source,
-                                 capture_output=True)
-        if reverse.returncode == 0:
-            print(f"already applied: {patch.name}")
-            continue
-        subprocess.run(["git", "apply", "--check", str(patch)], cwd=source, check=True)
-        subprocess.run(["git", "apply", str(patch)], cwd=source, check=True)
-        print(f"applied: {patch.name}")
+        engine.run(["git", "apply", "--whitespace=nowarn", patch], source)
+    stamp.write_text(record, encoding="utf-8")
 
 
 def build(engine, source: Path, jobs: int, gradle_archive: Path | None) -> Path:
@@ -91,8 +94,7 @@ def main() -> int:
         raise SystemExit("set ANDROID_HOME to an Android SDK with NDK r29")
     engine = engine_tool()
     source = args.work.resolve() / "godot"
-    engine.fetch_godot(source)
-    apply_patches(source)
+    fetch(engine, source)
     collect(build(engine, source, args.jobs, args.gradle_archive), args.out, engine.TEMPLATE_VERSION)
     return 0
 
