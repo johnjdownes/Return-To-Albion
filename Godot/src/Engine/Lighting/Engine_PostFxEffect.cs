@@ -40,6 +40,9 @@ public partial class Engine_PostFxEffect : CompositorEffect
 
     public const string GlobalExposureValidName = "fable_exposure_valid";
 
+    /// <summary>What <see cref="GlobalExposureValidName"/> was last set to. Main thread.</summary>
+    public static bool ExposurePublished { get; private set; }
+
     public const float DisabledMaterialExposure = 1.0f;
 
     public const float ElementDepthBias = 0.000001f;
@@ -560,6 +563,7 @@ public partial class Engine_PostFxEffect : CompositorEffect
         RenderingServer.GlobalShaderParameterSet(GlobalExposureName, fallback);
         RenderingServer.GlobalShaderParameterSet(GlobalExposureSecondName, fallback);
         RenderingServer.GlobalShaderParameterSet(GlobalExposureValidName, 0.0f);
+        ExposurePublished = false;
     }
 
     public Engine_PostFxEffect()

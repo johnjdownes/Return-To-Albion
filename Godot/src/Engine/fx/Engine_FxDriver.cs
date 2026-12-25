@@ -155,6 +155,6 @@ public sealed partial class Engine_FxDriver : Node
         FableFx.FrameWork.Lap(1, ref FableFx.LapAt);
         Engine_RemasterMagicCircle.Step(world);
         Engine_FxLightLimit.Tick(camera, delta);
-        Engine_RayGlow.Publish(Systems, cameraPos);
+        Engine_RayGlow.Publish(Systems, camera is not null && GodotObject.IsInstanceValid(camera) ? camera : null);
     }
 }

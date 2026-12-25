@@ -3,7 +3,7 @@ using Godot;
 
 namespace Refii.Fx;
 
-/// <summary>What of an effect ray tracing sees: its glowing quads (<see cref="Engine_RayGlow"/>) and, off camera, its lights.</summary>
+/// <summary>What of an effect ray tracing sees: its quads (<see cref="Engine_RayGlow"/>) and, off camera, its lights.</summary>
 public partial class FableFx
 {
 	/// <summary>Seconds between an effect's steps while only rays see its light. Nobody sees how smoothly it moves.</summary>
@@ -13,7 +13,7 @@ public partial class FableFx
 	private bool _lightsForRays;
 	private double _unseenSeconds;
 
-	/// <summary>The glowing quads of the last emit, in this effect's space.</summary>
+	/// <summary>The quads of the last emit, in this effect's space.</summary>
 	internal List<Engine_RayGlow.Quad> Glow => _glow;
 
 	/// <summary>Where the effect is, as <see cref="Glow"/> takes it.</summary>
@@ -26,7 +26,7 @@ public partial class FableFx
 	internal static Rid TextureRid(string name) =>
 		SharedTextures.TryGetValue(name, out Texture2D? texture) && IsInstanceValid(texture) ? texture.GetRid() : default;
 
-	/// <summary>After an emit: takes over its glowing quads while something traces reflections.</summary>
+	/// <summary>After an emit: takes over its quads while something traces reflections.</summary>
 	private void GatherGlow()
 	{
 		if (!Engine_RayGlow.Wanted || OnUiStage)
@@ -56,7 +56,9 @@ public partial class FableFx
 	/// <summary>Whether this effect goes on off camera because rays see what its lights shine on.</summary>
 	private bool RaysSeeLights(Vector3? eye) =>
 		_lights.Count != 0 && !SuppressLights && eye is { } from && Lighting.Engine_RayLights.SeenOffCamera &&
-		Engine_FxLightLimit.Limit <= 0 && Lighting.Engine_RayLights.Near(WorldPosition.DistanceTo(from));
+		Engine_FxLightLimit.Limit <= 0 &&
+		(Lighting.Engine_RayLights.Near(WorldPosition.DistanceTo(from)) ||
+			(Core.Engine_Views.Split && Lighting.Engine_RayLights.Near(WorldPosition.DistanceTo(Core.Engine_Views.Second!.GlobalPosition))));
 
 	/// <summary>Moves the lights to where only rays see them, or back.</summary>
 	private void SetLightsForRays(bool only)

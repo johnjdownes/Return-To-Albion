@@ -10,10 +10,10 @@ the pictures have only been seen in small test rooms.
 
 | | Before | Now |
 |---|---|---|
-| Lamps, torches, fires, spells | Characters cast live shadows from the nearest 2 by default, 16 at most | Optional traced shadows of people and creatures, by up to 8 lights at once (4 on Low). Fires and spells had none before; they compete for the places with the lamps, and a flame's shadow gets softer with distance |
+| Lamps, torches, fires, spells | Characters cast live shadows from the nearest 2 by default, 16 at most | Optional traced shadows of people and creatures, by up to 8 lights at once (4 on Low), and of scenery by fires and spells. Fires and spells had none before; they compete for the places with the lamps, and a flame's shadow gets softer with distance |
 | Metal, glass, polished and wet surfaces | One fixed picture of surroundings | Optional traced reflections. Metal is known by its texture's name, or its bright, coloured or very bright highlight |
 | Water | A second drawing of the scene, plus what is on screen | Optional traced reflections with things that are off screen. The mirror stays where it is off |
-| Flames and spells | Missing from the water's mirror | Drawn into traced reflections on water, metal and glass. Near the camera, a fire behind you lights what mirrors and bounced light see |
+| Flames, smoke, spells and glass | Missing from the water's mirror | Drawn into traced reflections on water, metal and glass. Near the camera, a fire behind you lights what mirrors and bounced light see |
 | Corners and creases | A screen effect with halos, plus baked shading | Optional traced shading |
 | Bounced light | SDFGI | Optional traced light that reacts at once. SDFGI now takes in late geometry without starting over |
 | Leaves and fences | Shadow maps | Optional exact sun shadows |
@@ -31,7 +31,7 @@ Do the play test in `dlss-plan.md` first, starting with everything off. Then one
 |---|---|---|
 | All off | Frame time and picture against the last release; loading; an hour of play | A development version of Godot under a whole game |
 | Ambient occlusion | Interiors, under furniture | Too dark where shading is baked in as well |
-| Lamp shadows | Taverns, caves, a campfire with people round it, a fight with fire spells | The hero's own shadow by a spell in the hand; noise |
+| Lamp shadows | Taverns, caves, a campfire with people round it, a fight with fire spells | The hero's own shadow by a spell in the hand; the shadow of a torch's own bracket; noise |
 | Reflections | Armour, swords, wet streets; that wood, cloth and skin do not mirror | Bright painted wood taken for steel; noise when moving |
 | Water reflections | Bower Lake, rivers | Worse than the mirror on a flat lake; reflected flames brighter or darker than the flames |
 | Bounced light | Doorways, rooms with a fire | Shifts the mood of every scene |
@@ -41,9 +41,11 @@ Keep an effect only if it looks better and you would accept its cost.
 
 ## Still open
 
-- **See-through surfaces.** Glass and water send their own rays for reflections. A fading object and smoke get none, nor
-  ambient occlusion: the engine finds those per pixel, for what is solid behind them. They are short or shapeless, so
-  nothing more is planned.
+- **See-through surfaces.** Glass and water send their own rays for reflections, and reflections show glass, smoke and spells.
+  A fading object and smoke reflect nothing themselves and get no ambient occlusion: the engine finds those per pixel, for
+  what is solid behind them. They are short or shapeless, so nothing more is planned.
+- **Left out of traced reflections:** the drifting motes of the magic circle (they move on the graphics card alone), effects
+  that darken by subtracting, haze (the game's own shaders draw it), and other water (its painted bed shows instead).
 - **The sorting of surfaces by name** has never seen the game's own texture names. `surfaces.txt` in the log folder lists what
   it decided and why; wrong words belong in `Engine_SurfaceFinish`.
 - **NVIDIA Ray Reconstruction** is built and off by default: NVIDIA's own trained filter in place of ours for all the traced

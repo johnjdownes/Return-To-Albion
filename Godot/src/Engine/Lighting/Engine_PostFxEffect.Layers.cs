@@ -227,6 +227,7 @@ public partial class Engine_PostFxEffect
             if (View == 0)
             {
                 RenderingServer.GlobalShaderParameterSet(GlobalExposureValidName, 1.0f);
+                ExposurePublished = true;
             }
         }).CallDeferred();
     }

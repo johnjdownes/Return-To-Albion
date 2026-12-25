@@ -208,7 +208,7 @@ public sealed class FxFastPathsTests
 		FxBank bank = Bank();
 		foreach (FxSystemDef lit in bank.Systems) lit.Visuals[0].Alpha = 0.8f; // As faint as they are for the other tests, none would glow.
 		Engine_FxSystem system = Built(bank, ("fastpaths", Vector3.Zero));
-		int checkedQuads = 0;
+		int checkedQuads = 0, checkedFlat = 0;
 		for (int frame = 0; frame < 45; frame++)
 		{
 			Step(system, 1);
@@ -216,19 +216,42 @@ public sealed class FxFastPathsTests
 			var glow = new List<Engine_RayGlow.Quad>();
 			system.GatherGlow(glow, layerPresent: true);
 			var expected = new List<(string Mode, (Vector3 Pos, Vector2 Uv, Color Col, Vector2 Off, Vector4 Motion)[] Corners)>();
-			foreach (Batch batch in Snapshot(system).Values.Where(b => b.Mode is "add" or "addone"))
+			foreach (Batch batch in Snapshot(system).Values.Where(b => b.Mode is "add" or "addone" or "mix" or "mixalpha" or "darken"))
 			{
+				bool covers = batch.Mode is not ("add" or "addone");
+				float light = batch.Mode == "darken" ? 0f : 1f;
+				bool Seen((Vector3 Pos, Vector2 Uv, Color Col, Vector2 Off, Vector4 Motion) v) =>
+					v.Col.A * Math.Max(v.Col.R, Math.Max(v.Col.G, v.Col.B)) * light > 0.01f || (covers && v.Col.A > 0.02f);
+				foreach (var c in batch.Vertices.Chunk(6).Where(c => c.All(v => v.Off == Vector2.Zero && Seen(v))))
+				{
+					// A ribbon's piece or a flat quad: its middle lies on one of the flat sprites.
+					Vector3 a = c[0].Pos, b = c[1].Pos, d = c[2].Pos;
+					if ((b - a).Cross(d - a).Length() < 1e-3f || (b - a).Length() < 0.03f || (d - a).Length() < 0.03f || (d - b).Length() < 0.03f) continue;
+					Vector3 middle = c.Aggregate(Vector3.Zero, (sum, v) => sum + v.Pos) / 6f;
+					AssertThat(glow.Any(q => q.Facing != Vector3.Zero &&
+						q.Position.DistanceTo(middle) < new Vector2(q.HalfWidth, q.HalfHeight).Length() + 0.02f &&
+						MathF.Abs((middle - q.Position).Dot(q.Facing)) < 0.25f * MathF.Max(q.HalfWidth, q.HalfHeight) + 0.02f)).IsTrue();
+					checkedFlat++;
+				}
+
 				expected.AddRange(batch.Vertices.Chunk(6)
-					.Where(c => c.All(v => v.Off != Vector2.Zero) && c[0].Col.A * Math.Max(c[0].Col.R, Math.Max(c[0].Col.G, c[0].Col.B)) > 0.01f)
+					.Where(c => c.All(v => v.Off != Vector2.Zero) && Seen(c[0]))
 					.Select(c => (batch.Mode, c)));
 			}
 
+			glow.RemoveAll(static quad => quad.Facing != Vector3.Zero);
 			AssertThat(glow.Count).IsEqual(expected.Count);
 			for (int i = 0; i < glow.Count; i++)
 			{
 				Engine_RayGlow.Quad quad = glow[i];
 				(string mode, var corners) = expected[i];
-				AssertThat(quad.InLayer).IsEqual(mode == "addone");
+				AssertThat(quad.Blend).IsEqual(mode switch
+				{
+					"add" => Engine_RayGlow.Blend.Add,
+					"addone" => Engine_RayGlow.Blend.AddInLayer,
+					"mixalpha" => Engine_RayGlow.Blend.CoverStraight,
+					_ => Engine_RayGlow.Blend.Cover,
+				});
 				foreach ((Vector3 pos, Vector2 uv, Color col, Vector2 off, _) in corners)
 				{
 					// The engine's shader: along the sprite's own axes, right and up, the picture's top row at the top.
@@ -237,7 +260,8 @@ public sealed class FxFastPathsTests
 					Vector2 seen = quad.UvOffset + (quad.UvSize * ((new Vector2(at.X, -at.Y) * 0.5f) + new Vector2(0.5f, 0.5f)));
 					AssertThat(seen.DistanceTo(uv)).IsLess(1e-3f);
 					AssertThat(pos).IsEqual(quad.Position);
-					AssertThat(quad.Colour.G).IsEqualApprox(col.G * col.A, 1e-5f);
+					AssertThat(quad.Colour.G).IsEqualApprox(mode == "darken" ? 0f : col.G * col.A, 1e-5f);
+					AssertThat(quad.Colour.A).IsEqualApprox(Math.Clamp(col.A, 0f, 1f), 1e-5f);
 				}
 
 				checkedQuads++;
@@ -245,6 +269,7 @@ public sealed class FxFastPathsTests
 		}
 
 		AssertThat(checkedQuads).IsGreater(50);
+		AssertThat(checkedFlat).IsGreater(50);
 	}
 
 	/// <summary>

@@ -98,7 +98,7 @@ void fragment() { vec3 t = texture(soft, UV).rgb; ALBEDO = color * t * t; }""")
 		(flame.material_override as ShaderMaterial).set_shader_parameter("color", Vector3(color.r, color.g, color.b))
 		flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(flame)
-		sprites.append_array([middle.x, middle.y, middle.z, 0.0, size.x, size.y, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, color.r, color.g, color.b, 0.0])
+		sprites.append_array([middle.x, middle.y, middle.z, 0.0, size.x, size.y, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, color.r, color.g, color.b, 0.0, 0.0, 0.0, 0.0, 0.0])
 	if not args.has("noglow"):
 		RenderingServer.scenario_set_ray_traced_glow(get_world_3d().scenario, sprites, [texture.get_rid()])
 	if not args.has("nolight"):

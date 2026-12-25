@@ -39,7 +39,7 @@ the rest can change at any time. Without a suitable card the ordinary effects ar
 | `reflections/quality` | Reflections that also show what is off screen, in place of SSR |
 | `bounced_light/quality` | Light from one surface onto another, in place of SDFGI, VoxelGI and SSIL |
 | `leaf_shadows` | Exact sunlight through leaves and fences |
-| `shader_rays` | `trace_light(origin, direction, max_distance)` in spatial shaders, `trace_glow()` for the flames on the way, and `RenderSceneBuffersRD.get_ray_tracing_scene()` for compositor effects |
+| `shader_rays` | `trace_light(origin, direction, max_distance)` in spatial shaders, `trace_veil(origin, direction, max_distance)` for what is see-through on the way (`rgb` is the light it adds, `a` how much of what is behind comes through; `trace_glow()` is its `rgb`), and `RenderSceneBuffersRD.get_ray_tracing_scene()` for compositor effects |
 | `distance`, `bias` | How far from the camera rays see, and how far they start from a surface |
 
 Quality is 0 (off) to 3. Sun shadows have their own settings, under
@@ -54,15 +54,22 @@ A material tells rays about itself by the names of its uniforms:
 | `ray_traced_rest_pose` | Its vertex shader's movement can be ignored |
 | `ray_traced_exact_pose` | Its vertex shader's movement matters |
 | `ray_traced_solid_caster` | It discards, but only casts shadows and casts them as if solid |
+| `ray_traced_see_through` | It is blended, and reflections show it by its colour and alpha. `StandardMaterial3D` needs no such word |
 
-Two methods of `RenderingServer` tell rays about fire:
+Two methods of `RenderingServer` tell rays about fire and smoke:
 
 | Method | What it does |
 |---|---|
-| `light_set_ray_traced_shadow(light, enabled, source_size)` | The light competes for one of the eight traced shadows without having a shadow map. `source_size` is the radius of the flame |
-| `scenario_set_ray_traced_glow(scenario, sprites, textures)` | Glowing sprites that reflections show. Rays see solid things only |
+| `light_set_ray_traced_shadow(light, enabled, source_size, clear_radius, near_caster_mask)` | The light competes for one of the eight traced shadows without having a shadow map. `source_size` is the radius of the flame. Nearer to it than `clear_radius` only casters on `near_caster_mask` count, so the bowl it burns in does not put it out |
+| `scenario_set_ray_traced_glow(scenario, sprites, textures)` | Sprites that reflections show: flames, smoke, ribbons, rings. Twenty numbers each. They face the ray or keep a direction, and add light, hide, or both |
 
 Omni and spot lights off screen light what reflections and bounced light find there. A light on no visual layer does only that.
+The two that matter most at a place each get a ray to see what is in the way; one ray, to one picked at random, stands for all
+the others.
+
+See-through things never block light. Reflections show the nearest four along a ray in order and the rest as one. A see-through
+surface whose shader traces rays gets the traced lamp shadows too, with hard edges. Left out: materials that subtract or
+multiply, GPU particles, and fog.
 
 A material that calls `screen_occlusion()` or `screen_reflection()` applies the result itself.
 
@@ -141,6 +148,7 @@ Run each from its folder with a built editor: `<engine> --rendering-driver d3d12
 |---|---|
 | `tests/d3d12-rays` | 55 ray tracing results against values worked out on the CPU. Exits with 1 if any failed |
 | `tests/rays` | Every ray tracing effect in one room; saves a picture of each |
+| `tests/rays`, scene `veils.tscn` | 46 checks of flames, smoke, glass, many lamps and shadows from a flame in a bowl, against worked-out colours. Exits with 1 if any failed |
 | `tests/refresh` | The two calls above: late geometry and camera cuts. Exits with 1 if any failed |
 | `tests/upscale` | A compositor effect after upscaling, with each scaling mode. Exits with 1 if it missed the shown picture |
 | `tests/sun` | Traced sun shadows against shadow maps, with `-- stress`: bending, new and freed meshes, copies, a second view |

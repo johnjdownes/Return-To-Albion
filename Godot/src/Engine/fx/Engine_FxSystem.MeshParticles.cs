@@ -851,23 +851,71 @@ public sealed partial class Engine_FxSystem
     }
 
     /// <summary>
-    /// Adds the glowing quads of the last emit to <paramref name="into"/>: those of additive batches that face the
-    /// camera. <paramref name="layerPresent"/> says whether the additive layer composites the ONE/ONE ones.
+    /// Adds the quads of the last emit to <paramref name="into"/> as rays take them: flames, smoke, ribbons and rings.
+    /// Those that darken by subtracting are left out. <paramref name="layerPresent"/> says whether the additive layer
+    /// composites the ONE/ONE ones.
     /// </summary>
     internal void GatherGlow(List<Engine_RayGlow.Quad> into, bool layerPresent)
     {
         foreach (KeyValuePair<DrawKey, List<(Vector3 Pos, Vector2 Uv, Color Col, Vector2 Off, Vector4 Motion)>> batch in _batches)
         {
-            if (batch.Key.Mode is not ("add" or "addone")) continue;
+            Engine_RayGlow.Blend blend;
+            switch (batch.Key.Mode)
+            {
+                case "add": blend = Engine_RayGlow.Blend.Add; break;
+                case "addone": blend = layerPresent ? Engine_RayGlow.Blend.AddInLayer : Engine_RayGlow.Blend.Add; break;
+                case "mix": blend = Engine_RayGlow.Blend.Cover; break;
+                case "mixalpha": blend = Engine_RayGlow.Blend.CoverStraight; break;
+                case "darken": blend = Engine_RayGlow.Blend.Cover; break;
+                default: continue;
+            }
+
+            bool black = batch.Key.Mode == "darken";
+            bool open = false;
+            Engine_RayGlow.Strip strip = default;
             List<(Vector3 Pos, Vector2 Uv, Color Col, Vector2 Off, Vector4 Motion)> corners = batch.Value;
             for (int i = 0; i + 5 < corners.Count; i += 6)
             {
-                // EmitBillboard's order. A quad built out in the world has no offsets, and no size here.
-                if (Engine_RayGlow.TryQuad(
-                    corners[i].Pos, corners[i].Off, corners[i + 2].Off, corners[i + 4].Off, corners[i].Uv, corners[i + 1].Uv,
-                    corners[i].Col, batch.Key.Texture, layerPresent && batch.Key.Mode == "addone", out Engine_RayGlow.Quad quad))
+                Color colour = corners[i].Col, last = corners[i + 5].Col;
+                if (black)
                 {
-                    into.Add(quad);
+                    colour = new Color(0f, 0f, 0f, colour.A);
+                    last = new Color(0f, 0f, 0f, last.A);
+                }
+
+                if (corners[i].Off != Vector2.Zero)
+                {
+                    // It faces the camera: EmitBillboard's order.
+                    if (Engine_RayGlow.TryQuad(
+                        corners[i].Pos, corners[i].Off, corners[i + 2].Off, corners[i + 4].Off, corners[i].Uv, corners[i + 1].Uv,
+                        colour, batch.Key.Texture, blend, out Engine_RayGlow.Quad quad))
+                    {
+                        into.Add(quad);
+                    }
+
+                    continue;
+                }
+
+                Engine_RayGlow.Strip next = Engine_RayGlow.StripOf(
+                    corners[i].Pos, corners[i + 1].Pos, corners[i + 2].Pos, corners[i + 3].Pos, corners[i + 4].Pos, corners[i + 5].Pos,
+                    corners[i].Uv, corners[i + 1].Uv, corners[i + 2].Uv, corners[i + 4].Uv, colour, last);
+                if (open && Engine_RayGlow.TryJoin(ref strip, next))
+                {
+                    continue;
+                }
+
+                AddStrip(strip);
+                strip = next;
+                open = true;
+            }
+
+            AddStrip(strip);
+
+            void AddStrip(in Engine_RayGlow.Strip done)
+            {
+                if (open && Engine_RayGlow.TryFlat(done, batch.Key.Texture, blend, out Engine_RayGlow.Quad flat))
+                {
+                    into.Add(flat);
                 }
             }
         }

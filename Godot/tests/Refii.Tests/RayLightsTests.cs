@@ -60,8 +60,8 @@ public sealed class RayLightsTests
 	{
 		var uv0 = new Vector2(0f, 1f);
 		var uv1 = new Vector2(1f, 0f);
-		bool Try(Vector2 a, Vector2 b, Vector2 c, Color colour, out Engine_RayGlow.Quad quad) =>
-			Engine_RayGlow.TryQuad(Vector3.One, a, b, c, uv0, uv1, colour, "flame", false, out quad);
+		bool Try(Vector2 a, Vector2 b, Vector2 c, Color colour, out Engine_RayGlow.Quad quad, Engine_RayGlow.Blend blend = Engine_RayGlow.Blend.Add) =>
+			Engine_RayGlow.TryQuad(Vector3.One, a, b, c, uv0, uv1, colour, "flame", blend, out quad);
 
 		AssertThat(Try(new(-2, -1), new(2, -1), new(-2, 1), Colors.White, out Engine_RayGlow.Quad flame)).IsTrue();
 		AssertThat(flame.HalfWidth).IsEqualApprox(2f, 1e-5f);
@@ -72,15 +72,103 @@ public sealed class RayLightsTests
 		AssertThat(Try(Vector2.Zero, Vector2.Zero, Vector2.Zero, Colors.White, out _)).IsFalse();
 		AssertThat(Try(new(-2, -1), new(2, -1), new(-2, 1), Colors.Black, out _)).IsFalse();
 		AssertThat(Try(new(-2, -1), new(2, -1), new(-2, 1), new Color(1f, 1f, 1f, 0f), out _)).IsFalse();
+
+		// Black smoke hides what is behind it.
+		AssertThat(Try(new(-2, -1), new(2, -1), new(-2, 1), new Color(0f, 0f, 0f, 0.5f), out Engine_RayGlow.Quad smoke, Engine_RayGlow.Blend.Cover)).IsTrue();
+		AssertThat(smoke.Colour.A).IsEqualApprox(0.5f, 1e-5f);
 	}
 
-	/// <summary>The sixteen numbers in the engine's order.</summary>
+	/// <summary>The twenty numbers in the engine's order. Only what hides something says how much.</summary>
 	[TestCase]
 	public void AQuadIsWrittenAsTheEngineTakesIt()
 	{
-		var quad = new Engine_RayGlow.Quad(Vector3.Zero, 1f, 2f, 0.5f, new Vector2(0.25f, 0.5f), new Vector2(0.25f, 0.125f), new Color(1f, 0.5f, 0.25f), "flame", false);
+		var quad = new Engine_RayGlow.Quad(
+			Vector3.Zero, 1f, 2f, 0.5f, new Vector2(0.25f, 0.5f), new Vector2(0.25f, 0.125f), new Color(1f, 0.5f, 0.25f, 0.75f), "flame", Engine_RayGlow.Blend.Add);
 		var numbers = new float[Engine_RayGlow.Stride];
-		Engine_RayGlow.Write(numbers, quad, new Vector3(7f, 8f, 9f), 2f, 3, 4f);
-		AssertThat(numbers).ContainsExactly(7f, 8f, 9f, 3f, 2f, 4f, 0.5f, 0f, 0.25f, 0.5f, 0.25f, 0.125f, 4f, 2f, 1f, 0f);
+		Engine_RayGlow.Write(numbers, quad, new Vector3(7f, 8f, 9f), Vector3.Zero, 2f, 3, 4f);
+		AssertThat(numbers).ContainsExactly(7f, 8f, 9f, 3f, 2f, 4f, 0.5f, 0f, 0.25f, 0.5f, 0.25f, 0.125f, 4f, 2f, 1f, 0f, 0f, 0f, 0f, 0f);
+		Engine_RayGlow.Write(numbers, quad with { Blend = Engine_RayGlow.Blend.CoverStraight }, Vector3.Zero, Vector3.Up, 1f, -1, 1f);
+		AssertThat(numbers[7]).IsEqual(0.75f);
+		AssertThat(numbers[15]).IsEqual(1f);
+		AssertThat(numbers[17]).IsEqual(1f);
+	}
+
+	/// <summary>
+	/// Where the engine finds a corner of the texture on a flat quad: the arithmetic of <c>rt_sprite_at</c>, so that the
+	/// two agree on which side is which.
+	/// </summary>
+	private static Vector3 At(in Engine_RayGlow.Quad quad, Vector2 uv)
+	{
+		Vector3 engineRight = quad.Facing.Cross(MathF.Abs(quad.Facing.Y) < 0.999f ? Vector3.Up : Vector3.Back).Normalized();
+		Vector3 engineUp = engineRight.Cross(quad.Facing);
+		Vector2 at = ((uv - quad.UvOffset) / quad.UvSize * 2f) - Vector2.One;
+		float x = at.X * quad.HalfWidth, y = -at.Y * quad.HalfHeight;
+		float c = MathF.Cos(quad.Roll), s = MathF.Sin(quad.Roll);
+		return quad.Position + (engineRight * ((x * c) - (y * s))) + (engineUp * ((x * s) + (y * c)));
+	}
+
+	/// <summary>Flat quads, pieces of ribbon and grid cells land where they are drawn, texture and all, whichever way they lie.</summary>
+	[TestCase]
+	public void AFlatQuadKeepsItsPlaceAndItsTexture()
+	{
+		foreach (Basis turn in new[] { Basis.Identity, new Basis(Vector3.Right, -MathF.PI / 2f), new Basis(new Vector3(1f, 2f, 3f).Normalized(), 1.1f), new Basis(Vector3.Up, 2.5f) })
+		{
+			var centre = new Vector3(3f, 1f, -2f);
+			Vector3 right = turn.X * 2f, up = turn.Y;
+			Vector3 a = centre - right - up, b = centre + right - up, c = centre - right + up, d = centre + right + up;
+			Vector2 uvA = new(0.25f, 0.5f), uvB = new(0.5f, 0.5f), uvC = new(0.25f, 0.25f), uvD = new(0.5f, 0.25f);
+
+			// EmitBillboard's order, then a ribbon that runs upward.
+			Engine_RayGlow.Strip flat = Engine_RayGlow.StripOf(a, d, b, a, c, d, uvA, uvD, uvB, uvC, Colors.White, Colors.White);
+			Engine_RayGlow.Strip ribbon = Engine_RayGlow.StripOf(a, c, b, b, c, d, uvA, uvC, uvB, uvC, Colors.White, Colors.White);
+			foreach (Engine_RayGlow.Strip strip in new[] { flat, ribbon })
+			{
+				AssertThat(Engine_RayGlow.TryFlat(strip, "ring", Engine_RayGlow.Blend.Add, out Engine_RayGlow.Quad quad)).IsTrue();
+				AssertThat(At(quad, uvA).DistanceTo(a)).IsLess(1e-3f);
+				AssertThat(At(quad, uvB).DistanceTo(b)).IsLess(1e-3f);
+				AssertThat(At(quad, uvC).DistanceTo(c)).IsLess(1e-3f);
+				AssertThat(At(quad, uvD).DistanceTo(d)).IsLess(1e-3f);
+			}
+		}
+	}
+
+	/// <summary>A straight ribbon becomes a few long pieces; one that bends or breaks off does not go on.</summary>
+	[TestCase]
+	public void StraightPiecesOfARibbonAreJoined()
+	{
+		static Engine_RayGlow.Strip Piece(Vector3 from, Vector3 to, float v0, float v1) => new(
+			from, from + Vector3.Right, to, to + Vector3.Right, new Vector2(0f, v0), new Vector2(1f, v0), new Vector2(0f, v1), Colors.White);
+
+		Engine_RayGlow.Strip strip = Piece(Vector3.Zero, Vector3.Up, 0f, 0.1f);
+		AssertThat(Engine_RayGlow.TryJoin(ref strip, Piece(Vector3.Up, Vector3.Up * 2f, 0.1f, 0.2f))).IsTrue();
+		AssertThat(strip.E0).IsEqual(Vector3.Up * 2f);
+		AssertThat(strip.UvE0).IsEqual(new Vector2(0f, 0.2f));
+		AssertThat(Engine_RayGlow.TryJoin(ref strip, Piece(Vector3.Up * 3f, Vector3.Up * 4f, 0.2f, 0.3f))).IsFalse();
+		AssertThat(Engine_RayGlow.TryJoin(ref strip, Piece(Vector3.Up * 2f, (Vector3.Up * 2f) + Vector3.Back, 0.2f, 0.3f))).IsFalse();
+		AssertThat(Engine_RayGlow.TryJoin(ref strip, Piece(Vector3.Up * 2f, Vector3.Up * 9f, 0.2f, 0.3f))).IsFalse();
+	}
+
+	/// <summary>The magic circle's rings lie flat on the ground where they are drawn, and in few pieces.</summary>
+	[TestCase]
+	public void TheMagicCircleIsKnownToRays()
+	{
+		var profile = new Engine_RemasterMagicCircle.CircleProfile { Center = new Vector3(5f, 2f, 5f), CenterY = 2f, Radius = 3f };
+		var positions = new Vector3[Engine_RemasterMagicCircle.RingVertexCount];
+		var uvs = new Vector2[positions.Length];
+		var colours = new Color[positions.Length];
+		Engine_RemasterMagicCircle.BuildRingVertices(profile, profile.Center, 3f, 0.9f, null, positions, uvs, colours, new float[Engine_RemasterMagicCircle.AngularBins]);
+		var quads = new System.Collections.Generic.List<Engine_RayGlow.Quad>();
+		Engine_RemasterMagicCircle.AppendRings(quads, positions, colours, profile.Center, Vector3.One, Vector3.One, 1f);
+		AssertThat(quads.Count).IsEqual(Engine_RemasterMagicCircle.AngularBins);
+		foreach (Engine_RayGlow.Quad quad in quads)
+		{
+			AssertThat(MathF.Abs(quad.Facing.Y)).IsGreater(0.99f);
+			AssertThat(new Vector2(quad.Position.X - 5f, quad.Position.Z - 5f).Length()).IsLess(3.4f);
+			AssertThat(quad.Blend).IsEqual(Engine_RayGlow.Blend.Add);
+		}
+
+		quads.Clear();
+		Engine_RemasterMagicCircle.AppendRings(quads, positions, colours, profile.Center, Vector3.One, Vector3.One, 0f);
+		AssertThat(quads.Count).IsEqual(0);
 	}
 }

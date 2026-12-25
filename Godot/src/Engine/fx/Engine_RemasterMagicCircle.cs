@@ -118,6 +118,7 @@ public static class Engine_RemasterMagicCircle
 		public float LastMoteSpin = -1f;
 		public float LastMoteAlpha = -1f;
 		public bool LastLightVisible;
+		public bool ShownToRays;
 		public Vector3 LastLightPos = new(float.NaN, float.NaN, float.NaN);
 		public float LastLightRange = -1f;
 		public float LastLightEnergy = -1f;
@@ -1083,6 +1084,8 @@ public static class Engine_RemasterMagicCircle
 			{
 				rig.Motes.Emitting = motesReady;
 			}
+			Engine_RayGlow.Dirty |= visible || rig.ShownToRays;
+			rig.ShownToRays = visible;
 			if (!visible)
 			{
 				rig.HasSmoothedColor = false;
@@ -1256,6 +1259,59 @@ public static class Engine_RemasterMagicCircle
 		}
 	}
 
+	/// <summary>Every how many of the <see cref="AngularBins"/> a piece of ring for traced reflections begins.</summary>
+	private const int RayBins = 4;
+
+	/// <summary>
+	/// The rings as traced reflections see them: flat pieces as bright as the shader's pattern is on average. The motes
+	/// move on the graphics card alone and are left out.
+	/// </summary>
+	/// <returns>The middle of the last circle there is, or null without one.</returns>
+	internal static Vector3? GatherGlow(List<Engine_RayGlow.Quad> into)
+	{
+		Vector3? at = null;
+		float boost = MathF.Max(Refii.Lighting.Engine_PostFxParams.EmissionBoost, 1f);
+		foreach (CircleRig rig in _rigs.Values)
+		{
+			if (!rig.ShownToRays || !GodotObject.IsInstanceValid(rig.Root))
+			{
+				continue;
+			}
+
+			at = rig.SmoothedCenter;
+			AppendRings(into, rig.Positions, rig.Colors, rig.SmoothedCenter, rig.LastCoreRad * boost, rig.LastAccentRad * boost, rig.LastShaderAlpha);
+		}
+
+		return at;
+	}
+
+	/// <summary>The pieces of the rings in <paramref name="positions"/>, as <see cref="BuildRingVertices"/> writes them. Pure.</summary>
+	internal static void AppendRings(
+		List<Engine_RayGlow.Quad> into, ReadOnlySpan<Vector3> positions, ReadOnlySpan<Color> colors, Vector3 center,
+		Vector3 core, Vector3 accent, float alpha)
+	{
+		for (int first = 0; first + (RayBins * 6) <= positions.Length; first += RayBins * 6)
+		{
+			// Corners of a bin: 0 inner, 1 inner of the next, 2 outer of the next, 5 outer.
+			int last = first + ((RayBins - 1) * 6);
+			Color band = colors[first];
+			Vector3 radiance = core.Lerp(accent, 0.5f * band.R) * band.B;
+
+			// The shader fades a band out toward both edges, so the middle 0.6 of it holds its light.
+			(Vector3 s0, Vector3 s1) = Middle(positions[first], positions[first + 5]);
+			(Vector3 e0, Vector3 e1) = Middle(positions[last + 1], positions[last + 2]);
+			var strip = new Engine_RayGlow.Strip(
+				center + s0, center + s1, center + e0, center + e1, Vector2.Zero, new Vector2(0f, 1f), new Vector2(1f, 0f),
+				new Color(radiance.X, radiance.Y, radiance.Z, 0.57f * band.A * alpha));
+			if (Engine_RayGlow.TryFlat(strip, string.Empty, Engine_RayGlow.Blend.Add, out Engine_RayGlow.Quad quad))
+			{
+				into.Add(quad);
+			}
+		}
+
+		static (Vector3 Inner, Vector3 Outer) Middle(Vector3 inner, Vector3 outer) => (inner.Lerp(outer, 0.2f), inner.Lerp(outer, 0.8f));
+	}
+
 	/// <summary>Immediately frees any remaster magic circle rig associated with <paramref name="rootKey"/>.</summary>
 	public static void Remove(uint rootKey)
 	{
@@ -1385,6 +1441,7 @@ public static class Engine_RemasterMagicCircle
 
 	private static void DestroyRig(CircleRig rig)
 	{
+		Engine_RayGlow.Dirty |= rig.ShownToRays;
 		if (rig.OracleSlot >= 0)
 		{
 			Refii.Core.Engine_VisibilityOracle.Unregister(rig.OracleSlot);

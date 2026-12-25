@@ -2871,10 +2871,10 @@ index 1d6ebc8805..047a3f3724 100644
  			<return type="RID" />
  			<description>
 diff --git a/doc/classes/RenderingServer.xml b/doc/classes/RenderingServer.xml
-index d80a83319e..c45f8d8f70 100644
+index d80a83319e..234d5f08e7 100644
 --- a/doc/classes/RenderingServer.xml
 +++ b/doc/classes/RenderingServer.xml
-@@ -2253,6 +2253,17 @@
+@@ -2253,6 +2253,20 @@
  				Sets the projector texture to use for the specified 3D light. Equivalent to [member Light3D.light_projector].
  			</description>
  		</method>
@@ -2883,16 +2883,19 @@ index d80a83319e..c45f8d8f70 100644
 +			<param index="0" name="light" type="RID" />
 +			<param index="1" name="enabled" type="bool" />
 +			<param index="2" name="source_size" type="float" default="0.0" />
++			<param index="3" name="clear_radius" type="float" default="0.0" />
++			<param index="4" name="near_caster_mask" type="int" default="4294967295" />
 +			<description>
 +				If [param enabled], lets this omni or spot light have a ray-traced shadow without a shadow map. It competes for one of the eight places with the lights whose shadows are enabled (see [method light_set_shadow]), and has no shadow while it holds none. A shadow fades in and out as its light takes or loses a place. Does nothing unless [code]rendering/ray_tracing/lamp_shadows/quality[/code] is on.
 +				[param source_size] is the radius in meters of what shines, such as a flame. It softens ray-traced shadows away from what casts them, like [constant LIGHT_PARAM_SIZE], but changes neither highlights nor shadow maps.
++				Nearer to the light than [param clear_radius] meters, only what is on a layer in [param near_caster_mask] blocks its rays. This lets a flame shine out of the bowl or the lantern that holds it, and still have shadows from the walls around it. Shadow maps know nothing of this.
 +				[b]Note:[/b] Omni and spot lights also light what ray-traced reflections and bounced light find where the camera has not looked yet. A light on no layer at all (see [method instance_set_layer_mask]) does only that and lights nothing directly, which suits a light behind the camera.
 +			</description>
 +		</method>
  		<method name="light_set_reverse_cull_face_mode">
  			<return type="void" />
  			<param index="0" name="light" type="RID" />
-@@ -3625,6 +3636,16 @@
+@@ -3625,6 +3639,16 @@
  				Sets the fallback environment to be used by this scenario. The fallback environment is used if no environment is set. Internally, this is used by the editor to provide a default environment.
  			</description>
  		</method>
@@ -2902,14 +2905,14 @@ index d80a83319e..c45f8d8f70 100644
 +			<param index="1" name="sprites" type="PackedFloat32Array" />
 +			<param index="2" name="textures" type="RID[]" />
 +			<description>
-+				Sets the glowing sprites, such as flames and sparks, that ray-traced reflections and [code]trace_glow()[/code] in shaders add to what they see. Drawing them stays up to the project: this only describes them to rays, which see no transparent surfaces or particles otherwise. The list stays until it is replaced; pass an empty one to remove it.
-+				Each sprite faces whatever looks at it and takes 16 numbers: its center in world space (3), the index of its texture in [param textures] or -1 (1), half its width and height in meters (2), its roll in radians (1), an unused one (1), the position and size of its part of the texture (4), its color in linear space (3), and an unused one (1). The color is multiplied by the square of the texture's stored color and then added. Sprites past the first 1024 are left out, and so are textures past the first 32.
++				Sets the sprites, such as flames, sparks and smoke, that ray-traced reflections and [code]trace_veil()[/code] in shaders see. Drawing them stays up to the project: this only describes them to rays, which see no particles otherwise. The list stays until it is replaced; pass an empty one to remove it.
++				Each sprite takes 20 numbers: its center in world space (3), the index of its texture in [param textures] or -1 (1), half its width and height in meters (2), its roll in radians (1), its opacity (1), the position and size of its part of the texture (4), its color in linear space (3), 1 if that color is to be multiplied by the opacity or 0 if it already is (1), the direction it faces or zero if it turns to whatever looks at it (3), and an unused one (1). The color is multiplied by the square of the texture's stored color, and the opacity by the texture's alpha. A sprite with no opacity only adds light; one with some also hides what is behind it. Sprites past the first 1024 are left out, and so are textures past the first 32.
 +			</description>
 +		</method>
  		<method name="screen_space_roughness_limiter_set_active">
  			<return type="void" />
  			<param index="0" name="enable" type="bool" />
-@@ -4161,6 +4182,13 @@
+@@ -4161,6 +4185,13 @@
  				[b]Note:[/b] The equivalent node is [Viewport].
  			</description>
  		</method>
@@ -2923,7 +2926,7 @@ index d80a83319e..c45f8d8f70 100644
  		<method name="viewport_get_measured_render_time_cpu" qualifiers="const">
  			<return type="float" />
  			<param index="0" name="viewport" type="RID" />
-@@ -4222,6 +4250,14 @@
+@@ -4222,6 +4253,14 @@
  				[b]Warning:[/b] Calling this from any thread other than the rendering thread will be detrimental to performance.
  			</description>
  		</method>
@@ -2938,7 +2941,7 @@ index d80a83319e..c45f8d8f70 100644
  		<method name="viewport_remove_canvas">
  			<return type="void" />
  			<param index="0" name="viewport" type="RID" />
-@@ -5755,6 +5791,9 @@
+@@ -5755,6 +5794,9 @@
  		<constant name="COMPOSITOR_EFFECT_CALLBACK_TYPE_POST_TRANSPARENT" value="4" enum="CompositorEffectCallbackType">
  			The callback is called after our transparent rendering pass, but before any built-in post-processing effects and output to our render target.
  		</constant>
@@ -7578,7 +7581,7 @@ index 6674874b9b..b5d57fce4d 100644
  #endif // USE_ATTRIBUTES
  
 diff --git a/drivers/gles3/shaders/scene.glsl b/drivers/gles3/shaders/scene.glsl
-index bb064fbadc..7b8128a1b7 100644
+index bb064fbadc..e868c5802a 100644
 --- a/drivers/gles3/shaders/scene.glsl
 +++ b/drivers/gles3/shaders/scene.glsl
 @@ -2,22 +2,19 @@
@@ -7629,7 +7632,7 @@ index bb064fbadc..7b8128a1b7 100644
  
  
  #[vertex]
-@@ -1569,6 +1568,23 @@ layout(location = 0) out vec4 motion_vectors;
+@@ -1569,6 +1568,27 @@ layout(location = 0) out vec4 motion_vectors;
  
  /* clang-format off */
  
@@ -7640,6 +7643,10 @@ index bb064fbadc..7b8128a1b7 100644
 +
 +vec3 trace_glow(vec3 p_origin, vec3 p_direction, float p_distance) {
 +	return vec3(0.0);
++}
++
++vec4 trace_veil(vec3 p_origin, vec3 p_direction, float p_distance) {
++	return vec4(0.0, 0.0, 0.0, 1.0);
 +}
 +
 +float screen_occlusion() {
@@ -7653,7 +7660,7 @@ index bb064fbadc..7b8128a1b7 100644
  #GLOBALS
  
  /* clang-format on */
-@@ -2102,7 +2118,7 @@ vec4 fog_process(vec3 vertex) {
+@@ -2102,7 +2122,7 @@ vec4 fog_process(vec3 vertex) {
  #define REFLECTION_AMBIENT_COLOR 2
  
  void reflection_process(samplerCube reflection_map,
@@ -7662,7 +7669,7 @@ index bb064fbadc..7b8128a1b7 100644
  		mat4 local_matrix,
  		bool use_box_project, vec3 box_extents, vec3 box_offset,
  		bool exterior, float intensity, float blend_distance, int ref_ambient_mode, vec4 ref_ambient_color,
-@@ -2155,7 +2171,7 @@ void reflection_process(samplerCube reflection_map,
+@@ -2155,7 +2175,7 @@ void reflection_process(samplerCube reflection_map,
  #ifndef USE_LIGHTMAP
  	if (ref_ambient_mode == REFLECTION_AMBIENT_ENVIRONMENT) {
  		vec4 ambient_out;
@@ -7671,7 +7678,7 @@ index bb064fbadc..7b8128a1b7 100644
  
  		ambient_out.rgb = srgb_to_linear(textureLod(reflection_map, amb_normal, MAX_ROUGHNESS_LOD).rgb);
  		if (exterior) {
-@@ -2559,9 +2575,6 @@ void main() {
+@@ -2559,9 +2579,6 @@ void main() {
  #else
  	vec3 indirect_normal = normal;
  #endif // BENT_NORMAL_MAP_USED
@@ -7681,7 +7688,7 @@ index bb064fbadc..7b8128a1b7 100644
  
  #ifdef USE_RADIANCE_MAP
  	if (scene_data_block.data.use_reflection_cubemap) {
-@@ -2570,13 +2583,13 @@ void main() {
+@@ -2570,13 +2587,13 @@ void main() {
  		vec3 anisotropic_direction = anisotropy >= 0.0 ? binormal : tangent;
  		vec3 anisotropic_tangent = cross(anisotropic_direction, view);
  		vec3 anisotropic_normal = cross(anisotropic_tangent, anisotropic_direction);
@@ -7698,7 +7705,7 @@ index bb064fbadc..7b8128a1b7 100644
  		ref_vec = mat3(scene_data_block.data.radiance_inverse_xform) * ref_vec;
  		specular_light = textureLod(radiance_map, ref_vec, sqrt(roughness) * RADIANCE_MAX_LOD).rgb;
  		specular_light = srgb_to_linear(specular_light);
-@@ -2594,14 +2607,14 @@ void main() {
+@@ -2594,14 +2611,14 @@ void main() {
  	{
  		vec4 reflection_accum = vec4(0.0);
  
@@ -7715,7 +7722,7 @@ index bb064fbadc..7b8128a1b7 100644
  				refprobe2_use_box_project, refprobe2_box_extents, refprobe2_box_offset,
  				refprobe2_exterior, refprobe2_intensity, refprobe2_blend_distance, refprobe2_ambient_mode, refprobe2_ambient_color,
  				roughness, ambient_light, specular_light, reflection_accum, ambient_accum);
-@@ -2800,7 +2813,7 @@ void main() {
+@@ -2800,7 +2817,7 @@ void main() {
  		const vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022);
  		const vec4 c1 = vec4(1.0, 0.0425, 1.04, -0.04);
  		vec4 r = roughness * c0 + c1;
@@ -7741,33 +7748,34 @@ index 5da9dffd05..819c7b2564 100644
  }
  
 diff --git a/drivers/gles3/storage/light_storage.h b/drivers/gles3/storage/light_storage.h
-index 761cd42442..4a71a24ae6 100644
+index 761cd42442..2af5b6f9ae 100644
 --- a/drivers/gles3/storage/light_storage.h
 +++ b/drivers/gles3/storage/light_storage.h
 @@ -335,6 +335,7 @@ public:
  	virtual void light_set_reverse_cull_face_mode(RID p_light, bool p_enabled) override;
  	virtual void light_set_shadow_caster_mask(RID p_light, uint32_t p_caster_mask) override;
  	virtual uint32_t light_get_shadow_caster_mask(RID p_light) const override;
-+	virtual void light_set_ray_traced_shadow(RID p_light, bool p_enabled, float p_source_size) override {}
++	virtual void light_set_ray_traced_shadow(RID p_light, bool p_enabled, float p_source_size, float p_clear_radius, uint32_t p_near_caster_mask) override {}
  	virtual void light_set_bake_mode(RID p_light, RSE::LightBakeMode p_bake_mode) override;
  	virtual void light_set_max_sdfgi_cascade(RID p_light, uint32_t p_cascade) override {}
  	virtual void light_set_allow_contact_shadows(RID p_light, bool p_enable) override {}
 diff --git a/drivers/gles3/storage/material_storage.cpp b/drivers/gles3/storage/material_storage.cpp
-index c0391e2957..59a3ea082e 100644
+index c0391e2957..695efc2313 100644
 --- a/drivers/gles3/storage/material_storage.cpp
 +++ b/drivers/gles3/storage/material_storage.cpp
-@@ -1371,6 +1371,10 @@ MaterialStorage::MaterialStorage() {
+@@ -1371,6 +1371,11 @@ MaterialStorage::MaterialStorage() {
  		actions.renames["ATTENUATION"] = "attenuation";
  		actions.renames["DIFFUSE_LIGHT"] = "diffuse_light";
  		actions.renames["SPECULAR_LIGHT"] = "specular_light";
 +		actions.renames["trace_light"] = "trace_light";
 +		actions.renames["trace_glow"] = "trace_glow";
++		actions.renames["trace_veil"] = "trace_veil";
 +		actions.renames["screen_occlusion"] = "screen_occlusion";
 +		actions.renames["screen_reflection"] = "screen_reflection";
  
  		actions.usage_defines["NORMAL"] = "#define NORMAL_USED\n";
  		actions.usage_defines["TANGENT"] = "#define TANGENT_USED\n";
-@@ -2119,6 +2123,8 @@ int32_t MaterialStorage::global_shader_parameters_instance_allocate(RID p_instan
+@@ -2119,6 +2124,8 @@ int32_t MaterialStorage::global_shader_parameters_instance_allocate(RID p_instan
  	global_shader_uniforms.instance_buffer_pos[p_instance] = pos; //save anyway
  	ERR_FAIL_COND_V_MSG(pos < 0, -1, vformat("Too many instances using shader instance variables. Consider increasing rendering/limits/global_shader_variables/buffer_size in the Project Settings. Maximum items supported by this hardware is: %d.", uint32_t(Config::get_singleton()->max_texture_size) * GlobalShaderUniforms::TEXTURE_WIDTH));
  	global_shader_uniforms.buffer_usage[pos].elements = ShaderLanguage::MAX_INSTANCE_UNIFORM_INDICES;
@@ -48631,14 +48639,14 @@ index ee4fbea71a..65ca1c435a 100644
 +	PhysicsTestMotionResult3D();
  };
 diff --git a/servers/rendering/dummy/storage/light_storage.h b/servers/rendering/dummy/storage/light_storage.h
-index 6be1c0b1bd..c3dcf3739c 100644
+index 6be1c0b1bd..da6ce13d93 100644
 --- a/servers/rendering/dummy/storage/light_storage.h
 +++ b/servers/rendering/dummy/storage/light_storage.h
 @@ -82,6 +82,7 @@ public:
  	virtual void light_set_reverse_cull_face_mode(RID p_light, bool p_enabled) override {}
  	virtual void light_set_shadow_caster_mask(RID p_light, uint32_t p_caster_mask) override {}
  	virtual uint32_t light_get_shadow_caster_mask(RID p_light) const override { return 0xFFFFFFFF; }
-+	virtual void light_set_ray_traced_shadow(RID p_light, bool p_enabled, float p_source_size) override {}
++	virtual void light_set_ray_traced_shadow(RID p_light, bool p_enabled, float p_source_size, float p_clear_radius, uint32_t p_near_caster_mask) override {}
  	virtual void light_set_bake_mode(RID p_light, RSE::LightBakeMode p_bake_mode) override {}
  	virtual void light_set_max_sdfgi_cascade(RID p_light, uint32_t p_cascade) override {}
  	virtual void light_set_allow_contact_shadows(RID p_light, bool p_enable) override {}
@@ -50098,10 +50106,10 @@ index 0000000000..cf52f7f011
 +} // namespace RendererRD
 diff --git a/servers/rendering/renderer_rd/effects/rt_scene.cpp b/servers/rendering/renderer_rd/effects/rt_scene.cpp
 new file mode 100644
-index 0000000000..d14aefe325
+index 0000000000..aa16027bb2
 --- /dev/null
 +++ b/servers/rendering/renderer_rd/effects/rt_scene.cpp
-@@ -0,0 +1,1370 @@
+@@ -0,0 +1,1386 @@
 +/**************************************************************************/
 +/*  rt_scene.cpp                                                            */
 +/**************************************************************************/
@@ -50170,6 +50178,8 @@ index 0000000000..d14aefe325
 +static const uint32_t MATERIAL_REREAD_FRAMES = 60;
 +static const uint32_t KEEP_FRAMES = 1200;
 +static const uint32_t GLOW_TILES = 32;
++static const uint32_t ID_SPRITE = 0x800000; // Tells sprites from surfaces, whose number is that of their record.
++static const uint32_t SPRITE_STRAIGHT_ALPHA = 1;
 +static const uint32_t GLOW_TILE_SIZE = 512;
 +static const uint32_t GLOW_TILE_LEVELS = 4;
 +static const float LAMP_FADE_SECONDS = 0.25f;
@@ -50539,6 +50549,7 @@ index 0000000000..d14aefe325
 +	data.uv[2] = uv_offset.r;
 +	data.uv[3] = uv_offset.g;
 +	data.layer = texture.is_valid() ? _get_tile(texture) : NONE;
++	data.opacity = CLAMP(albedo.a, 0.0f, 1.0f);
 +
 +	const StringName cutout_name = p_shader->uniforms.has(SNAME("ray_traced_cutout")) ? SNAME("ray_traced_cutout") : SNAME("alpha_scissor_on");
 +	const Variant cutout = get(cutout_name);
@@ -50592,6 +50603,7 @@ index 0000000000..d14aefe325
 +	instances.clear();
 +	records.clear();
 +	glows.clear();
++	pane_count = 0;
 +	glow_reach = 0.0f;
 +	tlas_ready = false;
 +	center = p_center;
@@ -50673,10 +50685,10 @@ index 0000000000..d14aefe325
 +	if (material && material->solid) {
 +		p_flags &= ~uint32_t(INSTANCE_CUTOUT);
 +	}
-+	if ((p_flags & INSTANCE_CUTOUT) && !ready) {
++	if ((p_flags & (INSTANCE_CUTOUT | INSTANCE_SEE_THROUGH)) && (!ready || !material)) {
 +		return -1; // Without its holes it would be a solid card.
 +	}
-+	if ((p_flags & INSTANCE_CUTOUT) && materials_data[material_index].layer == NONE) {
++	if ((p_flags & (INSTANCE_CUTOUT | INSTANCE_SEE_THROUGH)) && materials_data[material_index].layer == NONE) {
 +		if (material && material->texture.is_valid()) {
 +			return -1; // Picture is on the way, or atlas is full: let the shadow-map fallback draw it instead of a solid card.
 +		}
@@ -50705,7 +50717,8 @@ index 0000000000..d14aefe325
 +	instance.id = p_record;
 +	instance.mask = p_mask;
 +	instance.flags.set_flag(RD::ACCELERATION_STRUCTURE_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT);
-+	instance.flags.set_flag((records[p_record].flags & INSTANCE_CUTOUT) ? RD::ACCELERATION_STRUCTURE_INSTANCE_FORCE_NO_OPAQUE_BIT : RD::ACCELERATION_STRUCTURE_INSTANCE_FORCE_OPAQUE_BIT);
++	pane_count += p_mask == MASK_VEIL ? 1 : 0;
++	instance.flags.set_flag((records[p_record].flags & (INSTANCE_CUTOUT | INSTANCE_SEE_THROUGH)) ? RD::ACCELERATION_STRUCTURE_INSTANCE_FORCE_NO_OPAQUE_BIT : RD::ACCELERATION_STRUCTURE_INSTANCE_FORCE_OPAQUE_BIT);
 +	instances.push_back(instance);
 +	return true;
 +}
@@ -50819,6 +50832,15 @@ index 0000000000..d14aefe325
 +			glow.color[j] = MAX(sprite[12 + j], 0.0f);
 +		}
 +		glow.roll = sprite[6];
++		glow.color[3] = CLAMP(sprite[7], 0.0f, 1.0f);
++		glow.flags = sprite[15] > 0.5f ? SPRITE_STRAIGHT_ALPHA : 0;
++		const Vector3 facing(sprite[16], sprite[17], sprite[18]);
++		if (facing.is_finite() && facing.length_squared() > 1e-6f) {
++			const Vector3 direction = facing.normalized();
++			glow.facing[0] = direction.x;
++			glow.facing[1] = direction.y;
++			glow.facing[2] = direction.z;
++		}
 +		for (int j = 0; j < 4; j++) {
 +			glow.uv[j] = sprite[8 + j];
 +		}
@@ -50826,8 +50848,8 @@ index 0000000000..d14aefe325
 +		RD::AccelerationStructureInstance instance;
 +		instance.transform = Transform3D(Basis::from_scale(Vector3(reach, reach, reach)), position);
 +		instance.blas = glow_blas;
-+		instance.id = glows.size();
-+		instance.mask = MASK_GLOW;
++		instance.id = ID_SPRITE | glows.size();
++		instance.mask = MASK_VEIL;
 +		instance.flags.set_flag(RD::ACCELERATION_STRUCTURE_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT);
 +		instance.flags.set_flag(RD::ACCELERATION_STRUCTURE_INSTANCE_FORCE_NO_OPAQUE_BIT);
 +		instances.push_back(instance);
@@ -51109,6 +51131,7 @@ index 0000000000..d14aefe325
 +		}
 +		data.source_size = light_storage->light_get_source_size(base);
 +		data.cull_mask = light_storage->light_get_cull_mask(base);
++		data.clear_radius = light_storage->light_get_clear_radius(base, data.near_mask);
 +		hit_lights.insert(place, data);
 +	}
 +	if (!hit_lights.is_empty()) {
@@ -51329,8 +51352,8 @@ index 0000000000..d14aefe325
 +	params.diffuse_rays = diffuse_quality == QUALITY_HIGH ? 2 : 1;
 +
 +	params.hit_light_count = hit_lights.size();
-+	params.glow_count = glows.size();
-+	params.glow_reach = glow_reach;
++	params.veil_count = glows.size() + pane_count;
++	params.veil_reach = glow_reach;
 +
 +	uint32_t still_lamps = 0;
 +	if (use_lamps) {
@@ -51357,6 +51380,7 @@ index 0000000000..d14aefe325
 +			}
 +			light.size = light_storage->light_get_source_size(base);
 +			light.caster_mask = light_storage->light_get_shadow_caster_mask(base);
++			light.clear_radius = light_storage->light_get_clear_radius(base, light.near_mask);
 +			still_lamps |= light.size <= 0.0f ? 1u << i : 0;
 +			params.light_count = i + 1;
 +		}
@@ -51470,14 +51494,14 @@ index 0000000000..d14aefe325
 +	p_buffers->last_transform = p_scene_data->cam_transform;
 +	p_buffers->last_effects = p_raw ? 0 : p_effects; // What the denoiser remembers is out of date after raw results.
 +	p_buffers->has_history = true;
-+	p_buffers->has_opaque = has_glow(); // Copied later in this frame.
++	p_buffers->has_opaque = has_veils(); // Copied later in this frame.
 +}
 diff --git a/servers/rendering/renderer_rd/effects/rt_scene.h b/servers/rendering/renderer_rd/effects/rt_scene.h
 new file mode 100644
-index 0000000000..b6c0fbbf58
+index 0000000000..a48dba502e
 --- /dev/null
 +++ b/servers/rendering/renderer_rd/effects/rt_scene.h
-@@ -0,0 +1,465 @@
+@@ -0,0 +1,477 @@
 +/**************************************************************************/
 +/*  rt_scene.h                                                              */
 +/**************************************************************************/
@@ -51564,18 +51588,24 @@ index 0000000000..b6c0fbbf58
 +	enum InstanceFlags {
 +		INSTANCE_CUTOUT = 1,
 +		INSTANCE_DEFORMS = 2,
++		INSTANCE_SEE_THROUGH = 4,
++		// Only with the one above. How much is left of a surface that fades goes in the upper 8 bits.
++		INSTANCE_PREMULTIPLIED = 8,
++		INSTANCE_ADDS = 16,
++		INSTANCE_UNSHADED = 32,
++		INSTANCE_FADE_SHIFT = 24,
 +	};
 +
 +	enum InstanceMask {
 +		MASK_VISIBLE = 1,
 +		MASK_CASTER = 2,
-+		MASK_GLOW = 4,
++		MASK_VEIL = 4, // Sprites and see-through surfaces.
 +	};
 +
 +	static const uint32_t MAX_LAMPS = 8;
 +	static const uint32_t MAX_HIT_LIGHTS = 32;
 +	static const uint32_t MAX_GLOWS = 1024;
-+	static const uint32_t GLOW_STRIDE = 16; // Numbers for each sprite, see RenderingServer.scenario_set_ray_traced_glow().
++	static const uint32_t GLOW_STRIDE = 20; // Numbers for each sprite, see RenderingServer.scenario_set_ray_traced_glow().
 +
 +	/// What a viewport remembers from one frame to the next.
 +	class Buffers : public RenderBufferCustomDataRD {
@@ -51663,7 +51693,8 @@ index 0000000000..b6c0fbbf58
 +		float cos_angle;
 +		float size;
 +		uint32_t caster_mask;
-+		uint32_t pad[2];
++		float clear_radius;
++		uint32_t near_mask;
 +	};
 +
 +	struct Params {
@@ -51688,8 +51719,8 @@ index 0000000000..b6c0fbbf58
 +		uint32_t cache_seed;
 +		uint32_t diffuse_rays;
 +		uint32_t hit_light_count;
-+		uint32_t glow_count;
-+		float glow_reach;
++		uint32_t veil_count;
++		float veil_reach;
 +		uint32_t pad[2];
 +		LightGPU lights[MAX_LAMPS];
 +	};
@@ -51704,7 +51735,9 @@ index 0000000000..b6c0fbbf58
 +		float cone_attenuation;
 +		float source_size;
 +		uint32_t cull_mask;
-+		uint32_t pad;
++		float clear_radius;
++		uint32_t near_mask;
++		uint32_t pad[3];
 +	};
 +
 +	struct GlowGPU {
@@ -51712,9 +51745,10 @@ index 0000000000..b6c0fbbf58
 +		float roll;
 +		float uv[4];
 +		float color[4];
++		float facing[4];
 +		float half_size[2];
 +		uint32_t layer;
-+		uint32_t pad;
++		uint32_t flags;
 +	};
 +
 +	struct RecordGPU {
@@ -51729,7 +51763,8 @@ index 0000000000..b6c0fbbf58
 +		float emission[4];
 +		float uv[4];
 +		uint32_t layer;
-+		uint32_t pad[3];
++		float opacity;
++		uint32_t pad[2];
 +	};
 +
 +	struct TrianglesPushConstant {
@@ -51848,6 +51883,7 @@ index 0000000000..b6c0fbbf58
 +
 +	RID glows_buffer;
 +	LocalVector<GlowGPU> glows;
++	uint32_t pane_count = 0; // See-through surfaces in this frame.
 +	float glow_reach = 0.0;
 +	RID glow_vertices;
 +	RID glow_indices;
@@ -51915,7 +51951,7 @@ index 0000000000..b6c0fbbf58
 +	bool has_room(uint32_t p_count) const;
 +	/// Places the glowing sprites that reach near the camera.
 +	void add_glow(const Vector<float> &p_sprites, const Vector<RID> &p_textures);
-+	bool has_glow() const { return !glows.is_empty(); }
++	bool has_veils() const { return pane_count != 0 || !glows.is_empty(); }
 +	uint32_t get_instance_count() const { return instances.size(); }
 +	/// Uploads what changed and builds the structure. False when there is nothing to trace.
 +	bool build();
@@ -51935,7 +51971,7 @@ index 0000000000..b6c0fbbf58
 +	RID get_tlas() const { return tlas; }
 +	/// Keeps the finished image for the next frame's rays.
 +	RID get_last_frame_texture(Ref<RenderSceneBuffersRD> p_render_buffers);
-+	/// The same without what is see-through. Only kept while has_glow().
++	/// The same without what is see-through. Only kept while has_veils().
 +	RID get_last_opaque_texture(Ref<RenderSceneBuffersRD> p_render_buffers);
 +
 +	RTScene(bool p_sky_is_array, int p_roughness_layers);
@@ -53062,7 +53098,7 @@ index cea319251b..2c8a828972 100644
  	RendererRD::MaterialStorage::ShaderData *_create_sky_shader_func();
  	static RendererRD::MaterialStorage::ShaderData *_create_sky_shader_funcs();
 diff --git a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
-index f13a6f2f06..98f0118703 100644
+index f13a6f2f06..094e60d867 100644
 --- a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
 +++ b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
 @@ -31,6 +31,7 @@
@@ -53622,8 +53658,8 @@ index f13a6f2f06..98f0118703 100644
 +	if (rt_reconstruct) {
 +		copy_effects->copy_to_rect(rb->get_internal_texture(), rb_data->ensure_color_before_transparency(), Rect2i(Vector2i(), rb->get_internal_size()));
 +	}
-+	if (rt_scene_active && rt_scene->has_glow()) {
-+		// What rays that hit a surface behind a flame take, so that the flame is not painted onto it.
++	if (rt_scene_active && rt_scene->has_veils()) {
++		// What rays that hit a surface behind a flame or a pane take, so that it is not painted onto what is behind it.
 +		RENDER_TIMESTAMP("Copy Opaque Framebuffer (Ray Tracing)");
 +		if (use_msaa) {
 +			RD::get_singleton()->texture_resolve_multisample(rb->get_color_msaa(), rb->get_internal_texture());
@@ -53794,7 +53830,7 @@ index f13a6f2f06..98f0118703 100644
  		render_texture = RID();
  		flip_y = true;
  
-@@ -2904,6 +3218,311 @@ void RenderForwardClustered::_render_shadow_pass(RID p_light, RID p_shadow_atlas
+@@ -2904,6 +3218,331 @@ void RenderForwardClustered::_render_shadow_pass(RID p_light, RID p_shadow_atlas
  	}
  }
  
@@ -53939,6 +53975,7 @@ index f13a6f2f06..98f0118703 100644
 +	_update_dirty_geometry_instances();
 +	rt_scene->begin(p_render_data->scene_data->cam_transform.origin, RendererRD::RTScene::get_distance());
 +
++	const bool shows_veils = rt_scene_wanted & ((1u << RendererRD::RTScene::EFFECT_REFLECTIONS) | (1u << RendererRD::RTScene::EFFECT_BOUNCED_LIGHT) | (1u << RendererRD::RTScene::EFFECT_SHADER_RAYS));
 +	for (const RayTracingInstance &placed_instance : rt_scene_instances) {
 +		GeometryInstanceForwardClustered *inst = static_cast<GeometryInstanceForwardClustered *>(placed_instance.instance);
 +		if (!inst->store_transform_cache || (inst->base_flags & (INSTANCE_DATA_FLAG_PARTICLES | INSTANCE_DATA_FLAG_MULTIMESH_INDIRECT))) {
@@ -53955,8 +53992,19 @@ index f13a6f2f06..98f0118703 100644
 +
 +		for (GeometryInstanceSurfaceDataCache *surf = inst->surface_caches; surf; surf = surf->next) {
 +			const SceneShaderForwardClustered::ShaderData *shader = surf->shader;
-+			if (surf->primitive != RSE::PRIMITIVE_TRIANGLES || !(surf->flags & GeometryInstanceSurfaceDataCache::FLAG_PASS_DEPTH)) {
-+				continue; // See-through surfaces neither block light nor show in it.
++			if (surf->primitive != RSE::PRIMITIVE_TRIANGLES) {
++				continue;
++			}
++			// See-through surfaces block no light. Reflections show those whose look rays can know: the standard material,
++			// and shaders that say so. Others may be water or a dome of sky.
++			const bool see_through = !(surf->flags & GeometryInstanceSurfaceDataCache::FLAG_PASS_DEPTH);
++			if (see_through) {
++				if (!shows_veils || !(surf->flags & GeometryInstanceSurfaceDataCache::FLAG_PASS_ALPHA) || shader->blend_mode == RendererRD::MaterialStorage::ShaderData::BLEND_MODE_SUB || shader->blend_mode == RendererRD::MaterialStorage::ShaderData::BLEND_MODE_MUL) {
++					continue;
++				}
++				if (!shader->uniforms.has(SNAME("ray_traced_see_through")) && !(shader->uniforms.has(SNAME("texture_albedo")) && shader->uniforms.has(SNAME("uv1_scale")))) {
++					continue;
++				}
 +			}
 +			if (shader->writes_modelview_or_projection || shader->uses_world_coordinates || shader->uses_particle_trails || shader->uses_point_size || shader->wireframe) {
 +				continue;
@@ -53969,16 +54017,24 @@ index f13a6f2f06..98f0118703 100644
 +			uint32_t mask = 0;
 +			uint32_t flags = 0;
 +			const bool solid_caster = shader->uniforms.has(SNAME("ray_traced_solid_caster")); // Drawn only into shadows, and solid there.
-+			if (placed_instance.visible && !solid_caster) {
++			if (see_through) {
++				if (placed_instance.visible) {
++					mask = RendererRD::RTScene::MASK_VEIL;
++					flags = RendererRD::RTScene::INSTANCE_SEE_THROUGH | uint32_t(CLAMP(inst->force_alpha * inst->parent_fade_alpha, 0.0f, 1.0f) * 255.0f) << RendererRD::RTScene::INSTANCE_FADE_SHIFT;
++					flags |= shader->blend_mode == RendererRD::MaterialStorage::ShaderData::BLEND_MODE_PREMULTIPLIED_ALPHA ? RendererRD::RTScene::INSTANCE_PREMULTIPLIED : 0;
++					flags |= shader->blend_mode == RendererRD::MaterialStorage::ShaderData::BLEND_MODE_ADD ? RendererRD::RTScene::INSTANCE_ADDS : 0;
++					flags |= shader->unshaded ? RendererRD::RTScene::INSTANCE_UNSHADED : 0;
++				}
++			} else if (placed_instance.visible && !solid_caster) {
 +				mask |= RendererRD::RTScene::MASK_VISIBLE;
 +			}
-+			if (placed_instance.casts_shadows && (surf->flags & GeometryInstanceSurfaceDataCache::FLAG_PASS_SHADOW)) {
++			if (!see_through && placed_instance.casts_shadows && (surf->flags & GeometryInstanceSurfaceDataCache::FLAG_PASS_SHADOW)) {
 +				mask |= RendererRD::RTScene::MASK_CASTER;
 +			}
 +			if (!mask) {
 +				continue;
 +			}
-+			if (!solid_caster && (shader->uses_discard || shader->uses_alpha_clip || shader->uses_depth_prepass_alpha || shader->uses_alpha_antialiasing)) {
++			if (!see_through && !solid_caster && (shader->uses_discard || shader->uses_alpha_clip || shader->uses_depth_prepass_alpha || shader->uses_alpha_antialiasing)) {
 +				flags |= RendererRD::RTScene::INSTANCE_CUTOUT;
 +			}
 +
@@ -54019,7 +54075,7 @@ index f13a6f2f06..98f0118703 100644
 +			}
 +		}
 +	}
-+	if (rt_scene_wanted & ((1u << RendererRD::RTScene::EFFECT_REFLECTIONS) | (1u << RendererRD::RTScene::EFFECT_BOUNCED_LIGHT) | (1u << RendererRD::RTScene::EFFECT_SHADER_RAYS))) {
++	if (shows_veils) {
 +		rt_scene->add_glow(rt_glow_sprites, rt_glow_textures);
 +	}
 +	return rt_scene->build();
@@ -54106,7 +54162,7 @@ index f13a6f2f06..98f0118703 100644
  void RenderForwardClustered::_render_shadow_begin() {
  	scene_state.shadow_passes.clear();
  	RD::get_singleton()->draw_command_begin_label("Shadow Setup");
-@@ -2934,7 +3553,7 @@ void RenderForwardClustered::_render_shadow_append(RID p_framebuffer, const Page
+@@ -2934,7 +3573,7 @@ void RenderForwardClustered::_render_shadow_append(RID p_framebuffer, const Page
  
  	RenderDataRD render_data;
  	render_data.scene_data = &scene_data;
@@ -54115,7 +54171,7 @@ index f13a6f2f06..98f0118703 100644
  	render_data.cluster_max_elements = 32;
  	render_data.instances = &p_instances;
  	render_data.render_info = p_render_info;
-@@ -3038,7 +3657,7 @@ void RenderForwardClustered::_render_particle_collider_heightfield(RID p_fb, con
+@@ -3038,7 +3677,7 @@ void RenderForwardClustered::_render_particle_collider_heightfield(RID p_fb, con
  
  	RenderDataRD render_data;
  	render_data.scene_data = &scene_data;
@@ -54124,7 +54180,7 @@ index f13a6f2f06..98f0118703 100644
  	render_data.cluster_max_elements = 32;
  	render_data.instances = &p_instances;
  
-@@ -3084,7 +3703,7 @@ void RenderForwardClustered::_render_material(const Transform3D &p_cam_transform
+@@ -3084,7 +3723,7 @@ void RenderForwardClustered::_render_material(const Transform3D &p_cam_transform
  
  	RenderDataRD render_data;
  	render_data.scene_data = &scene_data;
@@ -54133,7 +54189,7 @@ index f13a6f2f06..98f0118703 100644
  	render_data.cluster_max_elements = 32;
  	render_data.instances = &p_instances;
  
-@@ -3140,7 +3759,7 @@ void RenderForwardClustered::_render_uv2(const PagedArray<RenderGeometryInstance
+@@ -3140,7 +3779,7 @@ void RenderForwardClustered::_render_uv2(const PagedArray<RenderGeometryInstance
  
  	RenderDataRD render_data;
  	render_data.scene_data = &scene_data;
@@ -54142,7 +54198,7 @@ index f13a6f2f06..98f0118703 100644
  	render_data.cluster_max_elements = 32;
  	render_data.instances = &p_instances;
  
-@@ -3216,7 +3835,7 @@ void RenderForwardClustered::_render_sdfgi(Ref<RenderSceneBuffersRD> p_render_bu
+@@ -3216,7 +3855,7 @@ void RenderForwardClustered::_render_sdfgi(Ref<RenderSceneBuffersRD> p_render_bu
  
  	RenderDataRD render_data;
  	render_data.scene_data = &scene_data;
@@ -54151,7 +54207,7 @@ index f13a6f2f06..98f0118703 100644
  	render_data.cluster_max_elements = 32;
  	render_data.instances = &p_instances;
  
-@@ -3748,6 +4367,9 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
+@@ -3748,6 +4387,9 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
  		u.binding = 27;
  		u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
  		RID aot = rb.is_valid() && rb->has_texture(RB_SCOPE_SSAO, RB_FINAL) ? rb->get_texture(RB_SCOPE_SSAO, RB_FINAL) : RID();
@@ -54161,7 +54217,7 @@ index f13a6f2f06..98f0118703 100644
  		RID texture = aot.is_valid() ? aot : texture_storage->texture_rd_get_default(is_multiview ? RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_2D_ARRAY_BLACK : RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_BLACK);
  		u.append_id(texture);
  		uniforms.push_back(u);
-@@ -3834,6 +4456,9 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
+@@ -3834,6 +4476,9 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
  		u.binding = 34;
  		u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
  		RID ssil = rb.is_valid() && rb->has_texture(RB_SCOPE_SSIL, RB_FINAL) ? rb->get_texture(RB_SCOPE_SSIL, RB_FINAL) : RID();
@@ -54171,7 +54227,7 @@ index f13a6f2f06..98f0118703 100644
  		RID texture = ssil.is_valid() ? ssil : texture_storage->texture_rd_get_default(is_multiview ? RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_2D_ARRAY_BLACK : RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_BLACK);
  		u.append_id(texture);
  		uniforms.push_back(u);
-@@ -3854,6 +4479,9 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
+@@ -3854,6 +4499,9 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
  					ssr = rb->get_texture(RB_SCOPE_SSR, RB_SSR);
  				}
  			}
@@ -54181,7 +54237,7 @@ index f13a6f2f06..98f0118703 100644
  		}
  
  		RID texture = ssr.is_valid() ? ssr : texture_storage->texture_rd_get_default(is_multiview ? RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_2D_ARRAY_BLACK : RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_BLACK);
-@@ -3900,6 +4528,21 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
+@@ -3900,6 +4548,21 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
  	}
  #endif // MODULE_TEXTURE_STREAMING_ENABLED
  
@@ -54203,7 +54259,7 @@ index f13a6f2f06..98f0118703 100644
  	return UniformSetCacheRD::get_singleton()->get_cache_vec(scene_shader.get_default_shader_rd(is_multiview), RENDER_PASS_UNIFORM_SET, uniforms);
  }
  
-@@ -4178,6 +4821,9 @@ void RenderForwardClustered::sdfgi_update(const Ref<RenderSceneBuffers> &p_rende
+@@ -4178,6 +4841,9 @@ void RenderForwardClustered::sdfgi_update(const Ref<RenderSceneBuffers> &p_rende
  	}
  
  	bool needs_sdfgi = p_environment.is_valid() && environment_get_sdfgi_enabled(p_environment);
@@ -54213,7 +54269,7 @@ index f13a6f2f06..98f0118703 100644
  	bool needs_reset = sdfgi.is_valid() ? sdfgi->version != gi.sdfgi_current_version : false;
  
  	if (!needs_sdfgi || needs_reset) {
-@@ -4211,8 +4857,10 @@ void RenderForwardClustered::sdfgi_update(const Ref<RenderSceneBuffers> &p_rende
+@@ -4211,8 +4877,10 @@ void RenderForwardClustered::sdfgi_update(const Ref<RenderSceneBuffers> &p_rende
  		rb->set_custom_data(RB_SCOPE_SDFGI, sdfgi);
  	} else {
  		//check for updates
@@ -54224,7 +54280,7 @@ index f13a6f2f06..98f0118703 100644
  }
  
  int RenderForwardClustered::sdfgi_get_pending_region_count(const Ref<RenderSceneBuffers> &p_render_buffers) const {
-@@ -4726,7 +5374,7 @@ static RD::FramebufferFormatID _get_reflection_probe_color_framebuffer_format_fo
+@@ -4726,7 +5394,7 @@ static RD::FramebufferFormatID _get_reflection_probe_color_framebuffer_format_fo
  	return RD::get_singleton()->framebuffer_format_create(attachments);
  }
  
@@ -54233,7 +54289,7 @@ index f13a6f2f06..98f0118703 100644
  	const bool multisampling = p_samples > RD::TEXTURE_SAMPLES_1;
  	RD::AttachmentFormat attachment;
  	attachment.samples = p_samples;
-@@ -4750,6 +5398,12 @@ static RD::FramebufferFormatID _get_depth_framebuffer_format_for_pipeline(bool p
+@@ -4750,6 +5418,12 @@ static RD::FramebufferFormatID _get_depth_framebuffer_format_for_pipeline(bool p
  		attachments.push_back(attachment);
  	}
  
@@ -54246,7 +54302,7 @@ index f13a6f2f06..98f0118703 100644
  	thread_local Vector<RD::FramebufferPass> passes;
  	passes.resize(1);
  	passes.ptrw()[0].color_attachments.resize(attachments.size() - 1);
-@@ -4905,6 +5559,13 @@ void RenderForwardClustered::_mesh_compile_pipelines_for_surface(const SurfacePi
+@@ -4905,6 +5579,13 @@ void RenderForwardClustered::_mesh_compile_pipelines_for_surface(const SurfacePi
  		_mesh_compile_pipeline_for_surface(p_surface.shader, p_surface.mesh_surface, true, p_surface.instanced, p_source, pipeline_key, r_pipeline_pairs);
  	}
  
@@ -54260,7 +54316,7 @@ index f13a6f2f06..98f0118703 100644
  	if (p_global.use_voxelgi) {
  		// Depth pass with VoxelGI support.
  		pipeline_key.version = SceneShaderForwardClustered::PIPELINE_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS_AND_VOXEL_GI;
-@@ -5306,6 +5967,15 @@ RenderForwardClustered::RenderForwardClustered() {
+@@ -5306,6 +5987,15 @@ RenderForwardClustered::RenderForwardClustered() {
  		}
  #endif
  
@@ -54276,7 +54332,7 @@ index f13a6f2f06..98f0118703 100644
  		scene_shader.init(defines);
  	}
  
-@@ -5397,9 +6067,26 @@ RenderForwardClustered::RenderForwardClustered() {
+@@ -5397,9 +6087,26 @@ RenderForwardClustered::RenderForwardClustered() {
  
  	taa = memnew(RendererRD::TAA);
  	fsr2_effect = memnew(RendererRD::FSR2Effect);
@@ -54304,7 +54360,7 @@ index f13a6f2f06..98f0118703 100644
  	mfx_temporal_effect = memnew(RendererRD::MFXTemporalEffect);
  #endif
  }
-@@ -5415,22 +6102,42 @@ RenderForwardClustered::~RenderForwardClustered() {
+@@ -5415,22 +6122,42 @@ RenderForwardClustered::~RenderForwardClustered() {
  		taa = nullptr;
  	}
  
@@ -54348,7 +54404,7 @@ index f13a6f2f06..98f0118703 100644
  
  	RD::get_singleton()->free_rid(shadow_sampler);
  	RSG::light_storage->directional_shadow_atlas_set_size(0);
-@@ -5469,4 +6176,8 @@ RenderForwardClustered::~RenderForwardClustered() {
+@@ -5469,4 +6196,8 @@ RenderForwardClustered::~RenderForwardClustered() {
  		RD::get_singleton()->free_rid(sdfgi_framebuffer_size_cache.begin()->value);
  		sdfgi_framebuffer_size_cache.remove(sdfgi_framebuffer_size_cache.begin());
  	}
@@ -54575,7 +54631,7 @@ index 3dd4f238ea..ff9efb0a8f 100644
  	void _render_shadow_append(RID p_framebuffer, const PagedArray<RenderGeometryInstance *> &p_instances, const Projection &p_projection, const Transform3D &p_transform, float p_zfar, float p_bias, float p_normal_bias, bool p_reverse_cull_face, bool p_use_dp, bool p_use_dp_flip, bool p_use_pancake, float p_lod_distance_multiplier = 0.0, float p_screen_mesh_lod_threshold = 0.0, const Rect2i &p_rect = Rect2i(), bool p_flip_y = false, bool p_clear_region = true, bool p_begin = true, bool p_end = true, RenderingServerTypes::RenderInfo *p_render_info = nullptr, const Size2i &p_viewport_size = Size2i(1, 1), const Transform3D &p_main_cam_transform = Transform3D());
  	void _render_shadow_process();
 diff --git a/servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.cpp b/servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.cpp
-index 148c63b785..1b64fb3afc 100644
+index 148c63b785..780e6ab1a6 100644
 --- a/servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.cpp
 +++ b/servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.cpp
 @@ -79,6 +79,9 @@ void SceneShaderForwardClustered::ShaderData::set_code(const String &p_code) {
@@ -54588,18 +54644,19 @@ index 148c63b785..1b64fb3afc 100644
  	writes_modelview_or_projection = false;
  	uses_world_coordinates = false;
  	uses_particle_trails = false;
-@@ -134,6 +137,10 @@ void SceneShaderForwardClustered::ShaderData::set_code(const String &p_code) {
+@@ -134,6 +137,11 @@ void SceneShaderForwardClustered::ShaderData::set_code(const String &p_code) {
  
  	actions.usage_flag_pointers["DISCARD"] = &uses_discard;
  	actions.usage_flag_pointers["TIME"] = &uses_time;
 +	actions.usage_flag_pointers["trace_light"] = &uses_trace_light;
 +	actions.usage_flag_pointers["trace_glow"] = &uses_trace_light;
++	actions.usage_flag_pointers["trace_veil"] = &uses_trace_light;
 +	actions.usage_flag_pointers["screen_occlusion"] = &uses_screen_occlusion;
 +	actions.usage_flag_pointers["screen_reflection"] = &uses_screen_reflection;
  	actions.usage_flag_pointers["ROUGHNESS"] = &uses_roughness;
  	actions.usage_flag_pointers["NORMAL"] = &uses_normal;
  	actions.usage_flag_pointers["NORMAL_MAP"] = &uses_normal_map;
-@@ -231,6 +238,19 @@ void SceneShaderForwardClustered::ShaderData::set_code(const String &p_code) {
+@@ -231,6 +239,19 @@ void SceneShaderForwardClustered::ShaderData::set_code(const String &p_code) {
  	print_line("\n**vertex_globals:\n" + gen_code.stage_globals[ShaderCompiler::STAGE_VERTEX]);
  	print_line("\n**fragment_globals:\n" + gen_code.stage_globals[ShaderCompiler::STAGE_FRAGMENT]);
  #endif
@@ -54619,7 +54676,7 @@ index 148c63b785..1b64fb3afc 100644
  	SceneShaderForwardClustered::singleton->shader.version_set_code(version, gen_code.code, gen_code.uniforms, gen_code.stage_globals[ShaderCompiler::STAGE_VERTEX], gen_code.stage_globals[ShaderCompiler::STAGE_FRAGMENT], gen_code.defines);
  
  	ubo_size = gen_code.uniform_total_size;
-@@ -286,6 +306,8 @@ uint16_t SceneShaderForwardClustered::ShaderData::_get_shader_version(PipelineVe
+@@ -286,6 +307,8 @@ uint16_t SceneShaderForwardClustered::ShaderData::_get_shader_version(PipelineVe
  			return ShaderVersion::SHADER_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS + ubershader_base;
  		case PIPELINE_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS_AND_VOXEL_GI:
  			return ShaderVersion::SHADER_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS_AND_VOXEL_GI + ubershader_base;
@@ -54628,7 +54685,7 @@ index 148c63b785..1b64fb3afc 100644
  		case PIPELINE_VERSION_DEPTH_PASS_MULTIVIEW:
  			return ShaderVersion::SHADER_VERSION_DEPTH_PASS_MULTIVIEW + ubershader_base;
  		case PIPELINE_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS_MULTIVIEW:
-@@ -346,7 +368,14 @@ void SceneShaderForwardClustered::ShaderData::_create_pipeline(PipelineKey p_pip
+@@ -346,7 +369,14 @@ void SceneShaderForwardClustered::ShaderData::_create_pipeline(PipelineKey p_pip
  	// Color pass -> attachment 0: Color/Diffuse, attachment 1: Separate Specular, attachment 2: Motion Vectors
  	RD::PipelineColorBlendState::Attachment blend_attachment = blend_mode_to_blend_attachment(BlendMode(blend_mode));
  	RD::PipelineColorBlendState blend_state_color_blend;
@@ -54644,7 +54701,7 @@ index 148c63b785..1b64fb3afc 100644
  	RD::PipelineColorBlendState blend_state_color_opaque = RD::PipelineColorBlendState::create_disabled(3);
  	RD::PipelineColorBlendState blend_state_depth_normal_roughness = RD::PipelineColorBlendState::create_disabled(1);
  	RD::PipelineColorBlendState blend_state_depth_normal_roughness_giprobe = RD::PipelineColorBlendState::create_disabled(2);
-@@ -467,6 +496,9 @@ void SceneShaderForwardClustered::ShaderData::_create_pipeline(PipelineKey p_pip
+@@ -467,6 +497,9 @@ void SceneShaderForwardClustered::ShaderData::_create_pipeline(PipelineKey p_pip
  			case PIPELINE_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS_AND_VOXEL_GI_MULTIVIEW:
  				blend_state = blend_state_depth_normal_roughness_giprobe;
  				break;
@@ -54654,7 +54711,7 @@ index 148c63b785..1b64fb3afc 100644
  			case PIPELINE_VERSION_DEPTH_PASS_WITH_MATERIAL:
  				// Writes to normal and roughness in opaque way.
  				blend_state = RD::PipelineColorBlendState::create_disabled(5);
-@@ -635,6 +667,10 @@ SceneShaderForwardClustered::~SceneShaderForwardClustered() {
+@@ -635,6 +668,10 @@ SceneShaderForwardClustered::~SceneShaderForwardClustered() {
  	material_storage->material_free(overdraw_material);
  	material_storage->material_free(default_material);
  	material_storage->material_free(debug_shadow_splits_material);
@@ -54665,7 +54722,7 @@ index 148c63b785..1b64fb3afc 100644
  }
  
  void SceneShaderForwardClustered::init(const String p_defines) {
-@@ -657,6 +693,7 @@ void SceneShaderForwardClustered::init(const String p_defines) {
+@@ -657,6 +694,7 @@ void SceneShaderForwardClustered::init(const String p_defines) {
  			shader_versions.push_back(ShaderRD::VariantDefine(SHADER_GROUP_ADVANCED_MULTIVIEW, base_define + "\n#define USE_MULTIVIEW\n#define MODE_RENDER_DEPTH\n#define MODE_RENDER_NORMAL_ROUGHNESS\n#define MODE_RENDER_VOXEL_GI\n", false)); // SHADER_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS_AND_VOXEL_GI_MULTIVIEW
  			shader_versions.push_back(ShaderRD::VariantDefine(SHADER_GROUP_ADVANCED, base_define + "\n#define MODE_RENDER_DEPTH\n#define MODE_RENDER_MATERIAL\n", false)); // SHADER_VERSION_DEPTH_PASS_WITH_MATERIAL
  			shader_versions.push_back(ShaderRD::VariantDefine(SHADER_GROUP_ADVANCED, base_define + "\n#define MODE_RENDER_DEPTH\n#define MODE_RENDER_SDF\n", false)); // SHADER_VERSION_DEPTH_PASS_WITH_SDF
@@ -54673,12 +54730,13 @@ index 148c63b785..1b64fb3afc 100644
  		}
  
  		Vector<String> color_pass_flags = {
-@@ -811,6 +848,10 @@ void SceneShaderForwardClustered::init(const String p_defines) {
+@@ -811,6 +849,11 @@ void SceneShaderForwardClustered::init(const String p_defines) {
  		actions.renames["ATTENUATION"] = "attenuation_highp";
  		actions.renames["DIFFUSE_LIGHT"] = "diffuse_light_highp";
  		actions.renames["SPECULAR_LIGHT"] = "specular_light_highp";
 +		actions.renames["trace_light"] = "trace_light";
 +		actions.renames["trace_glow"] = "trace_glow";
++		actions.renames["trace_veil"] = "trace_veil";
 +		actions.renames["screen_occlusion"] = "screen_occlusion";
 +		actions.renames["screen_reflection"] = "screen_reflection";
  
@@ -54814,21 +54872,22 @@ index 2977cebd85..e89a9b5578 100644
 +	}
  }
 diff --git a/servers/rendering/renderer_rd/forward_mobile/scene_shader_forward_mobile.cpp b/servers/rendering/renderer_rd/forward_mobile/scene_shader_forward_mobile.cpp
-index 8cdbc712ff..9a3d50adb4 100644
+index 8cdbc712ff..130b5c0e9f 100644
 --- a/servers/rendering/renderer_rd/forward_mobile/scene_shader_forward_mobile.cpp
 +++ b/servers/rendering/renderer_rd/forward_mobile/scene_shader_forward_mobile.cpp
-@@ -747,6 +747,10 @@ void SceneShaderForwardMobile::init(const String p_defines) {
+@@ -747,6 +747,11 @@ void SceneShaderForwardMobile::init(const String p_defines) {
  		actions.renames["ATTENUATION"] = "attenuation_highp";
  		actions.renames["DIFFUSE_LIGHT"] = "diffuse_light_highp";
  		actions.renames["SPECULAR_LIGHT"] = "specular_light_highp";
 +		actions.renames["trace_light"] = "trace_light";
 +		actions.renames["trace_glow"] = "trace_glow";
++		actions.renames["trace_veil"] = "trace_veil";
 +		actions.renames["screen_occlusion"] = "screen_occlusion";
 +		actions.renames["screen_reflection"] = "screen_reflection";
  
  		actions.usage_defines["NORMAL"] = "#define NORMAL_USED\n";
  		actions.usage_defines["TANGENT"] = "#define TANGENT_USED\n";
-@@ -1034,4 +1038,8 @@ SceneShaderForwardMobile::~SceneShaderForwardMobile() {
+@@ -1034,4 +1039,8 @@ SceneShaderForwardMobile::~SceneShaderForwardMobile() {
  	material_storage->material_free(overdraw_material);
  	material_storage->material_free(default_material);
  	material_storage->material_free(debug_shadow_splits_material);
@@ -56262,7 +56321,7 @@ index 0ee4cf6e31..7afc4bcf7b 100644
  		float prev_lum = texelFetch(prev_luminance, ivec2(0, 0), 0).r; //1 pixel previous exposure
 diff --git a/servers/rendering/renderer_rd/shaders/effects/rt_common_inc.glsl b/servers/rendering/renderer_rd/shaders/effects/rt_common_inc.glsl
 new file mode 100644
-index 0000000000..6885d2b83a
+index 0000000000..36de38d3f8
 --- /dev/null
 +++ b/servers/rendering/renderer_rd/shaders/effects/rt_common_inc.glsl
 @@ -0,0 +1,102 @@
@@ -56287,8 +56346,8 @@ index 0000000000..6885d2b83a
 +	vec4 direction_cos; // The way a spot light points, and the cosine of its half angle. -2 for omni lights.
 +	float size;
 +	uint caster_mask;
-+	uint pad0;
-+	uint pad1;
++	float clear_radius; // Nearer to it than this, only what is on these layers can block it.
++	uint near_mask;
 +};
 +
 +layout(set = RT_PARAMS_SET, binding = RT_PARAMS_BINDING, std140) uniform RTParams {
@@ -56313,8 +56372,8 @@ index 0000000000..6885d2b83a
 +	uint cache_seed;
 +	uint diffuse_rays;
 +	uint hit_light_count;
-+	uint glow_count;
-+	float glow_reach; // How far past the end of a ray to look for the far sides of the sprites it goes through.
++	uint veil_count; // Sprites and see-through surfaces.
++	float veil_reach; // How far past the end of a ray to look for the far sides of the sprites it goes through.
 +	uint pad0;
 +	uint pad1;
 +	RTLight lights[RT_MAX_LIGHTS];
@@ -56658,7 +56717,7 @@ index 0000000000..2d98d67f8b
 +#endif // MODE_RESOLVE
 diff --git a/servers/rendering/renderer_rd/shaders/effects/rt_effects.glsl b/servers/rendering/renderer_rd/shaders/effects/rt_effects.glsl
 new file mode 100644
-index 0000000000..b961fb1162
+index 0000000000..b4d25b939f
 --- /dev/null
 +++ b/servers/rendering/renderer_rd/shaders/effects/rt_effects.glsl
 @@ -0,0 +1,243 @@
@@ -56851,8 +56910,9 @@ index 0000000000..b961fb1162
 +	if (found) {
 +		result = vec4(rt_hit_light(hit, direction, rt_random(cell, 9u)), 1.0);
 +	}
-+	// Adds light whether or not there is anything behind it.
-+	result.rgb += rt_glow(surface.origin, direction, found ? hit.distance : params.max_distance);
++	// Also with nothing behind it: the alpha says how much of the reflection is known, and the rest comes from the sky.
++	vec4 veil = rt_veil(surface.origin, direction, found ? hit.distance : params.max_distance, rt_random(cell, 10u).x);
++	result = vec4(veil.rgb + result.rgb * veil.a, 1.0 - (1.0 - result.a) * veil.a);
 +	imageStore(dest, cell, result);
 +#ifdef MODE_REFLECTION_DISTANCE
 +	imageStore(dest_distance, cell, vec4(found ? min(hit.distance, NO_HIT_DISTANCE) : NO_HIT_DISTANCE));
@@ -56895,9 +56955,8 @@ index 0000000000..b961fb1162
 +				float radius = sqrt(random.y) * light.size;
 +				target += tangent * (cos(angle) * radius) + bitangent * (sin(angle) * radius);
 +			}
-+			float reach = length(target);
 +			// Stop short of the light, so the bulb or flame that shows where it is does not put it out.
-+			visible[i] = rt_is_clear(surface.origin, target / reach, max(reach - max(light.size, 0.05), 0.001), light.caster_mask) ? 1.0 : 0.0;
++			visible[i] = rt_lamp_is_clear(surface.origin, target, max(light.size, 0.05), light.clear_radius, light.caster_mask, light.near_mask) ? 1.0 : 0.0;
 +		}
 +	}
 +	imageStore(dest, pixel, vec4(visible[0], visible[1], visible[2], visible[3]));
@@ -56907,10 +56966,10 @@ index 0000000000..b961fb1162
 +#endif // MODE_LIGHTS
 diff --git a/servers/rendering/renderer_rd/shaders/effects/rt_scene_inc.glsl b/servers/rendering/renderer_rd/shaders/effects/rt_scene_inc.glsl
 new file mode 100644
-index 0000000000..368bc3fb6e
+index 0000000000..9fe0e207ff
 --- /dev/null
 +++ b/servers/rendering/renderer_rd/shaders/effects/rt_scene_inc.glsl
-@@ -0,0 +1,406 @@
+@@ -0,0 +1,622 @@
 +// The scene as rays see it, and what they bring back. See rt_scene.h. Needs GL_EXT_ray_query and rt_common_inc.glsl.
 +// With RT_CUTOUTS_ONLY defined there is only what it takes to test cut-outs, and rt_common_inc.glsl is not needed.
 +
@@ -56922,10 +56981,18 @@ index 0000000000..368bc3fb6e
 +
 +#define RT_INSTANCE_CUTOUT 1u
 +#define RT_INSTANCE_DEFORMS 2u // Its stored normals are those of the rest pose.
++// Only for see-through surfaces. How much is left of one that fades is in the upper 8 bits.
++#define RT_INSTANCE_PREMULTIPLIED 8u
++#define RT_INSTANCE_ADDS 16u // Hides nothing.
++#define RT_INSTANCE_UNSHADED 32u
++
++#define RT_SPRITE_STRAIGHT_ALPHA 1u // Its color is not yet multiplied by its alpha.
++#define RT_ID_SPRITE 0x800000u // Of an instance's 24 bits.
++#define RT_VEIL_LAYERS 4
 +
 +#define RT_MASK_VISIBLE 1u
 +#define RT_MASK_CASTER 2u
-+#define RT_MASK_GLOW 4u
++#define RT_MASK_VEIL 4u // Sprites and see-through surfaces.
 +
 +#define RT_CACHE_CELLS 262144u
 +#define RT_CACHE_PROBES 6u
@@ -56943,9 +57010,9 @@ index 0000000000..368bc3fb6e
 +	vec4 emission;
 +	vec4 uv; // scale, offset
 +	uint layer; // In the atlas, or RT_NONE.
++	float opacity; // Only for see-through surfaces.
 +	uint pad0;
 +	uint pad1;
-+	uint pad2;
 +};
 +
 +struct RTCacheCell {
@@ -56990,16 +57057,21 @@ index 0000000000..368bc3fb6e
 +	float cone_attenuation;
 +	float source_size;
 +	uint cull_mask;
-+	uint pad;
++	float clear_radius;
++	uint near_mask;
++	uint pad0;
++	uint pad1;
++	uint pad2;
 +};
-+// A flame, a spark or another sprite that only adds light. It faces every ray.
++// A flame, a spark, a puff of smoke or another flat picture.
 +struct RTGlow {
 +	vec4 position_roll;
 +	vec4 uv; // offset, scale
-+	vec4 color;
++	vec4 color; // a = how much it hides of what is behind it.
++	vec4 facing; // xyz: the way it faces, or zero when it faces every ray.
 +	vec2 half_size;
 +	uint layer;
-+	uint pad;
++	uint flags;
 +};
 +layout(set = RT_SCENE_SET, binding = 10, std430) restrict readonly buffer RTHitLights {
 +	RTHitLight data[];
@@ -57020,6 +57092,14 @@ index 0000000000..368bc3fb6e
 +	vec2 uv;
 +	uint material;
 +	uint layers;
++};
++
++// Something see-through on the way of a ray.
++struct RTLayer {
++	float at;
++	uint source; // The custom index of its instance.
++	vec4 light; // Premultiplied. a = how much it hides.
++	vec3 normal; // Faces the ray. Zero when `light` is final; else it is still to be multiplied by the light there.
 +};
 +
 +vec2 rt_triangle_uv(uvec4 p_triangle, vec2 p_barycentrics) {
@@ -57057,8 +57137,8 @@ index 0000000000..368bc3fb6e
 +#ifndef RT_CUTOUTS_ONLY
 +
 +// How much of the way to a light is clear of casters on the given layers.
-+bool rt_is_clear(vec3 p_origin, vec3 p_direction, float p_distance, uint p_layers) {
-+	float from = 0.0;
++bool rt_is_clear(vec3 p_origin, vec3 p_direction, float p_near, float p_distance, uint p_layers) {
++	float from = p_near;
 +	// Most scenes keep every caster on a layer that counts, so the first ray decides. The others step past those that do not.
 +	for (int i = 0; i < 4; i++) {
 +		rayQueryEXT query;
@@ -57165,60 +57245,148 @@ index 0000000000..368bc3fb6e
 +	return found;
 +}
 +
-+// The light of flames and other glowing sprites along a ray.
-+vec3 rt_glow(vec3 p_origin, vec3 p_direction, float p_distance) {
-+	vec3 light = vec3(0.0);
-+	if (params.glow_count == 0u) {
-+		return light;
++// A sprite where a ray goes through it. False where it leaves nothing. `p_primitive` is a triangle of the cube it is in.
++bool rt_sprite_at(uint p_sprite, uint p_primitive, vec3 p_origin, vec3 p_direction, float p_distance, out RTLayer r_layer) {
++	r_layer = RTLayer(0.0, p_sprite, vec4(0.0), vec3(0.0));
++	// The ray leaves each cube it goes through once, also those it starts in.
++	uint side = p_primitive >> 1u;
++	if (p_direction[side >> 1u] * ((side & 1u) == 0u ? 1.0 : -1.0) <= 0.0) {
++		return false;
 +	}
-+	vec3 right = normalize(cross(p_direction, abs(p_direction.y) < 0.999 ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0)));
-+	vec3 up = cross(right, p_direction);
-+	// Every sprite is in a cube. The ray leaves each cube it goes through once, also those it starts in.
-+	rayQueryEXT query;
-+	rayQueryInitializeEXT(query, rt_scene, gl_RayFlagsNoneEXT, RT_MASK_GLOW, p_origin, 0.0, p_direction, p_distance + params.glow_reach);
-+	while (rayQueryProceedEXT(query)) {
-+		if (rayQueryGetIntersectionTypeEXT(query, false) != gl_RayQueryCandidateIntersectionTriangleEXT) {
-+			continue;
++	RTGlow glow = rt_glows.data[p_sprite & ~RT_ID_SPRITE];
++	vec3 to_center = glow.position_roll.xyz - p_origin;
++	vec3 forward = p_direction;
++	float along = dot(to_center, p_direction);
++	if (dot(glow.facing.xyz, glow.facing.xyz) > 0.5) {
++		forward = glow.facing.xyz;
++		float slope = dot(forward, p_direction);
++		if (abs(slope) < 0.02) {
++			return false;
 +		}
-+		uint side = uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false)) >> 1u;
-+		float leaving = p_direction[side >> 1u] * ((side & 1u) == 0u ? 1.0 : -1.0);
-+		if (leaving <= 0.0) {
-+			continue;
-+		}
-+		RTGlow glow = rt_glows.data[uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false))];
-+		vec3 to_center = glow.position_roll.xyz - p_origin;
-+		float along = dot(to_center, p_direction);
-+		if (along <= 0.0 || along >= p_distance) {
-+			continue;
-+		}
-+		vec3 offset = p_direction * along - to_center;
-+		vec2 at = vec2(dot(offset, right), dot(offset, up));
-+		float c = cos(glow.position_roll.w);
-+		float s = sin(glow.position_roll.w);
-+		at = vec2(at.x * c + at.y * s, at.y * c - at.x * s) / glow.half_size;
-+		if (any(greaterThan(abs(at), vec2(1.0)))) {
-+			continue;
-+		}
-+		vec3 color = glow.color.rgb;
-+		if (glow.layer != RT_NONE) {
-+			// The atlas holds the square roots of the stored colors.
-+			float texels = float(textureSize(rt_glow_atlas, 0).y) * glow.uv.w * 0.5 / glow.half_size.y * along * params.pixel_angle;
-+			vec3 root = textureLod(rt_glow_atlas, vec3(glow.uv.xy + glow.uv.zw * (vec2(at.x, -at.y) * 0.5 + 0.5), float(glow.layer)), log2(max(texels, 1.0))).rgb;
-+			color *= root * root * root * root;
-+		}
-+		// Fades where it reaches into a surface, at either end of the ray.
-+		color *= min((p_distance - along) * 5.0, 1.0) * min(along * 5.0, 1.0);
-+		light += color;
++		along = dot(to_center, forward) / slope;
 +	}
-+	return min(light, vec3(32.0));
++	if (along <= 0.0 || along >= p_distance) {
++		return false;
++	}
++	vec3 right = normalize(cross(forward, abs(forward.y) < 0.999 ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0)));
++	vec3 up = cross(right, forward);
++	vec3 offset = p_direction * along - to_center;
++	vec2 at = vec2(dot(offset, right), dot(offset, up));
++	float c = cos(glow.position_roll.w);
++	float s = sin(glow.position_roll.w);
++	at = vec2(at.x * c + at.y * s, at.y * c - at.x * s) / glow.half_size;
++	if (any(greaterThan(abs(at), vec2(1.0)))) {
++		return false;
++	}
++	vec4 color = glow.color;
++	if (glow.layer != RT_NONE) {
++		// The atlas holds the square roots of the stored colors.
++		float texels = float(textureSize(rt_glow_atlas, 0).y) * glow.uv.w * 0.5 / glow.half_size.y * along * params.pixel_angle;
++		vec4 stored = textureLod(rt_glow_atlas, vec3(glow.uv.xy + glow.uv.zw * (vec2(at.x, -at.y) * 0.5 + 0.5), float(glow.layer)), log2(max(texels, 1.0)));
++		color.rgb *= stored.rgb * stored.rgb * stored.rgb * stored.rgb;
++		color.a *= stored.a;
++	}
++	if ((glow.flags & RT_SPRITE_STRAIGHT_ALPHA) != 0u) {
++		color.rgb *= color.a;
++	}
++	// Fades where it reaches into a surface, at either end of the ray.
++	color *= min((p_distance - along) * 5.0, 1.0) * min(along * 5.0, 1.0);
++	color.a = min(color.a, 1.0);
++	r_layer.at = along;
++	r_layer.light = color;
++	return max(color.a, max(color.r, max(color.g, color.b))) > 0.001;
 +}
 +
-+// What the lamps and fires near the camera give a surface, on screen or not. Only the two that matter most there, each
-+// with a ray to see whether something is in the way.
-+vec3 rt_lamp_light(RTHit p_hit) {
-+	vec3 light[2] = vec3[](vec3(0.0), vec3(0.0));
-+	float score[2] = float[](0.002, 0.002);
-+	uint which[2] = uint[](RT_NONE, RT_NONE);
++// The same for a see-through surface. Its color waits for light, unless its normal is left at zero.
++bool rt_pane_at(uint p_instance, uint p_primitive, vec2 p_barycentrics, mat3 p_to_object, vec3 p_direction, float p_at, float p_distance, out RTLayer r_layer) {
++	r_layer = RTLayer(p_at, p_instance, vec4(0.0), vec3(0.0));
++	// What is right on a solid surface is that surface's own second coat.
++	if (p_at >= p_distance - 0.01 - p_distance * 0.001) {
++		return false;
++	}
++	RTInstance instance = rt_instances.data[p_instance];
++	RTMaterial material = rt_materials.data[instance.material];
++	uvec4 triangle = rt_triangles.data[instance.triangle_offset + p_primitive];
++	vec4 color = vec4(material.albedo.rgb, material.opacity * float(instance.flags >> 24u) / 255.0);
++	if (material.layer != RT_NONE) {
++		vec4 stored = textureLod(rt_atlas, vec3(rt_triangle_uv(triangle, p_barycentrics) * material.uv.xy + material.uv.zw, float(material.layer)), 1.0);
++		color *= vec4(stored.rgb * stored.rgb, stored.a);
++	}
++	if (color.a < 0.004) {
++		return false;
++	}
++	if ((instance.flags & RT_INSTANCE_PREMULTIPLIED) == 0u) {
++		color.rgb *= color.a;
++	}
++	if ((instance.flags & RT_INSTANCE_ADDS) != 0u) {
++		color.a = 0.0;
++	}
++	r_layer.light = color;
++	if ((instance.flags & RT_INSTANCE_UNSHADED) == 0u) {
++		vec3 normal = (instance.flags & RT_INSTANCE_DEFORMS) == 0u ? transpose(p_to_object) * rt_oct_decode(unpackSnorm2x16(triangle.w)) : -p_direction;
++		normal = dot(normal, normal) > 1e-20 ? normalize(normal) : -p_direction;
++		r_layer.normal = dot(normal, p_direction) > 0.0 ? -normal : normal;
++	}
++	return true;
++}
++
++// Goes through what is see-through along a ray, in no order. A macro for the same reason as RT_TRACE.
++#define RT_FOR_EACH_LAYER(m_query, m_layer, m_origin, m_direction, m_distance, m_do) \
++	rayQueryInitializeEXT(m_query, rt_scene, gl_RayFlagsNoneEXT, RT_MASK_VEIL, m_origin, 0.0, m_direction, m_distance + params.veil_reach); \
++	while (rayQueryProceedEXT(m_query)) { \
++		if (rayQueryGetIntersectionTypeEXT(m_query, false) != gl_RayQueryCandidateIntersectionTriangleEXT) { \
++			continue; \
++		} \
++		uint id = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(m_query, false)); \
++		uint primitive = uint(rayQueryGetIntersectionPrimitiveIndexEXT(m_query, false)); \
++		if ((id & RT_ID_SPRITE) != 0u ? !rt_sprite_at(id, primitive, m_origin, m_direction, m_distance, m_layer) : !rt_pane_at(id, primitive, rayQueryGetIntersectionBarycentricsEXT(m_query, false), mat3(rayQueryGetIntersectionWorldToObjectEXT(m_query, false)), m_direction, rayQueryGetIntersectionTEXT(m_query, false), m_distance, m_layer)) { \
++			continue; \
++		} \
++		m_do \
++	}
++
++// Whether something see-through is in the way.
++bool rt_is_veiled(vec3 p_origin, vec3 p_direction, float p_distance) {
++	if (params.veil_count == 0u) {
++		return false;
++	}
++	vec4 total = vec4(0.0);
++	RTLayer layer;
++	rayQueryEXT query;
++	RT_FOR_EACH_LAYER(query, layer, p_origin, p_direction, p_distance, {
++		total += layer.light;
++		if (max(total.a, max(total.r, max(total.g, total.b))) > 0.01) {
++			return true;
++		}
++	})
++	return false;
++}
++
++// Whether the way to a lamp is clear, up to `p_stop` meters from it. Nearer to it than its own clear radius only the
++// casters on the layers in `p_near_mask` count, so that a flame is not put out by the bowl it burns in.
++bool rt_lamp_is_clear(vec3 p_origin, vec3 p_to_lamp, float p_stop, float p_clear_radius, uint p_caster_mask, uint p_near_mask) {
++	float range = length(p_to_lamp);
++	vec3 direction = p_to_lamp / range;
++	float end = max(range - p_stop, 0.001);
++	if (p_clear_radius <= p_stop) {
++		return rt_is_clear(p_origin, direction, 0.0, end, p_caster_mask);
++	}
++	float first = range - p_clear_radius;
++	if (first > 0.001 && !rt_is_clear(p_origin, direction, 0.0, first, p_caster_mask)) {
++		return false;
++	}
++	uint near_mask = p_near_mask & p_caster_mask;
++	return near_mask == 0u || rt_is_clear(p_origin, direction, max(first, 0.0), end, near_mask);
++}
++
++// What the lamps and fires near the camera give a surface, on screen or not. The two that matter most there each get a
++// ray to see whether something is in the way. One ray stands for all the others: it goes to one of them, picked by how
++// much light it gives, which comes to the same over a few frames.
++vec3 rt_lamp_light(RTHit p_hit, float p_random) {
++	vec3 light[3] = vec3[](vec3(0.0), vec3(0.0), vec3(0.0));
++	float score[3] = float[](0.0, 0.0, 0.0);
++	uint which[3] = uint[](RT_NONE, RT_NONE, RT_NONE);
++	float others = 0.0;
 +	for (uint i = 0u; i < params.hit_light_count; i++) {
 +		RTHitLight lamp = rt_hit_lights.data[i];
 +		vec3 to_light = lamp.position_range.xyz - p_hit.position;
@@ -57242,34 +57410,141 @@ index 0000000000..368bc3fb6e
 +		}
 +		vec3 color = lamp.color_decay.rgb * strength;
 +		float value = max(color.r, max(color.g, color.b));
-+		int place = value > score[0] ? 0 : (value > score[1] ? 1 : 2);
-+		if (place == 0) {
-+			light[1] = light[0];
-+			score[1] = score[0];
-+			which[1] = which[0];
++		if (value <= 0.002) {
++			continue;
 +		}
-+		if (place < 2) {
-+			light[place] = color;
-+			score[place] = value;
-+			which[place] = i;
++		// Takes its place among the two best. Whichever falls out joins the others.
++		uint falls = i;
++		for (int j = 0; j < 2; j++) {
++			if (value > score[j]) {
++				vec3 last_color = light[j];
++				float last_value = score[j];
++				uint last = which[j];
++				light[j] = color;
++				score[j] = value;
++				which[j] = falls;
++				color = last_color;
++				value = last_value;
++				falls = last;
++			}
 +		}
++		if (falls != RT_NONE) {
++			others += value;
++			if (p_random * others < value) {
++				light[2] = color;
++				score[2] = value;
++				which[2] = falls;
++				p_random = p_random * others / value;
++			} else {
++				p_random = (p_random * others - value) / max(others - value, 1e-6);
++			}
++			p_random = clamp(p_random, 0.0, 0.99999);
++		}
++	}
++	if (which[2] != RT_NONE) {
++		light[2] *= others / score[2];
 +	}
 +
 +	vec3 total = vec3(0.0);
 +	vec3 origin = p_hit.position + p_hit.normal * params.bias * 4.0;
-+	for (int i = 0; i < 2; i++) {
++	for (int i = 0; i < 3; i++) {
 +		if (which[i] == RT_NONE) {
-+			break;
++			continue;
 +		}
 +		RTHitLight lamp = rt_hit_lights.data[which[i]];
-+		vec3 to_light = lamp.position_range.xyz - origin;
-+		float range = length(to_light);
 +		// Lanterns and braziers hold their light; that must not put it out.
-+		if (rt_is_clear(origin, to_light / range, max(range - max(lamp.source_size, 0.3), 0.001), 0xFFFFFFFFu)) {
++		if (rt_lamp_is_clear(origin, lamp.position_range.xyz - origin, max(lamp.source_size, 0.3), lamp.clear_radius, 0xFFFFFFFFu, lamp.near_mask)) {
 +			total += light[i];
 +		}
 +	}
 +	return total;
++}
++
++// The light on a see-through surface. The last frame and the cache only know what is solid, so this one is a guess.
++vec3 rt_pane_light(vec3 p_position, vec3 p_normal, uint p_instance, float p_random) {
++	vec3 light = rt_ambient(p_normal, 1.0);
++	float facing = dot(p_normal, params.sun_direction.xyz);
++	if ((params.flags & RT_FLAG_SUN) != 0u && facing > 0.0 && rt_is_clear(p_position + p_normal * params.bias * 4.0, params.sun_direction.xyz, 0.0, 1000.0, 0xFFFFFFFFu)) {
++		light += params.sun_color.rgb * facing;
++	}
++	RTHit hit;
++	hit.position = p_position;
++	hit.normal = p_normal;
++	hit.layers = rt_instances.data[p_instance].layer_mask;
++	return light + rt_lamp_light(hit, p_random);
++}
++
++// What is see-through along a ray: flames, sparks, smoke, spells and glass. rgb is the light it adds, a is how much of
++// what is behind it comes through.
++vec4 rt_veil(vec3 p_origin, vec3 p_direction, float p_distance, float p_random) {
++	if (params.veil_count == 0u) {
++		return vec4(0.0, 0.0, 0.0, 1.0);
++	}
++	// The nearest few, in order. Those past them are taken together.
++	RTLayer nearest[RT_VEIL_LAYERS];
++	int count = 0;
++	vec3 added = vec3(0.0);
++	vec4 covering = vec4(0.0);
++	float through = 1.0;
++
++	RTLayer layer;
++	rayQueryEXT query;
++	RT_FOR_EACH_LAYER(query, layer, p_origin, p_direction, p_distance, {
++		int place = count;
++		bool again = false;
++		while (place > 0 && nearest[place - 1].at >= layer.at) {
++			place--;
++			// A ray may be shown the same triangle twice.
++			again = again || (nearest[place].at == layer.at && nearest[place].source == layer.source);
++		}
++		if (again) {
++			continue;
++		}
++		RTLayer last = layer;
++		if (count == RT_VEIL_LAYERS) {
++			if (place < RT_VEIL_LAYERS) {
++				last = nearest[RT_VEIL_LAYERS - 1];
++			}
++			vec3 light = last.normal == vec3(0.0) ? last.light.rgb : last.light.rgb * rt_ambient(last.normal, 1.0);
++			if (last.light.a > 0.002) {
++				covering += vec4(light, last.light.a);
++				through *= 1.0 - last.light.a;
++			} else {
++				added += light;
++			}
++		} else {
++			count++;
++		}
++		if (place < RT_VEIL_LAYERS) {
++			for (int i = count - 1; i > place; i--) {
++				nearest[i] = nearest[i - 1];
++			}
++			nearest[place] = layer;
++		}
++	})
++
++	vec4 result = vec4(0.0, 0.0, 0.0, 1.0);
++	int lit = 0;
++	for (int i = 0; i < count; i++) {
++		vec3 light = nearest[i].light.rgb;
++		if (nearest[i].normal != vec3(0.0)) {
++			if (lit < 2) {
++				light *= rt_pane_light(p_origin + p_direction * nearest[i].at, nearest[i].normal, nearest[i].source, p_random);
++				lit++;
++			} else {
++				light *= rt_ambient(nearest[i].normal, 1.0);
++			}
++			light += rt_materials.data[rt_instances.data[nearest[i].source].material].emission.rgb * nearest[i].light.a;
++		}
++		result.rgb += light * result.a;
++		result.a *= 1.0 - nearest[i].light.a;
++	}
++	if (covering.a > 0.0) {
++		added += covering.rgb / covering.a * (1.0 - through);
++	}
++	result.rgb += added * result.a;
++	result.a *= through;
++	return vec4(min(result.rgb, vec3(32.0)), result.a);
 +}
 +
 +// The light a hit sends back along the ray. In order: what the last frame drew there, what the cache remembers from
@@ -57281,10 +57556,10 @@ index 0000000000..368bc3fb6e
 +		if (before.z > 0.0 && all(greaterThan(before.xy, vec2(0.0))) && all(lessThan(before.xy, vec2(1.0)))) {
 +			vec4 seen = textureLod(rt_last_geometry, before.xy, 0.0);
 +			if (seen.x > 0.0 && abs(seen.x - before.z) < before.z * 0.01 + 0.02) {
-+				// A flame between the camera and the place is not on the surface.
++				// A flame or a pane between the camera and the place is not on the surface.
 +				vec3 way = p_hit.position - params.cam_transform[3].xyz;
 +				float reach = max(length(way), 1e-4);
-+				if (any(greaterThan(rt_glow(params.cam_transform[3].xyz, way / reach, reach), vec3(0.01)))) {
++				if (rt_is_veiled(params.cam_transform[3].xyz, way / reach, reach)) {
 +					return min(textureLod(rt_last_opaque, before.xy, 0.0).rgb, vec3(32.0));
 +				}
 +				return min(textureLod(rt_last_frame, before.xy, 0.0).rgb, vec3(32.0));
@@ -57309,17 +57584,17 @@ index 0000000000..368bc3fb6e
 +	}
 +	light = rt_ambient(p_hit.normal, 1.0);
 +	float facing = dot(p_hit.normal, params.sun_direction.xyz);
-+	if ((params.flags & RT_FLAG_SUN) != 0u && facing > 0.0 && rt_is_clear(p_hit.position + p_hit.normal * params.bias * 4.0, params.sun_direction.xyz, 1000.0, 0xFFFFFFFFu)) {
++	if ((params.flags & RT_FLAG_SUN) != 0u && facing > 0.0 && rt_is_clear(p_hit.position + p_hit.normal * params.bias * 4.0, params.sun_direction.xyz, 0.0, 1000.0, 0xFFFFFFFFu)) {
 +		light += params.sun_color.rgb * facing;
 +	}
-+	light += rt_lamp_light(p_hit);
++	light += rt_lamp_light(p_hit, p_random.y);
 +	return min(albedo * light + material.emission.rgb, vec3(32.0));
 +}
 +
 +#endif // RT_CUTOUTS_ONLY
 diff --git a/servers/rendering/renderer_rd/shaders/effects/rt_scene_update.glsl b/servers/rendering/renderer_rd/shaders/effects/rt_scene_update.glsl
 new file mode 100644
-index 0000000000..f8ebe5d1fb
+index 0000000000..ef02a0db59
 --- /dev/null
 +++ b/servers/rendering/renderer_rd/shaders/effects/rt_scene_update.glsl
 @@ -0,0 +1,271 @@
@@ -57519,7 +57794,7 @@ index 0000000000..f8ebe5d1fb
 +		return;
 +	}
 +	vec3 light = clamp(textureLod(last_frame, before.xy, 0.0).rgb, vec3(0.0), vec3(32.0));
-+	if (params.glow_count > 0u) {
++	if (params.veil_count > 0u) {
 +		// Much brighter than the surface behind it: a flame in front, which is not the light of this place.
 +		vec3 opaque = clamp(textureLod(last_opaque, before.xy, 0.0).rgb, vec3(0.0), vec3(32.0));
 +		if (all(greaterThanEqual(light, opaque)) && dot(light, vec3(1.0)) > dot(opaque, vec3(1.0)) * 2.0 + 0.3) {
@@ -58536,7 +58811,7 @@ index 8d01500d0b..d7cb212e31 100644
  
  					vec3 area_width = area_lights.data[light_index].area_width;
 diff --git a/servers/rendering/renderer_rd/shaders/forward_clustered/scene_forward_clustered.glsl b/servers/rendering/renderer_rd/shaders/forward_clustered/scene_forward_clustered.glsl
-index 9d23dae698..5481c2e3e2 100644
+index 9d23dae698..e68b032059 100644
 --- a/servers/rendering/renderer_rd/shaders/forward_clustered/scene_forward_clustered.glsl
 +++ b/servers/rendering/renderer_rd/shaders/forward_clustered/scene_forward_clustered.glsl
 @@ -161,19 +161,16 @@ layout(location = 13) out vec4 specular_light_interp;
@@ -58893,7 +59168,7 @@ index 9d23dae698..5481c2e3e2 100644
  
  #VERSION_DEFINES
  
-@@ -998,6 +1031,108 @@ layout(set = MATERIAL_UNIFORM_SET, binding = 0, std140) uniform MaterialUniforms
+@@ -998,6 +1031,123 @@ layout(set = MATERIAL_UNIFORM_SET, binding = 0, std140) uniform MaterialUniforms
  /* clang-format on */
  #endif
  
@@ -58917,10 +59192,21 @@ index 9d23dae698..5481c2e3e2 100644
 +	return vec4(rt_ambient(p_direction, 0.0), 0.0);
 +}
 +
++// See the shading language's trace_veil().
++vec4 trace_veil(vec3 p_origin, vec3 p_direction, float p_distance) {
++	if ((implementation_data.rt_sun_flags & 0x400u) == 0u) {
++		return vec4(0.0, 0.0, 0.0, 1.0);
++	}
++	return rt_veil(p_origin, p_direction, min(p_distance, params.max_distance), rt_random(ivec2(gl_FragCoord.xy), 12u).x);
++}
++
 +// See the shading language's trace_glow().
 +vec3 trace_glow(vec3 p_origin, vec3 p_direction, float p_distance) {
-+	return (implementation_data.rt_sun_flags & 0x400u) != 0u ? rt_glow(p_origin, p_direction, min(p_distance, params.max_distance)) : vec3(0.0);
++	return trace_veil(p_origin, p_direction, p_distance).rgb;
 +}
++
++// For the shadows of lamps on see-through surfaces, which the traced shadow of the pixel knows nothing of.
++#define RT_LAMP_RAYS
 +#else
 +vec4 trace_light(vec3 p_origin, vec3 p_direction, float p_distance) {
 +	return vec4(0.0, 0.0, 0.0, -1.0);
@@ -58928,6 +59214,10 @@ index 9d23dae698..5481c2e3e2 100644
 +
 +vec3 trace_glow(vec3 p_origin, vec3 p_direction, float p_distance) {
 +	return vec3(0.0);
++}
++
++vec4 trace_veil(vec3 p_origin, vec3 p_direction, float p_distance) {
++	return vec4(0.0, 0.0, 0.0, 1.0);
 +}
 +#endif
 +
@@ -59002,7 +59292,7 @@ index 9d23dae698..5481c2e3e2 100644
  #GLOBALS
  
  #ifdef MODE_RENDER_DEPTH
-@@ -1019,6 +1154,10 @@ layout(location = 0) out vec4 normal_roughness_output_buffer;
+@@ -1019,6 +1169,10 @@ layout(location = 0) out vec4 normal_roughness_output_buffer;
  layout(location = 1) out uvec2 voxel_gi_buffer;
  #endif
  
@@ -59013,7 +59303,7 @@ index 9d23dae698..5481c2e3e2 100644
  #endif //MODE_RENDER_NORMAL
  #else // RENDER DEPTH
  
-@@ -1034,7 +1173,7 @@ layout(location = 0) out vec4 frag_color;
+@@ -1034,7 +1188,7 @@ layout(location = 0) out vec4 frag_color;
  #endif // RENDER DEPTH
  
  #ifdef MOTION_VECTORS
@@ -59022,7 +59312,7 @@ index 9d23dae698..5481c2e3e2 100644
  #endif
  
  #include "../scene_forward_aa_inc.glsl"
-@@ -1128,19 +1267,16 @@ vec4 fog_process(vec3 vertex) {
+@@ -1128,19 +1282,16 @@ vec4 fog_process(vec3 vertex) {
  	return vec4(fog_color, fog_amount);
  }
  
@@ -59049,7 +59339,7 @@ index 9d23dae698..5481c2e3e2 100644
  }
  
  #endif //!MODE_RENDER DEPTH
-@@ -1320,6 +1456,9 @@ void fragment_shader(in SceneData scene_data) {
+@@ -1320,6 +1471,9 @@ void fragment_shader(in SceneData scene_data) {
  	float metallic = metallic_highp;
  	vec3 albedo = albedo_highp;
  	float alpha = alpha_highp;
@@ -59059,7 +59349,7 @@ index 9d23dae698..5481c2e3e2 100644
  #ifdef NORMAL_USED
  	vec3 normal = normal_highp;
  #endif
-@@ -1435,6 +1574,10 @@ void fragment_shader(in SceneData scene_data) {
+@@ -1435,6 +1589,10 @@ void fragment_shader(in SceneData scene_data) {
  #endif // USE_OPAQUE_PREPASS || ALPHA_ANTIALIASING_EDGE_USED
  #endif // MODE_RENDER_DEPTH
  
@@ -59070,7 +59360,7 @@ index 9d23dae698..5481c2e3e2 100644
  #endif // !USE_SHADOW_TO_OPACITY
  
  #if defined(NORMAL_MAP_USED)
-@@ -1541,13 +1684,13 @@ void fragment_shader(in SceneData scene_data) {
+@@ -1541,13 +1699,13 @@ void fragment_shader(in SceneData scene_data) {
  #ifndef MODE_RENDER_DEPTH
  
  #ifdef USE_MULTIVIEW
@@ -59088,7 +59378,7 @@ index 9d23dae698..5481c2e3e2 100644
  
  	//used for interpolating anything cluster related
  	vec3 vertex_ddx = dFdx(vertex);
-@@ -1555,21 +1698,19 @@ void fragment_shader(in SceneData scene_data) {
+@@ -1555,21 +1713,19 @@ void fragment_shader(in SceneData scene_data) {
  
  	{ // process decals
  
@@ -59119,7 +59409,7 @@ index 9d23dae698..5481c2e3e2 100644
  
  			uint merged_mask = subgroupBroadcastFirst(subgroupOr(mask));
  			while (merged_mask != 0) {
-@@ -1580,7 +1721,7 @@ void fragment_shader(in SceneData scene_data) {
+@@ -1580,7 +1736,7 @@ void fragment_shader(in SceneData scene_data) {
  					continue;
  				}
  
@@ -59128,7 +59418,7 @@ index 9d23dae698..5481c2e3e2 100644
  
  				if (!bool(decals.data[decal_index].mask & instances.data[instance_index].layer_mask)) {
  					continue; //not masked
-@@ -1704,13 +1845,11 @@ void fragment_shader(in SceneData scene_data) {
+@@ -1704,13 +1860,11 @@ void fragment_shader(in SceneData scene_data) {
  		vec3 anisotropic_normal = cross(anisotropic_tangent, anisotropic_direction);
  		vec3 bent_normal = normalize(mix(normal, anisotropic_normal, abs(anisotropy) * clamp(5.0 * roughness, 0.0, 1.0)));
  		vec3 ref_vec = reflect(-view, bent_normal);
@@ -59144,7 +59434,7 @@ index 9d23dae698..5481c2e3e2 100644
  		ref_vec = scene_data.radiance_inverse_xform * ref_vec;
  
  #ifdef USE_RADIANCE_OCTMAP_ARRAY
-@@ -1945,7 +2084,7 @@ void fragment_shader(in SceneData scene_data) {
+@@ -1945,7 +2099,7 @@ void fragment_shader(in SceneData scene_data) {
  		//make vertex orientation the world one, but still align to camera
  		vec3 cam_pos = mat3(inv_view_matrix) * vertex;
  		vec3 cam_normal = mat3(inv_view_matrix) * indirect_normal;
@@ -59153,7 +59443,7 @@ index 9d23dae698..5481c2e3e2 100644
  
  		//apply y-mult
  		cam_pos.y *= sdfgi.y_mult;
-@@ -2017,7 +2156,7 @@ void fragment_shader(in SceneData scene_data) {
+@@ -2017,7 +2171,7 @@ void fragment_shader(in SceneData scene_data) {
  		// Make vertex orientation the world one, but still align to camera.
  		vec3 cam_pos = mat3(inv_view_matrix) * vertex;
  		vec3 cam_normal = mat3(inv_view_matrix) * indirect_normal;
@@ -59162,7 +59452,7 @@ index 9d23dae698..5481c2e3e2 100644
  
  		//find arbitrary tangent and bitangent, then build a matrix
  		vec3 v0 = abs(cam_normal.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
-@@ -2055,18 +2194,18 @@ void fragment_shader(in SceneData scene_data) {
+@@ -2055,18 +2209,18 @@ void fragment_shader(in SceneData scene_data) {
  			vec2 base_coord = screen_uv;
  			vec2 closest_coord = base_coord;
  #ifdef USE_MULTIVIEW
@@ -59185,7 +59475,7 @@ index 9d23dae698..5481c2e3e2 100644
  #endif // USE_MULTIVIEW
  				if (neighbour_ang > closest_ang) {
  					closest_ang = neighbour_ang;
-@@ -2093,7 +2232,8 @@ void fragment_shader(in SceneData scene_data) {
+@@ -2093,7 +2247,8 @@ void fragment_shader(in SceneData scene_data) {
  	}
  #endif // !USE_LIGHTMAP
  
@@ -59195,7 +59485,7 @@ index 9d23dae698..5481c2e3e2 100644
  #ifdef USE_MULTIVIEW
  		float ssao = texture(sampler2DArray(ao_buffer, SAMPLER_LINEAR_CLAMP), vec3(screen_uv, ViewIndex)).r;
  #else
-@@ -2102,6 +2242,7 @@ void fragment_shader(in SceneData scene_data) {
+@@ -2102,6 +2257,7 @@ void fragment_shader(in SceneData scene_data) {
  		ao = min(ao, ssao);
  		ao_light_affect = mix(ao_light_affect, max(ao_light_affect, implementation_data.ssao_light_affect), implementation_data.ssao_ao_affect);
  	}
@@ -59203,7 +59493,7 @@ index 9d23dae698..5481c2e3e2 100644
  
  	{ // process reflections
  
-@@ -2111,17 +2252,15 @@ void fragment_shader(in SceneData scene_data) {
+@@ -2111,17 +2267,15 @@ void fragment_shader(in SceneData scene_data) {
  		vec4 cc_reflection_accum = vec4(0.0, 0.0, 0.0, 0.0);
  #endif
  
@@ -59227,7 +59517,7 @@ index 9d23dae698..5481c2e3e2 100644
  
  #ifdef LIGHT_ANISOTROPY_USED
  		// https://google.github.io/filament/Filament.html#lighting/imagebasedlights/anisotropy
-@@ -2136,9 +2275,9 @@ void fragment_shader(in SceneData scene_data) {
+@@ -2136,9 +2290,9 @@ void fragment_shader(in SceneData scene_data) {
  		// Interpolate between mirror and rough reflection by using linear_roughness * linear_roughness.
  		ref_vec = mix(ref_vec, bent_normal, roughness * roughness * roughness * roughness);
  
@@ -59240,7 +59530,7 @@ index 9d23dae698..5481c2e3e2 100644
  
  			uint merged_mask = subgroupBroadcastFirst(subgroupOr(mask));
  			while (merged_mask != 0) {
-@@ -2149,7 +2288,7 @@ void fragment_shader(in SceneData scene_data) {
+@@ -2149,7 +2303,7 @@ void fragment_shader(in SceneData scene_data) {
  					continue;
  				}
  
@@ -59249,7 +59539,7 @@ index 9d23dae698..5481c2e3e2 100644
  
  				if (!bool(reflections.data[reflection_index].mask & instances.data[instance_index].layer_mask)) {
  					continue; //not masked
-@@ -2165,7 +2304,7 @@ void fragment_shader(in SceneData scene_data) {
+@@ -2165,7 +2319,7 @@ void fragment_shader(in SceneData scene_data) {
  				}
  #endif // LIGHT_CLEARCOAT_USED
  
@@ -59258,7 +59548,7 @@ index 9d23dae698..5481c2e3e2 100644
  #ifdef LIGHT_CLEARCOAT_USED
  						cc_ref_vec, mix(0.001, 0.1, clearcoat_roughness), cc_reflection_accum,
  #endif
-@@ -2265,7 +2404,7 @@ void fragment_shader(in SceneData scene_data) {
+@@ -2265,7 +2419,7 @@ void fragment_shader(in SceneData scene_data) {
  #endif // SPECULAR_OCCLUSION_DISABLED
  		ambient_light *= albedo.rgb;
  
@@ -59267,7 +59557,7 @@ index 9d23dae698..5481c2e3e2 100644
  #ifdef USE_MULTIVIEW
  			vec4 ssil = textureLod(sampler2DArray(ssil_buffer, SAMPLER_LINEAR_CLAMP), vec3(screen_uv, ViewIndex), 0.0);
  #else
-@@ -2275,9 +2414,10 @@ void fragment_shader(in SceneData scene_data) {
+@@ -2275,9 +2429,10 @@ void fragment_shader(in SceneData scene_data) {
  			ambient_light += ssil.rgb * albedo.rgb;
  		}
  
@@ -59280,7 +59570,7 @@ index 9d23dae698..5481c2e3e2 100644
  
  			float ssr_mip_level = 0.0;
  			if (resolve_ssr) {
-@@ -2307,6 +2447,7 @@ void fragment_shader(in SceneData scene_data) {
+@@ -2307,6 +2462,7 @@ void fragment_shader(in SceneData scene_data) {
  			// Alpha is premultiplied.
  			indirect_specular_light = indirect_specular_light * (1.0 - ssr.a) + ssr.rgb;
  		}
@@ -59288,7 +59578,7 @@ index 9d23dae698..5481c2e3e2 100644
  	}
  #endif // AMBIENT_LIGHT_DISABLED
  
-@@ -2433,6 +2574,42 @@ void fragment_shader(in SceneData scene_data) {
+@@ -2433,6 +2589,42 @@ void fragment_shader(in SceneData scene_data) {
  	normal_bias -= light_dir * dot(light_dir, normal_bias); \
  	m_var.xyz += normal_bias;
  
@@ -59331,7 +59621,7 @@ index 9d23dae698..5481c2e3e2 100644
  					//version with soft shadows, more expensive
  					if (sc_use_directional_soft_shadows() && directional_lights.data[i].softshadow_angle > 0) {
  						uint blend_count = 0;
-@@ -2626,7 +2803,7 @@ void fragment_shader(in SceneData scene_data) {
+@@ -2626,7 +2818,7 @@ void fragment_shader(in SceneData scene_data) {
  #undef BIAS_FUNC
  
  					//process sscs
@@ -59340,7 +59630,7 @@ index 9d23dae698..5481c2e3e2 100644
  #ifdef USE_MULTIVIEW
  						float sscs_layer = float(directional_lights.data[i].sscs_index * 2u + uint(ViewIndex));
  #else
-@@ -2790,21 +2967,19 @@ void fragment_shader(in SceneData scene_data) {
+@@ -2790,21 +2982,19 @@ void fragment_shader(in SceneData scene_data) {
  #ifndef USE_VERTEX_LIGHTING
  	{ //omni lights
  
@@ -59371,7 +59661,7 @@ index 9d23dae698..5481c2e3e2 100644
  
  			uint merged_mask = subgroupBroadcastFirst(subgroupOr(mask));
  			while (merged_mask != 0) {
-@@ -2815,7 +2990,7 @@ void fragment_shader(in SceneData scene_data) {
+@@ -2815,7 +3005,7 @@ void fragment_shader(in SceneData scene_data) {
  					continue;
  				}
  
@@ -59380,7 +59670,7 @@ index 9d23dae698..5481c2e3e2 100644
  
  				if (!bool(omni_lights.data[light_index].mask & instances.data[instance_index].layer_mask)) {
  					continue; //not masked
-@@ -2851,21 +3026,19 @@ void fragment_shader(in SceneData scene_data) {
+@@ -2851,21 +3041,19 @@ void fragment_shader(in SceneData scene_data) {
  
  	{ //spot lights
  
@@ -59411,7 +59701,7 @@ index 9d23dae698..5481c2e3e2 100644
  
  			uint merged_mask = subgroupBroadcastFirst(subgroupOr(mask));
  			while (merged_mask != 0) {
-@@ -2876,7 +3049,7 @@ void fragment_shader(in SceneData scene_data) {
+@@ -2876,7 +3064,7 @@ void fragment_shader(in SceneData scene_data) {
  					continue;
  				}
  
@@ -59420,7 +59710,7 @@ index 9d23dae698..5481c2e3e2 100644
  
  				if (!bool(spot_lights.data[light_index].mask & instances.data[instance_index].layer_mask)) {
  					continue; //not masked
-@@ -2912,21 +3085,19 @@ void fragment_shader(in SceneData scene_data) {
+@@ -2912,21 +3100,19 @@ void fragment_shader(in SceneData scene_data) {
  
  	if (sc_cluster_has_area_light()) { // area lights
  
@@ -59451,7 +59741,7 @@ index 9d23dae698..5481c2e3e2 100644
  
  			uint merged_mask = subgroupBroadcastFirst(subgroupOr(mask));
  			while (merged_mask != 0) {
-@@ -2937,7 +3108,7 @@ void fragment_shader(in SceneData scene_data) {
+@@ -2937,7 +3123,7 @@ void fragment_shader(in SceneData scene_data) {
  					continue;
  				}
  
@@ -59460,7 +59750,7 @@ index 9d23dae698..5481c2e3e2 100644
  
  				if (!bool(area_lights.data[light_index].mask & instances.data[instance_index].layer_mask)) {
  					continue; //not masked
-@@ -3132,6 +3303,30 @@ void fragment_shader(in SceneData scene_data) {
+@@ -3132,6 +3318,30 @@ void fragment_shader(in SceneData scene_data) {
  	}
  #endif
  
@@ -59491,7 +59781,7 @@ index 9d23dae698..5481c2e3e2 100644
  #endif //MODE_RENDER_NORMAL_ROUGHNESS
  
  //nothing happens, so a tree-ssa optimizer will result in no fragment shader :)
-@@ -3202,7 +3397,11 @@ void fragment_shader(in SceneData scene_data) {
+@@ -3202,7 +3412,11 @@ void fragment_shader(in SceneData scene_data) {
  	vec2 position_uv = position_clip * vec2(0.5, 0.5);
  	vec2 prev_position_uv = prev_position_clip * vec2(0.5, 0.5);
  
@@ -59560,7 +59850,7 @@ index 807b2fb971..8e104db7f0 100644
  layout(set = 1, binding = 34) uniform texture2DArray ssil_buffer;
  layout(set = 1, binding = 35) uniform texture2DArray ssr_buffer;
 diff --git a/servers/rendering/renderer_rd/shaders/forward_mobile/scene_forward_mobile.glsl b/servers/rendering/renderer_rd/shaders/forward_mobile/scene_forward_mobile.glsl
-index b49381e616..dee980f897 100644
+index b49381e616..f6fef3330c 100644
 --- a/servers/rendering/renderer_rd/shaders/forward_mobile/scene_forward_mobile.glsl
 +++ b/servers/rendering/renderer_rd/shaders/forward_mobile/scene_forward_mobile.glsl
 @@ -166,8 +166,6 @@ ivec2 multiview_uv(ivec2 uv) {
@@ -59572,7 +59862,7 @@ index b49381e616..dee980f897 100644
  #GLOBALS
  
  #define scene_data scene_data_block.data
-@@ -971,6 +969,23 @@ layout(set = MATERIAL_UNIFORM_SET, binding = 0, std140) uniform MaterialUniforms
+@@ -971,6 +969,27 @@ layout(set = MATERIAL_UNIFORM_SET, binding = 0, std140) uniform MaterialUniforms
  /* clang-format on */
  #endif
  
@@ -59583,6 +59873,10 @@ index b49381e616..dee980f897 100644
 +
 +vec3 trace_glow(vec3 p_origin, vec3 p_direction, float p_distance) {
 +	return vec3(0.0);
++}
++
++vec4 trace_veil(vec3 p_origin, vec3 p_direction, float p_distance) {
++	return vec4(0.0, 0.0, 0.0, 1.0);
 +}
 +
 +float screen_occlusion() {
@@ -59596,7 +59890,7 @@ index b49381e616..dee980f897 100644
  #GLOBALS
  
  #define scene_data scene_data_block.data
-@@ -1603,14 +1618,13 @@ void main() {
+@@ -1603,14 +1622,13 @@ void main() {
  		hvec3 anisotropic_direction = anisotropy >= 0.0 ? binormal : tangent;
  		hvec3 anisotropic_tangent = cross(anisotropic_direction, view);
  		hvec3 anisotropic_normal = cross(anisotropic_tangent, anisotropic_direction);
@@ -59615,7 +59909,7 @@ index b49381e616..dee980f897 100644
  		ref_vec = hvec3(scene_data.radiance_inverse_xform * vec3(ref_vec));
  #ifdef USE_RADIANCE_OCTMAP_ARRAY
  		float lod;
-@@ -1872,7 +1886,7 @@ void main() {
+@@ -1872,7 +1890,7 @@ void main() {
  			}
  #endif // LIGHT_CLEARCOAT_USED
  
@@ -59651,21 +59945,39 @@ index 20aa6c2084..8a99e868a4 100644
  
  	if (dst_index >= dst_particles.particle_max) {
 diff --git a/servers/rendering/renderer_rd/shaders/scene_forward_lights_inc.glsl b/servers/rendering/renderer_rd/shaders/scene_forward_lights_inc.glsl
-index 0924fd6eca..a4257590e4 100644
+index 0924fd6eca..311efa570c 100644
 --- a/servers/rendering/renderer_rd/shaders/scene_forward_lights_inc.glsl
 +++ b/servers/rendering/renderer_rd/shaders/scene_forward_lights_inc.glsl
-@@ -453,6 +453,23 @@ half sample_directional_soft_shadow(texture2D shadow, vec3 pssm_coord, vec2 tex_
+@@ -453,6 +453,41 @@ half sample_directional_soft_shadow(texture2D shadow, vec3 pssm_coord, vec2 tex_
  
  #endif // SHADOWS_DISABLED
  
 +#if defined(RT_LAMP_SHADOWS) && !defined(SHADOWS_DISABLED)
-+// The ray-traced shadow of a lamp at this pixel. Only what the depth prepass drew has one.
-+bool rt_lamp_shadow(uint p_slot, float p_opacity, inout half r_shadow) {
++// The ray-traced shadow of a lamp at this pixel. Only what the depth prepass drew has one, and see-through surfaces
++// whose shader traces rays anyway.
++bool rt_lamp_shadow(uint p_slot, float p_opacity, vec3 p_vertex, inout half r_shadow) {
 +	uint here = 0x200u;
 +#ifdef IN_DEPTH_PREPASS_AND_BLENDED
 +	here |= prepass_drew ? 0x800u : 0u;
 +#endif
-+	if (p_slot == 0u || (implementation_data_block.data.rt_sun_flags & here) == 0u) {
++	if (p_slot == 0u) {
++		return false;
++	}
++	if ((implementation_data_block.data.rt_sun_flags & here) == 0u) {
++#ifdef RT_LAMP_RAYS
++		if ((implementation_data_block.data.rt_sun_flags & 0xC00u) == 0xC00u) {
++			RTLight lamp = params.lights[p_slot - 1u];
++			vec3 origin = rt_to_world(p_vertex);
++			vec3 to_lamp = lamp.position_range.xyz - origin;
++			float range = length(to_lamp);
++			if (range < lamp.position_range.w && range > 0.05) {
++				// Nothing smooths this over time, so it goes to the middle of the lamp. It starts off the surface itself.
++				vec3 from = origin + to_lamp / range * 0.02;
++				r_shadow = rt_lamp_is_clear(from, lamp.position_range.xyz - from, max(lamp.size, 0.05), lamp.clear_radius, lamp.caster_mask, lamp.near_mask) ? half(1.0) : half(1.0 - p_opacity);
++			}
++			return true;
++		}
++#endif
 +		return false;
 +	}
 +	ivec2 pixel = ivec2(gl_FragCoord.xy);
@@ -59678,41 +59990,51 @@ index 0924fd6eca..a4257590e4 100644
  half get_omni_attenuation(float distance, float inv_range, float decay) {
  	float nd = distance * inv_range;
  	nd *= nd;
-@@ -498,6 +515,9 @@ void light_process_omni(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
+@@ -498,6 +533,9 @@ void light_process_omni(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
  	half shadow = half(1.0);
  #ifndef SHADOWS_DISABLED
  	// Omni light shadow.
 +#ifdef RT_LAMP_SHADOWS
-+	if (!rt_lamp_shadow(omni_lights.data[idx].rt_shadow_slot, omni_lights.data[idx].rt_shadow_opacity, shadow))
++	if (!rt_lamp_shadow(omni_lights.data[idx].rt_shadow_slot, omni_lights.data[idx].rt_shadow_opacity, vertex, shadow))
 +#endif
  	if (omni_attenuation > HALF_FLT_MIN && omni_lights.data[idx].shadow_opacity > 0.001) {
  		// there is a shadowmap
  		vec2 texel_size = scene_data_block.data.shadow_atlas_pixel_size;
-@@ -808,6 +828,9 @@ void light_process_spot(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
+@@ -808,6 +846,9 @@ void light_process_spot(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
  	half shadow = half(1.0);
  #ifndef SHADOWS_DISABLED
  	// Spot light shadow.
 +#ifdef RT_LAMP_SHADOWS
-+	if (!rt_lamp_shadow(spot_lights.data[idx].rt_shadow_slot, spot_lights.data[idx].rt_shadow_opacity, shadow))
++	if (!rt_lamp_shadow(spot_lights.data[idx].rt_shadow_slot, spot_lights.data[idx].rt_shadow_opacity, vertex, shadow))
 +#endif
  	if (spot_attenuation > HALF_FLT_MIN && spot_lights.data[idx].shadow_opacity > 0.001) {
  		vec3 normal_bias = vec3(normal) * light_length * spot_lights.data[idx].shadow_normal_bias * (1.0 - abs(dot(normal, light_rel_vec_norm)));
  
 diff --git a/servers/rendering/renderer_rd/storage_rd/light_storage.cpp b/servers/rendering/renderer_rd/storage_rd/light_storage.cpp
-index ff78dc7a2b..89f8b5ae2d 100644
+index ff78dc7a2b..7df825bf31 100644
 --- a/servers/rendering/renderer_rd/storage_rd/light_storage.cpp
 +++ b/servers/rendering/renderer_rd/storage_rd/light_storage.cpp
-@@ -340,6 +340,29 @@ uint32_t LightStorage::light_get_shadow_caster_mask(RID p_light) const {
+@@ -340,6 +340,39 @@ uint32_t LightStorage::light_get_shadow_caster_mask(RID p_light) const {
  	return light->shadow_caster_mask;
  }
  
-+void LightStorage::light_set_ray_traced_shadow(RID p_light, bool p_enabled, float p_source_size) {
++void LightStorage::light_set_ray_traced_shadow(RID p_light, bool p_enabled, float p_source_size, float p_clear_radius, uint32_t p_near_caster_mask) {
 +	Light *light = light_owner.get_or_null(p_light);
 +	ERR_FAIL_NULL(light);
 +
 +	// Read while tracing. No shadow map or other instance depends on it, so there is nobody to notify.
 +	light->ray_traced_shadow = p_enabled;
 +	light->source_size = MAX(p_source_size, 0.0f);
++	light->clear_radius = MAX(p_clear_radius, 0.0f);
++	light->near_caster_mask = p_near_caster_mask;
++}
++
++float LightStorage::light_get_clear_radius(RID p_light, uint32_t &r_near_caster_mask) const {
++	const Light *light = light_owner.get_or_null(p_light);
++	ERR_FAIL_NULL_V(light, 0.0f);
++
++	r_near_caster_mask = light->near_caster_mask;
++	return light->clear_radius;
 +}
 +
 +bool LightStorage::light_casts_ray_traced_shadow(RID p_light) const {
@@ -59732,7 +60054,7 @@ index ff78dc7a2b..89f8b5ae2d 100644
  void LightStorage::light_set_bake_mode(RID p_light, RSE::LightBakeMode p_bake_mode) {
  	Light *light = light_owner.get_or_null(p_light);
  	ERR_FAIL_NULL(light);
-@@ -905,7 +928,8 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
+@@ -905,7 +938,8 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
  
  				omni_light_sort[omni_light_count].light_instance = light_instance;
  				omni_light_sort[omni_light_count].light = light;
@@ -59742,7 +60064,7 @@ index ff78dc7a2b..89f8b5ae2d 100644
  				omni_light_count++;
  			} break;
  			case RSE::LIGHT_SPOT: {
-@@ -930,7 +954,8 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
+@@ -930,7 +964,8 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
  
  				spot_light_sort[spot_light_count].light_instance = light_instance;
  				spot_light_sort[spot_light_count].light = light;
@@ -59752,7 +60074,7 @@ index ff78dc7a2b..89f8b5ae2d 100644
  				spot_light_count++;
  			} break;
  			case RSE::LIGHT_AREA: {
-@@ -955,7 +980,8 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
+@@ -955,7 +990,8 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
  
  				area_light_sort[area_light_count].light_instance = light_instance;
  				area_light_sort[area_light_count].light = light;
@@ -59762,7 +60084,7 @@ index ff78dc7a2b..89f8b5ae2d 100644
  				area_light_count++;
  			}
  		}
-@@ -994,21 +1020,21 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
+@@ -994,21 +1030,21 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
  			type = RSE::LIGHT_AREA;
  			light_instance = area_light_sort[index].light_instance;
  			light = area_light_sort[index].light;
@@ -59787,7 +60109,7 @@ index ff78dc7a2b..89f8b5ae2d 100644
  		}
  
  		if (using_forward_ids) {
-@@ -1159,6 +1185,15 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
+@@ -1159,6 +1195,15 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
  			light_data.cos_spot_angle = MIN(Math::floor(Math::log2(MAX(MIN(texture_size.x, texture_size.y), 1.0f))), texture_storage->area_light_atlas_get_mipmaps()) - 1.0f; // max mipmaps
  		}
  
@@ -59803,7 +60125,7 @@ index ff78dc7a2b..89f8b5ae2d 100644
  		const bool needs_shadow =
  				p_using_shadows &&
  				owns_shadow_atlas(p_shadow_atlas) &&
-@@ -2757,6 +2792,11 @@ bool LightStorage::shadow_atlas_update_light(RID p_atlas, RID p_light_instance,
+@@ -2757,6 +2802,11 @@ bool LightStorage::shadow_atlas_update_light(RID p_atlas, RID p_light_instance,
  		return true;
  	}
  
@@ -59816,19 +60138,21 @@ index ff78dc7a2b..89f8b5ae2d 100644
  }
  
 diff --git a/servers/rendering/renderer_rd/storage_rd/light_storage.h b/servers/rendering/renderer_rd/storage_rd/light_storage.h
-index 8df2444a6e..bf82b9ee44 100644
+index 8df2444a6e..555b0146c7 100644
 --- a/servers/rendering/renderer_rd/storage_rd/light_storage.h
 +++ b/servers/rendering/renderer_rd/storage_rd/light_storage.h
-@@ -70,6 +70,8 @@ private:
+@@ -70,6 +70,10 @@ private:
  		uint32_t max_sdfgi_cascade = 2;
  		uint32_t cull_mask = 0xFFFFFFFF;
  		uint32_t shadow_caster_mask = 0xFFFFFFFF;
 +		bool ray_traced_shadow = false; // Has one without a shadow map.
 +		float source_size = 0.0;
++		float clear_radius = 0.0; // Nearer to it than this, only casters on the layers below block its rays.
++		uint32_t near_caster_mask = 0xFFFFFFFF;
  		bool distance_fade = false;
  		real_t distance_fade_begin = 40.0;
  		real_t distance_fade_shadow = 50.0;
-@@ -155,7 +157,8 @@ private:
+@@ -155,7 +159,8 @@ private:
  		float specular_amount;
  		float shadow_opacity;
  
@@ -59838,7 +60162,7 @@ index 8df2444a6e..bf82b9ee44 100644
  		float atlas_rect[4]; // in omni, used for atlas uv, in spot, used for projector uv
  		float shadow_matrix[16];
  		float shadow_bias;
-@@ -170,14 +173,19 @@ private:
+@@ -170,14 +175,19 @@ private:
  	};
  
  	struct LightInstanceDepthSort {
@@ -59860,19 +60184,21 @@ index 8df2444a6e..bf82b9ee44 100644
  	uint32_t max_lights;
  	uint32_t omni_light_count = 0;
  	uint32_t spot_light_count = 0;
-@@ -514,6 +522,11 @@ public:
+@@ -514,6 +524,13 @@ public:
  	virtual void light_set_reverse_cull_face_mode(RID p_light, bool p_enabled) override;
  	virtual void light_set_shadow_caster_mask(RID p_light, uint32_t p_caster_mask) override;
  	virtual uint32_t light_get_shadow_caster_mask(RID p_light) const override;
-+	virtual void light_set_ray_traced_shadow(RID p_light, bool p_enabled, float p_source_size) override;
++	virtual void light_set_ray_traced_shadow(RID p_light, bool p_enabled, float p_source_size, float p_clear_radius, uint32_t p_near_caster_mask) override;
 +	/// Whether its shadow may be ray traced. One that has a shadow map always may.
 +	bool light_casts_ray_traced_shadow(RID p_light) const;
 +	/// How big the thing that shines is, as rays see it.
 +	float light_get_source_size(RID p_light) const;
++	/// How near to it only the casters on some layers count for rays, and which those are.
++	float light_get_clear_radius(RID p_light, uint32_t &r_near_caster_mask) const;
  	virtual void light_set_bake_mode(RID p_light, RSE::LightBakeMode p_bake_mode) override;
  	virtual void light_set_max_sdfgi_cascade(RID p_light, uint32_t p_cascade) override;
  	virtual void light_set_allow_contact_shadows(RID p_light, bool p_enable) override;
-@@ -629,6 +642,12 @@ public:
+@@ -629,6 +646,12 @@ public:
  
  	/* LIGHT INSTANCE API */
  
@@ -59885,7 +60211,7 @@ index 8df2444a6e..bf82b9ee44 100644
  	bool owns_light_instance(RID p_rid) { return light_instance_owner.owns(p_rid); }
  
  	virtual RID light_instance_create(RID p_light) override;
-@@ -644,7 +663,7 @@ public:
+@@ -644,7 +667,7 @@ public:
  		const Light *light = light_owner.get_or_null(light_instance->light);
  		ERR_FAIL_NULL_V(light, false);
  
@@ -59894,7 +60220,7 @@ index 8df2444a6e..bf82b9ee44 100644
  			return false;
  		}
  
-@@ -1184,6 +1203,10 @@ public:
+@@ -1184,6 +1207,10 @@ public:
  		return directional_shadow.depth;
  	}
  
@@ -60604,7 +60930,7 @@ index cc6ff5a8e8..762f763750 100644
 +	}
  }
 diff --git a/servers/rendering/renderer_scene_cull.cpp b/servers/rendering/renderer_scene_cull.cpp
-index a0d10a0dff..d0dd1422aa 100644
+index a0d10a0dff..df13a5af1e 100644
 --- a/servers/rendering/renderer_scene_cull.cpp
 +++ b/servers/rendering/renderer_scene_cull.cpp
 @@ -228,7 +228,7 @@ void RendererSceneCull::_instance_pair(Instance *p_A, Instance *p_B) {
@@ -60632,7 +60958,7 @@ index a0d10a0dff..d0dd1422aa 100644
 +void RendererSceneCull::scenario_set_ray_traced_glow(RID p_scenario, const Vector<float> &p_sprites, const TypedArray<RID> &p_textures) {
 +	Scenario *scenario = scenario_owner.get_or_null(p_scenario);
 +	ERR_FAIL_NULL(scenario);
-+	ERR_FAIL_COND_MSG(p_sprites.size() % 16 != 0, "Each glowing sprite takes 16 numbers.");
++	ERR_FAIL_COND_MSG(p_sprites.size() % 20 != 0, "Each sprite takes 20 numbers.");
 +	scenario->glow_sprites = p_sprites;
 +	scenario->glow_textures.resize(p_textures.size());
 +	for (int i = 0; i < p_textures.size(); i++) {
@@ -62479,7 +62805,7 @@ index a236d11d08..005d143cae 100644
  	virtual bool is_scenario(RID p_scenario) const = 0;
  	virtual RID scenario_get_environment(RID p_scenario) = 0;
 diff --git a/servers/rendering/rendering_server.cpp b/servers/rendering/rendering_server.cpp
-index 9883103dfd..70486c29aa 100644
+index 9883103dfd..bcd1d5a8b3 100644
 --- a/servers/rendering/rendering_server.cpp
 +++ b/servers/rendering/rendering_server.cpp
 @@ -59,8 +59,7 @@ RenderingServer *RenderingServer::create() {
@@ -62496,7 +62822,7 @@ index 9883103dfd..70486c29aa 100644
  	ClassDB::bind_method(D_METHOD("light_set_distance_fade", "decal", "enabled", "begin", "shadow", "length"), &RenderingServer::light_set_distance_fade);
  	ClassDB::bind_method(D_METHOD("light_set_reverse_cull_face_mode", "light", "enabled"), &RenderingServer::light_set_reverse_cull_face_mode);
  	ClassDB::bind_method(D_METHOD("light_set_shadow_caster_mask", "light", "mask"), &RenderingServer::light_set_shadow_caster_mask);
-+	ClassDB::bind_method(D_METHOD("light_set_ray_traced_shadow", "light", "enabled", "source_size"), &RenderingServer::light_set_ray_traced_shadow, DEFVAL(0.0));
++	ClassDB::bind_method(D_METHOD("light_set_ray_traced_shadow", "light", "enabled", "source_size", "clear_radius", "near_caster_mask"), &RenderingServer::light_set_ray_traced_shadow, DEFVAL(0.0), DEFVAL(0.0), DEFVAL(0xFFFFFFFF));
  	ClassDB::bind_method(D_METHOD("light_set_bake_mode", "light", "bake_mode"), &RenderingServer::light_set_bake_mode);
  	ClassDB::bind_method(D_METHOD("light_set_max_sdfgi_cascade", "light", "cascade"), &RenderingServer::light_set_max_sdfgi_cascade);
  	ClassDB::bind_method(D_METHOD("light_set_allow_contact_shadows", "light", "enable"), &RenderingServer::light_set_allow_contact_shadows);
@@ -62552,7 +62878,7 @@ index 9883103dfd..70486c29aa 100644
  	GLOBAL_DEF("rendering/reflections/sky_reflections/texture_array_reflections.mobile", false);
  	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/reflections/sky_reflections/ggx_samples", PROPERTY_HINT_RANGE, "0,256,1"), 32);
 diff --git a/servers/rendering/rendering_server.h b/servers/rendering/rendering_server.h
-index d2491d2cea..50b93844ad 100644
+index d2491d2cea..2b66259ced 100644
 --- a/servers/rendering/rendering_server.h
 +++ b/servers/rendering/rendering_server.h
 @@ -148,7 +148,7 @@ public:
@@ -62586,7 +62912,7 @@ index d2491d2cea..50b93844ad 100644
  	virtual void light_set_distance_fade(RID p_light, bool p_enabled, float p_begin, float p_shadow, float p_length) = 0;
  	virtual void light_set_reverse_cull_face_mode(RID p_light, bool p_enabled) = 0;
  	virtual void light_set_shadow_caster_mask(RID p_light, uint32_t p_caster_mask) = 0;
-+	virtual void light_set_ray_traced_shadow(RID p_light, bool p_enabled, float p_source_size) = 0;
++	virtual void light_set_ray_traced_shadow(RID p_light, bool p_enabled, float p_source_size, float p_clear_radius, uint32_t p_near_caster_mask) = 0;
  	virtual void light_set_allow_contact_shadows(RID p_light, bool p_enable) = 0;
  
  	virtual void light_set_bake_mode(RID p_light, RSE::LightBakeMode p_bake_mode) = 0;
@@ -62690,7 +63016,7 @@ index 7e238df598..ac5b1825f7 100644
  }
  
 diff --git a/servers/rendering/rendering_server_default.h b/servers/rendering/rendering_server_default.h
-index ff3e062cab..9f8403bee4 100644
+index ff3e062cab..bb078733c5 100644
 --- a/servers/rendering/rendering_server_default.h
 +++ b/servers/rendering/rendering_server_default.h
 @@ -87,9 +87,10 @@ class RenderingServerDefault : public RenderingServer {
@@ -62736,7 +63062,7 @@ index ff3e062cab..9f8403bee4 100644
  	FUNC5(light_set_distance_fade, RID, bool, float, float, float)
  	FUNC2(light_set_reverse_cull_face_mode, RID, bool)
  	FUNC2(light_set_shadow_caster_mask, RID, uint32_t)
-+	FUNC3(light_set_ray_traced_shadow, RID, bool, float)
++	FUNC5(light_set_ray_traced_shadow, RID, bool, float, float, uint32_t)
  	FUNC2(light_set_bake_mode, RID, RSE::LightBakeMode)
  	FUNC2(light_set_max_sdfgi_cascade, RID, uint32_t)
  	FUNC2(light_set_allow_contact_shadows, RID, bool)
@@ -62801,10 +63127,10 @@ index 9ace869967..89e3cfbecb 100644
  
  	static inline RendererUtilities *utilities = nullptr;
 diff --git a/servers/rendering/shader_preprocessor.cpp b/servers/rendering/shader_preprocessor.cpp
-index dea79507d4..4f45695eb0 100644
+index dea79507d4..d4edd04b94 100644
 --- a/servers/rendering/shader_preprocessor.cpp
 +++ b/servers/rendering/shader_preprocessor.cpp
-@@ -1358,6 +1358,12 @@ void ShaderPreprocessor::_prepare_state(ShaderPreprocessor::State &rp_state, con
+@@ -1358,6 +1358,13 @@ void ShaderPreprocessor::_prepare_state(ShaderPreprocessor::State &rp_state, con
  		insert_builtin_define("RENDERER_COMPATIBILITY", _MKSTR(0), rp_state);
  		insert_builtin_define("RENDERER_MOBILE", _MKSTR(1), rp_state);
  		insert_builtin_define("RENDERER_FORWARD_PLUS", _MKSTR(2), rp_state);
@@ -62812,16 +63138,17 @@ index dea79507d4..4f45695eb0 100644
 +		// Lets a shader use trace_light() where it exists and still compile on an engine without it.
 +		insert_builtin_define("TRACE_LIGHT_AVAILABLE", _MKSTR(1), rp_state);
 +		insert_builtin_define("TRACE_GLOW_AVAILABLE", _MKSTR(1), rp_state);
++		insert_builtin_define("TRACE_VEIL_AVAILABLE", _MKSTR(1), rp_state);
 +		// The same for screen_occlusion() and screen_reflection().
 +		insert_builtin_define("SCREEN_EFFECTS_AVAILABLE", _MKSTR(1), rp_state);
  	}
  }
  
 diff --git a/servers/rendering/shader_types.cpp b/servers/rendering/shader_types.cpp
-index 8302569376..7e2357b504 100644
+index 8302569376..a40cb7f387 100644
 --- a/servers/rendering/shader_types.cpp
 +++ b/servers/rendering/shader_types.cpp
-@@ -195,6 +195,35 @@ ShaderTypes::ShaderTypes() {
+@@ -195,6 +195,38 @@ ShaderTypes::ShaderTypes() {
  	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["IRRADIANCE"] = ShaderLanguage::TYPE_VEC4;
  	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].can_discard = true;
  	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].main_function = true;
@@ -62837,6 +63164,9 @@ index 8302569376..7e2357b504 100644
 +		// The flames and other glowing sprites along that ray, see RenderingServer.scenario_set_ray_traced_glow().
 +		func.return_type = ShaderLanguage::TYPE_VEC3;
 +		shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].stage_functions["trace_glow"] = func;
++		// All that is see-through along that ray: the light it adds, and how much of what is behind it comes through.
++		func.return_type = ShaderLanguage::TYPE_VEC4;
++		shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].stage_functions["trace_veil"] = func;
 +	}
 +	{
 +		// The ambient occlusion at this pixel, from 0 to 1, or -1 where there is none. A shader that calls this applies it
@@ -62857,7 +63187,7 @@ index 8302569376..7e2357b504 100644
  
  	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["ALPHA_SCISSOR_THRESHOLD"] = ShaderLanguage::TYPE_FLOAT;
  	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["ALPHA_HASH_SCALE"] = ShaderLanguage::TYPE_FLOAT;
-@@ -564,3 +593,9 @@ ShaderTypes::ShaderTypes() {
+@@ -564,3 +596,9 @@ ShaderTypes::ShaderTypes() {
  		shader_types.insert(type);
  	}
  }
@@ -62878,14 +63208,14 @@ index d3fd1241cd..5ec35071ef 100644
 +	~ShaderTypes();
  };
 diff --git a/servers/rendering/storage/light_storage.h b/servers/rendering/storage/light_storage.h
-index 0b75e6c6a4..ae9b46f31f 100644
+index 0b75e6c6a4..862cf3dd9f 100644
 --- a/servers/rendering/storage/light_storage.h
 +++ b/servers/rendering/storage/light_storage.h
 @@ -63,6 +63,7 @@ public:
  	virtual void light_set_reverse_cull_face_mode(RID p_light, bool p_enabled) = 0;
  	virtual void light_set_shadow_caster_mask(RID p_light, uint32_t p_caster_mask) = 0;
  	virtual uint32_t light_get_shadow_caster_mask(RID p_light) const = 0;
-+	virtual void light_set_ray_traced_shadow(RID p_light, bool p_enabled, float p_source_size) = 0;
++	virtual void light_set_ray_traced_shadow(RID p_light, bool p_enabled, float p_source_size, float p_clear_radius, uint32_t p_near_caster_mask) = 0;
  	virtual void light_set_bake_mode(RID p_light, RSE::LightBakeMode p_bake_mode) = 0;
  	virtual void light_set_max_sdfgi_cascade(RID p_light, uint32_t p_cascade) = 0;
  	virtual void light_set_allow_contact_shadows(RID p_light, bool p_enable) = 0;

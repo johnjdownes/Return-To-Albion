@@ -1175,13 +1175,13 @@ void fragment() {
 			// a: metres to what the ray hit, 0 = nothing, -1 = no ray tracing here. Rays only know what is near the camera,
 			// so where they hit nothing the screen-space search below still looks for something farther off, then the sky stays.
 			vec4 traced = vec4(0.0, 0.0, 0.0, -1.0);
-			vec3 traced_glow = vec3(0.0);
+			vec4 traced_veil = vec4(0.0, 0.0, 0.0, 1.0);
 #ifdef TRACE_LIGHT_AVAILABLE
 			if (fable_traced_water && F > 0.01) {
 				traced = trace_light(v_world + vec3(0.0, 0.02, 0.0), R_world, 1000.0);
-#ifdef TRACE_GLOW_AVAILABLE
-				// Fires and spells are no solid things, so rays know of them apart.
-				traced_glow = trace_glow(v_world + vec3(0.0, 0.02, 0.0), R_world, traced.a > 0.0 ? traced.a : 1000.0);
+#ifdef TRACE_VEIL_AVAILABLE
+				// Fires, smoke, spells and glass are no solid things, so rays know of them apart.
+				traced_veil = trace_veil(v_world + vec3(0.0, 0.02, 0.0), R_world, traced.a > 0.0 ? traced.a : 1000.0);
 #endif
 			}
 #endif
@@ -1311,7 +1311,7 @@ void fragment() {
 				}
 			}
 
-			refl_col += traced_glow;
+			refl_col = refl_col * traced_veil.a + traced_veil.rgb;
 			vec3 lit_emissive = (refr_transmitted * (1.0 - F)) + (refl_col * F);
 			vec3 lit_albedo = volume_albedo * (1.0 - F);
 

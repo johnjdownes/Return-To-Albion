@@ -114,9 +114,9 @@ These are all off by default:
 | :--- | :--- | :--- |
 | Ray-traced sun shadows | Shadows from the sun that match the shape of what casts them, with an option for exact shadows through leaves and fences | A card with ray tracing, any make |
 | Ray-traced ambient occlusion | Soft shading in corners and under objects, without halos | The same |
-| Ray-traced lamp shadows | People and creatures cast shadows by the lamps, fires, torches and spells near you: up to eight lights at once, four on Low | The same |
-| Ray-traced reflections | Metal, glass, polished and wet surfaces reflect what is really around them, flames and spells included | The same |
-| Ray-traced water reflections | Water reflects things that are off screen, and the flames and spells above it | The same |
+| Ray-traced lamp shadows | People and creatures cast shadows by the lamps near you, and scenery too by fires, torches and spells: up to eight lights at once, four on Low | The same |
+| Ray-traced reflections | Metal, glass, polished and wet surfaces reflect what is really around them, flames, smoke, spells and glass included | The same |
+| Ray-traced water reflections | Water reflects things that are off screen, and the flames, smoke and spells above it | The same |
 | Ray-traced bounced light | Light reflects from one surface onto another and reacts at once to doors and fires, also to a fire behind you | The same |
 | NVIDIA DLSS | Upscaling, or anti-aliasing at full resolution (DLAA) | An RTX card, Windows x86_64, Direct3D 12 |
 | NVIDIA Ray Reconstruction | NVIDIA's own trained filter for the ray-traced effects, in place of ours | An RTX card, DLSS and at least one ray-traced effect |

@@ -278,6 +278,7 @@ public partial class Engine_PostFxEffect
             if (View == 0)
             {
                 RenderingServer.GlobalShaderParameterSet(GlobalExposureValidName, 0.0f);
+                ExposurePublished = false;
             }
 
             if (!releaseStaticFallbacks && _placeholderTexture is not null && GodotObject.IsInstanceValid(_placeholderTexture))
@@ -295,6 +296,7 @@ public partial class Engine_PostFxEffect
             if (View == 0)
             {
                 RenderingServer.GlobalShaderParameterSet(GlobalExposureValidName, 0.0f);
+                ExposurePublished = false;
                 RenderingServer.GlobalShaderParameterSet(GlobalExposureName, default(Variant));
                 RenderingServer.GlobalShaderParameterSet(GlobalExposureSecondName, default(Variant));
             }

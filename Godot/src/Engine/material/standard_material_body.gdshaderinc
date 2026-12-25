@@ -201,6 +201,10 @@ uniform bool ray_traced_rest_pose = true;
 #else
 uniform bool ray_traced_exact_pose = true;
 #endif
+#ifdef FABLE_TRANSLUCENT
+/// Traced reflections show this coat too, by its diffuse map and that map's alpha.
+uniform bool ray_traced_see_through = true;
+#endif
 
 /// How much of the self-illumination map is added: the shader's c24.z.
 ///
@@ -1151,13 +1155,14 @@ void fragment() {
         vec3 traced_from = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz + traced_normal * 0.02;
         vec3 traced_way = reflect(-traced_view, traced_normal);
         traced_light = trace_light(traced_from, traced_way, 1000.0);
-#ifdef TRACE_GLOW_AVAILABLE
-        // Fires and spells are no solid things, so rays know of them apart. They shine over the sky as well.
-        vec3 traced_glow = traced_light.a < 0.0 ? vec3(0.0) : trace_glow(traced_from, traced_way, traced_light.a > 0.0 ? traced_light.a : 1000.0);
-#else
-        vec3 traced_glow = vec3(0.0);
+        vec4 traced_veil = vec4(0.0, 0.0, 0.0, 1.0);
+#ifdef TRACE_VEIL_AVAILABLE
+        // Fires, smoke, spells and glass are no solid things, so rays know of them apart. They are there before the sky as well.
+        if (traced_light.a >= 0.0) {
+            traced_veil = trace_veil(traced_from, traced_way, traced_light.a > 0.0 ? traced_light.a : 1000.0);
+        }
 #endif
-        traced_light = traced_light.a > 0.0 ? vec4(traced_light.rgb + traced_glow, 1.0) : vec4(traced_glow, 0.0);
+        traced_light = traced_light.a > 0.0 ? vec4(traced_light.rgb * traced_veil.a + traced_veil.rgb, 1.0) : vec4(traced_veil.rgb, 1.0 - traced_veil.a);
 #else
         traced_light = screen_reflection();
 #endif
