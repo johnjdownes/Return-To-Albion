@@ -151,7 +151,11 @@ Photo mode can render at a higher resolution than the screen (supersampling), an
 
 ### Settings in the launcher
 
+Each tab starts with the settings most players change, and everything else is folded under Advanced at the bottom. Point at a setting, or move to it with the keyboard or a controller, and the box under the list says what it does, what your current choice means and how much it costs. A setting that depends on another one only appears when it can do something. The Debug tab is off unless you turn on developer settings under **Actions**.
+
 **Actions** in the launcher's settings can take back the last changes one by one (a preset or a reset counts as one), show only what you changed, and save your settings to a file or load them from one. The file holds no folders, names or anything else tied to your PC. Each game's card shows how long you've played it.
+
+In the game, Graphics, Upscaling & Anti-Aliasing and Ray Tracing are three separate pages. The ray tracing page only appears with our engine.
 
 ### Saves
 

@@ -179,12 +179,12 @@ public sealed class SettingsPanelTabsAndPlatformFilterTests
 
 		// placed_shadow_limit is contextually hidden in the Graphics tab when placed_light_shadows is off
 		model.Values["placed_light_shadows"] = "true";
-		var withShadowsNames = model.BuildTabSections(SettingsTab.Graphics).Essential
+		var withShadowsNames = model.BuildTabSections(SettingsTab.Graphics).Advanced
 			.SelectMany(s => s.Rows).Select(d => d.Name).ToHashSet();
 		AssertThat(withShadowsNames).Contains("placed_shadow_limit");
 
 		model.Values["placed_light_shadows"] = "false";
-		var withoutShadowsNames = model.BuildTabSections(SettingsTab.Graphics).Essential
+		var withoutShadowsNames = model.BuildTabSections(SettingsTab.Graphics).Advanced
 			.SelectMany(s => s.Rows).Select(d => d.Name).ToHashSet();
 		AssertThat(withoutShadowsNames).NotContains("placed_shadow_limit");
 

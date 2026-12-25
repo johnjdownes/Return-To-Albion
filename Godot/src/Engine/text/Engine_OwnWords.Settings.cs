@@ -11,6 +11,9 @@ public static partial class Engine_OwnWords
 	private static Table WithSettingsWords(Table table) => table
 		.Add("REFII_GRAPHICS", "Graphics", "Graphismes", "Grafik", "Grafica", "Gráficos", "Графика", "Grafika",
 			"Grafika", "Grafika", "グラフィック", "그래픽", "圖形")
+		.Add("REFII_UPSCALING", "Upscaling & Anti-Aliasing", "Mise à l'échelle et anticrénelage", "Hochskalierung & Kantenglättung",
+			"Upscaling e anti-aliasing", "Reescalado y antialiasing", "Масштабирование и сглаживание", "Skalowanie i wygładzanie",
+			"Škálování a vyhlazování", "Felskálázás és élsimítás", "アップスケールとアンチエイリアス", "업스케일링 및 안티앨리어싱", "放大與反鋸齒")
 		.Add("REFII_SETTINGS", "Settings", "Paramètres", "Einstellungen", "Impostazioni", "Ajustes", "Настройки",
 			"Ustawienia", "Nastavení", "Beállítások", "設定", "설정", "設定")
 		.Add("REFII_SET_NOTE_NEXT_LEVEL", "Takes effect at the next loading screen.",

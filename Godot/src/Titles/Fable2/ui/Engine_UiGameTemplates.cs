@@ -67,6 +67,23 @@ public static class Engine_UiGameTemplates
               "counted": false
             },
             {
+              "name": "Upscaling",
+              "tag": "REFII_UPSCALING",
+              "command": "options:upscaling",
+              "hostOnly": true,
+              "icon": "Art\\GUI\\WheelIcons\\Abilities\\icon_logbook.tga",
+              "counted": false
+            },
+            {
+              "name": "RayTracing",
+              "tag": "REFII_SET_RAY_TRACING_PRESET",
+              "command": "options:ray-tracing",
+              "when": "ray-tracing",
+              "hostOnly": true,
+              "icon": "Art\\GUI\\WheelIcons\\Abilities\\icon_logbook.tga",
+              "counted": false
+            },
+            {
               "name": "HdrCalibration",
               "tag": "REFII_HDR_CAL",
               "command": "options:hdr_calibration",

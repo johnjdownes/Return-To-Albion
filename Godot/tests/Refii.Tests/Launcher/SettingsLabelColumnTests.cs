@@ -156,8 +156,10 @@ public sealed class SettingsLabelColumnTests
 			AssertWrapsWithoutTrimming(name);
 			var column = (VBoxContainer)name.GetParent();
 			AssertThat(column.GetParent()).IsEqual(row);
-			HBoxContainer badgeRow = column.GetChildren().OfType<HBoxContainer>().Single();
-			AssertThat(badgeRow.GetIndex()).IsGreater(name.GetIndex());
+			// The explanation area says the cost; a touch layout, which has none, keeps the badges under the name.
+			AssertThat(column.GetChildren().OfType<HBoxContainer>().Count()).IsEqual(0);
+			panel.Highlight(def.Name);
+			AssertThat(panel.DetailsText.Cost).IsEqual(SettingMetadata.CostOf(def.Name)!.Value.Badge());
 			AssertSiblingsShrinkCenter(row, column);
 		}
 		finally

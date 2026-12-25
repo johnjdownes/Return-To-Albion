@@ -47,12 +47,12 @@ public sealed partial class RuntimeSettingsModel
 
     /// <summary>
     /// Whether the <see cref="SettingsTab.Developer"/> (Debug &amp; Profiling) tab is shown in the tab bar.
-    /// Defaults to <see langword="true"/> so profiling and diagnostic CVars (such as Tracy and RenderDoc) are
-    /// immediately accessible.
+    /// Hidden until it is turned on in the Actions menu: its profiling and diagnostic CVars (such as Tracy and
+    /// RenderDoc) are not a player's settings.
     /// </summary>
     public bool ShowDeveloperSettings
     {
-        get => Ini.GetBool(ShowDeveloperKey, true, PanelSection);
+        get => Ini.GetBool(ShowDeveloperKey, false, PanelSection);
         set
         {
             Ini.SetBool(ShowDeveloperKey, value, PanelSection);
@@ -767,10 +767,10 @@ public sealed partial class RuntimeSettingsModel
             bucket.Add((definition, meta.Order));
         }
 
-        var essential = essentialOrder
+        var essential = essentialOrder.OrderBy(SettingMetadata.SectionRank)
             .Select(sec => (sec, essentialMap[sec].OrderBy(x => x.Order).Select(x => x.Def).ToList()))
             .ToList();
-        var advanced = advancedOrder
+        var advanced = advancedOrder.OrderBy(SettingMetadata.SectionRank)
             .Select(sec => (sec, advancedMap[sec].OrderBy(x => x.Order).Select(x => x.Def).ToList()))
             .ToList();
         return (essential, advanced);

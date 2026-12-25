@@ -444,6 +444,8 @@ namespace Refii.Launcher
 			slotGroup.AddChild(BuildSlotButton(definition, 0, primaryCaption, isModBinding, meta.Label));
 			slotGroup.AddChild(BuildSlotButton(definition, 1, secondaryCaption, isModBinding, meta.Label));
 			row.AddChild(slotGroup);
+			Explain(definition.Name, row, () => new SettingBrief(
+				meta.Label, RuntimeSettingsModel.FormatDescription(definition), LauncherText.Get("settings.keys.details"), string.Empty));
 		}
 
 		private Button BuildSlotButton(

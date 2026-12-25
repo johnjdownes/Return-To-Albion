@@ -223,6 +223,8 @@ public abstract class Engine_UiHostOptionsPage
 		Register(Engine_UiControlsPage.OpenCommand, _ => Engine_UiControlsPage.Page);
 		Register(Engine_UiDisplayOptions.OpenCommand, _ => Engine_UiDisplayOptions.Page);
 		Register(Engine_UiGraphicsOptions.OpenCommand, _ => Engine_UiGraphicsOptions.Page);
+		Register(Engine_UiGraphicsOptions.UpscalingCommand, _ => Engine_UiGraphicsOptions.Upscaling);
+		Register(Engine_UiGraphicsOptions.RayTracingCommand, _ => Engine_UiGraphicsOptions.RayTracing);
 		Register(Engine_UiHdrCalibration.OpenCommand, _ => Engine_UiHdrCalibration.Page);
 		Register(Engine_UiCameraOptions.OpenCommand, _ => Engine_UiCameraOptions.Page);
 		Register(Engine_UiControllerOptions.OpenCommand, _ => Engine_UiControllerOptions.Page);

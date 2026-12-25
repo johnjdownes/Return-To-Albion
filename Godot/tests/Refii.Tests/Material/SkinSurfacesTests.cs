@@ -179,7 +179,7 @@ public class SkinSurfacesTests
 
         SettingPresentation presentation = SettingMetadata.Classify(definition);
         AssertThat(presentation.Tab).IsEqual(SettingsTab.Graphics);
-        AssertThat(presentation.Tier).IsEqual(SettingTier.Essential);
+        AssertThat(presentation.Tier).IsEqual(SettingTier.Advanced);
         AssertThat(presentation.Label).IsEqual("Skin Scattering");
     }
 

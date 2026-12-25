@@ -534,46 +534,66 @@ public static partial class SettingMetadata
         RuntimeCVarDefinition definition,
         IReadOnlyDictionary<string, string> values)
     {
-        SettingPresentation meta = Classify(definition);
-        if (meta.ContextualParentKey is null)
+        SettingPresentation meta = ClassifyEnglish(definition);
+        if (Chosen("render_scaler") is "fsr2" or Refii.Core.Engine_Rtx.Fsr4Scaler or Refii.Core.Engine_Rtx.DlssScaler &&
+            definition.Name is "taa" or "screen_space_aa")
         {
-            return true;
+            // Such an upscaler smooths edges itself; the row stays while it is on, so it can be turned off.
+            return IsOn(definition.Name);
         }
 
-        if (meta.ContextualParentKey == "render_scaler")
+        switch (meta.ContextualParentKey)
         {
-            string scaler = values.TryGetValue("render_scaler", out string? s) ? s.Trim().Trim('"') : "bilinear";
-            return scaler is "fsr" or "fsr2" or Refii.Core.Engine_Rtx.Fsr4Scaler ||
-                (scaler == Refii.Core.Engine_Rtx.DlssScaler && definition.Name != "fsr_sharpness");
+            case null:
+                return true;
+            case "render_scaler" when definition.Name == Refii.Core.Engine_Rtx.RayReconstructionKey:
+                return Chosen("render_scaler") == Refii.Core.Engine_Rtx.DlssScaler || IsOn(definition.Name);
+            case "render_scaler":
+                string scaler = Chosen("render_scaler");
+                return scaler is "fsr" or "fsr2" or Refii.Core.Engine_Rtx.Fsr4Scaler ||
+                    (scaler == Refii.Core.Engine_Rtx.DlssScaler && definition.Name != "fsr_sharpness");
+            default:
+                // A parent this layout does not list cannot be turned on there, so its child stands by itself.
+                return !RuntimeCVarSet.TryGet(meta.ContextualParentKey, out RuntimeCVarDefinition? parent) ||
+                    !RuntimeConfig.ShouldShowCVar(parent) || IsOn(meta.ContextualParentKey);
         }
 
-        if (meta.ContextualParentKey == "dynamic_sky_and_weather")
-        {
-            string enabled = values.TryGetValue("dynamic_sky_and_weather", out string? d) ? d : "false";
-            return RuntimeConfig.NormalizeBoolValue(enabled) == "true";
-        }
+        string Chosen(string key) =>
+            values.TryGetValue(key, out string? value) && value.Trim().Trim('"') is { Length: > 0 } stored
+                ? stored
+                : RuntimeCVarSet.DefaultOf(key).Trim('"');
 
-        // A strength or sensitivity that means something only while its mode is on (9B-2a, 9B-2b).
-        if (meta.ContextualParentKey is Refii.Core.Engine_Accessibility.ColorblindModeKey or Refii.Core.Engine_ControllerOptions.GyroModeKey)
-        {
-            string mode = values.TryGetValue(meta.ContextualParentKey, out string? m) ? m.Trim().Trim('"') : "off";
-            return !mode.Equals("off", StringComparison.OrdinalIgnoreCase) && mode.Length > 0;
-        }
-
-        if (meta.ContextualParentKey == Refii.Core.Engine_DynamicResolution.EnabledKey)
-        {
-            string enabled = values.TryGetValue(meta.ContextualParentKey, out string? r) ? r : "false";
-            return RuntimeConfig.NormalizeBoolValue(enabled) == "true";
-        }
-
-        if (meta.ContextualParentKey == "placed_light_shadows")
-        {
-            string enabled = values.TryGetValue("placed_light_shadows", out string? p) ? p : "true";
-            return RuntimeConfig.NormalizeBoolValue(enabled) == "true";
-        }
-
-        return true;
+        // A switch that is on, or a mode that is not "off".
+        bool IsOn(string key) => Chosen(key).ToLowerInvariant() is not ("" or "false" or "off" or "no" or "0");
     }
+
+    private static HashSet<string>? _parents;
+
+    /// <summary>Whether other rows come and go with <paramref name="key"/> (<see cref="IsContextuallyVisible"/>).</summary>
+    public static bool HasDependents(string key) =>
+        (_parents ??= Explicit.Values.Select(one => one.ContextualParentKey).OfType<string>().ToHashSet(StringComparer.Ordinal)).Contains(key);
+
+    /// <summary>
+    /// The order a tab's sections show in; one that is not listed (a mod's, a diagnostic one) follows them in the
+    /// order its settings are defined.
+    /// </summary>
+    private static readonly string[] SectionOrder =
+    {
+        "Window & Monitor", "Frame Rate & Sync", "Upscaling & Anti-Aliasing", InterfaceSection, "Advanced Display",
+        "Presets", "Lighting & Shadows", "Picture", "Textures & Materials", "World Detail & Atmosphere",
+        "Ray Tracing Effects", "Lighting & Shadows (Fine-Tuning)", "Sky & Weather", "Advanced Graphics",
+        "Advanced Texture & Material Tuning", "Advanced Geometry & Culling", PerformanceTuningSection,
+        AudioOutputSection, AudioMixSection,
+        "Play", CameraComfortSection, "Videos", "Saves & Screenshots", "Co-op & Online Multiplayer", "Notices & Sharing",
+        "Advanced Gameplay & Network",
+        "Mouse & Camera", "First Person", "Controller & Prompts", "Touch Controls", "Mouse Fine-Tuning",
+        "Controller Fine-Tuning", "Custom Prompts",
+        VisionSection, SubtitlesSection, HoldToToggleSection,
+    };
+
+    /// <summary>Where <paramref name="section"/> stands among a tab's sections.</summary>
+    public static int SectionRank(string section) =>
+        Array.IndexOf(SectionOrder, section) is >= 0 and int rank ? rank : SectionOrder.Length;
 
     private static string FormatModActionLabel(RuntimeCVarDefinition definition)
     {
@@ -682,7 +702,7 @@ public static partial class SettingMetadata
     {
         [Refii.Game.GameFpsCounter.Key] = (SettingsTab.Display, "Frame Rate & Sync", 61),
         [Refii.Lighting.Engine_BakePolicy.Key] = (SettingsTab.Graphics, "Lighting & Shadows", 51),
-        [Refii.Game.GameStartup.SkipVideosKey] = (SettingsTab.Gameplay, "Features & Media", 21),
+        [Refii.Game.GameStartup.SkipVideosKey] = (SettingsTab.Gameplay, "Videos", 21),
         [Refii.Game.GameInput.VibrationStrengthKey] = (SettingsTab.Controls, "Controller & Prompts", 111),
         [Refii.Game.GameSplitView.OrientationKey] = (SettingsTab.Gameplay, "Co-op & Online Multiplayer", 111),
     };
@@ -1072,9 +1092,9 @@ public static partial class SettingMetadata
                 "The most frames drawn each second. A lower limit saves power and heat; the game itself runs at the same speed.",
                 new NumericRange(0, 240, 1, " FPS", "Uncapped"), Order: 60),
             ["unfocused_max_fps"] = new(
-                SettingsTab.Display, "Frame Rate & Sync", SettingTier.Essential, "Background Frame Rate Limit",
+                SettingsTab.Display, "Advanced Display", SettingTier.Advanced, "Background Frame Rate Limit",
                 "Caps rendered FPS while the game window is unfocused (0 = Uncapped).",
-                new NumericRange(0, 120, 1, " FPS", "Uncapped"), Order: 61),
+                new NumericRange(0, 120, 1, " FPS", "Uncapped"), Order: 505),
             [Refii.Game.GameFpsCounter.Key] = new(
                 SettingsTab.Display, "Frame Rate & Sync", SettingTier.Essential, "FPS Counter",
                 "Shows the frame rate, small, in the top left corner of the screen.",
@@ -1091,7 +1111,7 @@ public static partial class SettingMetadata
             [Refii.Core.Engine_Rtx.RayReconstructionKey] = new(
                 SettingsTab.Display, "Upscaling & Anti-Aliasing", SettingTier.Essential, "DLSS Ray Reconstruction",
                 "NVIDIA's trained filter for ray-traced effects: sharper shadows and reflections in motion. Needs DLSS, an RTX card and ray tracing.",
-                Order: 78),
+                Order: 78, ContextualParentKey: "render_scaler"),
             [Refii.Core.Engine_Rtx.LatePostKey] = new(
                 SettingsTab.Display, "Upscaling & Anti-Aliasing", SettingTier.Advanced, "Post Effects After Upscaling",
                 "Runs bloom, depth of field and tone mapping on the full-size picture. Cleaner highlights for a little more GPU time.",
@@ -1131,7 +1151,7 @@ public static partial class SettingMetadata
                 "FXAA is fast and light; SMAA preserves sharper surface detail.",
                 Order: 90),
             ["msaa"] = new(
-                SettingsTab.Display, "Upscaling & Anti-Aliasing", SettingTier.Essential, "Multisample AA (MSAA)",
+                SettingsTab.Display, "Upscaling & Anti-Aliasing", SettingTier.Advanced, "Multisample AA (MSAA)",
                 "Hardware geometry edge anti-aliasing.",
                 Order: 100),
             ["taa"] = new(
@@ -1140,9 +1160,9 @@ public static partial class SettingMetadata
                 Order: 110),
 
             ["ui_text_style"] = new(
-                SettingsTab.Display, "Interface", SettingTier.Essential, "HUD & Menu Font Style",
+                SettingsTab.Display, "Advanced Display", SettingTier.Advanced, "HUD & Menu Font Style",
                 "Crisp original Xbox 360 pixel alignment or smooth modern font antialiasing.",
-                Order: 120),
+                Order: 506),
 
             // Display — Advanced
             ["perf_overlay"] = new(
@@ -1198,7 +1218,7 @@ public static partial class SettingMetadata
                 Order: 40),
             [Refii.Core.Engine_Rtx.PresetKey] = new(
                 SettingsTab.Graphics, "Lighting & Shadows", SettingTier.Essential, "Ray Tracing",
-                "Sets all ray tracing effects at once. The single effects are under Advanced. Modern lighting only.",
+                "Sets all ray tracing effects at once. Each effect has its own setting under Advanced. Modern lighting only.",
                 Order: 41),
             [Refii.Core.Engine_Rtx.SunShadowsKey] = new(
                 SettingsTab.Graphics, "Ray Tracing Effects", SettingTier.Advanced, "Ray-Traced Sun Shadows",
@@ -1237,23 +1257,23 @@ public static partial class SettingMetadata
                 "Characters and creatures cast live shadows from nearby torches and street lamps.",
                 Order: 50),
             [Refii.Lighting.Engine_BakePolicy.Key] = new(
-                SettingsTab.Graphics, "Lighting & Shadows", SettingTier.Essential, "Baked Lamp Shadows",
+                SettingsTab.Graphics, "Lighting & Shadows (Fine-Tuning)", SettingTier.Advanced, "Baked Lamp Shadows",
                 "Stores pre-baked lamp shadows on disk for faster play on mobile renderers. Applies the next time you start the game.",
-                Order: 51),
+                Order: 853),
             ["placed_shadow_limit"] = new(
-                SettingsTab.Graphics, "Lighting & Shadows", SettingTier.Essential, "Dynamic Shadowing Lamps",
+                SettingsTab.Graphics, "Lighting & Shadows (Fine-Tuning)", SettingTier.Advanced, "Dynamic Shadowing Lamps",
                 "Maximum nearby torches and lamps casting live cubemap shadows at once (Low: 1, Balanced: 2, High: 4, Ultra: 8).",
-                new NumericRange(1, 8, 1, " lamps"), Order: 52, ContextualParentKey: "placed_light_shadows"),
+                new NumericRange(1, 8, 1, " lamps"), Order: 854, ContextualParentKey: "placed_light_shadows"),
             ["hdr_output"] = new(
-                SettingsTab.Graphics, "Lighting & Shadows", SettingTier.Essential, "HDR Display Output",
+                SettingsTab.Graphics, "Picture", SettingTier.Essential, "HDR Display Output",
                 "Outputs unclamped high-dynamic-range highlights on supported HDR monitors.",
                 Order: 60),
             ["colour_grading"] = new(
-                SettingsTab.Graphics, "Lighting & Shadows", SettingTier.Essential, "Colour Grading",
+                SettingsTab.Graphics, "Picture", SettingTier.Essential, "Colour Grading",
                 "The picture's colour look: Original (as shipped), Natural, Storybook (warm, soft highlights) or Muted (dark and cool). Modern look only; the Classic look keeps the original picture. In HDR, highlights above paper white are left as they are.",
                 Order: 65),
             ["bloom_scale"] = new(
-                SettingsTab.Graphics, "Lighting & Shadows", SettingTier.Essential, "Bloom Intensity",
+                SettingsTab.Graphics, "Picture", SettingTier.Essential, "Bloom Intensity",
                 "Dreamy Fable highlight glow strength (0.25 is calibrated default; 0 turns scene bloom off).",
                 new NumericRange(0.0, 2.0, 0.05), Order: 70),
 
@@ -1262,13 +1282,13 @@ public static partial class SettingMetadata
                 "Enhances world, character, and UI textures at runtime while keeping disk cache.",
                 Order: 110),
             ["texture_orm_enabled"] = new(
-                SettingsTab.Graphics, "Textures & Materials", SettingTier.Essential, "Modern PBR Surface Detail",
+                SettingsTab.Graphics, "Advanced Texture & Material Tuning", SettingTier.Advanced, "Modern PBR Surface Detail",
                 "Derives cavity occlusion, roughness, and metallic reflections from shipped maps.",
-                Order: 120),
+                Order: 600),
             [Refii.Hero.Engine_SkinSurfaces.Key] = new(
-                SettingsTab.Graphics, "Textures & Materials", SettingTier.Essential, "Skin Scattering",
+                SettingsTab.Graphics, "Advanced Texture & Material Tuning", SettingTier.Advanced, "Skin Scattering",
                 "Softer light on skin, so faces and bare skin look less plastic: light wraps a little past the shadow edge, with a warm edge where it grazes the skin. The hero's skin only for now. Needs the Modern look (the launcher's Look option; the Classic look keeps skin as it shipped), and does nothing on the Low and Ultra Low presets or the Mobile renderer. Applies to characters that load after the change.",
-                Order: 125),
+                Order: 605),
             ["anisotropic_filtering"] = new(
                 SettingsTab.Graphics, "Textures & Materials", SettingTier.Essential, "Anisotropic Filtering",
                 "Keeps cobblestones, roads, and floors crisp at oblique camera angles.",
@@ -1283,11 +1303,11 @@ public static partial class SettingMetadata
                 "Multiplier on foliage, rocks, and distant scenery draw distances (1x = Xbox 360).",
                 new NumericRange(0.5, 3.0, 0.25, "x"), Order: 220),
             [Refii.Physics.Engine_ClothBody.DistanceScaleKey] = new(
-                SettingsTab.Graphics, "World Detail & Atmosphere", SettingTier.Essential, "Cloth & Banner Wind Distance",
+                SettingsTab.Graphics, "World Detail & Atmosphere", SettingTier.Advanced, "Cloth & Banner Wind Distance",
                 "Multiplier on how far banners, flags, and garments blow in the wind (1x = Xbox 360; 0 = Off).",
                 new NumericRange(0.0, 4.0, 0.25, "x", ZeroLabel: "Off", AllowGreater: true), Order: 222),
             ["corpse_lifetime_seconds"] = new(
-                SettingsTab.Graphics, "World Detail & Atmosphere", SettingTier.Essential, "Corpse Persistence Time",
+                SettingsTab.Graphics, "World Detail & Atmosphere", SettingTier.Advanced, "Corpse Persistence Time",
                 "How long fallen enemy and creature corpses remain visible before fading out (0 = original game; no upper cap in config).",
                 new NumericRange(0, 3600, 5, "s", ZeroLabel: "Default", AllowGreater: true), Order: 225),
             ["fx_freeze_distance"] = new(
@@ -1299,7 +1319,7 @@ public static partial class SettingMetadata
                 "Distance in metres where Modern world decals finish fading out.",
                 new NumericRange(16, 256, 8, "m", AllowGreater: true), Order: 228),
             ["fx_weapon_augment_always_active"] = new(
-                SettingsTab.Graphics, "World Detail & Atmosphere", SettingTier.Essential, "Continuous Weapon Augment Glow",
+                SettingsTab.Graphics, "Advanced Graphics", SettingTier.Advanced, "Continuous Weapon Augment Glow",
                 "Keeps elemental weapon augment particles active while walking and running.",
                 Order: 230),
             ["water_quality"] = new(
@@ -1317,19 +1337,19 @@ public static partial class SettingMetadata
                 SettingsTab.Graphics, "World Detail & Atmosphere", SettingTier.Essential, "Time of Day Override",
                 Order: 242, ContextualParentKey: "dynamic_sky_and_weather"),
             ["dynamic_sky_surface_weather"] = new(
-                SettingsTab.Graphics, "World Detail & Atmosphere", SettingTier.Essential, "Rain Puddles & Snow Accumulation",
+                SettingsTab.Graphics, "Sky & Weather", SettingTier.Advanced, "Rain Puddles & Snow Accumulation",
                 Order: 243, ContextualParentKey: "dynamic_sky_and_weather"),
             ["dynamic_sky_volumetric_clouds"] = new(
-                SettingsTab.Graphics, "World Detail & Atmosphere", SettingTier.Essential, "3D Raymarched Clouds",
+                SettingsTab.Graphics, "Sky & Weather", SettingTier.Advanced, "3D Raymarched Clouds",
                 Order: 244, ContextualParentKey: "dynamic_sky_and_weather"),
             ["dynamic_sky_lighting_override"] = new(
-                SettingsTab.Graphics, "World Detail & Atmosphere", SettingTier.Essential, "Procedural Sunlight Override",
+                SettingsTab.Graphics, "Sky & Weather", SettingTier.Advanced, "Procedural Sunlight Override",
                 Order: 245, ContextualParentKey: "dynamic_sky_and_weather"),
             ["dynamic_sky_cloud_shadows"] = new(
-                SettingsTab.Graphics, "World Detail & Atmosphere", SettingTier.Essential, "Moving Cloud Shadows",
+                SettingsTab.Graphics, "Sky & Weather", SettingTier.Advanced, "Moving Cloud Shadows",
                 Order: 246, ContextualParentKey: "dynamic_sky_and_weather"),
             ["dynamic_sky_aurora"] = new(
-                SettingsTab.Graphics, "World Detail & Atmosphere", SettingTier.Essential, "Night Aurora",
+                SettingsTab.Graphics, "Sky & Weather", SettingTier.Advanced, "Night Aurora",
                 Order: 247, ContextualParentKey: "dynamic_sky_and_weather"),
 
             ["ao_light_affect"] = new(
@@ -1486,48 +1506,48 @@ public static partial class SettingMetadata
 
             // ==================== GAMEPLAY TAB ====================
             ["decorate_mode_enabled"] = new(
-                SettingsTab.Gameplay, "Features & Media", SettingTier.Essential, "Home Redecorate Free Placement",
+                SettingsTab.Gameplay, "Play", SettingTier.Essential, "Home Redecorate Free Placement",
                 "Allows free furniture placement inside owned homes via the Redecorate option.",
-                Order: 10),
+                Order: 40),
             ["video_skip"] = new(
-                SettingsTab.Gameplay, "Features & Media", SettingTier.Essential, "Skip Cutscene Videos on Click / A",
+                SettingsTab.Gameplay, "Videos", SettingTier.Essential, "Skip Cutscene Videos on Click / A",
                 "Lets left click or the controller A button skip skippable fullscreen movies.",
                 Order: 20),
             [Refii.Game.GameStartup.SkipVideosKey] = new(
-                SettingsTab.Gameplay, "Features & Media", SettingTier.Essential, "Skip Intro Videos",
+                SettingsTab.Gameplay, "Videos", SettingTier.Essential, "Skip Intro Videos",
                 "Goes straight past the logo videos when the game starts.",
                 Order: 21),
             [Refii.Save.Engine_SaveBackups.Key] = new(
-                SettingsTab.Gameplay, "Features & Media", SettingTier.Essential, "Save Backups",
+                SettingsTab.Gameplay, "Saves & Screenshots", SettingTier.Essential, "Save Backups",
                 "How many backups of each save to keep. A copy is taken each time the game saves; 0 takes none.",
                 new NumericRange(0, Refii.Save.Engine_SaveBackups.MaxKeep, 1),
                 Order: 22),
             [Refii.Core.Engine_PhotoMode.SupersampleKey] = new(
-                SettingsTab.Gameplay, "Features & Media", SettingTier.Essential, "Photo Mode Photo Size",
+                SettingsTab.Gameplay, "Saves & Screenshots", SettingTier.Essential, "Photo Mode Photo Size",
                 "Renders photos at 2x or 4x the screen's size, for a sharper, bigger picture.",
                 Order: 23),
             [Refii.Core.Engine_FocusPause.Key] = new(
-                SettingsTab.Gameplay, "Features & Media", SettingTier.Essential, "Pause When the Window Loses Focus",
+                SettingsTab.Gameplay, "Play", SettingTier.Essential, "Pause When the Window Loses Focus",
                 "Pauses an offline single-player game when you switch to another window.",
-                Order: 24),
+                Order: 10),
             [Refii.Core.Engine_Screenshot.HideHudKey] = new(
-                SettingsTab.Gameplay, "Features & Media", SettingTier.Essential, "Screenshots Without the HUD",
+                SettingsTab.Gameplay, "Saves & Screenshots", SettingTier.Essential, "Screenshots Without the HUD",
                 "Hides the HUD and menus in screenshots taken with the Screenshot key (F12).",
                 Order: 25),
             [Refii.Ui.Engine_AchievementToastMode.Key] = new(
-                SettingsTab.Gameplay, "Features & Media", SettingTier.Essential, "Achievement Unlock Notice",
+                SettingsTab.Gameplay, "Notices & Sharing", SettingTier.Essential, "Achievement Unlock Notice",
                 "Shows the toast and plays a chime, shows the toast only, or shows nothing when you unlock an achievement.",
                 Order: 26),
             [Refii.Ui.Engine_UiGameplayOptions.AutoRepairKey] = new(
-                SettingsTab.Gameplay, "Features & Media", SettingTier.Essential, "Repair Buildings Automatically",
+                SettingsTab.Gameplay, "Play", SettingTier.Essential, "Repair Buildings Automatically",
                 "Repairs your worn buildings for you, cheapest first while your gold lasts.",
-                Order: 27),
-            ["pubgame_vector_shapes"] = new(
-                SettingsTab.Gameplay, "Features & Media", SettingTier.Essential, "Sharp Vector Pub Games Artwork",
-                "Renders Keystone, Spinnerbox, and Fortune's Tower cleanly at any resolution.",
                 Order: 30),
+            ["pubgame_vector_shapes"] = new(
+                SettingsTab.Gameplay, "Advanced Gameplay & Network", SettingTier.Advanced, "Sharp Vector Pub Games Artwork",
+                "Renders Keystone, Spinnerbox, and Fortune's Tower cleanly at any resolution.",
+                Order: 515),
             ["discord_presence"] = new(
-                SettingsTab.Gameplay, "Features & Media", SettingTier.Essential, "Discord Rich Presence",
+                SettingsTab.Gameplay, "Notices & Sharing", SettingTier.Essential, "Discord Rich Presence",
                 "Displays the current game and region on your Discord profile.",
                 Order: 40),
 
@@ -1545,11 +1565,11 @@ public static partial class SettingMetadata
             ["rexnet_display_name"] = new(
                 SettingsTab.Gameplay, "Co-op & Online Multiplayer", SettingTier.Essential, "Online Display Name",
                 "Name shown to friends in RexNet multiplayer.",
-                Order: 140),
+                Order: 140, ContextualParentKey: "rexnet"),
             [Refii.Net.Engine_CoopChat.Key] = new(
                 SettingsTab.Gameplay, "Co-op & Online Multiplayer", SettingTier.Essential, "Co-op Text Chat",
                 "Lets you and your online co-op partner send each other short messages. Both of you need it on.",
-                Order: 150),
+                Order: 150, ContextualParentKey: "rexnet"),
 
             // Gameplay — Advanced
             [Refii.Launcher.LauncherApp.SkipLauncherKey] = new(
@@ -1670,7 +1690,7 @@ public static partial class SettingMetadata
                 "Camera rotation speed with the mouse (1.0x = default).",
                 new NumericRange(0.1, 4.0, 0.05, "x"), Order: 10),
             ["mouse_zoom_sensitivity"] = new(
-                SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "Zoom-Scaled Aim Sensitivity",
+                SettingsTab.Controls, "Mouse Fine-Tuning", SettingTier.Advanced, "Zoom-Scaled Aim Sensitivity",
                 "Scales mouse look speed proportionally to FOV when aiming down zoomed sights.",
                 Order: 15),
             ["mouse_input"] = new(
@@ -1678,70 +1698,70 @@ public static partial class SettingMetadata
                 "Turn off to play purely on controller or keyboard without mouse capture.",
                 Order: 20),
             ["mouse_lock"] = new(
-                SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "Confine Mouse Cursor to Window",
+                SettingsTab.Controls, "Mouse Fine-Tuning", SettingTier.Advanced, "Confine Mouse Cursor to Window",
                 "Locks the cursor inside the game window during active gameplay.",
                 Order: 30),
             ["camera_invert_y"] = new(
                 SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "Invert Camera Vertical (Y-Axis)",
                 Order: 40),
             ["first_person_view"] = new(
-                SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "First-Person View",
+                SettingsTab.Controls, "First Person", SettingTier.Essential, "First-Person View",
                 "Play in first person. Switched in play from the controller's Back wheel (First Person wedge) or the keyboard's H key, "
                 + "and the choice is kept for next time. Not available on a co-op shared screen.",
                 Order: 60),
             ["first_person_fov"] = new(
-                SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "First-Person Field of View",
+                SettingsTab.Controls, "First Person", SettingTier.Essential, "First-Person Field of View",
                 "How wide the view is in first person, in degrees (the game's own first-person look is 75).",
                 new NumericRange(50, 120, 5, "°"), Order: 61),
             [Refii.Camera.Engine_FirstPersonEye.FollowKey] = new(
-                SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "First-Person Body Follow",
+                SettingsTab.Controls, "First Person", SettingTier.Advanced, "First-Person Body Follow",
                 "How much the first-person view follows the hero's body when it ducks, rolls, kneels or falls, "
                 + "0 to 100 percent. 0 keeps the eye where the game puts it.",
                 new NumericRange(0, 100, 10, "%"), Order: 62),
             ["first_person_aim_in_view"] = new(
-                SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "First-Person Gun Aim",
+                SettingsTab.Controls, "First Person", SettingTier.Advanced, "First-Person Gun Aim",
                 "On: aiming a gun in first person stays in the view, aimed from the eyes with a centre crosshair. "
                 + "Off: aiming switches to the over-the-shoulder camera. Local split-screen player two always aims over the shoulder.",
                 Order: 63),
             ["first_person_spell_aim"] = new(
-                SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "First-Person Spell Aim",
+                SettingsTab.Controls, "First Person", SettingTier.Advanced, "First-Person Spell Aim",
                 "On: a spell charged in first person while the game holds a target is aimed at the enemy nearest the centre "
                 + "of the view, and the centre dot shows what the release will do (a ring on the enemy, or a wide ring for a "
                 + "spell cast around you). A target you hold with the lock button is never replaced. Off: the game picks.",
                 Order: 70),
             [Refii.Ui.Engine_FirstPersonCrosshair.Key] = new(
-                SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "First-Person Crosshair",
+                SettingsTab.Controls, "First Person", SettingTier.Advanced, "First-Person Crosshair",
                 "Shows a small dot at the centre of the view while in first person and not aiming.",
                 Order: 64),
             [Refii.Ui.Engine_FirstPersonHitMarker.Key] = new(
-                SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "First-Person Hit Direction",
+                SettingsTab.Controls, "First Person", SettingTier.Advanced, "First-Person Hit Direction",
                 "Shows a short arc at the edge of the view, pointing towards whoever hit you, while in first person.",
                 Order: 65),
             ["first_person_keep_actions"] = new(
-                SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "Stay in First Person for Simple Actions",
+                SettingsTab.Controls, "First Person", SettingTier.Advanced, "Stay in First Person for Simple Actions",
                 "On: opening a chest, picking something up, knocking on a door, pulling a switch or reading stays in the "
                 + "first-person view. Off: the game's own camera shows them. Ladders, guild and tomb doors, digging and "
                 + "finishers always use the game's camera.",
                 Order: 66),
             [Refii.Camera.Engine_CameraTransition.SmoothKey] = new(
-                SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "Smooth First-Person Transitions",
+                SettingsTab.Controls, "First Person", SettingTier.Advanced, "Smooth First-Person Transitions",
                 "On: when the game cuts the camera into or out of first person (a ladder, a guild door, a finisher), the "
                 + "picture blends across about 0.4 seconds instead of jumping. Off: the game's cut is shown as it is.",
                 Order: 67),
             [Refii.Camera.Engine_CameraComfort.FirstPersonShakeKey] = new(
-                SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "First-Person Camera Shake",
+                SettingsTab.Controls, "First Person", SettingTier.Advanced, "First-Person Camera Shake",
                 "How much of the game's camera shake is shown while in first person, as a share of the Camera Shake "
                 + "setting (0 to 100 percent). Shake is gentler by default because the whole view moves with it.",
                 new NumericRange(0, 100, 10, "%"), Order: 68),
             [Refii.Camera.Engine_FirstPersonEffectFade.Key] = new(
-                SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "First-Person Effect Fade",
+                SettingsTab.Controls, "First Person", SettingTier.Advanced, "First-Person Effect Fade",
                 "How much particle effects within about a metre of the eye are thinned out while in first person, so a spell "
                 + "cast around you can be seen through (0 to 1). Thinned: ordinary, additive, subtractive and darkening particles, the "
                 + "additive glow layer where most spell glow lives, spell particles and spell circles. Distortion effects are not "
                 + "touched. 0 draws them as the game does; effects are never removed.",
                 new NumericRange(0.0, 1.0, 0.05), Order: 71),
             [Refii.Camera.Engine_PadAimTurn.TurnSpeedKey] = new(
-                SettingsTab.Controls, "Mouse & Camera", SettingTier.Essential, "First-Person Stick Turn Speed",
+                SettingsTab.Controls, "First Person", SettingTier.Advanced, "First-Person Stick Turn Speed",
                 "How fast the controller's right stick turns the first-person view, in percent of the game's own speed "
                 + "(also while aiming a gun). The mouse is unaffected.",
                 new NumericRange(50, 200, 10, "%"), Order: 69),
@@ -1755,24 +1775,24 @@ public static partial class SettingMetadata
             [Refii.Game.GameInput.VibrationStrengthKey] = new(
                 SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Vibration Strength",
                 "Vibration intensity percentage on a controller or handheld device.",
-                new NumericRange(Refii.Game.GameInput.MinVibrationStrength, Refii.Game.GameInput.MaxVibrationStrength, 10, "%"), Order: 111),
+                new NumericRange(Refii.Game.GameInput.MinVibrationStrength, Refii.Game.GameInput.MaxVibrationStrength, 10, "%"), Order: 111, ContextualParentKey: "controller_vibration"),
             [Refii.Game.GameInput.GamepadHostCameraKey] = new(
                 SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Responsive Controller Camera",
                 "On: pushing the right stick left or right turns the camera every frame, like a mouse. Off: the original camera, "
                 + "which turns 15 times a second and eases in. Target lock, aiming and up/down keep the original.",
                 Order: 112),
             [Refii.Game.GameInput.LeftDeadzoneKey] = new(
-                SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Left Stick Dead Zone",
+                SettingsTab.Controls, "Controller Fine-Tuning", SettingTier.Advanced, "Left Stick Dead Zone",
                 "How far the left stick must move before your hero moves. Lower answers smaller pushes; full push is still full speed. "
                 + "Game Default is 24% of the stick's travel.",
                 new NumericRange(0, 40, 1, "%", "Game Default"), Order: 113),
             [Refii.Game.GameInput.RightDeadzoneKey] = new(
-                SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Right Stick Dead Zone",
+                SettingsTab.Controls, "Controller Fine-Tuning", SettingTier.Advanced, "Right Stick Dead Zone",
                 "How far the right stick must move before the camera turns. Lower answers smaller pushes; full push is still full speed. "
                 + "Game Default is 27% of the stick's travel.",
                 new NumericRange(0, 40, 1, "%", "Game Default"), Order: 114),
             [Refii.Game.GameInput.CameraCurveKey] = new(
-                SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Camera Response Curve",
+                SettingsTab.Controls, "Controller Fine-Tuning", SettingTier.Advanced, "Camera Response Curve",
                 "How turn speed grows as you push the right stick. 1.0: speed follows the push. Higher: slower for small pushes, "
                 + "for fine aim, with the same top speed.",
                 new NumericRange(1.0, 3.0, 0.1, "x"), Order: 115),
@@ -1789,7 +1809,7 @@ public static partial class SettingMetadata
                 new NumericRange(Refii.Core.Engine_ControllerOptions.MinGyroSensitivity, Refii.Core.Engine_ControllerOptions.MaxGyroSensitivity, 0.1, "x"),
                 Order: 117, ContextualParentKey: Refii.Core.Engine_ControllerOptions.GyroModeKey),
             [Refii.Core.Engine_ControllerOptions.LightbarKey] = new(
-                SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Controller Light",
+                SettingsTab.Controls, "Controller Fine-Tuning", SettingTier.Advanced, "Controller Light",
                 "On a PlayStation controller, the light shows your hero's health or morality.",
                 Order: 118),
             [Refii.Core.Engine_ControllerOptions.SouthpawKey] = new(
@@ -1797,18 +1817,18 @@ public static partial class SettingMetadata
                 "The right stick moves your hero and the left stick turns the camera.",
                 Order: 119),
             [Refii.Core.Engine_ControllerOptions.ConfirmSwapKey] = new(
-                SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Nintendo Confirm Swap",
+                SettingsTab.Controls, "Controller Fine-Tuning", SettingTier.Advanced, "Nintendo Confirm Swap",
                 "On a Nintendo controller, the button printed A confirms and B goes back, as on a Switch. Prompts follow.",
                 Order: 121),
             [Refii.Core.Engine_ControllerOptions.PauseOnDisconnectKey] = new(
-                SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Pause When Controller Disconnects",
+                SettingsTab.Controls, "Controller Fine-Tuning", SettingTier.Advanced, "Pause When Controller Disconnects",
                 "Opens the pause menu if player one's controller is unplugged or runs out of battery during play.",
                 Order: 122),
             ["wheel_freeze_time"] = new(
-                SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Freeze time on the spell wheel",
+                SettingsTab.Gameplay, "Play", SettingTier.Essential, "Freeze time on the spell wheel",
                 "Stops the world while the spell wheel is open, so you can choose without being hit. "
                 + "Off in online co-op.",
-                Order: 123),
+                Order: 20),
             ["glyph_style"] = new(
                 SettingsTab.Controls, "Controller & Prompts", SettingTier.Essential, "Button Prompt Style",
                 "Auto-detects Xbox, PlayStation, or Switch controllers, or locks one icon set.",

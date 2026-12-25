@@ -350,7 +350,7 @@ public class EngineUiSettingsPageTests
 
 			foreach (string key in new[]
 			{
-				"REFII_GRAPHICS", "REFII_SETTINGS", "REFII_SET_NOTE_RESTART", "REFII_SET_NOTE_NEXT_LEVEL",
+				"REFII_GRAPHICS", "REFII_UPSCALING", "REFII_SETTINGS", "REFII_SET_NOTE_RESTART", "REFII_SET_NOTE_NEXT_LEVEL",
 				"REFII_SET_KEEP_BODY", "REFII_SET_KEEP", "REFII_SET_REVERT", "REFII_CONTROLS_KEY_PERF_OVERLAY",
 				"REFII_CAMERA", "REFII_ACCESSIBILITY",
 			})
@@ -380,7 +380,48 @@ public class EngineUiSettingsPageTests
 		string fable2 = File.ReadAllText(Path.Combine(RepoSourceHelper.RepoRoot, "Godot/src/Titles/Fable2/ui/Fable2UiTemplates.cs"));
 		AssertThat(fable2).Contains("Engine_UiGraphicsOptions.OpenCommand");
 		string hub = File.ReadAllText(Path.Combine(RepoSourceHelper.RepoRoot, "Godot/src/Titles/Fable3/Fable3SettingsHub.cs"));
-		AssertThat(hub).Contains("Engine_UiGraphicsOptions.OpenCommand");
+		AssertThat(hub).Contains("Engine_UiGraphicsOptions.Shown()");
+	}
+
+	/// <summary>The graphics rows are three pages of a readable length: every row on one of them, once.</summary>
+	[TestCase]
+	public void TheGraphicsRowsAreThreePages()
+	{
+		IReadOnlyList<RowSpec>[] pages =
+		{
+			Engine_UiGraphicsOptions.MainRows(), Engine_UiGraphicsOptions.UpscalingRows(), Engine_UiGraphicsOptions.RayTracingRows(),
+		};
+		foreach (IReadOnlyList<RowSpec> page in pages)
+		{
+			AssertThat(page.Count).IsBetween(1, 15);
+		}
+
+		string[] all = Engine_UiGraphicsOptions.PageRows().Select(row => row.Key).ToArray();
+		AssertThat(all.Length).IsEqual(pages.Sum(page => page.Count));
+		AssertThat(all.Distinct().Count()).IsEqual(all.Length);
+		AssertThat(pages[0][0].Key).IsEqual(Refii.Launcher.Core.GraphicsPresets.Key);
+		AssertThat(pages[2][0].Key).IsEqual(Refii.Core.Engine_Rtx.PresetKey);
+
+		AssertThat(Engine_UiHostOptionsPage.For(Engine_UiGraphicsOptions.UpscalingCommand)).IsSame(Engine_UiGraphicsOptions.Upscaling);
+		AssertThat(Engine_UiHostOptionsPage.For(Engine_UiGraphicsOptions.RayTracingCommand)).IsSame(Engine_UiGraphicsOptions.RayTracing);
+		string fable2 = File.ReadAllText(Path.Combine(RepoSourceHelper.RepoRoot, "Godot/src/Titles/Fable2/ui/Fable2UiTemplates.cs"));
+		AssertThat(fable2).Contains("Engine_UiGraphicsOptions.UpscalingCommand");
+		AssertThat(fable2).Contains("Engine_UiGraphicsOptions.RayTracingCommand");
+	}
+
+	/// <summary>An engine that cannot trace rays has no ray tracing page to open: no menu lists it.</summary>
+	[TestCase]
+	public void AMenuListsOnlyThePagesThatHaveRows()
+	{
+		AssertThat(VisibleSpecs(Engine_UiGraphicsOptions.RayTracingRows(), Phone, Refii.Core.Engine_Title.Fable2).Count).IsEqual(0);
+		foreach ((Engine_UiGraphicsOptions page, string command) in Engine_UiGraphicsOptions.Shown())
+		{
+			AssertThat(page.Count).IsGreater(0);
+			AssertThat(Engine_UiHostOptionsPage.For(command)).IsSame(page);
+		}
+
+		AssertThat(Engine_UiGraphicsOptions.Shown().Any(one => one.Page == Engine_UiGraphicsOptions.RayTracing))
+			.IsEqual(Engine_UiGraphicsOptions.RayTracing.Count > 0);
 	}
 
 	/// <summary>The Gameplay page (9B-6a) opens from Fable 2's Options, with its three rows.</summary>

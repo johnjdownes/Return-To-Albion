@@ -6,6 +6,9 @@ using System.Text;
 
 namespace Refii.Launcher.Core;
 
+/// <summary>A setting in a few lines: its name, what it does, what its present choice means, and its cost.</summary>
+public readonly record struct SettingBrief(string Title, string About, string Choice, string Cost);
+
 /// <summary>
 /// Plain-language descriptions and per-option breakdowns shown when hovering over any setting
 /// info icon or label across the launcher.
@@ -45,6 +48,72 @@ public static class SettingHelpText
 		sb.Append("\n\u2022 Exclusive Fullscreen — Gives the display exclusively to the game (Desktop only).");
 		sb.Append("\n\nKey: fullscreen / borderless  |  Default: Windowed");
 		return sb.ToString();
+	}
+
+	/// <summary>The composite Window Mode row in brief, at <paramref name="mode"/> ("windowed", "borderless" or "fullscreen").</summary>
+	public static SettingBrief BriefWindowMode(string title, string mode) => new(
+		title,
+		"Chooses how the game window is presented on your screen.",
+		mode switch
+		{
+			"borderless" => "Borderless Windowed: fills the screen with no border and lets you Alt-Tab instantly.",
+			"fullscreen" => "Exclusive Fullscreen: gives the display exclusively to the game.",
+			_ => "Windowed: a normal resizable window with a title bar and border.",
+		},
+		string.Empty);
+
+	/// <summary>The Visual Look row in brief, at <paramref name="look"/>.</summary>
+	public static SettingBrief BriefLook(string title, string look) => new(
+		title,
+		"Chooses how the world is lit and coloured.",
+		look switch
+		{
+			"modern_fable" => "Modern (Fable): remastered lighting and materials with Fable II's warm contrast.",
+			"modern_filmic" => "Modern (Filmic): remastered lighting and materials with softer bright highlights.",
+			"classic" => "Classic (Original): the 2008 shaders. Experimental and not finished; Modern is recommended.",
+			_ => "Custom: the lighting and the tone curve were set separately.",
+		},
+		string.Empty);
+
+	/// <summary>The Graphics Preset row in brief, at <paramref name="preset"/>.</summary>
+	public static SettingBrief BriefGraphicsPreset(string title, string preset)
+	{
+		OptionHelp chosen = Array.Find(OptionTables[GraphicsPresets.Key], option => option.Value == preset);
+		return new SettingBrief(
+			title,
+			"Sets the graphics settings together: pick one that runs well, then change single settings below if you like.",
+			chosen.Label is null ? string.Empty : $"{chosen.Label}: {chosen.Explanation}",
+			string.Empty);
+	}
+
+	/// <summary>
+	/// <paramref name="definition"/> in brief, for the panel's explanation area: what it does, what its present
+	/// value means and when a change applies, and what it costs. Every other choice is in <see cref="ForSetting"/>.
+	/// </summary>
+	public static SettingBrief Brief(RuntimeCVarDefinition definition, IReadOnlyDictionary<string, string> values)
+	{
+		SettingPresentation meta = SettingMetadata.Classify(definition);
+		string about = !string.IsNullOrWhiteSpace(meta.Summary) ? meta.Summary
+			: Docs.TryGetValue(definition.Name, out SettingDoc? doc) ? doc.Overview
+			: RuntimeSettingsModel.FormatDescription(definition);
+		string current = values.TryGetValue(definition.Name, out string? value) ? value.Trim().Trim('"') : definition.DefaultValue;
+		IReadOnlyList<OptionHelp> options = ResolveOptionsHelp(definition, values);
+		OptionHelp chosen = options.FirstOrDefault(option => RuntimeConfig.SameValue(option.Value, current));
+		string choice = chosen.Label is null || chosen.Label == chosen.Explanation ? string.Empty : $"{chosen.Label}: {chosen.Explanation}";
+		string timing = definition.ApplyTiming == SettingApplyTiming.NextLevelLoad ? "Applies at the next loading screen." : string.Empty;
+		return new SettingBrief(
+			meta.Label,
+			choice.Length == 0 ? about : WithoutChoices(about, options),
+			choice.Length == 0 ? timing : timing.Length == 0 ? choice : choice + " " + timing,
+			SettingMetadata.CostOf(definition.Name)?.Badge() ?? string.Empty);
+	}
+
+	/// <summary><paramref name="about"/> without the sentences that go through the choices ("Off: ..."), when others remain.</summary>
+	internal static string WithoutChoices(string about, IReadOnlyList<OptionHelp> options)
+	{
+		string kept = string.Join(' ', System.Text.RegularExpressions.Regex.Split(about, @"(?<=\.)\s+")
+			.Where(sentence => !options.Any(option => sentence.StartsWith(option.Label + ":", StringComparison.OrdinalIgnoreCase))));
+		return kept.Length == 0 ? about : kept;
 	}
 
 	/// <summary>Tooltip text for Peak Brightness (nits) inside the HDR calibration modal.</summary>
@@ -369,7 +438,7 @@ public static class SettingHelpText
 
 		["fsr_quality"] = new[]
 		{
-			O("custom", "Custom (render_scale_percent)", "Follows whatever percentage is set on the 3D Render Scale slider."),
+			O("custom", "Custom (3D Render Scale)", "Follows whatever percentage is set on the 3D Render Scale slider."),
 			O("native", "Native (100%)", "Full resolution: the upscaler only smooths edges (no effect under FSR 1.0)."),
 			O("ultra_quality", "Ultra Quality (77%)", "Highest-fidelity sub-native preset (1.3x upscale)."),
 			O("quality", "Quality (67%)", "Balanced quality preset (1.5x upscale)."),

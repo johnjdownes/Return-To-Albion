@@ -370,6 +370,25 @@ public static class Fable2UiTemplates
 					},
 					new Engine_UiMenuEntry
 					{
+						Name = "Upscaling",
+						Tag = "REFII_UPSCALING",
+						Icon = gamma.Icon,
+						HostOnly = true,
+						Counted = false,
+						Command = Engine_UiGraphicsOptions.UpscalingCommand,
+					},
+					new Engine_UiMenuEntry
+					{
+						Name = "RayTracing",
+						Tag = "REFII_SET_RAY_TRACING_PRESET",
+						Icon = gamma.Icon,
+						HostOnly = true,
+						Counted = false,
+						When = Engine_UiRowConditions.RayTracing,
+						Command = Engine_UiGraphicsOptions.RayTracingCommand,
+					},
+					new Engine_UiMenuEntry
+					{
 						Name = "HdrCalibration",
 						Tag = "REFII_HDR_CAL",
 						Icon = gamma.Icon,

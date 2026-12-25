@@ -261,7 +261,10 @@ public static class Fable3OptionsModel
 					entries.Add(new Entry("Display" + row, null, null, row));
 				}
 
-				entries.Add(new Entry("Graphics", null, Engine_UiGraphicsOptions.OpenCommand));
+				foreach ((Engine_UiGraphicsOptions graphics, string command) in Engine_UiGraphicsOptions.Shown())
+				{
+					entries.Add(new Entry(graphics.Name, null, command));
+				}
 
 				break;
 			case TabController:

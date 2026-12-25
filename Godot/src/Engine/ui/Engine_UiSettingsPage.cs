@@ -96,6 +96,9 @@ public class Engine_UiSettingsPage : Engine_UiHostOptionsPage
 	/// <summary>Every row the page can have, before the filters.</summary>
 	public IReadOnlyList<RowSpec> Specs => _specs;
 
+	/// <summary>The rows a clash may name: this page's, and those of sister pages opened from the same menu.</summary>
+	protected virtual IReadOnlyList<RowSpec> ReachableSpecs => _specs;
+
 	/// <summary>The rows the running title and platform show (<see cref="Visible"/>).</summary>
 	public IReadOnlyList<RowSpec> VisibleSpecs() =>
 		VisibleSpecs(_specs, SettingMetadata.ActiveCapabilities, Refii.Core.Engine_Title.Active);
@@ -525,7 +528,7 @@ public class Engine_UiSettingsPage : Engine_UiHostOptionsPage
 		// As a commit would leave them, so a preset that is still pending counts with what it sets.
 		var values = new Dictionary<string, string>(_values, StringComparer.Ordinal);
 		Apply(_rows, row => row < _pending.Length ? _pending[row] : _rows[row].Index, values);
-		IReadOnlyList<RowSpec> shown = VisibleSpecs();
+		IReadOnlyList<RowSpec> shown = VisibleSpecs(ReachableSpecs, SettingMetadata.ActiveCapabilities, Refii.Core.Engine_Title.Active);
 		foreach (Row row in _rows)
 		{
 			if (ClashWords(row.Spec.Key, values, shown, OperatingSystem.IsWindows(), SettingMetadata.IsMobileRenderer) is { Length: > 0 } words)

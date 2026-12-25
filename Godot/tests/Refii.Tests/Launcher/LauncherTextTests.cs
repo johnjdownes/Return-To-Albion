@@ -214,7 +214,7 @@ public sealed class LauncherTextTests
 		{
 			[SettingsTab.Display] = "Display", [SettingsTab.Graphics] = "Graphics", [SettingsTab.Audio] = "Audio",
 			[SettingsTab.Gameplay] = "Gameplay", [SettingsTab.Controls] = "Controls", [SettingsTab.Keybindings] = "Keys",
-			[SettingsTab.Accessibility] = "Access", [SettingsTab.Developer] = "Debug",
+			[SettingsTab.Accessibility] = "Accessibility", [SettingsTab.Developer] = "Debug",
 		};
 		var full = new Dictionary<SettingsTab, string>
 		{

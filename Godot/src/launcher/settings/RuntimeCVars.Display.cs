@@ -207,7 +207,7 @@ public static partial class RuntimeCVarsGodot
             "The upscaler's quality mode: the resolution the 3D world renders at before the "
             + "upscaler enlarges it. Custom uses render_scale_percent. Bilinear and Nearest do not "
             + "read it. FSR 1.0 at Native does nothing; the others smooth edges at full resolution.",
-            "custom|Custom (render_scale_percent),native|Native (100%),"
+            "custom|Custom (3D Render Scale),native|Native (100%),"
             + "ultra_quality|Ultra Quality (77%),quality|Quality (67%),"
             + "balanced|Balanced (59%),performance|Performance (50%),"
             + "ultra_performance|Ultra Performance (33%)",

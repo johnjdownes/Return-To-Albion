@@ -443,7 +443,10 @@ public partial class SettingsPanel : VBoxContainer
 		_list.AddThemeConstantOverride("separation", LauncherTokens.Sp2);
 		scrollMargin.AddChild(_list);
 
-		// 5. Compact Footer Status Line
+		// 5. What the highlighted setting does (SettingsPanel.Details.cs)
+		BuildDetails();
+
+		// 6. Compact Footer Status Line
 		_statusLabel = MakeLabel(LauncherText.Get("settings.status.default"));
 		_statusLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
 		_statusLabel.AddThemeFontSizeOverride("font_size", Math.Max(11, _fontSize - 3));
@@ -743,6 +746,13 @@ public partial class SettingsPanel : VBoxContainer
 
 	private void Rebuild()
 	{
+		string? focused = ForgetRows();
+		RebuildList();
+		RememberRows(focused);
+	}
+
+	private void RebuildList()
+	{
 		CancelKeyCapture();
 		RefreshActionsMenu();
 		if (!string.IsNullOrEmpty(_model.StatusMessage))
@@ -781,8 +791,8 @@ public partial class SettingsPanel : VBoxContainer
 		RebuildTabButtons();
 		SettingsTab activeTab = _model.ActiveTab;
 
-		// Hero Card on Display & Graphics tabs
-		if (activeTab is SettingsTab.Display or SettingsTab.Graphics)
+		// The preset stands above the settings it sets; a touch layout keeps it on its first tab too.
+		if (activeTab == SettingsTab.Graphics || (activeTab == SettingsTab.Display && SettingMetadata.IsTouchLayout))
 		{
 			BuildHeroPresetCard();
 		}
@@ -946,6 +956,7 @@ public partial class SettingsPanel : VBoxContainer
 			};
 			lookRow.AddChild(_lookOption);
 			RefreshLook();
+			Explain("visual_look", lookRow, () => SettingHelpText.BriefLook(LauncherText.Get("settings.hero.visual_look"), _model.CurrentLook()));
 		}
 
 		var presetRow = new HBoxContainer();
@@ -1014,7 +1025,7 @@ public partial class SettingsPanel : VBoxContainer
 				TooltipText = LauncherText.Get("settings.hero.auto_detect_tip"),
 				SizeFlagsVertical = SizeFlags.ShrinkCenter,
 			};
-			detect.AddThemeFontSizeOverride("font_size", Math.Max(11, _fontSize - 2));
+			StyleCompactButton(detect);
 			detect.Pressed += AutoDetectPreset;
 			presetRow.AddChild(detect);
 
@@ -1026,7 +1037,7 @@ public partial class SettingsPanel : VBoxContainer
 				SizeFlagsVertical = SizeFlags.ShrinkCenter,
 				Disabled = Refii.Core.Engine_TitleGame.Active.BenchmarkRoute is null,
 			};
-			benchmark.AddThemeFontSizeOverride("font_size", Math.Max(11, _fontSize - 2));
+			StyleCompactButton(benchmark);
 			benchmark.Pressed += () =>
 			{
 				SaveIfDirty();
@@ -1034,6 +1045,9 @@ public partial class SettingsPanel : VBoxContainer
 			};
 			presetRow.AddChild(benchmark);
 		}
+
+		Explain(GraphicsPresets.Key, presetRow, () => SettingHelpText.BriefGraphicsPreset(
+			LauncherText.Get("settings.hero.graphics_preset"), _model.CurrentGraphicsPreset()));
 
 		_presetSummary = MakeLabel(string.Empty);
 		_presetSummary.AutowrapMode = TextServer.AutowrapMode.WordSmart;
@@ -1442,6 +1456,7 @@ public partial class SettingsPanel : VBoxContainer
 			Rebuild();
 		};
 		row.AddChild(opt);
+		Explain("window_mode", row, () => SettingHelpText.BriefWindowMode(LauncherText.Get("settings.window_mode.label"), _model.GetWindowMode()));
 	}
 
 	/// <summary>
@@ -1515,6 +1530,18 @@ public partial class SettingsPanel : VBoxContainer
 
 	internal void AddModernSettingRow(VBoxContainer parent, RuntimeCVarDefinition definition)
 	{
+		if (definition.Name == "monitor" && DisplayServer.GetScreenCount() < 2 && string.IsNullOrWhiteSpace(_model.Filter) &&
+			RuntimeConfig.SameValue(_model.GetValueOrDefault(definition.Name, definition.DefaultValue), definition.DefaultValue))
+		{
+			return; // Nothing to choose between.
+		}
+
+		HBoxContainer row = FillSettingRow(parent, definition);
+		Explain(definition.Name, row, () => SettingHelpText.Brief(definition, _model.Values));
+	}
+
+	private HBoxContainer FillSettingRow(VBoxContainer parent, RuntimeCVarDefinition definition)
+	{
 		SettingPresentation meta = SettingMetadata.Classify(definition);
 		bool isContextualChild = meta.ContextualParentKey is not null && string.IsNullOrWhiteSpace(_model.Filter);
 
@@ -1529,7 +1556,7 @@ public partial class SettingsPanel : VBoxContainer
 			tooltip,
 			isContextualChild ? 16 : 0,
 			MakeOwnerTitleBadge(definition.OwnerTitle),
-			MakeCostBadge(definition.Name)));
+			_details is null ? MakeCostBadge(definition.Name) : null)); // The explanation area says it.
 		row.AddChild(MakeInfoIcon(definition.Name, tooltip));
 
 		string current = _model.Values.TryGetValue(definition.Name, out string? v) ? v : definition.DefaultValue;
@@ -1546,16 +1573,21 @@ public partial class SettingsPanel : VBoxContainer
 		if (definition.Name == "lighting_preset")
 		{
 			AddLightingPresetControls(row, definition);
-			return;
+			return row;
 		}
 
 		if (definition.Name == "hdr_output")
 		{
 			AddHdrControls(row, definition, current, resetBtn, baseline);
-			return;
+			return row;
 		}
 
 		List<RuntimeCVarOption> options = RuntimeSettingsModel.OptionsFor(definition, _model.Values);
+		if (definition.Name == "monitor")
+		{
+			options = Monitors(current);
+		}
+
 		if (definition.Name == Refii.Core.Engine_Rtx.PresetKey && current != RayTracingPresets.Custom)
 		{
 			options = options.Where(option => option.Value != RayTracingPresets.Custom).ToList();
@@ -1590,6 +1622,7 @@ public partial class SettingsPanel : VBoxContainer
 		}
 
 		AddSettingNote(parent, definition, current); // SettingsPanel.SettingNotes.cs
+		return row;
 	}
 
 	/// <summary>
@@ -2537,11 +2570,15 @@ public partial class SettingsPanel : VBoxContainer
 		UpdateStatusText(_model.StatusMessage);
 
 		bool contextualTrigger = definition.Name is
-			"display_aspect" or "monitor" or "render_scaler" or "fsr_quality" or
-			"dynamic_sky_and_weather" or "placed_light_shadows" || rayPreset || RayTracingPresets.IsMember(definition.Name);
+			"display_aspect" or "monitor" or "fsr_quality" || SettingMetadata.HasDependents(definition.Name) ||
+			rayPreset || RayTracingPresets.IsMember(definition.Name);
 		if (forceRebuild || contextualTrigger)
 		{
 			Rebuild();
+		}
+		else
+		{
+			ShowDetails(); // What the new choice means.
 		}
 
 		if (notify)
@@ -2623,6 +2660,11 @@ public partial class SettingsPanel : VBoxContainer
 		button.AddThemeStyleboxOverride("hover", hover);
 		button.AddThemeStyleboxOverride("pressed", hover);
 		button.AddThemeStyleboxOverride("focus", hover);
+		var disabled = (StyleBoxFlat)normal.Duplicate();
+		disabled.BgColor = new Color(LauncherTokens.ParchmentLit, 0.45f);
+		disabled.BorderColor = new Color(LauncherTokens.Gold, 0.25f);
+		button.AddThemeStyleboxOverride("disabled", disabled);
+		button.AddThemeColorOverride("font_disabled_color", LauncherTokens.Sepia);
 		button.AddThemeColorOverride("font_color", LauncherTokens.Walnut);
 		button.AddThemeColorOverride("font_hover_color", LauncherTokens.Oak);
 		button.AddThemeColorOverride("font_pressed_color", LauncherTokens.Walnut);
