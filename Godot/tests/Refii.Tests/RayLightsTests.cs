@@ -171,4 +171,81 @@ public sealed class RayLightsTests
 		Engine_RemasterMagicCircle.AppendRings(quads, positions, colours, profile.Center, Vector3.One, Vector3.One, 0f);
 		AssertThat(quads.Count).IsEqual(0);
 	}
+
+	/// <summary>
+	/// The motes of a magic circle are where the graphics card draws them. The numbers are from a picture of the shader's
+	/// own motes, which showed all 48 in these places.
+	/// </summary>
+	[TestCase]
+	public void TheMotesAreWhereTheyAreDrawn()
+	{
+		var ground = new float[Engine_RemasterMagicCircle.AngularBins];
+		for (int i = 0; i < ground.Length; i++)
+		{
+			ground[i] = 0.4f * MathF.Sin(i * MathF.Tau / ground.Length);
+		}
+
+		void Check(int index, Vector3 where, float size, float strength)
+		{
+			AssertThat(Engine_RemasterMagicCircle.TryMote(index, 5f, 3f, 1.2f, 0.9f, ground, out Vector3 at, out float scale, out float alpha)).IsTrue();
+			AssertThat(at.DistanceTo(where)).IsLess(1e-3f);
+			AssertThat(scale).IsEqualApprox(size, 1e-3f);
+			AssertThat(alpha).IsEqualApprox(strength, 1e-3f);
+		}
+
+		Check(0, new(-0.265772f, 1.201852f, 2.9468f), 0.683028f, 0.363849f);
+		Check(7, new(1.192095f, 0.500932f, -2.661897f), 0.702251f, 0.833629f);
+		Check(40, new(2.060709f, 0.955411f, -2.004638f), 0.543645f, 0.277131f);
+		AssertThat(Engine_RemasterMagicCircle.TryMote(40, 1f, 3f, 1.2f, 0.9f, ground, out _, out _, out _)).IsFalse();
+	}
+
+	/// <summary>What takes light away reaches the engine with a colour below zero.</summary>
+	[TestCase]
+	public void DarkeningIsLessThanNoLight()
+	{
+		var numbers = new float[Engine_RayGlow.Stride];
+		foreach ((Engine_RayGlow.Blend blend, float hides) in new[] { (Engine_RayGlow.Blend.Subtract, 0f), (Engine_RayGlow.Blend.CoverSubtract, 0.5f) })
+		{
+			AssertThat(Engine_RayGlow.TryQuad(
+				Vector3.Zero, new(-1, -1), new(1, -1), new(-1, 1), Vector2.Zero, Vector2.One, new Color(1f, 0.5f, 0f, 0.5f), "dark", blend,
+				out Engine_RayGlow.Quad quad)).IsTrue();
+			Engine_RayGlow.Write(numbers, quad, Vector3.Zero, Vector3.Zero, 1f, 0, 1f);
+			AssertThat(numbers[7]).IsEqualApprox(hides, 1e-5f);
+			AssertThat(numbers[12]).IsEqualApprox(-0.5f, 1e-5f);
+			AssertThat(numbers[13]).IsEqualApprox(-0.25f, 1e-5f);
+			AssertThat(numbers[14]).IsEqualApprox(0f, 1e-5f);
+		}
+	}
+
+	/// <summary>The engine gets the title's haze: the curve its numbers give is the one the shaders draw.</summary>
+	[TestCase]
+	public void TheHazeIsTheOneThatIsDrawn()
+	{
+		var state = new Refii.Level.AtmosphereState { HasFog = true, FogOpticalDepthAtFar = 500f, FogRecipFarRange = 1f / 800f, FogExponent = 1.2f };
+		state.BetaRayleigh[0] = 0.001f;
+		state.BetaMie[0] = 0.002f;
+		state.ScatteringMisc[0] = 10f;
+		state.ScatteringMisc[2] = 0.05f;
+		state.LutHg[0] = 1f;
+		state.LutHg[1] = 1f;
+		state.LutBetaMiePhase[0] = 0.003f;
+		state.LutColourA[0] = state.LutColourB[0] = 0.6f;
+		var numbers = new float[Engine_RayHaze.Size];
+		Engine_RayHaze.Fill(numbers, state, Vector3.Up, 0.5f);
+
+		// Without the close look-up, whose table starts half an entry later.
+		float past = 200f - 10f - 3.90625f;
+		float drawn = MathF.Exp(-0.003f * 0.5f * 500f * MathF.Pow(past / 800f, 1.2f));
+		float traced = MathF.Exp(-numbers[0] * MathF.Pow(MathF.Min((200f - numbers[3]) * numbers[4], numbers[6]), numbers[5]));
+		AssertThat(traced).IsEqualApprox(drawn, 1e-4f);
+		AssertThat(new Vector3(numbers[12], numbers[13], numbers[14])).IsEqual(Vector3.Up);
+		AssertThat(numbers[16]).IsEqualApprox(0.6f, 1e-3f);
+		AssertThat(numbers[Engine_RayHaze.Size - 3]).IsEqualApprox(0.6f, 1e-3f);
+
+		var later = (float[])numbers.Clone();
+		later[0] *= 1.005f;
+		AssertThat(Engine_RayHaze.Differs(later, numbers)).IsFalse();
+		later[0] *= 1.05f;
+		AssertThat(Engine_RayHaze.Differs(later, numbers)).IsTrue();
+	}
 }

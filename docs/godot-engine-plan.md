@@ -44,8 +44,8 @@ Keep an effect only if it looks better and you would accept its cost.
 - **See-through surfaces.** Glass and water send their own rays for reflections, and reflections show glass, smoke and spells.
   A fading object and smoke reflect nothing themselves and get no ambient occlusion: the engine finds those per pixel, for
   what is solid behind them. They are short or shapeless, so nothing more is planned.
-- **Left out of traced reflections:** the drifting motes of the magic circle (they move on the graphics card alone), effects
-  that darken by subtracting, haze (the game's own shaders draw it), and other water (its painted bed shows instead).
+- **What a reflection simplifies:** water inside another reflection is a still sheet without waves or foam; the sprites a mirror
+  shows (flames, smoke, sparks) have no haze of their own.
 - **The sorting of surfaces by name** has never seen the game's own texture names. `surfaces.txt` in the log folder lists what
   it decided and why; wrong words belong in `Engine_SurfaceFinish`.
 - **NVIDIA Ray Reconstruction** is built and off by default: NVIDIA's own trained filter in place of ours for all the traced

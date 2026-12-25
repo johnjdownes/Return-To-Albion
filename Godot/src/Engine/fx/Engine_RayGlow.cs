@@ -49,11 +49,45 @@ public static class Engine_RayGlow
 		/// <summary>Adds its light in the additive layer, whose compositing boosts it once more.</summary>
 		AddInLayer,
 
+		/// <summary>Takes its colour away from what is behind it.</summary>
+		Subtract,
+
 		/// <summary>Hides what is behind it by its alpha and adds its colour.</summary>
 		Cover,
 
 		/// <summary>The same with a colour that is still to be multiplied by the texture's alpha.</summary>
 		CoverStraight,
+
+		/// <summary>Hides what is behind it by its alpha and takes its colour away as well.</summary>
+		CoverSubtract,
+	}
+
+	/// <summary>In place of a texture's name: a round spark, made here.</summary>
+	internal const string SparkTexture = ":spark";
+
+	private static ImageTexture? _spark;
+
+	private static Rid TextureRid(string name) => name == SparkTexture ? (_spark ??= MakeSpark()).GetRid() : FableFx.TextureRid(name);
+
+	/// <summary>The motes' own shape (<c>MoteRenderShaderCode</c>), as square roots because the engine squares what it reads.</summary>
+	private static ImageTexture MakeSpark()
+	{
+		const int Size = 32;
+		var pixels = new byte[Size * Size * 4];
+		for (int i = 0; i < Size * Size; i++)
+		{
+			float x = (((i % Size) + 0.5f) * 2f / Size) - 1f, y = (((i / Size) + 0.5f) * 2f / Size) - 1f;
+			float round = (x * x) + (y * y);
+			float light = MathF.Exp(-round * 4.5f) + (0.35f * MathF.Exp(-(MathF.Abs(x) + MathF.Abs(y)) * 9f));
+			light *= Math.Clamp(1f - round, 0f, 1f);
+			pixels[i * 4] = pixels[(i * 4) + 1] = pixels[(i * 4) + 2] = (byte)((MathF.Sqrt(Math.Clamp(light, 0f, 1f)) * 255f) + 0.5f);
+			pixels[(i * 4) + 3] = 255;
+		}
+
+		Image image = Image.CreateFromData(Size, Size, false, Image.Format.Rgba8, pixels);
+		ImageTexture texture = Refii.Textures.Engine_TextureUpload.CreateFromImageSafe(image);
+		Refii.Textures.Engine_TextureUpload.RetireTransientImage(image);
+		return texture;
 	}
 
 	/// <summary>
@@ -105,7 +139,7 @@ public static class Engine_RayGlow
 		Vector2 across = lowerRight - lowerLeft;
 		float halfWidth = across.Length() * 0.5f;
 		float halfHeight = (upperLeft - lowerLeft).Length() * 0.5f;
-		Color shown = Shown(colour);
+		Color shown = Shown(colour, blend);
 		quad = new Quad(
 			position, halfWidth, halfHeight, MathF.Atan2(across.Y, across.X),
 			new Vector2(uvLowerLeft.X, uvUpperRight.Y), new Vector2(uvUpperRight.X - uvLowerLeft.X, uvLowerLeft.Y - uvUpperRight.Y),
@@ -164,7 +198,7 @@ public static class Engine_RayGlow
 		Vector3 up = turned ? -along : -across; // The texture's rows run downward.
 		var size = new Vector2(turned ? uvAcross.X : uvAlong.X, turned ? uvAlong.Y : uvAcross.Y);
 		float width = right.Length(), height = up.Length();
-		Color shown = Shown(strip.Colour);
+		Color shown = Shown(strip.Colour, blend);
 		quad = default;
 		Vector3 facing = up.Cross(right);
 		if (width < 0.01f || height < 0.01f || facing.LengthSquared() < 1e-10f || !CanBeSeen(shown, blend))
@@ -189,11 +223,14 @@ public static class Engine_RayGlow
 		return MathF.Atan2(right.Dot(engineRight.Cross(facing)), right.Dot(engineRight));
 	}
 
-	private static Color Shown(Color colour) =>
-		new(MathF.Max(colour.R * colour.A, 0f), MathF.Max(colour.G * colour.A, 0f), MathF.Max(colour.B * colour.A, 0f), Math.Clamp(colour.A, 0f, 1f));
+	private static Color Shown(Color colour, Blend blend)
+	{
+		float light = blend is Blend.Subtract or Blend.CoverSubtract ? -colour.A : colour.A;
+		return new(MathF.Max(colour.R, 0f) * light, MathF.Max(colour.G, 0f) * light, MathF.Max(colour.B, 0f) * light, Math.Clamp(colour.A, 0f, 1f));
+	}
 
 	private static bool CanBeSeen(Color shown, Blend blend) =>
-		MathF.Max(shown.R, MathF.Max(shown.G, shown.B)) > 0.01f || (blend >= Blend.Cover && shown.A > 0.02f);
+		MathF.Max(MathF.Abs(shown.R), MathF.Max(MathF.Abs(shown.G), MathF.Abs(shown.B))) > 0.01f || (blend >= Blend.Cover && shown.A > 0.02f);
 
 	/// <summary>Writes <paramref name="quad"/> as the engine takes it. Pure.</summary>
 	public static void Write(Span<float> into, in Quad quad, Vector3 position, Vector3 facing, float scale, int texture, float brightness)
@@ -293,7 +330,7 @@ public static class Engine_RayGlow
 		textures.Clear();
 		foreach (string name in TextureIndex.Keys)
 		{
-			textures.Add(FableFx.TextureRid(name));
+			textures.Add(TextureRid(name));
 		}
 
 		if (_sent && _sentTo != scenario)
@@ -336,7 +373,7 @@ public static class Engine_RayGlow
 		int texture = -1;
 		if (quad.Texture.Length != 0 && !TextureIndex.TryGetValue(quad.Texture, out texture))
 		{
-			if (TextureIndex.Count == MaxTextures || !FableFx.TextureRid(quad.Texture).IsValid)
+			if (TextureIndex.Count == MaxTextures || !TextureRid(quad.Texture).IsValid)
 			{
 				return;
 			}

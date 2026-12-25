@@ -990,6 +990,7 @@ public static class Engine_LevelLighting
 			: Engine_LightingFrame.OutdoorFogScale;
 
 		LastInteriorFog.Set(FableInteriorFogName, effectiveFogScale);
+		HazeScale = effectiveFogScale;
 		LastInteriorBake.Set(FableInteriorBakeName, interior ? Engine_LightingFrame.InteriorBakeScale : 1.0f);
 		LastSkyAmbient.Set(FableSkyAmbientName, new Vector4(
 			frame.AmbientColour[0] * frame.AmbientEnergy * ambientScale,
@@ -1282,6 +1283,9 @@ public static class Engine_LevelLighting
 	private static readonly Engine_LastWritten<float> LastInterior = new();
 	private static readonly Engine_LastWritten<Vector3> LastAmbientRef = new();
 	private static readonly Engine_LastWritten<float> LastInteriorFog = new();
+
+	/// <summary>How thick the haze is here against the title's own, as the shaders were told last.</summary>
+	internal static float HazeScale { get; private set; } = 1f;
 	private static readonly Engine_LastWritten<float> LastInteriorBake = new();
 	private static readonly Engine_LastWritten<Vector4> LastSkyAmbient = new();
 	private static readonly Engine_LastWritten<float> LastVolumetricFogEnd = new();

@@ -119,6 +119,7 @@ public static class Engine_RemasterMagicCircle
 		public float LastMoteAlpha = -1f;
 		public bool LastLightVisible;
 		public bool ShownToRays;
+		public float MotesSince;
 		public Vector3 LastLightPos = new(float.NaN, float.NaN, float.NaN);
 		public float LastLightRange = -1f;
 		public float LastLightEnergy = -1f;
@@ -135,6 +136,7 @@ public static class Engine_RemasterMagicCircle
 	private static readonly StringName ClimbHeightParam = "climb_height";
 	private static readonly StringName SpinRateParam = "spin_rate";
 	private static readonly StringName MoteAlphaParam = "mote_alpha";
+	private static readonly StringName MoteTimeParam = "mote_time";
 	private static readonly StringName FxTexParam = "fx_tex";
 	private static readonly StringName HasFxTexParam = "has_fx_tex";
 	private static readonly StringName FxFiligreeTexParam = "fx_filigree_tex";
@@ -166,7 +168,11 @@ public static class Engine_RemasterMagicCircle
 		uniform float spin_rate = 1.15;
 		uniform float mote_alpha = 1.0;
 		uniform float mote_size = 0.10;
+		uniform float mote_time = 0.0;
+		const float MOTE_COUNT = 48.0;
 
+		// Where a mote is follows from its number and mote_time alone, so that Engine_RemasterMagicCircle.TryMote can tell
+		// traced reflections the same. Keep the two alike.
 		uint pcg(uint v) {
 			uint state = v * 747796405u + 2891336453u;
 			uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
@@ -178,17 +184,19 @@ public static class Engine_RemasterMagicCircle
 		}
 
 		void start() {
-			uint s = RANDOM_SEED + NUMBER * 7919u;
-			CUSTOM = vec4(rnd(s) * 6.2831853, rnd(s + 1u) * 0.25, rnd(s + 2u), rnd(s + 3u));
 			TRANSFORM[3].xyz = vec3(0.0, -1000.0, 0.0);
+			COLOR = vec4(0.0);
 		}
 
 		void process() {
-			CUSTOM.y += DELTA / LIFETIME;
-			float t = CUSTOM.y;
-			if (t >= 1.0) {
-				ACTIVE = false;
+			float lives = mote_time / LIFETIME - float(INDEX) / MOTE_COUNT;
+			if (lives < 0.0) {
+				COLOR = vec4(0.0);
+				TRANSFORM[3].xyz = vec3(0.0, -1000.0, 0.0);
 			} else {
+				uint s = INDEX * 7919u + uint(lives) * 104729u;
+				CUSTOM = vec4(rnd(s) * 6.2831853, 0.0, rnd(s + 2u), rnd(s + 3u));
+				float t = fract(lives);
 				float r_jitter = 0.92 + 0.16 * CUSTOM.z;
 				float rr = circle_radius * r_jitter * mix(1.0, 0.88, t * 0.55);
 				float ang = CUSTOM.x + spin_rate * t * LIFETIME * (0.75 + 0.5 * CUSTOM.w);
@@ -1083,6 +1091,7 @@ public static class Engine_RemasterMagicCircle
 			if (rig.Motes.Emitting != motesReady)
 			{
 				rig.Motes.Emitting = motesReady;
+				rig.MotesSince = rig.TimeSeconds;
 			}
 			Engine_RayGlow.Dirty |= visible || rig.ShownToRays;
 			rig.ShownToRays = visible;
@@ -1182,6 +1191,7 @@ public static class Engine_RemasterMagicCircle
 			if (MathF.Abs(rig.LastShaderTime - rig.TimeSeconds) > 1e-3f)
 			{
 				rig.RingMaterial.SetShaderParameter(RuneTimeParam, rig.TimeSeconds);
+				rig.MoteProcessMaterial.SetShaderParameter(MoteTimeParam, rig.TimeSeconds - rig.MotesSince);
 				rig.LastShaderTime = rig.TimeSeconds;
 			}
 
@@ -1190,7 +1200,7 @@ public static class Engine_RemasterMagicCircle
 			if (MathF.Abs(rig.LastMoteRadius - rig.SmoothedRadius) > 1e-2f)
 			{
 				rig.MoteProcessMaterial.SetShaderParameter(CircleRadiusParam, rig.SmoothedRadius);
-				rig.MoteProcessMaterial.SetShaderParameter(MoteSizeParam, Math.Clamp(0.10f + (0.010f * rig.SmoothedRadius), 0.10f, 0.20f));
+				rig.MoteProcessMaterial.SetShaderParameter(MoteSizeParam, MoteSizeFor(rig.SmoothedRadius));
 				float ext = rig.SmoothedRadius + 4.0f;
 				rig.Motes.VisibilityAabb = new Aabb(new Vector3(-ext, -6.0f, -ext), new Vector3(ext * 2f, climbHeight + 12.0f, ext * 2f));
 				rig.LastMoteRadius = rig.SmoothedRadius;
@@ -1263,8 +1273,7 @@ public static class Engine_RemasterMagicCircle
 	private const int RayBins = 4;
 
 	/// <summary>
-	/// The rings as traced reflections see them: flat pieces as bright as the shader's pattern is on average. The motes
-	/// move on the graphics card alone and are left out.
+	/// The rings as traced reflections see them, flat pieces as bright as the shader's pattern is on average, and the motes.
 	/// </summary>
 	/// <returns>The middle of the last circle there is, or null without one.</returns>
 	internal static Vector3? GatherGlow(List<Engine_RayGlow.Quad> into)
@@ -1280,9 +1289,85 @@ public static class Engine_RemasterMagicCircle
 
 			at = rig.SmoothedCenter;
 			AppendRings(into, rig.Positions, rig.Colors, rig.SmoothedCenter, rig.LastCoreRad * boost, rig.LastAccentRad * boost, rig.LastShaderAlpha);
+			if (rig.Motes.Visible)
+			{
+				AppendMotes(into, rig, boost);
+			}
 		}
 
 		return at;
+	}
+
+	/// <summary>Motes of one circle, and the seconds each one rises.</summary>
+	internal const int MoteCount = 48;
+
+	/// <inheritdoc cref="MoteCount"/>
+	internal const float MoteLifetime = 1.35f;
+
+	private static void AppendMotes(List<Engine_RayGlow.Quad> into, CircleRig rig, float boost)
+	{
+		Vector3 radiance = rig.LastMoteRadiance * boost;
+		float size = MoteSizeFor(rig.LastMoteRadius);
+		for (int i = 0; i < MoteCount; i++)
+		{
+			if (TryMote(
+				i, rig.TimeSeconds - rig.MotesSince, rig.LastMoteRadius, rig.LastMoteHeight, rig.LastMoteSpin, rig.PerimeterLocalY,
+				out Vector3 at, out float scale, out float alpha) && alpha * rig.LastMoteAlpha > 0.02f)
+			{
+				float half = size * scale * 0.5f;
+				alpha *= rig.LastMoteAlpha;
+				into.Add(new Engine_RayGlow.Quad(
+					rig.SmoothedCenter + at, half, half, 0f, Vector2.Zero, Vector2.One,
+					new Color(radiance.X * alpha, radiance.Y * alpha, radiance.Z * alpha, 0f), Engine_RayGlow.SparkTexture, Engine_RayGlow.Blend.Add));
+			}
+		}
+	}
+
+	private static float MoteSizeFor(float radius) => Math.Clamp(0.10f + (0.010f * radius), 0.10f, 0.20f);
+
+	/// <summary>
+	/// Where mote <paramref name="index"/> is, its size against <c>mote_size</c> and how strongly it glows: the same sums as
+	/// <see cref="MoteProcessShaderCode"/>. False before it first appears. Pure.
+	/// </summary>
+	internal static bool TryMote(
+		int index, float time, float radius, float climb, float spin, ReadOnlySpan<float> ground, out Vector3 at, out float scale, out float alpha)
+	{
+		at = default;
+		scale = alpha = 0f;
+		float lives = (time / MoteLifetime) - (index / (float)MoteCount);
+		if (lives < 0f)
+		{
+			return false;
+		}
+
+		uint seed = unchecked(((uint)index * 7919u) + ((uint)lives * 104729u));
+		float first = Random(seed) * 6.2831853f, third = Random(unchecked(seed + 2u)), fourth = Random(unchecked(seed + 3u));
+		float t = lives - MathF.Floor(lives);
+		float reach = radius * (0.92f + (0.16f * third)) * (1f + ((0.88f - 1f) * t * 0.55f));
+		float angle = first + (spin * t * MoteLifetime * (0.75f + (0.5f * fourth)));
+		float lift = t * climb * (0.75f + (0.45f * fourth));
+		float bob = 0.03f * MathF.Sin((angle * 3f) + (third * 6.2831853f));
+
+		// As the sampler reads the row of heights: linear between texel centres, and around.
+		float turn = angle / 6.2831853f;
+		float texel = ((turn - MathF.Floor(turn)) * ground.Length) - 0.5f;
+		int below = (int)MathF.Floor(texel);
+		float ground0 = ground[(below + ground.Length) % ground.Length], ground1 = ground[(below + 1) % ground.Length];
+		at = new Vector3(
+			MathF.Cos(angle) * reach, ground0 + ((ground1 - ground0) * (texel - below)) + 0.14f + lift + bob, MathF.Sin(angle) * reach);
+		alpha = MathF.Sin(t * MathF.PI) * (0.72f + (0.28f * MathF.Sin((t * 18f) + (first * 5f))));
+		scale = (0.65f + (0.65f * third)) * (1f + ((0.45f - 1f) * t));
+		return true;
+
+		static float Random(uint value)
+		{
+			unchecked
+			{
+				uint state = (value * 747796405u) + 2891336453u;
+				uint word = ((state >> (int)((state >> 28) + 4u)) ^ state) * 277803737u;
+				return ((word >> 22) ^ word) / 4294967295f;
+			}
+		}
 	}
 
 	/// <summary>The pieces of the rings in <paramref name="positions"/>, as <see cref="BuildRingVertices"/> writes them. Pure.</summary>
@@ -1388,8 +1473,8 @@ public static class Engine_RemasterMagicCircle
 		var motes = new GpuParticles3D
 		{
 			Name = "WillMotes",
-			Amount = 48,
-			Lifetime = 1.35,
+			Amount = MoteCount,
+			Lifetime = MoteLifetime,
 			LocalCoords = true,
 			ProcessMaterial = moteProc,
 			DrawPass1 = _moteQuad,

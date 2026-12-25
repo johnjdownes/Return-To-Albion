@@ -95,18 +95,7 @@ func veils(by_shader: bool) -> void:
 	var mirror := plain(Color.WHITE)
 	mirror.metallic = 1.0
 	mirror.roughness = 0.0
-	box(Vector3(0, 0, -2.05), Vector3(8, 5, 0.1), shader_material("""
-shader_type spatial;
-render_mode unshaded;
-varying vec3 world;
-void vertex() { world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
-void fragment() {
-	vec3 way = reflect(normalize(world - CAMERA_POSITION_WORLD), vec3(0.0, 0.0, 1.0));
-	vec3 from = world + vec3(0.0, 0.0, 0.02);
-	vec4 seen = trace_light(from, way, 100.0);
-	vec4 veil = trace_veil(from, way, seen.a > 0.0 ? seen.a : 100.0);
-	ALBEDO = seen.rgb * veil.a + veil.rgb;
-}""") if by_shader else mirror)
+	box(Vector3(0, 0, -2.05), Vector3(8, 5, 0.1), shader_material(MIRROR) if by_shader else mirror)
 	var wall := plain(Color.BLACK)
 	wall.emission_enabled = true
 	wall.emission = Color(0.5, 0.5, 0.5).linear_to_srgb()
@@ -141,6 +130,8 @@ void fragment() {
 	for i in 12: # More than are kept in order: thin smoke, layer upon layer.
 		sprites.append_array(sprite(Vector3(2.6, 0.8, 1.5 + i * 0.1), size, Color(0.0, 0.0, 0.0, 0.1)))
 	sprites.append_array(sprite(Vector3(0, -0.8, 2), size, Color(1, 0, 0, 1), -1, 0.0, Vector3.RIGHT)) # Edge on.
+	sprites.append_array(sprite(Vector3(2.6, -0.8, 2), size, Color(-0.2, 0.0, -9.0, 0))) # Takes light away.
+	sprites.append_array(sprite(Vector3(-0.6, 0.0, 2), size, Color(-0.2, -0.05, 0.0, 0.5))) # And hides some as well.
 	RenderingServer.scenario_set_ray_traced_glow(get_world_3d().scenario, sprites, [texture.get_rid()])
 
 	var seen := await picture("veils_shader" if by_shader else "veils")
@@ -162,8 +153,91 @@ void fragment() {
 	check("turned, right half" + by, at.call(1.4 - 0.15, -0.65), Vector3(0, 0, 1))
 	check("turned, clear part" + by, at.call(1.4 + 0.15, -0.8), Vector3(0.5, 0.5, 0.5))
 	check("many layers" + by, at.call(2.6, 0.8), Vector3.ONE * 0.5 * pow(0.9, 12), 0.03)
+	check("takes light" + by, at.call(2.6, -0.8), Vector3(0.3, 0.5, 0.0))
+	check("takes light and hides" + by, at.call(-0.6, 0.0), Vector3(0.05, 0.2, 0.25))
 	check("edge on" + by, at.call(0.0, -0.8), Vector3(0.5, 0.5, 0.5))
 	RenderingServer.scenario_set_ray_traced_glow(get_world_3d().scenario, PackedFloat32Array(), [])
+
+const MIRROR := """
+shader_type spatial;
+render_mode unshaded;
+varying vec3 world;
+void vertex() { world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	vec3 way = reflect(normalize(world - CAMERA_POSITION_WORLD), vec3(0.0, 0.0, 1.0));
+	vec3 from = world + vec3(0.0, 0.0, 0.02);
+	vec4 seen = trace_light(from, way, 100.0);
+	vec4 veil = trace_veil(from, way, seen.a > 0.0 ? seen.a : 100.0);
+	ALBEDO = seen.rgb * veil.a + veil.rgb;
+}"""
+
+## A mirror at z = -2 and what it shows of a wall behind the camera.
+func before_mirror(by_shader: bool, ambient: float, wall_z: float, eye := Vector3.ZERO) -> void:
+	set_rays(0 if by_shader else 2, by_shader, 0)
+	start(eye, eye + Vector3.FORWARD, ambient)
+	var mirror := plain(Color.WHITE)
+	mirror.metallic = 1.0
+	mirror.roughness = 0.0
+	box(Vector3(0, eye.y, -2.05), Vector3(16, 12, 0.1), shader_material(MIRROR) if by_shader else mirror)
+	glowing(Vector3(0, 0, wall_z + 0.05), Vector3(30, 30, 0.1))
+
+func glowing(at: Vector3, size: Vector3) -> void:
+	var wall := plain(Color.BLACK)
+	wall.emission_enabled = true
+	wall.emission = Color(0.5, 0.5, 0.5).linear_to_srgb()
+	box(at, size, wall)
+
+## Haze lies over what a mirror shows, by the way from the mirror. The floor is on screen too, and draws haze itself.
+func haze(by_shader: bool) -> void:
+	before_mirror(by_shader, 0.0, 4.0)
+	box(Vector3(0, -0.55, -1), Vector3(4, 0.1, 1.9), shader_material("""
+shader_type spatial;
+render_mode unshaded;
+varying vec3 world;
+void vertex() { world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	vec3 way = world - CAMERA_POSITION_WORLD;
+	float through = exp(-0.3 * length(way));
+	ALBEDO = vec3(0.5) * through + vec3(0.0, 0.6 * max(normalize(way).z, 0.0), 0.0) * (1.0 - through);
+}"""))
+	var numbers := PackedFloat32Array([3, 3, 3, 0, 0.1, 1, 1000, 1e6, 0, 0, 0, 0, 0, 0, 1, 0])
+	for i in 16:
+		numbers.append_array([0.0, 0.6 * i / 15.0, 0.0])
+	RenderingServer.scenario_set_ray_traced_haze(get_world_3d().scenario, numbers)
+	var seen := await picture("haze_shader" if by_shader else "haze")
+	RenderingServer.scenario_set_ray_traced_haze(get_world_3d().scenario, PackedFloat32Array())
+	var by := " (shader)" if by_shader else ""
+	var wanted := func(distance: float, along: float) -> Vector3:
+		var through := exp(-0.3 * distance)
+		return Vector3.ONE * 0.5 * through + Vector3(0, 0.6 * along, 0) * (1.0 - through)
+	check("haze before a wall" + by, read(seen, Vector3(0, 0, -8)), wanted.call(6.0, 1.0))
+	check("haze before a place on screen" + by, read(seen, Vector3(0, -0.5, -3)), wanted.call(1.014, 0.986))
+	var without := await picture("haze_none")
+	check("no haze" + by, read(without, Vector3(0, 0, -8)), Vector3.ONE * 0.5)
+
+## Water behind the camera: it hides more the longer the way through it, and mirrors the sky.
+func water(by_shader: bool) -> void:
+	before_mirror(by_shader, 0.2, 8.0, Vector3(0, 2, 0))
+	glowing(Vector3(0, -2.05, 3), Vector3(30, 0.1, 9)) # The bed.
+	var sheet := shader_material("""
+shader_type spatial;
+render_mode blend_mix, unshaded;
+uniform bool ray_traced_see_through = true;
+uniform vec4 ray_traced_albedo = vec4(0.0, 1.0, 0.0, 0.0);
+uniform float ray_traced_absorption = 0.5;
+void fragment() { ALPHA = 0.5; }""")
+	box(Vector3(0, -1, 3), Vector3.ONE, sheet).mesh = PlaneMesh.new()
+	(room.get_child(-1) as MeshInstance3D).scale = Vector3(1.5, 1, 1.5)
+	box(Vector3(1, 4, 2), Vector3.ONE, sheet).mesh = PlaneMesh.new() # Above, so rays only meet it from below.
+	var seen := await picture("water_shader" if by_shader else "water")
+	var by := " (shader)" if by_shader else ""
+	var steep := 3.0 / Vector3(0, 3, 7).length()
+	var mirrors := 0.02 + 0.98 * pow(1.0 - steep, 5.0)
+	var through := exp(-0.5 / steep)
+	check("water" + by, read(seen, Vector3(0, -1, -7)),
+		Vector3.ONE * (0.5 * through * (1.0 - mirrors) + 0.2 * mirrors) + Vector3(0, 0.2 * (1.0 - through) * (1.0 - mirrors), 0), 0.03)
+	check("bed beside it" + by, read(seen, Vector3(4, -2, -7)), Vector3.ONE * 0.5)
+	check("water from below" + by, read(seen, Vector3(2, 6, -12)), Vector3.ONE * 0.5)
 
 ## Behind the camera, one patch is lit by a single lamp and one by six that add up to it. In the mirror they are alike.
 func many_lamps() -> void:
@@ -223,6 +297,9 @@ func _ready() -> void:
 	print("status: ", ProjectSettings.get_setting(RT + "status", "missing"))
 	await veils(false)
 	await veils(true)
+	for by_shader: bool in [false, true]:
+		await haze(by_shader)
+		await water(by_shader)
 	await many_lamps()
 	await bowl()
 	print("%d failed" % failed)

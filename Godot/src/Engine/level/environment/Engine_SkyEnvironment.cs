@@ -243,6 +243,9 @@ public static class Engine_SkyEnvironment
     /// <summary>The most recently published <see cref="AtmosphereState"/> for the standing region.</summary>
     public static AtmosphereState? LastAtmosphereState => _lastAtmosphereState;
 
+    /// <summary>The way to the sun in the world as the haze takes it: <c>atmos_sun</c>, back from the dome's axes.</summary>
+    internal static Vector3 HazeSun => new(-_publishedSun.X, _publishedSun.Z, _publishedSun.Y);
+
     /// <summary>Publishes one atmosphere update, including guarded immutable near-fog endpoints.</summary>
     /// <param name="frame">The evaluated sky orientation used by the dome and fog.</param>
     /// <param name="theme">The resolved region theme; the supplied state already contains its fog curve.</param>

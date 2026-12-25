@@ -22,6 +22,8 @@ public static class Engine_WaterMaterial
     private static readonly StringName WaterQualityTierName = "water_quality_tier";
     private static readonly StringName WBiasName = "w_bias";
     private static readonly StringName WDeepName = "w_deep";
+    private static readonly StringName RayTracedAlbedoName = "ray_traced_albedo";
+    private static readonly StringName RayTracedMirrorName = "ray_traced_mirror";
     private static readonly StringName WEdgeName = "w_edge";
     private static readonly StringName WGlitName = "w_glit";
     private static readonly StringName WMaskBoundsName = "w_mask_bounds";
@@ -274,6 +276,7 @@ public static class Engine_WaterMaterial
         public Vector4 Scale;
         public Vector4 Surface;
         public Vector4 Deep;
+        public Color Rays;
         public Vector4 Reflp;
         public Vector4 Glit;
         public Vector4 Edge;
@@ -703,6 +706,15 @@ public static class Engine_WaterMaterial
         {
             phase.Deep = deep;
             material.SetShaderParameter(WDeepName, deep);
+        }
+
+        var rays = new Color(
+            Mathf.Lerp(surface.X, deep.X, 0.6f), Mathf.Lerp(surface.Y, deep.Y, 0.6f), Mathf.Lerp(surface.Z, deep.Z, 0.6f), 0f);
+        if (first || phase.Rays != rays)
+        {
+            phase.Rays = rays;
+            material.SetShaderParameter(RayTracedAlbedoName, new Vector4(rays.R, rays.G, rays.B, 0f));
+            material.SetShaderParameter(RayTracedMirrorName, Math.Clamp(deep.W, 0f, 1f));
         }
 
         var reflp = new Vector4(

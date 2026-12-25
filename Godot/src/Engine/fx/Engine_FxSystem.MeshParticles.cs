@@ -852,7 +852,7 @@ public sealed partial class Engine_FxSystem
 
     /// <summary>
     /// Adds the quads of the last emit to <paramref name="into"/> as rays take them: flames, smoke, ribbons and rings.
-    /// Those that darken by subtracting are left out. <paramref name="layerPresent"/> says whether the additive layer
+    /// <paramref name="layerPresent"/> says whether the additive layer
     /// composites the ONE/ONE ones.
     /// </summary>
     internal void GatherGlow(List<Engine_RayGlow.Quad> into, bool layerPresent)
@@ -867,6 +867,8 @@ public sealed partial class Engine_FxSystem
                 case "mix": blend = Engine_RayGlow.Blend.Cover; break;
                 case "mixalpha": blend = Engine_RayGlow.Blend.CoverStraight; break;
                 case "darken": blend = Engine_RayGlow.Blend.Cover; break;
+                case "sub": blend = Engine_RayGlow.Blend.Subtract; break;
+                case "revsub": blend = Engine_RayGlow.Blend.CoverSubtract; break; // Drawn as a darken pass and a sub pass.
                 default: continue;
             }
 

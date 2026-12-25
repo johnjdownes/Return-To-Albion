@@ -156,5 +156,6 @@ public sealed partial class Engine_FxDriver : Node
         Engine_RemasterMagicCircle.Step(world);
         Engine_FxLightLimit.Tick(camera, delta);
         Engine_RayGlow.Publish(Systems, camera is not null && GodotObject.IsInstanceValid(camera) ? camera : null);
+        Refii.Lighting.Engine_RayHaze.Publish(camera);
     }
 }

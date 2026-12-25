@@ -55,13 +55,16 @@ A material tells rays about itself by the names of its uniforms:
 | `ray_traced_exact_pose` | Its vertex shader's movement matters |
 | `ray_traced_solid_caster` | It discards, but only casts shadows and casts them as if solid |
 | `ray_traced_see_through` | It is blended, and reflections show it by its colour and alpha. `StandardMaterial3D` needs no such word |
+| `ray_traced_absorption` | A see-through surface that is water: this much a meter is what it takes away, so it hides more the deeper it is. The alpha of `ray_traced_albedo` is how much it hides at no depth. It mirrors the sky, and rays from below miss it |
+| `ray_traced_mirror` | How strongly that water mirrors; 1 is real water |
 
-Two methods of `RenderingServer` tell rays about fire and smoke:
+Three methods of `RenderingServer` tell rays about fire, smoke and haze:
 
 | Method | What it does |
 |---|---|
 | `light_set_ray_traced_shadow(light, enabled, source_size, clear_radius, near_caster_mask)` | The light competes for one of the eight traced shadows without having a shadow map. `source_size` is the radius of the flame. Nearer to it than `clear_radius` only casters on `near_caster_mask` count, so the bowl it burns in does not put it out |
-| `scenario_set_ray_traced_glow(scenario, sprites, textures)` | Sprites that reflections show: flames, smoke, ribbons, rings. Twenty numbers each. They face the ray or keep a direction, and add light, hide, or both |
+| `scenario_set_ray_traced_glow(scenario, sprites, textures)` | Sprites that reflections show: flames, smoke, ribbons, rings. Twenty numbers each. They face the ray or keep a direction, add light or take it away, hide, or both |
+| `scenario_set_ray_traced_haze(scenario, haze)` | The haze that the project's own shaders draw. 64 numbers: the curve, the near colour, and sixteen far colours by the angle to the sun. A reflection then has the haze between the mirror and what it shows, not the one towards the camera |
 
 Omni and spot lights off screen light what reflections and bounced light find there. A light on no visual layer does only that.
 The two that matter most at a place each get a ray to see what is in the way; one ray, to one picked at random, stands for all
@@ -69,7 +72,7 @@ the others.
 
 See-through things never block light. Reflections show the nearest four along a ray in order and the rest as one. A see-through
 surface whose shader traces rays gets the traced lamp shadows too, with hard edges. Left out: materials that subtract or
-multiply, GPU particles, and fog.
+multiply, particles (the project describes them as sprites), and the engine's own fog.
 
 A material that calls `screen_occlusion()` or `screen_reflection()` applies the result itself.
 
@@ -148,7 +151,7 @@ Run each from its folder with a built editor: `<engine> --rendering-driver d3d12
 |---|---|
 | `tests/d3d12-rays` | 55 ray tracing results against values worked out on the CPU. Exits with 1 if any failed |
 | `tests/rays` | Every ray tracing effect in one room; saves a picture of each |
-| `tests/rays`, scene `veils.tscn` | 46 checks of flames, smoke, glass, many lamps and shadows from a flame in a bowl, against worked-out colours. Exits with 1 if any failed |
+| `tests/rays`, scene `veils.tscn` | 62 checks of flames, smoke, glass, water, haze, many lamps and shadows from a flame in a bowl, against worked-out colours. Exits with 1 if any failed |
 | `tests/refresh` | The two calls above: late geometry and camera cuts. Exits with 1 if any failed |
 | `tests/upscale` | A compositor effect after upscaling, with each scaling mode. Exits with 1 if it missed the shown picture |
 | `tests/sun` | Traced sun shadows against shadow maps, with `-- stress`: bending, new and freed meshes, copies, a second view |

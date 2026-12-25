@@ -1162,7 +1162,7 @@ void fragment() {
             traced_veil = trace_veil(traced_from, traced_way, traced_light.a > 0.0 ? traced_light.a : 1000.0);
         }
 #endif
-        traced_light = traced_light.a > 0.0 ? vec4(traced_light.rgb * traced_veil.a + traced_veil.rgb, 1.0) : vec4(traced_veil.rgb, 1.0 - traced_veil.a);
+        traced_light = traced_light.a > 0.0 ? vec4(max(traced_light.rgb * traced_veil.a + traced_veil.rgb, vec3(0.0)), 1.0) : vec4(max(traced_veil.rgb, vec3(0.0)), 1.0 - traced_veil.a);
 #else
         traced_light = screen_reflection();
 #endif

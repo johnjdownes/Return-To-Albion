@@ -84,6 +84,14 @@ uniform bool has_terrain_height = false;
 uniform vec4 w_body_bounds = vec4(0.0);
 uniform bool has_body_bounds = false;
 
+// For the engine's ray tracing: other surfaces reflect this one as a still sheet that mirrors the sky and hides more the
+// deeper it is. The alpha is how much it hides where it is shallow.
+uniform bool ray_traced_see_through = true;
+uniform bool ray_traced_rest_pose = true;
+uniform vec4 ray_traced_albedo = vec4(0.05, 0.1, 0.1, 0.0);
+uniform float ray_traced_absorption = 0.9;
+uniform float ray_traced_mirror = 1.0;
+
 global uniform vec3 fable_sun_toward;
 global uniform vec3 fable_sun_colour;
 global uniform float fable_emission_boost = 1.0;
@@ -1311,7 +1319,7 @@ void fragment() {
 				}
 			}
 
-			refl_col = refl_col * traced_veil.a + traced_veil.rgb;
+			refl_col = max(refl_col * traced_veil.a + traced_veil.rgb, vec3(0.0));
 			vec3 lit_emissive = (refr_transmitted * (1.0 - F)) + (refl_col * F);
 			vec3 lit_albedo = volume_albedo * (1.0 - F);
 

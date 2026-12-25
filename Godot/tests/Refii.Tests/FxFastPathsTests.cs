@@ -216,9 +216,9 @@ public sealed class FxFastPathsTests
 			var glow = new List<Engine_RayGlow.Quad>();
 			system.GatherGlow(glow, layerPresent: true);
 			var expected = new List<(string Mode, (Vector3 Pos, Vector2 Uv, Color Col, Vector2 Off, Vector4 Motion)[] Corners)>();
-			foreach (Batch batch in Snapshot(system).Values.Where(b => b.Mode is "add" or "addone" or "mix" or "mixalpha" or "darken"))
+			foreach (Batch batch in Snapshot(system).Values.Where(b => b.Mode is "add" or "addone" or "mix" or "mixalpha" or "darken" or "sub" or "revsub"))
 			{
-				bool covers = batch.Mode is not ("add" or "addone");
+				bool covers = batch.Mode is not ("add" or "addone" or "sub");
 				float light = batch.Mode == "darken" ? 0f : 1f;
 				bool Seen((Vector3 Pos, Vector2 Uv, Color Col, Vector2 Off, Vector4 Motion) v) =>
 					v.Col.A * Math.Max(v.Col.R, Math.Max(v.Col.G, v.Col.B)) * light > 0.01f || (covers && v.Col.A > 0.02f);
@@ -250,6 +250,8 @@ public sealed class FxFastPathsTests
 					"add" => Engine_RayGlow.Blend.Add,
 					"addone" => Engine_RayGlow.Blend.AddInLayer,
 					"mixalpha" => Engine_RayGlow.Blend.CoverStraight,
+					"sub" => Engine_RayGlow.Blend.Subtract,
+					"revsub" => Engine_RayGlow.Blend.CoverSubtract,
 					_ => Engine_RayGlow.Blend.Cover,
 				});
 				foreach ((Vector3 pos, Vector2 uv, Color col, Vector2 off, _) in corners)
@@ -260,7 +262,7 @@ public sealed class FxFastPathsTests
 					Vector2 seen = quad.UvOffset + (quad.UvSize * ((new Vector2(at.X, -at.Y) * 0.5f) + new Vector2(0.5f, 0.5f)));
 					AssertThat(seen.DistanceTo(uv)).IsLess(1e-3f);
 					AssertThat(pos).IsEqual(quad.Position);
-					AssertThat(quad.Colour.G).IsEqualApprox(mode == "darken" ? 0f : col.G * col.A, 1e-5f);
+					AssertThat(quad.Colour.G).IsEqualApprox(mode switch { "darken" => 0f, "sub" or "revsub" => -col.G * col.A, _ => col.G * col.A }, 1e-5f);
 					AssertThat(quad.Colour.A).IsEqualApprox(Math.Clamp(col.A, 0f, 1f), 1e-5f);
 				}
 
