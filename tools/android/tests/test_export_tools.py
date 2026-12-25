@@ -127,6 +127,9 @@ class ElfAndExportTests(unittest.TestCase):
     def test_only_exact_teardown_error_whitelisted(self):
         harmless = 'ERROR: EditorSettings not instantiated yet when getting setting "export/android/shutdown_adb_on_exit".'
         self.assertEqual(export_errors(harmless), [])
+        window = "ERROR: Attempting to parent and popup a dialog that already has a parent."
+        self.assertEqual(export_errors(window), [])
+        self.assertEqual(len(export_errors(window + " Export failed.")), 1)
         self.assertEqual(len(export_errors(harmless + "\nERROR: Can't write APK")), 1)
         self.assertEqual(len(export_errors("ERROR: EditorSettings failed\nBuild FAILED\nfile.cs: error CS1234: bad")), 3)
 

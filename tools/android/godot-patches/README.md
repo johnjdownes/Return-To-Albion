@@ -1,19 +1,16 @@
-# Godot 4.7.1 patches for the Android templates
+# Engine patches for the Android templates
 
-**The game is on Godot 4.9 now, and the templates and scripts are not, so Android cannot be exported.** `docs/android.md` has
-what is left to do. The patches themselves are moved: `4.9/` has the eleven our engine does not have yet, to apply in name
-order on top of `tools/godot-engine/engine.patch`. 0002 and 0004 to 0008 are in the engine already. The files beside this
-one are for 4.7.1, and `build-templates.py` uses only those.
+The Android templates are built from our own Godot 4.9 (`tools/godot-engine`), the same source as the desktop, with the
+eleven patches in `4.9/` on top, in name order. The table below lists all seventeen there were for Godot 4.7.1: 0002 and
+0004 to 0008 are in our engine already, and `4.9/` has the rest. The files beside this one are the 4.7.1 originals, kept
+for reference; `build-templates.py` does not use them.
 
-Checked for 4.9 without a phone, with the Mobile renderer on Linux: they build, and each switch, on or off, draws the same
-picture as the engine without them. 0001 and 0003 are phone-only code, which has not been compiled.
-
-The Android export uses Godot templates built with these patches. The desktop runs our own
-Godot 4.9 (`tools/godot-engine`).
+The engine compiles for Android with all of them and has not run on a phone yet. With the Mobile renderer on Linux, each
+switch, on or off, draws the same picture as the engine without them.
 
 Most of them exist for Godot's separate render thread (`rendering/driver/threads/thread_model = 2`),
 which lets the main thread run the next frame while the last one draws: about 20% more frames on
-a GPU-bound Galaxy S10e. Stock 4.7.1 is not safe with it on Android. Four fix races in the C#
+a GPU-bound Galaxy S10e, measured on 4.7.1. Stock 4.7.1 is not safe with it on Android. Four fix races in the C#
 bindings that the render thread and a compacting GC expose; they are not Android-specific, only
 much rarer on the desktop.
 
@@ -40,19 +37,19 @@ much rarer on the desktop.
 ## Building
 
 ```
-tools/android/godot-patches/build-templates.py \
-  --godot-source <godot 4.7.1-stable checkout> \
-  --official-templates <official 4.7.1 .NET templates> \
-  --out <patched templates>
+tools/android/godot-patches/build-templates.py --work <folder, about 5 GB> --out <templates>
 ```
 
-Then export with `tools/android/export-apk.py --templates <patched templates> ...`
-(`build-apk.py` does both). Only the debug template's arm64 library is rebuilt, because the export
-runs `--export-debug`.
+It needs `ANDROID_HOME` with NDK 29.0.14206865, build-tools 36.1.0, platform 36 and platform-tools, `JAVA_HOME` with
+JDK 17, SCons and .NET 10. `--gradle-archive` takes Gradle's zip from a file where its own site cannot be reached. It fetches
+the engine source, applies the patches, and builds the arm64 debug template and the Gradle project, because the export
+runs `--export-debug`. A second run with the same patches builds only what changed.
+
+Then export with `tools/android/export-apk.py --templates <templates> ...` (`build-apk.py` does both).
 
 The game reads `android_render_thread = true` from refii.toml and writes the thread model into
-`user://renderer.cfg` for the next launch (`AndroidRenderThread`). Leave it off with the official
-templates: the resume crash is in the engine.
+`user://renderer.cfg` for the next launch (`AndroidRenderThread`). Leave it off with templates built without
+these patches: the resume crash is in the engine.
 
 ## On a Godot upgrade
 

@@ -15,7 +15,7 @@
     libmonosgen is packaged. The default android-arm64 (Mono) export is untouched.
 
     - PublishAotUsingRuntimePack / DisableUnsupportedError: linux-bionic is a community NativeAOT
-      target in .NET 9; the ILCompiler and runtime come from the bionic runtime packs.
+      target in .NET 10 too; the ILCompiler and runtime come from the bionic runtime packs.
     - The game assembly and GodotSharp are trimmer roots, as in Godot's own iOS NativeAOT
       setup: Godot finds script classes and their members through reflection, and the game
       serializes its own types with reflection-based System.Text.Json.
@@ -55,7 +55,7 @@
     own namespace, and the APK audit requires exactly one SONAME equal to the packaged file name
     (Godot adds the lib prefix when packaging) and no RPATH/RUNPATH.
 
-    The .NET 9 ILCompiler also passes the runtime archives and the export version script to the
+    The ILCompiler also passes the runtime archives and the export version script to the
     linker unquoted, so a path with a space (this checkout's "Fable 2 Remake", a NuGet cache
     under it) splits into several arguments. Every argument with a space and no quote is quoted
     whole, in place, keeping the linker's argument order.
