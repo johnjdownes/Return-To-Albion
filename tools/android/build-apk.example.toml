@@ -10,7 +10,7 @@ templates = "/tools/godot-templates-android"
 # (a folder of its own, 15 GB; needs NDK r29 in the SDK below).
 # engine_work = "/build/refii-godot-android"
 
-dotnet = "/usr/share/dotnet"                     # .NET 10 SDK with the android workload
+dotnet = "/usr/share/dotnet"                     # .NET 10 SDK
 jdk = "/usr/lib/jvm/java-17-openjdk-amd64"
 sdk = "/opt/android-sdk"                         # platform 36, build-tools 36.1.0
 ndk = "/opt/android-sdk/ndk/28.2.13676358"       # r28c

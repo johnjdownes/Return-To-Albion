@@ -172,7 +172,7 @@ Mods use the native `.f2mod` format, with conflict detection and archetype inher
 ### Android
 
 > [!WARNING]
-> The code in this branch can't be exported to Android at the moment. The game moved to a newer Godot. The Android engine changes have been moved with it, but that engine hasn't been built for Android yet. See [docs/android.md](docs/android.md).
+> The game moved to a newer Godot. The Android app builds with it and passes the automatic checks, but it hasn't been run on a phone yet. See [docs/android.md](docs/android.md).
 
 The Android ARM64 build needs Android 12 or later and roughly a Snapdragon 855 or better. You can play with touch controls, which can be rearranged, or with a Bluetooth Xbox or PlayStation controller.
 

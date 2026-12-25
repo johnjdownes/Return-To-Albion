@@ -53,8 +53,8 @@ Keep an effect only if it looks better and you would accept its cost.
   can only be judged on a real card (`dlss-plan.md`, step 13).
 - **AMD Frame Generation** works on any card but takes over how the engine shows its pictures, as NVIDIA's does. Worth doing
   once FSR 4 has run on a real card and someone with a Radeon can test it.
-- **Android** cannot be exported from this version yet. Its engine patches are moved to 4.9; the export scripts and the
-  templates are not, and it needs a phone to test on. `android.md` has the details.
+- **Android** builds from this version: engine, native runtime, phone compiler and a signed app. It needs a phone to test
+  on. `android.md` has the details.
 - **No engine release is published**, so the builds on GitHub fail until one is. The `Engine` workflow makes it.
 - **Not planned:** full path tracing (the game's baked light and colours are not physical, so it would mean relighting the
   game) and light patterns through water (much cost for little).

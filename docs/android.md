@@ -8,7 +8,7 @@ generates, compiles and links the game module there: about 20 minutes on a Galax
 (runtime libraries, headers, hooks or version configs). The APK contains no game files,
 generated source or game module.
 
-Tested on a Galaxy S25+ (Snapdragon 8 Elite, 12 GB, Android 17) and a Galaxy S10e
+Tested with Godot 4.7.1 on a Galaxy S25+ (Snapdragon 8 Elite, 12 GB, Android 17) and a Galaxy S10e
 (Snapdragon 855, 8 GB, Android 12): the game plays with an Xbox controller or touch
 controls, saves and loads, and mods, photo mode, Murgo's mirror, the pub games and RexNet
 co-op work, with the gaps listed at the end.
@@ -37,11 +37,11 @@ co-op work, with the gaps listed at the end.
   unified 5-tier `graphics_preset` (`Ultra Low`, `Low`, `Balanced`, `High`, `Ultra`, plus
   `Custom`) in `Godot/src/launcher/settings/GraphicsPresets.cs` is shared across desktop and
   mobile builds and adapts to renderer and touch capabilities (`SettingMetadata.ActiveCapabilities`).
-- **Godot. NO ANDROID BUILD HAS BEEN MADE WITH THIS ENGINE YET.** The game moved to our own Godot 4.9 and .NET 10
-  (`tools/godot-engine`), and the scripts in `tools/android` are written for them, but nothing below has been run since.
-  Of the seventeen old engine patches (`tools/android/godot-patches/README.md`), 0002 and 0004 to 0008 are in the engine
-  already, and the other eleven are moved to it, in `tools/android/godot-patches/4.9`. Still to do: build the templates
-  (`godot-patches/build-templates.py`), export, and test on a phone.
+- **Godot. THE BUILD WITH OUR OWN ENGINE HAS NOT RUN ON A PHONE YET.** The game moved to our own Godot 4.9 and .NET 10
+  (`tools/godot-engine`). On 25 December 2026 the templates, the native runtime, the phone compiler and a signed APK
+  were built from it, each with its own script below, and `verify-apk.py` passed the APK. That only inspects the file.
+  The phones and times on this page are from the 4.7.1 builds. The seventeen old engine patches are all accounted for
+  (`tools/android/godot-patches/README.md`): six are in the engine, eleven in `tools/android/godot-patches/4.9`.
 
 Shared C# that runs on Android must also work under NativeAOT: no reflection-based
 System.Text.Json (use `Engine_Json` and the source-generated contexts), no OpenSSL (hash
@@ -80,8 +80,8 @@ one step from a config file naming the tools. It runs, each as a script of its o
 
 | Needs | Version |
 |---|---|
-| Godot .NET editor and Android templates | our engine (`tools/godot-engine`); SCons, NDK r29 (29.0.14206865) and 15 GB to build the templates |
-| .NET SDK | 10.0 with the `android` workload |
+| Godot .NET editor and Android templates | our engine (`tools/godot-engine`); SCons, NDK r29 (29.0.14206865) and 5 GB to build the templates |
+| .NET SDK | 10.0; the `android` workload only for an export without `--nativeaot` |
 | Java, Android SDK, NDK | JDK 17; platform 36 and build-tools 36.1.0; NDK r28c (28.2.13676358) |
 | Native tools | CMake 3.25+, Ninja, Python 3.11+, rustup with `aarch64-linux-android` |
 | ReXGlue generator | the desktop `rexglued` built from this checkout's SDK |
