@@ -849,15 +849,14 @@ public partial class LauncherApp : Control
 		_settingsTab.AddThemeFontSizeOverride("font_size", LauncherScale.Font(16));
 		ApplyGlyphs();
 
-		// Panel content (settings, modding, reinstall) is uniform body text:
-		// refresh the panels' stored size and re-apply to existing nodes.
+		// Refresh the panels' stored size and re-apply it to the nodes the modding and reinstall panels keep.
+		// The settings panel is rebuilt by Configure, each text at its own size.
 		_launchDock?.ApplyStylesAndScale();
 		_settingsPanel.Configure(null, body, _infoStyle);
 		_moddingPanel.Configure(null, body, _infoStyle);
 		if (!ScaleAndroidInstallation(body)) _reinstallPanel.Configure(null, body, _infoStyle);
 		_savesPanel.Configure(null, body, _infoStyle);
 		_updatePanel.Configure(null, body, _infoStyle);
-		ScaleFonts(_settingsPanel, body);
 		ScaleFonts(_moddingPanel, body);
 		ScaleFonts(_reinstallPanel, body);
 	}
