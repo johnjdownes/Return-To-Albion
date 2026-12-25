@@ -37,13 +37,11 @@ co-op work, with the gaps listed at the end.
   unified 5-tier `graphics_preset` (`Ultra Low`, `Low`, `Balanced`, `High`, `Ultra`, plus
   `Custom`) in `Godot/src/launcher/settings/GraphicsPresets.cs` is shared across desktop and
   mobile builds and adapts to renderer and touch capabilities (`SettingMetadata.ActiveCapabilities`).
-- **Godot. ANDROID CANNOT BE EXPORTED RIGHT NOW.** The game moved to our own Godot 4.9 and .NET 10
-  (`tools/godot-engine`), while the Android templates, the scripts in `tools/android` and the steps
-  below are still for 4.7.1 and .NET 9. Of the seventeen engine patches
-  (`tools/android/godot-patches/README.md`), 0002 and 0004 to 0008 are in the new engine already, and
-  the other eleven are moved to it, in `tools/android/godot-patches/4.9`. Still to do: build the
-  templates from our engine's source with NDK r29, move the scripts to those templates and to
-  .NET 10, and test on a phone.
+- **Godot. NO ANDROID BUILD HAS BEEN MADE WITH THIS ENGINE YET.** The game moved to our own Godot 4.9 and .NET 10
+  (`tools/godot-engine`), and the scripts in `tools/android` are written for them, but nothing below has been run since.
+  Of the seventeen old engine patches (`tools/android/godot-patches/README.md`), 0002 and 0004 to 0008 are in the engine
+  already, and the other eleven are moved to it, in `tools/android/godot-patches/4.9`. Still to do: build the templates
+  (`godot-patches/build-templates.py`), export, and test on a phone.
 
 Shared C# that runs on Android must also work under NativeAOT: no reflection-based
 System.Text.Json (use `Engine_Json` and the source-generated contexts), no OpenSSL (hash
@@ -71,11 +69,10 @@ really has to stay in a shared file raises that file's count in the same commit 
 `tools/android/build-apk.py` builds a signed APK (an export of Godot's debug template) in
 one step from a config file naming the tools. It runs, each as a script of its own:
 
-1. **templates**, only when missing: the patched Godot 4.7.1 Android templates
-   (`godot-patches/build-templates.py`). This step needs SCons, the Godot source with
-   Swappy installed (`misc/scripts/install_swappy_android.py`) and `ANDROID_HOME` set to an
-   SDK with NDK r29; `build-apk.py` does not set it. `build-apk.py` refuses templates built
-   with other patches than `godot-patches/` (they record theirs in `patches.txt`).
+1. **templates**, only when missing: our engine's Android templates
+   (`godot-patches/build-templates.py`), built from source in the folder `engine_work` names. This step
+   needs SCons and NDK r29 in the SDK. `build-apk.py` refuses templates built from another
+   `engine.patch` or other patches than `godot-patches/4.9` (they record theirs in `patches.txt`).
 2. **native**: `build-native.py --rexnet`, the ARM64 runtime libraries.
 3. **bundle**: `pack-phone-bundle.py`, the phone compiler bundle for this runtime.
 4. **export**: `export-apk.py --phone-compiler-bundle --nativeaot --netplay`, which
@@ -83,8 +80,8 @@ one step from a config file naming the tools. It runs, each as a script of its o
 
 | Needs | Version |
 |---|---|
-| Godot .NET editor and Android templates | 4.7.1 stable mono (or the 4.7.1 source, SCons, Swappy and NDK r29 to patch the templates) |
-| .NET SDK | 9.0 with the `android` workload (the desktop is on .NET 10) |
+| Godot .NET editor and Android templates | our engine (`tools/godot-engine`); SCons, NDK r29 (29.0.14206865) and 15 GB to build the templates |
+| .NET SDK | 10.0 with the `android` workload |
 | Java, Android SDK, NDK | JDK 17; platform 36 and build-tools 36.1.0; NDK r28c (28.2.13676358) |
 | Native tools | CMake 3.25+, Ninja, Python 3.11+, rustup with `aarch64-linux-android` |
 | ReXGlue generator | the desktop `rexglued` built from this checkout's SDK |

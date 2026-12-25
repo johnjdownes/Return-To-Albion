@@ -8,8 +8,8 @@ script); every output goes under --output, which must be new and outside the
 checkout. The steps, each a script of its own that can also be run by hand:
 
   1. templates  tools/android/godot-patches/build-templates.py, only when the config's
-                `templates` directory does not exist yet and `godot_source` and
-                `official_templates` say how to make it
+                `templates` directory does not exist yet and `engine_work` says
+                where to build our engine for Android
   2. native     tools/android/build-native.py --rexnet       -> <output>/native
   3. bundle     tools/android/pack-phone-bundle.py           -> <output>/compiler-bundle
   4. export     tools/android/export-apk.py (signs and verifies) -> <output>/apk
@@ -55,7 +55,7 @@ def load_config(path: Path) -> dict:
 
 
 def check_templates(templates: Path) -> None:
-    """Refuses templates built with other Godot patches than godot-patches/ holds now. Templates from before
+    """Refuses templates built from another engine or with other patches than this checkout has. Templates from before
     the record existed are used with a warning: what they carry cannot be read back."""
     spec = importlib.util.spec_from_file_location('build_templates', TOOLS / 'godot-patches/build-templates.py')
     module = importlib.util.module_from_spec(spec)
@@ -65,8 +65,8 @@ def check_templates(templates: Path) -> None:
         print(f'warning: {templates} does not record its Godot patches; build them again to check them', file=sys.stderr)
         return
     if record.read_text(encoding='utf-8') != module.patch_record():
-        raise ValueError(f'templates {templates} were built with other Godot patches than '
-                         f'tools/android/godot-patches/ holds; move them aside and build them again')
+        raise ValueError(f'templates {templates} were built from another engine or other patches than '
+                         f'this checkout has; move them aside and build them again')
 
 
 def plan(config: dict, output: Path, native: Path | None) -> list[tuple[str, list[str]]]:
@@ -77,12 +77,12 @@ def plan(config: dict, output: Path, native: Path | None) -> list[tuple[str, lis
     if templates.exists():
         check_templates(templates)
     else:
-        if not ('godot_source' in config and 'official_templates' in config):
-            raise ValueError(f'templates {templates} does not exist; set godot_source and official_templates to build it')
+        if 'engine_work' not in config:
+            raise ValueError(f'templates {templates} does not exist; set engine_work to build it')
         steps.append(('templates', py + [str(TOOLS / 'godot-patches/build-templates.py'),
-                                         '--godot-source', config['godot_source'],
-                                         '--official-templates', config['official_templates'],
-                                         '--out', str(templates)]))
+                                         '--work', config['engine_work'],
+                                         '--out', str(templates)]
+                      + (['--gradle-archive', config['gradle_archive']] if 'gradle_archive' in config else [])))
     native_dir = native or output / 'native'
     if native is None:
         cmd = py + [str(TOOLS / 'build-native.py'), '--ndk', config['ndk'], '--output', str(native_dir),
@@ -102,6 +102,8 @@ def plan(config: dict, output: Path, native: Path | None) -> list[tuple[str, lis
                    '--package', config.get('package', 'org.refii.androidpresentationprobe'),
                    '--min-sdk', str(config.get('min_sdk', 31)), '--target-sdk', str(config.get('target_sdk', 36)),
                    '--rendering-method', config.get('rendering_method', 'mobile'), '--netplay', '--nativeaot']
+    if 'gradle_archive' in config:
+        export += ['--gradle-archive', config['gradle_archive']]
     if 'cache_root' in config:
         export += ['--cache-root', config['cache_root']]
     if config.get('gpu_profile'):
@@ -123,6 +125,11 @@ def signing_env(config: dict) -> dict:
     if not env.get(PASSWORD_ENV[0]):
         raise ValueError(f'keystore is set but neither passwords_json nor {PASSWORD_ENV[0]} gives its password')
     return env
+
+
+def template_env(config: dict) -> dict:
+    """The environment for building the engine's templates: the SDK and JDK the config names."""
+    return {**os.environ, 'ANDROID_HOME': config['sdk'], 'JAVA_HOME': config['jdk']}
 
 
 def sha256(path: Path) -> str:
@@ -159,7 +166,7 @@ def main() -> int:
         started = time.time()
         print(f'[{time.strftime("%H:%M:%S")}] {name} (log: {logs / (name + ".log")})', flush=True)
         with (logs / f'{name}.log').open('w', encoding='utf-8') as log:
-            result = subprocess.run(cmd, cwd=REPO, env=env if name == 'export' else None,
+            result = subprocess.run(cmd, cwd=REPO, env=env if name == 'export' else template_env(config) if name == 'templates' else None,
                                     stdout=log, stderr=subprocess.STDOUT)
         record['steps'].append({'step': name, 'seconds': round(time.time() - started), 'exit': result.returncode})
         if result.returncode:

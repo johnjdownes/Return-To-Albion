@@ -151,6 +151,8 @@ def source_files(source: Path) -> list[Path]:
 NETPLAY_PERMISSIONS = ("internet", "access_network_state", "access_wifi_state", "change_wifi_multicast_state")
 
 
+# Our engine (tools/godot-engine): what its editor and its templates call themselves.
+GODOT_VERSION = "4.9.refii.mono"
 NATIVEAOT_OPTION = "dotnet/android_use_linux_bionic"
 NATIVEAOT_RID = "linux-bionic-arm64"
 
@@ -471,13 +473,13 @@ def configure_launch_arguments(data: bytes, rendering_method: str, gpu_profile: 
 
 
 def install_template(templates: Path, project: Path, editor: Path) -> str:
-    """Install matching official templates into isolated project/editor roots."""
+    """Install our engine's templates into isolated project/editor roots."""
     version = (templates / "version.txt").read_text(encoding="utf-8").strip()
-    if version != "4.7.1.stable.mono":
-        raise ValueError("Expected official Godot 4.7.1 .NET templates")
+    if version != GODOT_VERSION:
+        raise ValueError(f"Expected the {GODOT_VERSION} templates (godot-patches/build-templates.py), found {version}")
     template_root = editor.parent / "editor_data/export_templates" / version
     template_root.mkdir(parents=True)
-    for name in ("android_debug.apk", "android_release.apk", "android_source.zip", "version.txt"):
+    for name in ("android_debug.apk", "android_source.zip", "version.txt"):
         shutil.copyfile(templates / name, template_root / name)
     android = project / "android"
     android.mkdir()
@@ -506,7 +508,7 @@ def main() -> int:
     for name in ("output", "godot", "templates", "dotnet", "jdk", "sdk", "ndk", "native-manifest"):
         parser.add_argument("--" + name, required=True, type=Path)
     parser.add_argument("--cache-root", type=Path, help="Optional external cache root with gradle-home/ and nuget-packages/")
-    parser.add_argument("--gradle-archive", type=Path, help="Optional official Gradle 8.11.1 ZIP to avoid wrapper download")
+    parser.add_argument("--gradle-archive", type=Path, help="Optional official Gradle 8.14.5 ZIP to avoid wrapper download")
     parser.add_argument("--private-module", type=Path, help="Optional PRIVATE module, inspected only; never packaged")
     parser.add_argument("--private-module-manifest", type=Path, help="Optional matching private builder metadata for module/header identity validation")
     parser.add_argument("--min-sdk", type=int, default=33)
@@ -598,10 +600,10 @@ def main() -> int:
     editor = editor_dir / args.godot.name
     shutil.copy2(args.godot, editor)
     if not (args.godot.parent / "GodotSharp").is_dir():
-        raise ValueError("Use the official .NET Godot editor with adjacent GodotSharp directory")
+        raise ValueError("Use our .NET Godot editor with adjacent GodotSharp directory")
     shutil.copytree(args.godot.parent / "GodotSharp", editor_dir / "GodotSharp")
     (editor_dir / "_sc_").write_text("", encoding="utf-8")
-    settings = editor_dir / "editor_data/editor_settings-4.7.tres"
+    settings = editor_dir / "editor_data/editor_settings-4.9.tres"
     settings.parent.mkdir()
     settings.write_text('[gd_resource type="EditorSettings" format=3]\n\n[resource]\n' +
         'export/android/java_sdk_path = ' + json.dumps(args.jdk.as_posix()) + '\n' +
@@ -611,9 +613,9 @@ def main() -> int:
     if args.phone_compiler_bundle:
         stage_install_service(project)
     if args.gradle_archive:
-        expected = "f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6"
+        expected = "6f74b601422d6d6fc4e1f9a1ab6522f642c2fdcbc15ae33ebd30ba3d7198e854"
         if sha256(args.gradle_archive) != expected:
-            raise ValueError("Gradle archive must be official gradle-8.11.1-bin.zip with pinned SHA256")
+            raise ValueError("Gradle archive must be official gradle-8.14.5-bin.zip with pinned SHA256")
         wrapper = project / "android/build/gradle/wrapper/gradle-wrapper.properties"
         content = wrapper.read_text(encoding="utf-8")
         content = re.sub(r"(?m)^distributionUrl=.*$", "distributionUrl=" + args.gradle_archive.as_uri(), content)
@@ -658,8 +660,8 @@ def main() -> int:
         project / "refii-launcher.csproj", "--configuration", "Debug",
         "-p:REFII_NO_TESTS=1", "-p:UseSharedCompilation=false"], project)
     run("godot-version", [editor, "--version"])
-    if "4.7.1.stable.mono" not in (output / "godot-version.log").read_text(encoding="utf-8"):
-        raise ValueError("Require matching Godot 4.7.1 .NET editor")
+    if GODOT_VERSION not in (output / "godot-version.log").read_text(encoding="utf-8"):
+        raise ValueError(f"Require the matching {GODOT_VERSION} editor")
     base = output / "refii-base.apk"
     try:
         run("godot-export", [editor, "--headless", "--path", project, "--export-debug", "Android ARM64", base], project)

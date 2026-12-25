@@ -255,8 +255,8 @@ def audit(args: argparse.Namespace) -> dict:
         elif MANAGED_ENTRY in names:
             managed_sha = data_sha256(apk.read(MANAGED_ENTRY))
             config = json.loads(apk.read(MANAGED_ENTRY.replace(".dll", ".runtimeconfig.json")))
-            if config.get("runtimeOptions", {}).get("tfm") != "net9.0":
-                failures.append("Embedded managed target must be net9.0")
+            if config.get("runtimeOptions", {}).get("tfm") != "net10.0":
+                failures.append("Embedded managed target must be net10.0")
             if args.published_dll and managed_sha != sha256(args.published_dll):
                 failures.append("Embedded assembly differs from freshly published assembly")
     for name, path in inputs.items():

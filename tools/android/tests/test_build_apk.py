@@ -88,9 +88,9 @@ class BuildApkTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             config = self.config(temp)
             os.rmdir(config['templates'])
-            with self.assertRaisesRegex(ValueError, 'godot_source'):
+            with self.assertRaisesRegex(ValueError, 'engine_work'):
                 build_apk.plan(config, Path(temp) / 'out', None)
-            config.update(godot_source='/godot', official_templates='/official')
+            config.update(engine_work='/engine')
             self.assertEqual(build_apk.plan(config, Path(temp) / 'out', None)[0][0], 'templates')
 
     def test_templates_built_with_other_godot_patches_are_refused(self):
@@ -101,7 +101,7 @@ class BuildApkTests(unittest.TestCase):
             record.write_text(templates_module.patch_record(), encoding='utf-8')
             build_apk.plan(config, Path(temp) / 'out', None)
             record.write_text(templates_module.patch_record() + 'a' * 64 + '  0099-later.diff\n', encoding='utf-8')
-            with self.assertRaisesRegex(ValueError, 'other Godot patches'):
+            with self.assertRaisesRegex(ValueError, 'another engine or other patches'):
                 build_apk.plan(config, Path(temp) / 'out', None)
             record.unlink()
             build_apk.plan(config, Path(temp) / 'out', None)
