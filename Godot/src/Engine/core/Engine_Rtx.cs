@@ -141,6 +141,7 @@ public static partial class Engine_Rtx
 	private static int _generated;
 	private static bool _reconstructAsked;
 	private static bool _reconstructs;
+	private static int _reflexAsked;
 	private static bool _paused;
 	private static int _hudLayer = -1;
 	private static RayTracing? _rays;
@@ -256,6 +257,7 @@ public static partial class Engine_Rtx
 	{
 		"render_scaler" => Token(value) is DlssScaler or Fsr4Scaler,
 		FrameGenerationKey => ParseGeneratedFrames(value) > 0,
+		Engine_LowLatency.Key => Engine_LowLatency.ReflexMode(value) > 0,
 		PresetKey or SunShadowsKey or LampShadowsKey or AmbientOcclusionKey or BouncedLightKey or ReflectionsKey => ParseRayQuality(value) > 0,
 		LeafShadowsKey or LightShaftsKey or WaterKey or RayReconstructionKey => Token(value) is "true" or "1" or "yes" or "on",
 		_ => false,
@@ -294,7 +296,8 @@ public static partial class Engine_Rtx
 			lines += "fidelityfx/enabled=true\n";
 		}
 
-		if (scaler == DlssScaler || NeedsLaunchSwitch(FrameGenerationKey, Engine_RefiiConfig.String(config, FrameGenerationKey, string.Empty)))
+		if (scaler == DlssScaler ||
+			Array.Exists(new[] { FrameGenerationKey, Engine_LowLatency.Key }, key => NeedsLaunchSwitch(key, Engine_RefiiConfig.String(config, key, string.Empty))))
 		{
 			lines += "streamline/enabled=true\n";
 		}
@@ -333,8 +336,9 @@ public static partial class Engine_Rtx
 	/// <param name="rays">The ray tracing choices, all off with the Classic lighting.</param>
 	/// <param name="reconstruct">Whether the player chose Ray Reconstruction.</param>
 	/// <param name="latePost">Whether the player chose <see cref="LatePostKey"/>.</param>
+	/// <param name="reflex">What NVIDIA Reflex is asked for (<see cref="Engine_LowLatency.ReflexMode"/>).</param>
 	public static void Apply(
-		bool dlssAsked, bool fsr4Asked, int framesAsked, int frames, RayTracing rays, bool reconstruct = false, bool latePost = false)
+		bool dlssAsked, bool fsr4Asked, int framesAsked, int frames, RayTracing rays, bool reconstruct = false, bool latePost = false, int reflex = 0)
 	{
 		ApplyRays(rays);
 		_reconstructAsked = reconstruct && dlssAsked;
@@ -354,6 +358,12 @@ public static partial class Engine_Rtx
 		{
 			_generated = frames;
 			engine.Call(Names.SetGeneratedFrames, frames);
+		}
+
+		if (reflex != _reflexAsked && ReflexBuilt)
+		{
+			_reflexAsked = reflex;
+			Streamline.Value!.Call(Names.SetLowLatency, reflex);
 		}
 
 		Report();
@@ -419,7 +429,8 @@ public static partial class Engine_Rtx
 	/// </summary>
 	internal static string Describe(
 		bool dlssAsked, string dlssStatus, int framesAsked, int frames, string framesStatus,
-		RayTracing rays, string sunStatus, string sceneStatus, string fsr4Status = "", string reconstructStatus = "")
+		RayTracing rays, string sunStatus, string sceneStatus, string fsr4Status = "", string reconstructStatus = "",
+		string reflexStatus = "")
 	{
 		string generation = framesAsked == 0 ? "off"
 			: frames == framesAsked ? $"{frames + 1}x, {framesStatus}"
@@ -427,6 +438,7 @@ public static partial class Engine_Rtx
 			: $"{framesAsked + 1}x asked, {frames + 1}x is the most this card does, {framesStatus}";
 		return $"[rtx] {(fsr4Status.Length != 0 ? $"FSR 4 {fsr4Status}" : $"DLSS {(dlssAsked ? dlssStatus : "not chosen")}")}" +
 			(reconstructStatus.Length != 0 ? $"; ray reconstruction {reconstructStatus}" : string.Empty) + $"; frame generation {generation}; " +
+			(reflexStatus.Length != 0 ? $"Reflex {reflexStatus}; " : string.Empty) +
 			$"ray-traced sun shadows {(rays.SunShadows == 0 ? "off" : $"{rays.SunShadows}, {sunStatus}")}" +
 			(rays.Scene ? $"; other ray tracing {DescribeScene(rays)}, {sceneStatus}" : string.Empty);
 	}
@@ -479,7 +491,7 @@ public static partial class Engine_Rtx
 			_dlssAsked, engine?.Call(Names.GetStatus).AsString() ?? Missing,
 			_framesAsked, _generated, engine?.Call(Names.GetFrameGenerationStatus).AsString() ?? Missing,
 			_rays ?? default, SunShadowStatus, RaySceneStatus, _fsr4Asked ? Fsr4Status ?? Missing : string.Empty,
-			_reconstructAsked ? RayReconstructionStatus : string.Empty);
+			_reconstructAsked ? RayReconstructionStatus : string.Empty, _reflexAsked > 0 ? ReflexStatus : string.Empty);
 		if (line != _reported)
 		{
 			_reported = line;
@@ -492,11 +504,11 @@ public static partial class Engine_Rtx
 	/// <paramref name="filtered"/>, an effect covers the interface too (the colour-blind filter), so the picture from
 	/// before the interface would not match the finished one and is not used. Calls the engine only on a change, but
 	/// for the log line, whose reasons can change while the game runs: that is looked at every two seconds, and only
-	/// while DLSS, FSR 4 or frame generation is chosen.
+	/// while DLSS, FSR 4, frame generation or Reflex is chosen.
 	/// </summary>
 	public static void Follow(bool worldShown, bool menuUp, bool splitScreen, bool filtered)
 	{
-		if (!_dlssAsked && !_fsr4Asked && _framesAsked == 0)
+		if (!_dlssAsked && !_fsr4Asked && _framesAsked == 0 && _reflexAsked == 0)
 		{
 			return;
 		}
@@ -561,6 +573,17 @@ public static partial class Engine_Rtx
 		Streamline.Value is not { } engine || !engine.HasMethod(Names.GetRayReconstructionStatus) ? NotBuilt
 			: engine.Call(Names.GetRayReconstructionStatus).AsString();
 
+	/// <summary>Whether the engine runs Reflex apart from frame generation; engines of ours up to December 2026 did not.</summary>
+	private static bool ReflexBuilt => Streamline.Value is { } engine && engine.HasMethod(Names.SetLowLatency);
+
+	/// <summary>The engine's word on Reflex. It has none of its own on why the card cannot.</summary>
+	private static string ReflexStatus =>
+		!ReflexBuilt ? NotBuilt
+			: Streamline.Value!.Call(Names.IsLowLatencyRunning).AsBool() ? Running
+			: Streamline.Value!.Call(Names.IsLowLatencyAvailable).AsBool() ? "starting"
+			: Streamline.Value!.Call(Names.GetStatus).AsString() is "off" ? "off"
+			: "needs an NVIDIA card and Direct3D 12";
+
 	private static bool SunShadowsStarted => RayTracingBuilt && ProjectSettings.GetSetting(SunShadowSettings + "enabled", false).AsBool();
 
 	private static bool RaySceneStarted => RayTracingBuilt && ProjectSettings.GetSetting(RaySettings + "enabled", false).AsBool();
@@ -606,6 +629,9 @@ public static partial class Engine_Rtx
 		public static readonly StringName IsVsyncSupported = "is_frame_generation_vsync_supported";
 		public static readonly StringName GetDisplayedFrames = "get_displayed_frames";
 		public static readonly StringName SetGeneratedFrames = "set_generated_frames";
+		public static readonly StringName SetLowLatency = "set_low_latency";
+		public static readonly StringName IsLowLatencyAvailable = "is_low_latency_available";
+		public static readonly StringName IsLowLatencyRunning = "is_low_latency_running";
 		public static readonly StringName SetPaused = "set_frame_generation_paused";
 		public static readonly StringName SetHudLayer = "set_hud_layer";
 	}

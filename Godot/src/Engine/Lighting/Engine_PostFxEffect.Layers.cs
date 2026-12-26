@@ -1040,7 +1040,7 @@ public partial class Engine_PostFxEffect
                     continue;
                 }
 
-                float pad = Refii.Entities.Engine_EntityHighlight.HighlightPadTexels;
+                float pad = MathF.Ceiling(Refii.Entities.Engine_EntityHighlight.HighlightPadTexels * MathF.Max(HighlightGrow(_glowSize.Y), 1f));
                 x0 = MathF.Floor(x0 * hw) / hw - pad / hw;
                 y0 = MathF.Floor(y0 * hh) / hh - pad / hh;
                 x1 = MathF.Ceiling(x1 * hw) / hw + pad / hw;
@@ -1155,7 +1155,7 @@ public partial class Engine_PostFxEffect
         {
             set.Replace(rd, src, dst, _highlightShader, new RDUniform[]
             {
-                Sampler(_nearestSampler, src, 0),
+                Sampler(_linearSampler, src, 0),
                 Image(dst, 1),
             });
         }
@@ -1166,11 +1166,14 @@ public partial class Engine_PostFxEffect
         BitConverter.TryWriteBytes(push.AsSpan(8), dir.X);
         BitConverter.TryWriteBytes(push.AsSpan(12), dir.Y);
         BitConverter.TryWriteBytes(push.AsSpan(16), scale);
-        BitConverter.TryWriteBytes(push.AsSpan(20), 0.0f);
+        BitConverter.TryWriteBytes(push.AsSpan(20), HighlightGrow(_glowSize.Y));
         BitConverter.TryWriteBytes(push.AsSpan(24), 0.0f);
         BitConverter.TryWriteBytes(push.AsSpan(28), 0.0f);
         Dispatch(_highlightPipeline, set.Set, push, (_glowSize.X + 7) / 8, (_glowSize.Y + 7) / 8);
     }
+
+    /// <summary>How much larger than the title's 360 rows the highlight's buffer is, by which its halo is stretched.</summary>
+    internal static float HighlightGrow(int rows) => Math.Max(rows, 1) / 360f;
 
     /// <summary>
     /// The outline composite over the scene: gated off the highlighted silhouettes, depth-tested

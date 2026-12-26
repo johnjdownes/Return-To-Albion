@@ -1279,6 +1279,18 @@ public static partial class Engine_OwnWords
 			"遅れた更新をなめらかにするため、映像がゲームより遅れてよい量。標準：最大27ms、低：13ms、ウルトラ：7ms（再起動後はさらに1フレーム短縮）。低いほど反応は速いが、カクつくことがあります。",
 			"늦은 업데이트를 부드럽게 하기 위해 화면이 게임보다 늦을 수 있는 정도입니다. 표준: 최대 27ms, 낮음: 13ms, 울트라: 7ms(재시작 후 1프레임 추가 단축). 낮을수록 반응이 빠르지만 끊길 수 있습니다.",
 			"為了平滑延遲的更新，畫面可落後遊戲的程度。標準：最多 27 毫秒，低：13 毫秒，極致：7 毫秒（重新啟動後再少一個影格）。越低反應越快，但可能卡頓。")
+		.Add("REFII_DISPLAY_LOW_LATENCY_REFLEX_DESC", "How far the picture may trail the game: Standard up to 27 ms, Low 13 ms, Ultra 7 ms and one frame less after a restart. Low and Ultra also use NVIDIA Reflex. Lower reacts sooner but may stutter.",
+			"Retard maximal de l'image sur le jeu : Standard 27 ms, Faible 13 ms, Ultra 7 ms et une image de moins après redémarrage. Faible et Ultra utilisent aussi NVIDIA Reflex. Plus bas réagit plus vite mais peut saccader.",
+			"Wie weit das Bild dem Spiel nachlaufen darf: Standard bis 27 ms, Niedrig 13 ms, Ultra 7 ms und ein Bild weniger nach Neustart. Niedrig und Ultra nutzen auch NVIDIA Reflex. Niedriger reagiert schneller, kann ruckeln.",
+			"Quanto l'immagine può restare indietro: Standard fino a 27 ms, Bassa 13 ms, Ultra 7 ms e un fotogramma in meno dopo il riavvio. Bassa e Ultra usano anche NVIDIA Reflex. Più bassa risponde prima ma può scattare.",
+			"Cuánto puede retrasarse la imagen: Estándar hasta 27 ms, Baja 13 ms, Ultra 7 ms y un fotograma menos tras reiniciar. Baja y Ultra usan también NVIDIA Reflex. Más bajo responde antes, pero puede dar tirones.",
+			"Насколько картинка может отставать от игры: Стандартный до 27 мс, Низкая 13 мс, Ультра 7 мс и на кадр меньше после перезапуска. Низкая и Ультра также включают NVIDIA Reflex. Ниже — быстрее отклик, но возможны рывки.",
+			"Jak bardzo obraz może opóźniać się za grą: Standardowy do 27 ms, Niskie 13 ms, Ultra 7 ms i klatka mniej po restarcie. Niskie i Ultra używają też NVIDIA Reflex. Niżej szybsza reakcja, ale możliwe przycięcia.",
+			"Jak daleko smí obraz zaostávat za hrou: Standardní až 27 ms, Nízká 13 ms, Ultra 7 ms a o snímek méně po restartu. Nízká a Ultra používají také NVIDIA Reflex. Nižší reaguje dřív, ale může zadrhávat.",
+			"Mennyivel maradhat le a kép a játéktól: Normál 27 ms, Alacsony 13 ms, Ultra 7 ms, újraindítás után egy képkockával kevesebb. Az Alacsony és az Ultra az NVIDIA Reflexet is használja. Alacsonyabb gyorsabb, de akadhat.",
+			"映像がゲームより遅れてよい量。標準：最大27ms、低：13ms、ウルトラ：7ms（再起動後はさらに1フレーム短縮）。低とウルトラはNVIDIA Reflexも使います。低いほど反応は速いが、カクつくことがあります。",
+			"화면이 게임보다 늦을 수 있는 정도입니다. 표준: 최대 27ms, 낮음: 13ms, 울트라: 7ms(재시작 후 1프레임 추가 단축). 낮음과 울트라는 NVIDIA Reflex도 사용합니다. 낮을수록 반응이 빠르지만 끊길 수 있습니다.",
+			"畫面可落後遊戲的程度。標準：最多 27 毫秒，低：13 毫秒，極致：7 毫秒（重新啟動後再少一個影格）。低與極致也會使用 NVIDIA Reflex。越低反應越快，但可能卡頓。")
 		// The Controls page, both titles (Engine_UiControlsPage): its title, rows, captions and headings.
 		.Add("REFII_CONTROLS_TITLE", "Controller and Keyboard", "Manette et clavier", "Controller und Tastatur",
 			"Controller e tastiera", "Mando y teclado", "Контроллер и клавиатура", "Kontroler i klawiatura",

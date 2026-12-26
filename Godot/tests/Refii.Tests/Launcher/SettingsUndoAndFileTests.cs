@@ -196,4 +196,24 @@ public class SettingsUndoAndFileTests
 		AssertThat(model.Values["render_scaler"]).IsEqual("dlss");
 		AssertThat(RayTracingPresets.Current(model.Values)).IsEqual("high");
 	}
+
+	/// <summary>Low latency goes back too, but only where it turns NVIDIA Reflex on: anywhere else it has nothing to do with a crash.</summary>
+	[TestCase]
+	public void ReflexGoesOffWithTheNewerEffects()
+	{
+		SettingCapabilities? was = SettingMetadata.CapabilitiesOverride;
+		try
+		{
+			RuntimeSettingsModel model = Model();
+			model.Values[Refii.Core.Engine_LowLatency.Key] = "ultra";
+			SettingMetadata.CapabilitiesOverride = SettingMetadata.DesktopForwardPlus;
+			AssertThat(ExperimentalGraphics.WaysOff(model.Values).Count).IsEqual(0);
+			SettingMetadata.CapabilitiesOverride = SettingMetadata.DesktopForwardPlus | SettingCapabilities.RtxEngine;
+			AssertThat(ExperimentalGraphics.WaysOff(model.Values)[Refii.Core.Engine_LowLatency.Key]).IsEqual(Refii.Core.Engine_LowLatency.Standard);
+		}
+		finally
+		{
+			SettingMetadata.CapabilitiesOverride = was;
+		}
+	}
 }

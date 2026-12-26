@@ -77,9 +77,10 @@ public static partial class Engine_Rtx
 	/// <param name="sceneStatus">The engine's word on its scene for all other rays.</param>
 	/// <param name="fsr4Status">The engine's word on AMD's FSR.</param>
 	/// <param name="reconstructStatus">The engine's word on Ray Reconstruction.</param>
+	/// <param name="reflexStatus">The engine's word on Reflex, or null to leave it out: Low Latency Mode does more than that.</param>
 	internal static List<string> StatusLines(
 		Func<string, string> value, string dlssStatus, int frames, string framesStatus, string sunStatus, string sceneStatus, string fsr4Status = "",
-		string reconstructStatus = "")
+		string reconstructStatus = "", string? reflexStatus = null)
 	{
 		var lines = new List<string>();
 		string scaler = Token(value("render_scaler"));
@@ -110,6 +111,11 @@ public static partial class Engine_Rtx
 				: !framesStatus.StartsWith(Running, StringComparison.Ordinal) ? $"{frames + 1}x, {framesStatus}"
 				: frames < asked ? $"{frames + 1}x, the most this card does"
 				: $"{frames + 1}x"));
+		}
+
+		if (reflexStatus is not null && NeedsLaunchSwitch(Engine_LowLatency.Key, value(Engine_LowLatency.Key)))
+		{
+			lines.Add("NVIDIA Reflex: " + (reflexStatus == Running ? Running : "not running, " + Reason(reflexStatus)));
 		}
 
 		foreach (string key in RayTracingKeys)
@@ -156,6 +162,7 @@ public static partial class Engine_Rtx
 			RayTracingBuilt ? SunShadowStatus : NotBuilt,
 			RayTracingBuilt ? RaySceneStatus : NotBuilt,
 			Fsr4Status ?? "AMD's files are not installed",
-			engine is null ? NoFiles : RayReconstructionStatus);
+			engine is null ? NoFiles : RayReconstructionStatus,
+			engine is null ? null : ReflexStatus);
 	}
 }

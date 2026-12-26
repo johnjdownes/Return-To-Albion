@@ -172,8 +172,8 @@ public partial class Engine_PostFxEffect
             _bloomZeroCleared = false;
             BeginBatch();
             Brightcut();
-            Gauss(_gaussBloomHSet, _bloom[0], _bloom[1], new Vector2I(1, 0), _bloomWeightsH);
-            Gauss(_gaussBloomVSet, _bloom[1], _bloom[0], new Vector2I(0, 1), _bloomWeightsV);
+            Gauss(_gaussBloomHSet, _bloom[0], _bloom[1], new Vector2I(1, 0), _bloomBlur);
+            Gauss(_gaussBloomVSet, _bloom[1], _bloom[0], new Vector2I(0, 1), _bloomBlur);
         }
         else
         {
@@ -187,8 +187,8 @@ public partial class Engine_PostFxEffect
             {
                 DofDownscale(colour, p.Depth, size, p.InvProjection);
             }
-            Gauss(_gaussDofHSet, _quarter, _dof[0], new Vector2I(1, 0), _dofWeightsH);
-            Gauss(_gaussDofVSet, _dof[0], _dof[1], new Vector2I(0, 1), _dofWeightsV);
+            Gauss(_gaussDofHSet, _quarter, _dof[0], new Vector2I(1, 0), _dofBlur);
+            Gauss(_gaussDofVSet, _dof[0], _dof[1], new Vector2I(0, 1), _dofBlur);
         }
 
         if (_maskWanted)

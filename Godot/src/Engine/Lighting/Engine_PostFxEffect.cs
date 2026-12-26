@@ -64,7 +64,7 @@ public partial class Engine_PostFxEffect : CompositorEffect
 
     public const int WidePushBytes = 32;
 
-    public const int GaussPushBytes = 48;
+    public const int GaussPushBytes = 32;
 
     public const int HaloCapacity = 64;
 
@@ -81,10 +81,6 @@ public partial class Engine_PostFxEffect : CompositorEffect
     public const float BloomSigmaScale = 2.2f;
 
     public const float DofSigmaScale = 2.0f;
-
-    public const float SigmaPerQuarterWidth = 0.003125f;
-
-    public const float SigmaPerQuarterHeight = 0.0055556f;
 
     private static bool _globalsRegistered;
 
@@ -436,13 +432,9 @@ public partial class Engine_PostFxEffect : CompositorEffect
 
     private float _prevShaftPy;
 
-    private readonly float[] _bloomWeightsH = new float[Engine_PostFxModel.GaussianTaps];
+    private (float Sigma, int Reach) _bloomBlur = (BloomSigmaScale, Engine_PostFxModel.GaussianTaps - 1);
 
-    private readonly float[] _bloomWeightsV = new float[Engine_PostFxModel.GaussianTaps];
-
-    private readonly float[] _dofWeightsH = new float[Engine_PostFxModel.GaussianTaps];
-
-    private readonly float[] _dofWeightsV = new float[Engine_PostFxModel.GaussianTaps];
+    private (float Sigma, int Reach) _dofBlur = (DofSigmaScale, Engine_PostFxModel.GaussianTaps - 1);
 
     private readonly float[] _paramsScratch = new float[ParamsFloats];
 
@@ -916,11 +908,6 @@ public partial class Engine_PostFxEffect : CompositorEffect
         p[at + 3] = w;
     }
 
-    private void Gauss(Rid set, Vector2I direction, float[] weights)
-    {
-        Gauss(set, _quarter, _dof[0], direction, weights);
-    }
-
     private void Clear(Rid texture)
     {
         EndBatch();
@@ -1053,19 +1040,15 @@ public partial class Engine_PostFxEffect : CompositorEffect
         return bytes;
     }
 
-    private byte[] PushGauss(Vector2I size, Vector2I direction, float[] weights)
+    private byte[] PushGauss(Vector2I size, Vector2I direction, (float Sigma, int Reach) blur)
     {
         byte[] bytes = _pushGauss;
         BitConverter.TryWriteBytes(bytes.AsSpan(0), size.X);
         BitConverter.TryWriteBytes(bytes.AsSpan(4), size.Y);
         BitConverter.TryWriteBytes(bytes.AsSpan(8), direction.X);
         BitConverter.TryWriteBytes(bytes.AsSpan(12), direction.Y);
-        for (int i = 0; i < Engine_PostFxModel.GaussianTaps; i++)
-        {
-            BitConverter.TryWriteBytes(bytes.AsSpan(16 + (i * 4)), weights[i]);
-        }
-
-        BitConverter.TryWriteBytes(bytes.AsSpan(44), 0.0f);
+        BitConverter.TryWriteBytes(bytes.AsSpan(16), blur.Sigma);
+        BitConverter.TryWriteBytes(bytes.AsSpan(20), blur.Reach);
         return bytes;
     }
 

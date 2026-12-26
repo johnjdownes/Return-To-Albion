@@ -111,6 +111,8 @@ public class SettingExplanationsTests
 			}
 
 			keys.Add("REFII_DISPLAY_LOW_LATENCY");
+			keys.Add("REFII_DISPLAY_LOW_LATENCY_DESC");
+			keys.Add("REFII_DISPLAY_LOW_LATENCY_REFLEX_DESC");
 			keys.AddRange(Engine_UiDisplayOptions.LowLatencyModes.Select(mode => mode.CaptionKey));
 			AssertThat(string.Join("\n", Missing(keys))).IsEqual(string.Empty);
 		});

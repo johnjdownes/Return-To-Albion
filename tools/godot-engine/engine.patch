@@ -8600,10 +8600,10 @@ index 0000000000..5dba968ef8
 +#endif
 diff --git a/drivers/streamline/streamline.cpp b/drivers/streamline/streamline.cpp
 new file mode 100644
-index 0000000000..5eb5b87f9f
+index 0000000000..06abf35791
 --- /dev/null
 +++ b/drivers/streamline/streamline.cpp
-@@ -0,0 +1,1264 @@
+@@ -0,0 +1,1285 @@
 +/**************************************************************************/
 +/*  streamline.cpp                                                        */
 +/**************************************************************************/
@@ -8846,6 +8846,10 @@ index 0000000000..5eb5b87f9f
 +	ClassDB::bind_method(D_METHOD("get_frame_generation_max"), &Streamline::get_frame_generation_max);
 +	ClassDB::bind_method(D_METHOD("get_frame_generation_status"), &Streamline::get_frame_generation_status);
 +	ClassDB::bind_method(D_METHOD("is_frame_generation_vsync_supported"), &Streamline::is_frame_generation_vsync_supported);
++	ClassDB::bind_method(D_METHOD("is_low_latency_available"), &Streamline::is_low_latency_available);
++	ClassDB::bind_method(D_METHOD("set_low_latency", "mode"), &Streamline::set_low_latency);
++	ClassDB::bind_method(D_METHOD("get_low_latency"), &Streamline::get_low_latency);
++	ClassDB::bind_method(D_METHOD("is_low_latency_running"), &Streamline::is_low_latency_running);
 +	ClassDB::bind_method(D_METHOD("get_displayed_frames"), &Streamline::get_displayed_frames);
 +	ClassDB::bind_method(D_METHOD("set_generated_frames", "frames"), &Streamline::set_generated_frames);
 +	ClassDB::bind_method(D_METHOD("get_generated_frames"), &Streamline::get_generated_frames);
@@ -8863,6 +8867,7 @@ index 0000000000..5eb5b87f9f
 +	ClassDB::bind_method(D_METHOD("is_ray_reconstruction"), &Streamline::is_ray_reconstruction);
 +
 +	ADD_PROPERTY(PropertyInfo(Variant::INT, "generated_frames", PROPERTY_HINT_RANGE, "0,3,1"), "set_generated_frames", "get_generated_frames");
++	ADD_PROPERTY(PropertyInfo(Variant::INT, "low_latency", PROPERTY_HINT_ENUM, "Off,On,On and Boost"), "set_low_latency", "get_low_latency");
 +	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "frame_generation_paused"), "set_frame_generation_paused", "is_frame_generation_paused");
 +	ADD_PROPERTY(PropertyInfo(Variant::INT, "hud_layer"), "set_hud_layer", "get_hud_layer");
 +	ADD_PROPERTY(PropertyInfo(Variant::STRING, "dlss_preset"), "set_dlss_preset", "get_dlss_preset");
@@ -9152,20 +9157,32 @@ index 0000000000..5eb5b87f9f
 +		}
 +	}
 +
-+	// Frame generation cannot run without Reflex, and Reflex takes its timing from the latency markers.
-+	for (const sl::Feature feature : { sl::kFeatureDLSS_G, sl::kFeatureReflex, sl::kFeaturePCL }) {
++	// Reflex takes its timing from the latency markers.
++	for (const sl::Feature feature : { sl::kFeatureReflex, sl::kFeaturePCL }) {
 +		result = sdk->slIsFeatureSupported(feature, info);
 +		if (result != sl::Result::eOk) {
 +			break;
 +		}
 +	}
 +	if (result == sl::Result::eOk) {
-+		SL_LOAD_FEATURE(sl::kFeatureDLSS_G, slDLSSGGetState);
-+		SL_LOAD_FEATURE(sl::kFeatureDLSS_G, slDLSSGSetOptions);
 +		SL_LOAD_FEATURE(sl::kFeatureReflex, slReflexSetOptions);
 +		SL_LOAD_FEATURE(sl::kFeatureReflex, slReflexSleep);
 +		SL_LOAD_FEATURE(sl::kFeaturePCL, slPCLSetMarker);
-+		if (!sdk->slDLSSGGetState || !sdk->slDLSSGSetOptions || !sdk->slReflexSetOptions || !sdk->slReflexSleep || !sdk->slPCLSetMarker) {
++		if (sdk->slReflexSetOptions != nullptr && sdk->slReflexSleep != nullptr && sdk->slPCLSetMarker != nullptr) {
++			reflex_available.set();
++		} else {
++			result = sl::Result::eErrorFeatureFailedToLoad;
++		}
++	}
++
++	// Frame generation cannot run without Reflex.
++	if (result == sl::Result::eOk) {
++		result = sdk->slIsFeatureSupported(sl::kFeatureDLSS_G, info);
++	}
++	if (result == sl::Result::eOk) {
++		SL_LOAD_FEATURE(sl::kFeatureDLSS_G, slDLSSGGetState);
++		SL_LOAD_FEATURE(sl::kFeatureDLSS_G, slDLSSGSetOptions);
++		if (sdk->slDLSSGGetState == nullptr || sdk->slDLSSGSetOptions == nullptr) {
 +			result = sl::Result::eErrorFeatureFailedToLoad;
 +		}
 +	}
@@ -9185,7 +9202,7 @@ index 0000000000..5eb5b87f9f
 +	} else {
 +		_set_text(frame_generation_status, "unsupported: " + _streamline_reason(result));
 +	}
-+	print_verbose(vformat("Streamline: DLSS %s; ray reconstruction %s; frame generation %s, up to %dx.", status, ray_reconstruction_status, frame_generation_status, frame_generation_max + 1));
++	print_verbose(vformat("Streamline: DLSS %s; ray reconstruction %s; Reflex %s; frame generation %s, up to %dx.", status, ray_reconstruction_status, reflex_available.is_set() ? "ready" : "not supported", frame_generation_status, frame_generation_max + 1));
 +#endif
 +}
 +
@@ -9199,6 +9216,8 @@ index 0000000000..5eb5b87f9f
 +	sdk = nullptr;
 +	dlss_available.clear();
 +	ray_reconstruction_available.clear();
++	reflex_available.clear();
++	reflex_running.clear();
 +	frame_generation_max = 0;
 +	_set_text(status, "off");
 +	_set_text(ray_reconstruction_status, "off");
@@ -9465,18 +9484,20 @@ index 0000000000..5eb5b87f9f
 +
 +void Streamline::main_frame_end() {
 +#ifdef STREAMLINE_ENABLED
-+	if (sdk == nullptr || sdk->device == nullptr || frame_generation_max == 0) {
++	if (sdk == nullptr || sdk->device == nullptr || !reflex_available.is_set()) {
 +		return;
 +	}
 +	RWLockRead read_lock(sdk->lock);
 +
-+	const bool wanted = requested_frames.get() > 0;
-+	if (wanted != reflex_running.is_set()) {
++	const int wanted = MAX(low_latency.get(), requested_frames.get() > 0 && frame_generation_max > 0 ? 1 : 0);
++	if (wanted != reflex_mode) {
++		static const sl::ReflexMode modes[] = { sl::ReflexMode::eOff, sl::ReflexMode::eLowLatency, sl::ReflexMode::eLowLatencyWithBoost };
 +		sl::ReflexOptions options;
-+		options.mode = wanted ? sl::ReflexMode::eLowLatency : sl::ReflexMode::eOff;
++		options.mode = modes[wanted];
 +		const sl::Result result = sdk->slReflexSetOptions(options);
++		reflex_mode = wanted; // Also when it did not work, or it would be asked every frame.
 +		if (result == sl::Result::eOk) {
-+			reflex_running.set_to(wanted);
++			reflex_running.set_to(wanted > 0);
 +		} else {
 +			reflex_running.clear();
 +			WARN_PRINT_ONCE("Reflex could not be started: " + _streamline_reason(result) + ".");
@@ -9870,10 +9891,10 @@ index 0000000000..5eb5b87f9f
 +}
 diff --git a/drivers/streamline/streamline.h b/drivers/streamline/streamline.h
 new file mode 100644
-index 0000000000..e567d3f909
+index 0000000000..59ea77e8e3
 --- /dev/null
 +++ b/drivers/streamline/streamline.h
-@@ -0,0 +1,211 @@
+@@ -0,0 +1,220 @@
 +/**************************************************************************/
 +/*  streamline.h                                                          */
 +/**************************************************************************/
@@ -9985,6 +10006,9 @@ index 0000000000..e567d3f909
 +	SafeNumeric<int> preset;
 +	SafeNumeric<float> particle_bias{ 0.5f };
 +	SafeFlag reflex_running;
++	SafeFlag reflex_available;
++	SafeNumeric<int> low_latency;
++	int reflex_mode = 0; // What Reflex was last told. Main thread.
 +
 +	SafeNumeric<uint64_t> displayed_frames;
 +
@@ -10027,6 +10051,12 @@ index 0000000000..e567d3f909
 +	void set_ray_reconstruction(bool p_enabled);
 +	bool is_ray_reconstruction() const { return ray_reconstruction.is_set(); }
 +	String get_ray_reconstruction_status() const;
++	/// Reflex, which holds the next frame back until the GPU is nearly ready for it, so that input reaches the screen
++	/// sooner: 0 (off), 1 (on) or 2 (on, and the GPU keeps its clock up). Generating frames turns it on by itself.
++	bool is_low_latency_available() const { return reflex_available.is_set(); }
++	void set_low_latency(int p_mode) { low_latency.set(CLAMP(p_mode, 0, 2)); }
++	int get_low_latency() const { return low_latency.get(); }
++	bool is_low_latency_running() const { return reflex_running.is_set(); }
 +	uint64_t get_displayed_frames() const { return displayed_frames.get(); }
 +
 +	/// Whether any of it works on this device: DLSS, frame generation or both.
@@ -50115,10 +50145,10 @@ index 0000000000..cf52f7f011
 +} // namespace RendererRD
 diff --git a/servers/rendering/renderer_rd/effects/rt_scene.cpp b/servers/rendering/renderer_rd/effects/rt_scene.cpp
 new file mode 100644
-index 0000000000..0290dcc232
+index 0000000000..8c25247dbe
 --- /dev/null
 +++ b/servers/rendering/renderer_rd/effects/rt_scene.cpp
-@@ -0,0 +1,1401 @@
+@@ -0,0 +1,1467 @@
 +/**************************************************************************/
 +/*  rt_scene.cpp                                                            */
 +/**************************************************************************/
@@ -50193,6 +50223,11 @@ index 0000000000..0290dcc232
 +static const uint32_t GLOW_TILE_SIZE = 512;
 +static const uint32_t GLOW_TILE_LEVELS = 4;
 +static const float LAMP_FADE_SECONDS = 0.25f;
++
++// What the denoiser works on. Each has a scope to itself, as they change size one by one.
++static const char *SIGNAL_SCOPES[] = { "rt_diffuse", "rt_reflection", "rt_lights_0", "rt_lights_1" };
++// What it needs only while it works on one of them, which they take turns with. In full and in half size.
++static const char *WORK_SCOPES[] = { "rt_work", "rt_work_half" };
 +
 +static const char *EFFECT_SETTINGS[RTScene::EFFECT_MAX] = {
 +	RT_SETTING("ambient_occlusion/quality"),
@@ -50291,8 +50326,18 @@ index 0000000000..0290dcc232
 +void RTScene::Buffers::free_data() {
 +	if (render_buffers) {
 +		render_buffers->clear_context(RB_SCOPE_RT);
++		for (const char *scope : SIGNAL_SCOPES) {
++			render_buffers->clear_context(scope);
++		}
++		for (const char *scope : WORK_SCOPES) {
++			render_buffers->clear_context(scope);
++		}
 +	}
 +	has_history = false;
++	has_frame = false;
++	for (Size2i &size : signal_sizes) {
++		size = Size2i();
++	}
 +	has_opaque = false;
 +	last_effects = 0;
 +	for (RID &lamp : lamps) {
@@ -50320,7 +50365,7 @@ index 0000000000..0290dcc232
 +	if (sky_is_array) {
 +		defines += "\n#define USE_RADIANCE_OCTMAP_ARRAY\n";
 +	}
-+	effects_shader.initialize({ "\n#define MODE_DIFFUSE\n", "\n#define MODE_REFLECTION\n", "\n#define MODE_LIGHTS\n", "\n#define MODE_REFLECTION_DISTANCE\n" }, defines);
++	effects_shader.initialize({ "\n#define MODE_DIFFUSE\n", "\n#define MODE_REFLECTION\n", "\n#define MODE_LIGHTS\n" }, defines);
 +	effects_version = effects_shader.version_create();
 +	for (int i = 0; i < TRACE_MAX; i++) {
 +		effects_pipelines[i] = rd->compute_pipeline_create(effects_shader.version_get_shader(effects_version, i));
@@ -50383,12 +50428,15 @@ index 0000000000..0290dcc232
 +		ERR_PRINT("Could not create the ray tracing scene.");
 +	}
 +
-+	static const char *signals[SIGNAL_MAX] = { "diffuse", "reflection", "lights_0", "lights_1" };
-+	static const char *textures[SIGNAL_TEXTURE_MAX] = { "raw", "history_0", "history_1", "frames_0", "frames_1", "ping", "pong" };
++	static const char *textures[SIGNAL_TEXTURE_MAX] = { "raw", "history_0", "history_1", "frames_0", "frames_1", "distance_0", "distance_1", "ping", "pong", "raw_lights_1" };
 +	for (int i = 0; i < SIGNAL_MAX; i++) {
-+		for (int j = 0; j < SIGNAL_TEXTURE_MAX; j++) {
-+			signal_names[i][j] = StringName(String(signals[i]) + "_" + textures[j]);
-+		}
++		signal_scopes[i] = SIGNAL_SCOPES[i];
++	}
++	for (int i = 0; i < 2; i++) {
++		work_scopes[i] = WORK_SCOPES[i];
++	}
++	for (int i = 0; i < SIGNAL_TEXTURE_MAX; i++) {
++		signal_names[i] = textures[i];
 +	}
 +	geometry_names[0] = "geometry_0";
 +	geometry_names[1] = "geometry_1";
@@ -51154,8 +51202,23 @@ index 0000000000..0290dcc232
 +}
 +
 +RID RTScene::_signal_texture(Ref<RenderSceneBuffersRD> p_render_buffers, Signal p_signal, SignalTexture p_texture, const Size2i &p_size) {
-+	const bool counts = p_texture == SIGNAL_FRAMES_0 || p_texture == SIGNAL_FRAMES_1;
-+	return p_render_buffers->create_texture(RB_SCOPE_RT, signal_names[p_signal][p_texture], counts ? RD::DATA_FORMAT_R16_SFLOAT : RD::DATA_FORMAT_R16G16B16A16_SFLOAT, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, p_size, 1);
++	const bool one_number = p_texture >= SIGNAL_FRAMES_0 && p_texture <= SIGNAL_DISTANCE_1;
++	const bool remembered = p_texture >= SIGNAL_HISTORY_0 && p_texture <= SIGNAL_DISTANCE_1;
++	const StringName &scope = remembered ? signal_scopes[p_signal] : work_scopes[p_size == p_render_buffers->get_internal_size() ? 0 : 1];
++	// Both halves of the lamps are traced in one go, before either is worked on.
++	const StringName &name = signal_names[p_texture == SIGNAL_RAW && p_signal == SIGNAL_LIGHTS_1 ? SIGNAL_RAW_LIGHTS_1 : p_texture];
++	return p_render_buffers->create_texture(scope, name, one_number ? RD::DATA_FORMAT_R16_SFLOAT : RD::DATA_FORMAT_R16G16B16A16_SFLOAT, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, p_size, 1);
++}
++
++// Makes the images of a signal fit its size, which changes with its quality. True when what they remember can be used.
++bool RTScene::_prepare_signal(Ref<RenderSceneBuffersRD> p_render_buffers, Buffers *p_buffers, Signal p_signal, const Size2i &p_size) {
++	const bool known = p_buffers->signal_sizes[p_signal] == p_size;
++	const RD::TextureFormat format = RD::get_singleton()->texture_get_format(_signal_texture(p_render_buffers, p_signal, SIGNAL_FRAMES_0, p_size));
++	if (format.width != uint32_t(p_size.x) || format.height != uint32_t(p_size.y)) {
++		p_render_buffers->clear_context(signal_scopes[p_signal]);
++	}
++	p_buffers->signal_sizes[p_signal] = p_size;
++	return known;
 +}
 +
 +RID RTScene::get_last_frame_texture(Ref<RenderSceneBuffersRD> p_render_buffers) {
@@ -51187,7 +51250,8 @@ index 0000000000..0290dcc232
 +		return _scene_set(p_shader, p_set, true, shader_lighting, shader_last_frame, shader_last_geometry, shader_last_opaque);
 +	}
 +	RID black = TextureStorage::get_singleton()->texture_rd_get_default(TextureStorage::DEFAULT_RD_TEXTURE_BLACK);
-+	return _scene_set(p_shader, p_set, true, Lighting(), black, black, black);
++	RID nothing = TextureStorage::get_singleton()->texture_rd_get_default(TextureStorage::DEFAULT_RD_TEXTURE_2D_UINT);
++	return _scene_set(p_shader, p_set, true, Lighting(), black, nothing, black);
 +}
 +
 +RID RTScene::_scene_set(RID p_shader, uint32_t p_set, bool p_with_params, const Lighting &p_lighting, RID p_last_frame, RID p_last_geometry, RID p_last_opaque) {
@@ -51251,6 +51315,12 @@ index 0000000000..0290dcc232
 +	RID history[2] = { _signal_texture(p_render_buffers, p_signal, SIGNAL_HISTORY_0, p_size), _signal_texture(p_render_buffers, p_signal, SIGNAL_HISTORY_1, p_size) };
 +	RID frames[2] = { _signal_texture(p_render_buffers, p_signal, SIGNAL_FRAMES_0, p_size), _signal_texture(p_render_buffers, p_signal, SIGNAL_FRAMES_1, p_size) };
 +
++	// How far away what a reflection shows is, by which it moves on screen.
++	RID distances[2];
++	for (int i = 0; i < 2; i++) {
++		distances[i] = p_signal == SIGNAL_REFLECTION ? _signal_texture(p_render_buffers, p_signal, i ? SIGNAL_DISTANCE_1 : SIGNAL_DISTANCE_0, p_size) : TextureStorage::get_singleton()->texture_rd_get_default(TextureStorage::DEFAULT_RD_TEXTURE_BLACK);
++	}
++
 +	RD::Uniform u_params(RD::UNIFORM_TYPE_UNIFORM_BUFFER, 0, params_buffer);
 +	DenoisePushConstant push = {};
 +	push.scale = p_scale;
@@ -51266,7 +51336,7 @@ index 0000000000..0290dcc232
 +		RD::Uniform u_frames(RD::UNIFORM_TYPE_IMAGE, 7, frames[now]);
 +		RD::ComputeListID list = rd->compute_list_begin();
 +		rd->compute_list_bind_compute_pipeline(list, denoise_pipelines[DENOISE_TEMPORAL]);
-+		rd->compute_list_bind_uniform_set(list, uniform_set_cache->get_cache(shader, 0, u_params, sampled(1, p_geometry), sampled(2, raw), sampled(3, history[1 - now]), sampled(4, frames[1 - now]), sampled(5, p_last_geometry), u_dest, u_frames), 0);
++		rd->compute_list_bind_uniform_set(list, uniform_set_cache->get_cache(shader, 0, u_params, sampled(1, p_geometry), sampled(2, raw), sampled(3, history[1 - now]), sampled(4, frames[1 - now]), sampled(5, p_last_geometry), u_dest, u_frames, sampled(8, distances[now]), sampled(9, distances[1 - now])), 0);
 +		rd->compute_list_set_push_constant(list, &push, sizeof(DenoisePushConstant));
 +		rd->compute_list_dispatch_threads(list, p_size.x, p_size.y, 1);
 +		rd->compute_list_end();
@@ -51310,7 +51380,7 @@ index 0000000000..0290dcc232
 +	rd->compute_list_end();
 +}
 +
-+void RTScene::trace(Ref<RenderSceneBuffersRD> p_render_buffers, Buffers *p_buffers, const RenderSceneDataRD *p_scene_data, RID p_normal_roughness, const Lighting &p_lighting, uint32_t p_effects, uint32_t p_changed_lamps, bool p_raw) {
++void RTScene::trace(Ref<RenderSceneBuffersRD> p_render_buffers, Buffers *p_buffers, const RenderSceneDataRD *p_scene_data, RID p_normal_roughness, const Lighting &p_lighting, uint32_t p_effects, uint32_t p_changed_lamps, float p_time_step, bool p_raw) {
 +	ERR_FAIL_COND(!tlas_ready);
 +
 +	RD *rd = RD::get_singleton();
@@ -51321,11 +51391,16 @@ index 0000000000..0290dcc232
 +	const bool use_gi = p_effects & (1 << EFFECT_BOUNCED_LIGHT);
 +	const bool use_reflections = p_effects & (1 << EFFECT_REFLECTIONS);
 +	const bool use_lamps = p_effects & (1 << EFFECT_LAMP_SHADOWS);
-+	const bool use_shader_rays = p_effects & (1 << EFFECT_SHADER_RAYS);
 +
 +	// A viewport that skipped frames, for being hidden or for having no effects on, starts over. So does one told to.
 +	const uint64_t drawn_frame = RSG::rasterizer->get_frame_number();
-+	const bool has_history = p_buffers->has_history && p_buffers->last_drawn_frame + 2 >= drawn_frame && !p_render_buffers->is_temporal_history_dropped();
++	const bool keeps_frame = looks_at_last_frame(p_effects);
++	const bool has_history = p_buffers->has_history && p_buffers->last_drawn_frame + 2 >= drawn_frame && !p_render_buffers->is_temporal_history_dropped() && (p_buffers->has_frame || !keeps_frame);
++	if (!has_history) {
++		for (Size2i &known : p_buffers->signal_sizes) {
++			known = Size2i();
++		}
++	}
 +	p_buffers->frame++;
 +	p_buffers->last_drawn_frame = drawn_frame;
 +
@@ -51338,6 +51413,9 @@ index 0000000000..0290dcc232
 +	MaterialStorage::store_camera(projection.inverse(), params.inv_projection);
 +	MaterialStorage::store_transform(p_scene_data->cam_transform, params.cam_transform);
 +	MaterialStorage::store_camera(correction * p_buffers->last_projection * Projection(p_buffers->last_transform.affine_inverse()), params.prev_world_to_clip);
++	params.last_camera[0] = p_buffers->last_transform.origin.x;
++	params.last_camera[1] = p_buffers->last_transform.origin.y;
++	params.last_camera[2] = p_buffers->last_transform.origin.z;
 +	params.sun_direction[0] = p_lighting.to_sun.x;
 +	params.sun_direction[1] = p_lighting.to_sun.y;
 +	params.sun_direction[2] = p_lighting.to_sun.z;
@@ -51416,7 +51494,7 @@ index 0000000000..0290dcc232
 +	const uint32_t usage = RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT;
 +	RID geometries_rd[2];
 +	for (int i = 0; i < 2; i++) {
-+		geometries_rd[i] = p_render_buffers->create_texture(RB_SCOPE_RT, geometry_names[i], RD::DATA_FORMAT_R32G32B32A32_SFLOAT, usage, RD::TEXTURE_SAMPLES_1, size, 1);
++		geometries_rd[i] = p_render_buffers->create_texture(RB_SCOPE_RT, geometry_names[i], RD::DATA_FORMAT_R32G32_UINT, usage, RD::TEXTURE_SAMPLES_1, size, 1);
 +	}
 +	RID geometry = geometries_rd[p_buffers->frame & 1];
 +	RID last_geometry = geometries_rd[1 - (p_buffers->frame & 1)];
@@ -51444,7 +51522,7 @@ index 0000000000..0290dcc232
 +		rd->compute_list_end();
 +	}
 +
-+	if (use_gi || use_reflections || use_shader_rays) {
++	if (keeps_frame) {
 +		RID shader = update_shader.version_get_shader(update_version, UPDATE_CACHE_GATHER);
 +		RD::Uniform u_geometry(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 1, Vector<RID>({ nearest, geometry }));
 +		RD::Uniform u_last_geometry(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 2, Vector<RID>({ nearest, last_geometry }));
@@ -51463,19 +51541,25 @@ index 0000000000..0290dcc232
 +		list = rd->compute_list_begin();
 +		rd->compute_list_bind_compute_pipeline(list, update_pipelines[UPDATE_CACHE_SETTLE]);
 +		rd->compute_list_bind_uniform_set(list, uniform_set_cache->get_cache(shader, 1, u_cache, u_gathered), 1);
++		p_buffers->memory_time += CLAMP(p_time_step, 0.0f, 1.0f) * 60.0f;
++		SettlePushConstant settle = {};
++		settle.elapsed = uint32_t(p_buffers->memory_time);
++		p_buffers->memory_time -= float(settle.elapsed);
++		rd->compute_list_set_push_constant(list, &settle, sizeof(SettlePushConstant));
 +		rd->compute_list_dispatch_threads(list, CACHE_CELLS, 1, 1);
 +		rd->compute_list_end();
 +	}
 +
-+	const TraceMode reflection_mode = p_raw ? TRACE_REFLECTION_DISTANCE : TRACE_REFLECTION;
 +	RID scene_sets[TRACE_MAX];
 +	for (int i = 0; i < TRACE_MAX; i++) {
-+		const bool used = i == TRACE_DIFFUSE ? (use_ao || use_gi) : (i == TRACE_LIGHTS ? use_lamps : (use_reflections && i == reflection_mode));
++		const bool used = i == TRACE_DIFFUSE ? (use_ao || use_gi) : (i == TRACE_LIGHTS ? use_lamps : use_reflections);
 +		if (used) {
 +			scene_sets[i] = _scene_set(effects_shader.version_get_shader(effects_version, i), 1, false, p_lighting, last_frame, last_geometry, last_opaque);
 +		}
 +	}
 +	auto was_on = [&](Effect p_effect) { return has_history && (p_buffers->last_effects & (1u << p_effect)); };
++	// More pictures a second can be averaged over the same time, for less noise with no more lag.
++	const float more_frames = CLAMP(1.0f / (60.0f * MAX(p_time_step, 1e-4f)), 1.0f, 2.0f);
 +	auto output = [&](const StringName &p_name, RD::DataFormat p_format) {
 +		return p_render_buffers->create_texture(RB_SCOPE_RT, p_name, p_format, usage, RD::TEXTURE_SAMPLES_1, size, 1);
 +	};
@@ -51485,32 +51569,43 @@ index 0000000000..0290dcc232
 +		RENDER_TIMESTAMP("Ray-Traced Ambient Occlusion and Bounced Light");
 +		const uint32_t scale = diffuse_quality == QUALITY_LOW && !p_raw ? 2 : 1;
 +		const Size2i traced((size.x + scale - 1) / scale, (size.y + scale - 1) / scale);
++		const bool known = _prepare_signal(p_render_buffers, p_buffers, SIGNAL_DIFFUSE, traced);
 +		RID raw = _signal_texture(p_render_buffers, SIGNAL_DIFFUSE, SIGNAL_RAW, traced);
 +		_trace(TRACE_DIFFUSE, scene_sets[TRACE_DIFFUSE], geometry, raw, RID(), traced, scale);
 +		// Either one keeps the memory of the rays going, but what they carry changes with bounced light.
-+		const bool steady = has_history && (p_buffers->last_effects & (1u << EFFECT_BOUNCED_LIGHT)) == (p_effects & (1u << EFFECT_BOUNCED_LIGHT)) && (was_on(EFFECT_AMBIENT_OCCLUSION) || was_on(EFFECT_BOUNCED_LIGHT));
-+		RID result = p_raw ? raw : _denoise(p_render_buffers, p_buffers, SIGNAL_DIFFUSE, geometry, last_geometry, traced, OUTPUT_DIFFUSE, scale, use_gi ? 32.0 : 24.0, 0.0, use_gi ? 4 : 3, steady ? 0 : 15, 0);
++		const bool steady = known && has_history && (p_buffers->last_effects & (1u << EFFECT_BOUNCED_LIGHT)) == (p_effects & (1u << EFFECT_BOUNCED_LIGHT)) && (was_on(EFFECT_AMBIENT_OCCLUSION) || was_on(EFFECT_BOUNCED_LIGHT));
++		RID result = p_raw ? raw : _denoise(p_render_buffers, p_buffers, SIGNAL_DIFFUSE, geometry, last_geometry, traced, OUTPUT_DIFFUSE, scale, (use_gi ? 32.0f : 24.0f) * more_frames, 0.0, use_gi ? 4 : 3, steady ? 0 : 15, 0);
 +		_resolve(result, geometry, output(RB_RT_GI, RD::DATA_FORMAT_R16G16B16A16_SFLOAT), ao, size, OUTPUT_DIFFUSE, scale);
 +	}
 +	if (use_reflections) {
 +		RENDER_TIMESTAMP("Ray-Traced Reflections");
 +		const uint32_t scale = get_quality(EFFECT_REFLECTIONS) == QUALITY_LOW && !p_raw ? 2 : 1;
 +		const Size2i traced((size.x + scale - 1) / scale, (size.y + scale - 1) / scale);
++		const bool known = _prepare_signal(p_render_buffers, p_buffers, SIGNAL_REFLECTION, traced);
 +		RID raw = _signal_texture(p_render_buffers, SIGNAL_REFLECTION, SIGNAL_RAW, traced);
-+		_trace(reflection_mode, scene_sets[reflection_mode], geometry, raw, p_raw ? output(RB_RT_REFLECTION_DISTANCE, RD::DATA_FORMAT_R16_SFLOAT) : RID(), traced, scale);
-+		RID result = p_raw ? raw : _denoise(p_render_buffers, p_buffers, SIGNAL_REFLECTION, geometry, last_geometry, traced, OUTPUT_REFLECTION, scale, 16.0, 1.5, 3, was_on(EFFECT_REFLECTIONS) ? 0 : 15, 0);
++		_trace(TRACE_REFLECTION, scene_sets[TRACE_REFLECTION], geometry, raw, p_raw ? output(RB_RT_REFLECTION_DISTANCE, RD::DATA_FORMAT_R16_SFLOAT) : _signal_texture(p_render_buffers, SIGNAL_REFLECTION, p_buffers->frame & 1 ? SIGNAL_DISTANCE_1 : SIGNAL_DISTANCE_0, traced), traced, scale);
++		RID result = p_raw ? raw : _denoise(p_render_buffers, p_buffers, SIGNAL_REFLECTION, geometry, last_geometry, traced, OUTPUT_REFLECTION, scale, 16.0f * more_frames, 1.5, 3, known && was_on(EFFECT_REFLECTIONS) ? 0 : 15, 0);
 +		_resolve(result, geometry, output(RB_RT_REFLECTIONS, RD::DATA_FORMAT_R16G16B16A16_SFLOAT), ao, size, OUTPUT_REFLECTION, scale);
 +	}
-+	if (use_lamps) {
++	if (use_lamps && params.light_count > 0) {
 +		RENDER_TIMESTAMP("Ray-Traced Lamp Shadows");
++		bool known[2] = { _prepare_signal(p_render_buffers, p_buffers, SIGNAL_LIGHTS_0, size), _prepare_signal(p_render_buffers, p_buffers, SIGNAL_LIGHTS_1, size) };
 +		RID raw[2] = { _signal_texture(p_render_buffers, SIGNAL_LIGHTS_0, SIGNAL_RAW, size), _signal_texture(p_render_buffers, SIGNAL_LIGHTS_1, SIGNAL_RAW, size) };
 +		_trace(TRACE_LIGHTS, scene_sets[TRACE_LIGHTS], geometry, raw[0], raw[1], size, 1);
 +		const uint32_t changed = was_on(EFFECT_LAMP_SHADOWS) ? p_changed_lamps : 0xFF;
-+		const float max_frames = get_quality(EFFECT_LAMP_SHADOWS) == QUALITY_HIGH ? 12.0 : 8.0;
++		const float max_frames = (get_quality(EFFECT_LAMP_SHADOWS) == QUALITY_HIGH ? 12.0f : 8.0f) * more_frames;
 +		for (int i = 0; i < 2; i++) {
-+			RID result = p_raw ? raw[i] : _denoise(p_render_buffers, p_buffers, Signal(SIGNAL_LIGHTS_0 + i), geometry, last_geometry, size, OUTPUT_LIGHTS, 1, max_frames, 1.0, 2, (changed >> (i * 4)) & 15, (still_lamps >> (i * 4)) & 15);
++			const uint32_t still = (still_lamps >> (i * 4)) & 15;
++			RID result = raw[i];
++			if (p_raw || still == 15) {
++				p_buffers->signal_sizes[SIGNAL_LIGHTS_0 + i] = Size2i(); // Nothing here has noise to remove, so nothing is remembered either.
++			} else {
++				result = _denoise(p_render_buffers, p_buffers, Signal(SIGNAL_LIGHTS_0 + i), geometry, last_geometry, size, OUTPUT_LIGHTS, 1, max_frames, 1.0, 2, known[i] ? (changed >> (i * 4)) & 15 : 15, still);
++			}
 +			_resolve(result, geometry, output(i ? RB_RT_LAMPS_1 : RB_RT_LAMPS_0, RD::DATA_FORMAT_R16G16B16A16_SFLOAT), ao, size, OUTPUT_LIGHTS, 1);
 +		}
++	} else {
++		p_buffers->signal_sizes[SIGNAL_LIGHTS_0] = p_buffers->signal_sizes[SIGNAL_LIGHTS_1] = Size2i();
 +	}
 +	rd->draw_command_end_label();
 +
@@ -51518,14 +51613,15 @@ index 0000000000..0290dcc232
 +	p_buffers->last_transform = p_scene_data->cam_transform;
 +	p_buffers->last_effects = p_raw ? 0 : p_effects; // What the denoiser remembers is out of date after raw results.
 +	p_buffers->has_history = true;
-+	p_buffers->has_opaque = has_veils(); // Copied later in this frame.
++	p_buffers->has_frame = keeps_frame; // Copied later in this frame, as is the next.
++	p_buffers->has_opaque = keeps_frame && has_veils();
 +}
 diff --git a/servers/rendering/renderer_rd/effects/rt_scene.h b/servers/rendering/renderer_rd/effects/rt_scene.h
 new file mode 100644
-index 0000000000..51a8bbe41c
+index 0000000000..e654122f7c
 --- /dev/null
 +++ b/servers/rendering/renderer_rd/effects/rt_scene.h
-@@ -0,0 +1,489 @@
+@@ -0,0 +1,505 @@
 +/**************************************************************************/
 +/*  rt_scene.h                                                              */
 +/**************************************************************************/
@@ -51646,10 +51742,13 @@ index 0000000000..51a8bbe41c
 +		uint32_t frame = 0;
 +		uint64_t last_drawn_frame = 0;
 +		bool has_history = false;
++		bool has_frame = false; // The last frame was kept for rays to look at.
 +		bool has_opaque = false; // The last frame was also kept without what is see-through.
 +		uint32_t last_effects = 0; // One bit for each that ran.
 +		RID lamps[MAX_LAMPS]; // Light instances. A lamp keeps its place while it is chosen, and until its shadow has faded.
 +		float lamp_levels[MAX_LAMPS] = {}; // How far its shadow has faded in.
++		Size2i signal_sizes[4]; // Of the images that hold what the denoiser remembers. Zero where that is out of date.
++		float memory_time = 0.0; // Not yet counted by the cache, in 60ths of a second.
 +		LocalVector<RID> last_candidates; // The lamps on screen in the last frame. Shadows only fade in on those.
 +
 +		virtual void configure(RenderSceneBuffersRD *p_render_buffers) override;
@@ -51673,7 +51772,6 @@ index 0000000000..51a8bbe41c
 +		TRACE_DIFFUSE,
 +		TRACE_REFLECTION,
 +		TRACE_LIGHTS,
-+		TRACE_REFLECTION_DISTANCE,
 +		TRACE_MAX,
 +	};
 +
@@ -51707,8 +51805,11 @@ index 0000000000..51a8bbe41c
 +		SIGNAL_HISTORY_1,
 +		SIGNAL_FRAMES_0,
 +		SIGNAL_FRAMES_1,
++		SIGNAL_DISTANCE_0,
++		SIGNAL_DISTANCE_1,
 +		SIGNAL_PING,
 +		SIGNAL_PONG,
++		SIGNAL_RAW_LIGHTS_1,
 +		SIGNAL_TEXTURE_MAX,
 +	};
 +
@@ -51755,6 +51856,7 @@ index 0000000000..51a8bbe41c
 +		float haze_near[4];
 +		float haze_axis[4];
 +		float haze_colors[HAZE_COLORS][4];
++		float last_camera[4];
 +	};
 +
 +	struct HitLightGPU {
@@ -51821,6 +51923,11 @@ index 0000000000..51a8bbe41c
 +
 +	struct TracePushConstant {
 +		uint32_t scale;
++		uint32_t pad[3];
++	};
++
++	struct SettlePushConstant {
++		uint32_t elapsed;
 +		uint32_t pad[3];
 +	};
 +
@@ -51934,7 +52041,9 @@ index 0000000000..51a8bbe41c
 +	int64_t extract_budget = 0;
 +	Vector3 center;
 +	float radius = 0.0;
-+	StringName signal_names[SIGNAL_MAX][SIGNAL_TEXTURE_MAX];
++	StringName signal_scopes[SIGNAL_MAX];
++	StringName work_scopes[2];
++	StringName signal_names[SIGNAL_TEXTURE_MAX];
 +	StringName geometry_names[2];
 +	StringName last_frame_name;
 +	StringName last_opaque_name;
@@ -51951,6 +52060,7 @@ index 0000000000..51a8bbe41c
 +	uint32_t _get_glow_tile(RID p_texture);
 +
 +	RID _signal_texture(Ref<RenderSceneBuffersRD> p_render_buffers, Signal p_signal, SignalTexture p_texture, const Size2i &p_size);
++	bool _prepare_signal(Ref<RenderSceneBuffersRD> p_render_buffers, Buffers *p_buffers, Signal p_signal, const Size2i &p_size);
 +	void _add_cutout_uniforms(LocalVector<RD::Uniform> &r_uniforms) const;
 +	RID _scene_set(RID p_shader, uint32_t p_set, bool p_with_params, const Lighting &p_lighting, RID p_last_frame, RID p_last_geometry, RID p_last_opaque);
 +	void _trace(TraceMode p_mode, RID p_scene_set, RID p_geometry, RID p_dest, RID p_dest_more, const Size2i &p_size, uint32_t p_scale);
@@ -51999,12 +52109,14 @@ index 0000000000..51a8bbe41c
 +	/// Runs the effects for one view. The results are the RB_RT_* textures of RB_SCOPE_RT. With `p_raw` they keep their
 +	/// noise and always have full resolution, for something later that removes it better; that one also gets
 +	/// RB_RT_REFLECTION_DISTANCE.
-+	void trace(Ref<RenderSceneBuffersRD> p_render_buffers, Buffers *p_buffers, const RenderSceneDataRD *p_scene_data, RID p_normal_roughness, const Lighting &p_lighting, uint32_t p_effects, uint32_t p_changed_lamps, bool p_raw = false);
++	void trace(Ref<RenderSceneBuffersRD> p_render_buffers, Buffers *p_buffers, const RenderSceneDataRD *p_scene_data, RID p_normal_roughness, const Lighting &p_lighting, uint32_t p_effects, uint32_t p_changed_lamps, float p_time_step, bool p_raw = false);
 +	/// What a shader needs to test cut-outs: rt_scene_inc.glsl with RT_CUTOUTS_ONLY, as set 1.
 +	RID get_cutouts_set(RID p_shader);
 +	/// What a material needs to call trace_light(). Without `p_traced` it is only something valid to bind.
 +	RID get_material_set(RID p_shader, uint32_t p_set, bool p_traced);
 +	RID get_tlas() const { return tlas; }
++	/// Whether any of the effects looks at the last frame, so that it has to be kept.
++	static bool looks_at_last_frame(uint32_t p_effects) { return p_effects & ((1u << EFFECT_REFLECTIONS) | (1u << EFFECT_BOUNCED_LIGHT) | (1u << EFFECT_SHADER_RAYS)); }
 +	/// Keeps the finished image for the next frame's rays.
 +	RID get_last_frame_texture(Ref<RenderSceneBuffersRD> p_render_buffers);
 +	/// The same without what is see-through. Only kept while has_veils().
@@ -53134,7 +53246,7 @@ index cea319251b..2c8a828972 100644
  	RendererRD::MaterialStorage::ShaderData *_create_sky_shader_func();
  	static RendererRD::MaterialStorage::ShaderData *_create_sky_shader_funcs();
 diff --git a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
-index f13a6f2f06..3bd242ad41 100644
+index f13a6f2f06..5d3aa017bb 100644
 --- a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
 +++ b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
 @@ -31,6 +31,7 @@
@@ -53694,7 +53806,7 @@ index f13a6f2f06..3bd242ad41 100644
 +	if (rt_reconstruct) {
 +		copy_effects->copy_to_rect(rb->get_internal_texture(), rb_data->ensure_color_before_transparency(), Rect2i(Vector2i(), rb->get_internal_size()));
 +	}
-+	if (rt_scene_active && rt_scene->has_veils()) {
++	if (RendererRD::RTScene::looks_at_last_frame(rt_scene_active) && rt_scene->has_veils()) {
 +		// What rays that hit a surface behind a flame or a pane take, so that it is not painted onto what is behind it.
 +		RENDER_TIMESTAMP("Copy Opaque Framebuffer (Ray Tracing)");
 +		if (use_msaa) {
@@ -53742,7 +53854,7 @@ index f13a6f2f06..3bd242ad41 100644
  		RENDER_TIMESTAMP("Copy Final Framebuffer (SSIL/SSR)");
  		_copy_framebuffer_to_ss_effects(rb, using_ssil, using_ssr);
  	}
-+	if (rt_scene_active) {
++	if (RendererRD::RTScene::looks_at_last_frame(rt_scene_active)) {
 +		RENDER_TIMESTAMP("Copy Final Framebuffer (Ray Tracing)");
 +		copy_effects->copy_to_rect(rb->get_internal_texture(), rt_scene->get_last_frame_texture(rb), Rect2i(Vector2i(), rb->get_internal_size()), false, false, false, false, false, true);
 +	}
@@ -53884,13 +53996,13 @@ index f13a6f2f06..3bd242ad41 100644
 +		return false;
 +	}
 +	// Declaring this uniform is a shader's promise that its vertices stay where the mesh has them.
-+	if ((shader->uses_vertex || shader->uses_position) && !shader->uniforms.has(SNAME("ray_traced_exact_pose"))) {
++	if ((shader->uses_vertex || shader->uses_position) && !shader->ray_traced_exact_pose) {
 +		return false;
 +	}
 +
 +	// A cast-only shader discards everything outside the shadow pass, which looks like a cut-out from here. Declaring
 +	// this uniform is its promise that it is solid within the shadow pass.
-+	if (shader->uniforms.has(SNAME("ray_traced_solid_caster"))) {
++	if (shader->ray_traced_solid_caster) {
 +		return true;
 +	}
 +	return !shader->uses_discard && !shader->uses_alpha_clip && !shader->uses_depth_prepass_alpha && !shader->uses_alpha_antialiasing;
@@ -54039,7 +54151,7 @@ index f13a6f2f06..3bd242ad41 100644
 +				if (!shows_veils || !(surf->flags & GeometryInstanceSurfaceDataCache::FLAG_PASS_ALPHA) || shader->blend_mode == RendererRD::MaterialStorage::ShaderData::BLEND_MODE_SUB || shader->blend_mode == RendererRD::MaterialStorage::ShaderData::BLEND_MODE_MUL) {
 +					continue;
 +				}
-+				if (!shader->uniforms.has(SNAME("ray_traced_see_through")) && !(shader->uniforms.has(SNAME("texture_albedo")) && shader->uniforms.has(SNAME("uv1_scale")))) {
++				if (!shader->ray_traced_see_through) {
 +					continue;
 +				}
 +			}
@@ -54047,13 +54159,13 @@ index f13a6f2f06..3bd242ad41 100644
 +				continue;
 +			}
 +			// A shader that moves vertices can promise that the shape at rest is near enough.
-+			if ((shader->uses_vertex || shader->uses_position) && !shader->uniforms.has(SNAME("ray_traced_rest_pose")) && !shader->uniforms.has(SNAME("ray_traced_exact_pose"))) {
++			if ((shader->uses_vertex || shader->uses_position) && !shader->ray_traced_rest_pose) {
 +				continue;
 +			}
 +
 +			uint32_t mask = 0;
 +			uint32_t flags = 0;
-+			const bool solid_caster = shader->uniforms.has(SNAME("ray_traced_solid_caster")); // Drawn only into shadows, and solid there.
++			const bool solid_caster = shader->ray_traced_solid_caster; // Drawn only into shadows, and solid there.
 +			if (see_through) {
 +				if (placed_instance.visible) {
 +					mask = RendererRD::RTScene::MASK_VEIL;
@@ -54061,7 +54173,7 @@ index f13a6f2f06..3bd242ad41 100644
 +					flags |= shader->blend_mode == RendererRD::MaterialStorage::ShaderData::BLEND_MODE_PREMULTIPLIED_ALPHA ? RendererRD::RTScene::INSTANCE_PREMULTIPLIED : 0;
 +					flags |= shader->blend_mode == RendererRD::MaterialStorage::ShaderData::BLEND_MODE_ADD ? RendererRD::RTScene::INSTANCE_ADDS : 0;
 +					flags |= shader->unshaded ? RendererRD::RTScene::INSTANCE_UNSHADED : 0;
-+					flags |= shader->uniforms.has(SNAME("ray_traced_absorption")) ? RendererRD::RTScene::INSTANCE_LIQUID : 0;
++					flags |= shader->ray_traced_liquid ? RendererRD::RTScene::INSTANCE_LIQUID : 0;
 +				}
 +			} else if (placed_instance.visible && !solid_caster) {
 +				mask |= RendererRD::RTScene::MASK_VISIBLE;
@@ -54191,7 +54303,7 @@ index f13a6f2f06..3bd242ad41 100644
 +		}
 +		rt_scene->choose_hit_lights(rt_scene_lights, p_render_data->scene_data->cam_transform.origin, exposure, is_using_physical_light_units());
 +	}
-+	rt_scene->trace(rb, buffers.ptr(), p_render_data->scene_data, p_normal_roughness, lighting, effects, changed_lamps, rt_reconstruct);
++	rt_scene->trace(rb, buffers.ptr(), p_render_data->scene_data, p_normal_roughness, lighting, effects, changed_lamps, time_step, rt_reconstruct);
 +	rt_scene_active = effects;
 +	if (effects & (1u << RendererRD::RTScene::EFFECT_SHADER_RAYS)) {
 +		rb->set_ray_tracing_scene(rt_scene->get_tlas());
@@ -54291,8 +54403,8 @@ index f13a6f2f06..3bd242ad41 100644
 +	if (rt_scene) {
 +		const bool traced = rb_data.is_valid() && (rt_scene_active & (1u << RendererRD::RTScene::EFFECT_LAMP_SHADOWS));
 +		RID white = texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_WHITE);
-+		uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 41, traced ? rb->get_texture(RB_SCOPE_RT, RB_RT_LAMPS_0) : white));
-+		uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 42, traced ? rb->get_texture(RB_SCOPE_RT, RB_RT_LAMPS_1) : white));
++		uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 41, traced && rb->has_texture(RB_SCOPE_RT, RB_RT_LAMPS_0) ? rb->get_texture(RB_SCOPE_RT, RB_RT_LAMPS_0) : white));
++		uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 42, traced && rb->has_texture(RB_SCOPE_RT, RB_RT_LAMPS_1) ? rb->get_texture(RB_SCOPE_RT, RB_RT_LAMPS_1) : white));
 +	}
 +
  	return UniformSetCacheRD::get_singleton()->get_cache_vec(scene_shader.get_default_shader_rd(is_multiview), RENDER_PASS_UNIFORM_SET, uniforms);
@@ -54671,7 +54783,7 @@ index 3dd4f238ea..68e9d6a8f1 100644
  	void _render_shadow_append(RID p_framebuffer, const PagedArray<RenderGeometryInstance *> &p_instances, const Projection &p_projection, const Transform3D &p_transform, float p_zfar, float p_bias, float p_normal_bias, bool p_reverse_cull_face, bool p_use_dp, bool p_use_dp_flip, bool p_use_pancake, float p_lod_distance_multiplier = 0.0, float p_screen_mesh_lod_threshold = 0.0, const Rect2i &p_rect = Rect2i(), bool p_flip_y = false, bool p_clear_region = true, bool p_begin = true, bool p_end = true, RenderingServerTypes::RenderInfo *p_render_info = nullptr, const Size2i &p_viewport_size = Size2i(1, 1), const Transform3D &p_main_cam_transform = Transform3D());
  	void _render_shadow_process();
 diff --git a/servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.cpp b/servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.cpp
-index 148c63b785..780e6ab1a6 100644
+index 148c63b785..9a712a7eb1 100644
 --- a/servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.cpp
 +++ b/servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.cpp
 @@ -79,6 +79,9 @@ void SceneShaderForwardClustered::ShaderData::set_code(const String &p_code) {
@@ -54696,7 +54808,20 @@ index 148c63b785..780e6ab1a6 100644
  	actions.usage_flag_pointers["ROUGHNESS"] = &uses_roughness;
  	actions.usage_flag_pointers["NORMAL"] = &uses_normal;
  	actions.usage_flag_pointers["NORMAL_MAP"] = &uses_normal_map;
-@@ -231,6 +239,19 @@ void SceneShaderForwardClustered::ShaderData::set_code(const String &p_code) {
+@@ -209,6 +217,12 @@ void SceneShaderForwardClustered::ShaderData::set_code(const String &p_code) {
+ 	uses_tangent |= uses_normal_map;
+ 	uses_tangent |= uses_bent_normal_map;
+ 
++	ray_traced_exact_pose = uniforms.has("ray_traced_exact_pose");
++	ray_traced_rest_pose = ray_traced_exact_pose || uniforms.has("ray_traced_rest_pose");
++	ray_traced_solid_caster = uniforms.has("ray_traced_solid_caster");
++	ray_traced_see_through = uniforms.has("ray_traced_see_through") || (uniforms.has("texture_albedo") && uniforms.has("uv1_scale"));
++	ray_traced_liquid = uniforms.has("ray_traced_absorption");
++
+ 	stencil_enabled = stencil_referencei != -1;
+ 	stencil_flags = stencil_readi | stencil_writei | stencil_write_depth_faili;
+ 	stencil_compare = StencilCompare(stencil_comparei);
+@@ -231,6 +245,19 @@ void SceneShaderForwardClustered::ShaderData::set_code(const String &p_code) {
  	print_line("\n**vertex_globals:\n" + gen_code.stage_globals[ShaderCompiler::STAGE_VERTEX]);
  	print_line("\n**fragment_globals:\n" + gen_code.stage_globals[ShaderCompiler::STAGE_FRAGMENT]);
  #endif
@@ -54716,7 +54841,7 @@ index 148c63b785..780e6ab1a6 100644
  	SceneShaderForwardClustered::singleton->shader.version_set_code(version, gen_code.code, gen_code.uniforms, gen_code.stage_globals[ShaderCompiler::STAGE_VERTEX], gen_code.stage_globals[ShaderCompiler::STAGE_FRAGMENT], gen_code.defines);
  
  	ubo_size = gen_code.uniform_total_size;
-@@ -286,6 +307,8 @@ uint16_t SceneShaderForwardClustered::ShaderData::_get_shader_version(PipelineVe
+@@ -286,6 +313,8 @@ uint16_t SceneShaderForwardClustered::ShaderData::_get_shader_version(PipelineVe
  			return ShaderVersion::SHADER_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS + ubershader_base;
  		case PIPELINE_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS_AND_VOXEL_GI:
  			return ShaderVersion::SHADER_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS_AND_VOXEL_GI + ubershader_base;
@@ -54725,7 +54850,7 @@ index 148c63b785..780e6ab1a6 100644
  		case PIPELINE_VERSION_DEPTH_PASS_MULTIVIEW:
  			return ShaderVersion::SHADER_VERSION_DEPTH_PASS_MULTIVIEW + ubershader_base;
  		case PIPELINE_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS_MULTIVIEW:
-@@ -346,7 +369,14 @@ void SceneShaderForwardClustered::ShaderData::_create_pipeline(PipelineKey p_pip
+@@ -346,7 +375,14 @@ void SceneShaderForwardClustered::ShaderData::_create_pipeline(PipelineKey p_pip
  	// Color pass -> attachment 0: Color/Diffuse, attachment 1: Separate Specular, attachment 2: Motion Vectors
  	RD::PipelineColorBlendState::Attachment blend_attachment = blend_mode_to_blend_attachment(BlendMode(blend_mode));
  	RD::PipelineColorBlendState blend_state_color_blend;
@@ -54741,7 +54866,7 @@ index 148c63b785..780e6ab1a6 100644
  	RD::PipelineColorBlendState blend_state_color_opaque = RD::PipelineColorBlendState::create_disabled(3);
  	RD::PipelineColorBlendState blend_state_depth_normal_roughness = RD::PipelineColorBlendState::create_disabled(1);
  	RD::PipelineColorBlendState blend_state_depth_normal_roughness_giprobe = RD::PipelineColorBlendState::create_disabled(2);
-@@ -467,6 +497,9 @@ void SceneShaderForwardClustered::ShaderData::_create_pipeline(PipelineKey p_pip
+@@ -467,6 +503,9 @@ void SceneShaderForwardClustered::ShaderData::_create_pipeline(PipelineKey p_pip
  			case PIPELINE_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS_AND_VOXEL_GI_MULTIVIEW:
  				blend_state = blend_state_depth_normal_roughness_giprobe;
  				break;
@@ -54751,7 +54876,7 @@ index 148c63b785..780e6ab1a6 100644
  			case PIPELINE_VERSION_DEPTH_PASS_WITH_MATERIAL:
  				// Writes to normal and roughness in opaque way.
  				blend_state = RD::PipelineColorBlendState::create_disabled(5);
-@@ -635,6 +668,10 @@ SceneShaderForwardClustered::~SceneShaderForwardClustered() {
+@@ -635,6 +674,10 @@ SceneShaderForwardClustered::~SceneShaderForwardClustered() {
  	material_storage->material_free(overdraw_material);
  	material_storage->material_free(default_material);
  	material_storage->material_free(debug_shadow_splits_material);
@@ -54762,7 +54887,7 @@ index 148c63b785..780e6ab1a6 100644
  }
  
  void SceneShaderForwardClustered::init(const String p_defines) {
-@@ -657,6 +694,7 @@ void SceneShaderForwardClustered::init(const String p_defines) {
+@@ -657,6 +700,7 @@ void SceneShaderForwardClustered::init(const String p_defines) {
  			shader_versions.push_back(ShaderRD::VariantDefine(SHADER_GROUP_ADVANCED_MULTIVIEW, base_define + "\n#define USE_MULTIVIEW\n#define MODE_RENDER_DEPTH\n#define MODE_RENDER_NORMAL_ROUGHNESS\n#define MODE_RENDER_VOXEL_GI\n", false)); // SHADER_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS_AND_VOXEL_GI_MULTIVIEW
  			shader_versions.push_back(ShaderRD::VariantDefine(SHADER_GROUP_ADVANCED, base_define + "\n#define MODE_RENDER_DEPTH\n#define MODE_RENDER_MATERIAL\n", false)); // SHADER_VERSION_DEPTH_PASS_WITH_MATERIAL
  			shader_versions.push_back(ShaderRD::VariantDefine(SHADER_GROUP_ADVANCED, base_define + "\n#define MODE_RENDER_DEPTH\n#define MODE_RENDER_SDF\n", false)); // SHADER_VERSION_DEPTH_PASS_WITH_SDF
@@ -54770,7 +54895,7 @@ index 148c63b785..780e6ab1a6 100644
  		}
  
  		Vector<String> color_pass_flags = {
-@@ -811,6 +849,11 @@ void SceneShaderForwardClustered::init(const String p_defines) {
+@@ -811,6 +855,11 @@ void SceneShaderForwardClustered::init(const String p_defines) {
  		actions.renames["ATTENUATION"] = "attenuation_highp";
  		actions.renames["DIFFUSE_LIGHT"] = "diffuse_light_highp";
  		actions.renames["SPECULAR_LIGHT"] = "specular_light_highp";
@@ -54783,7 +54908,7 @@ index 148c63b785..780e6ab1a6 100644
  		actions.usage_defines["NORMAL"] = "#define NORMAL_USED\n";
  		actions.usage_defines["TANGENT"] = "#define TANGENT_USED\n";
 diff --git a/servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.h b/servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.h
-index 7f9a049622..324b6dcf58 100644
+index 7f9a049622..3b9acaf47a 100644
 --- a/servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.h
 +++ b/servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.h
 @@ -48,6 +48,7 @@ public:
@@ -54812,7 +54937,21 @@ index 7f9a049622..324b6dcf58 100644
  		PIPELINE_VERSION_DEPTH_PASS_WITH_MATERIAL,
  		PIPELINE_VERSION_DEPTH_PASS_WITH_SDF,
  		PIPELINE_VERSION_DEPTH_PASS_MULTIVIEW,
-@@ -265,6 +268,9 @@ public:
+@@ -252,6 +255,13 @@ public:
+ 		bool uses_tangent = false;
+ 		bool writes_tangent = false;
+ 		bool uses_particle_trails = false;
++
++		// What a shader promises about how rays may see it, by declaring uniforms of these names.
++		bool ray_traced_exact_pose = false;
++		bool ray_traced_rest_pose = false; // That, or the one above.
++		bool ray_traced_solid_caster = false;
++		bool ray_traced_see_through = false; // That, or it is a standard material.
++		bool ray_traced_liquid = false;
+ 		bool uses_normal_map = false;
+ 		bool uses_bent_normal_map = false;
+ 		bool wireframe = false;
+@@ -265,6 +275,9 @@ public:
  		bool uses_depth_texture = false;
  		bool uses_normal_texture = false;
  		bool uses_time = false;
@@ -54822,7 +54961,7 @@ index 7f9a049622..324b6dcf58 100644
  		bool uses_vertex_time = false;
  		bool uses_fragment_time = false;
  		bool writes_modelview_or_projection = false;
-@@ -387,6 +393,7 @@ public:
+@@ -387,6 +400,7 @@ public:
  	void set_default_specialization(const ShaderSpecialization &p_specialization);
  	void enable_multiview_shader_group();
  	void enable_advanced_shader_group(bool p_needs_multiview = false);
@@ -56361,10 +56500,10 @@ index 0ee4cf6e31..7afc4bcf7b 100644
  		float prev_lum = texelFetch(prev_luminance, ivec2(0, 0), 0).r; //1 pixel previous exposure
 diff --git a/servers/rendering/renderer_rd/shaders/effects/rt_common_inc.glsl b/servers/rendering/renderer_rd/shaders/effects/rt_common_inc.glsl
 new file mode 100644
-index 0000000000..984adce22c
+index 0000000000..3256517818
 --- /dev/null
 +++ b/servers/rendering/renderer_rd/shaders/effects/rt_common_inc.glsl
-@@ -0,0 +1,133 @@
+@@ -0,0 +1,169 @@
 +// What every ray tracing pass shares: the frame's parameters and the geometry buffer. See rt_scene.h.
 +
 +#ifndef RT_PARAMS_SET
@@ -56374,6 +56513,8 @@ index 0000000000..984adce22c
 +
 +#define RT_MAX_LIGHTS 8
 +#define RT_PI 3.14159265359
++#define RT_MIRROR 0.03 // Smoother than this, the rays of a reflection all go the same way.
++#define RT_ROUGHEST_REFLECTION 0.7 // The scene shader fades them out before, past which the sky and probes look the same.
 +
 +#define RT_FLAG_AO 1u
 +#define RT_FLAG_GI 2u
@@ -56425,6 +56566,7 @@ index 0000000000..984adce22c
 +	vec4 haze_near;
 +	vec4 haze_axis;
 +	vec4 haze_colors[RT_HAZE_COLORS];
++	vec4 last_camera; // Where the camera was in the last frame.
 +}
 +params;
 +
@@ -56465,6 +56607,19 @@ index 0000000000..984adce22c
 +	return normalize(n);
 +}
 +
++// The geometry image keeps a surface in two numbers, which costs half of what four floats do to read, and the denoiser
++// reads it more than anything else. Its normals come from a buffer with 8 bits for each part, so 12 lose nothing.
++uvec2 rt_pack_surface(float p_distance, vec3 p_normal, float p_roughness) {
++	uvec2 normal = uvec2(round((rt_oct_encode(p_normal) * 0.5 + 0.5) * 4094.0));
++	return uvec2(floatBitsToUint(p_distance), normal.x | (normal.y << 12u) | (uint(round(p_roughness * 254.0)) << 24u));
++}
++
++// x = distance along the view axis, or 0 where there is nothing. yz = for rt_oct_decode(). w = roughness.
++vec4 rt_unpack_surface(uvec2 p_packed) {
++	vec2 normal = vec2(p_packed.y & 0xFFFu, (p_packed.y >> 12u) & 0xFFFu) / 4094.0 * 2.0 - 1.0;
++	return vec4(uintBitsToFloat(p_packed.x), normal, float(p_packed.y >> 24u) / 254.0);
++}
++
 +// View space position of a pixel center at a distance along the view axis.
 +vec3 rt_view_position(vec2 p_pixel, float p_distance) {
 +	vec2 ndc = (p_pixel + 0.5) / vec2(params.screen_size) * 2.0 - 1.0;
@@ -56488,22 +56643,42 @@ index 0000000000..984adce22c
 +	return (word >> 22u) ^ word;
 +}
 +
-+// Two numbers in [0, 1) that differ by pixel, frame and use. Successive frames fill the square evenly.
++// The place of a pixel along a curve that fills a square of 64x64 pixels and never jumps.
++uint rt_hilbert(uvec2 p_pixel) {
++	uint place = 0u;
++	for (uint size = 32u; size > 0u; size >>= 1u) {
++		uvec2 side = uvec2(notEqual(p_pixel & size, uvec2(0u)));
++		place += size * size * ((3u * side.x) ^ side.y);
++		if (side.y == 0u) {
++			if (side.x == 1u) {
++				p_pixel = 63u - p_pixel;
++			}
++			p_pixel = p_pixel.yx;
++		}
++	}
++	return place;
++}
++
++// Two numbers in [0, 1) that differ by pixel, frame and use. Neighbors and successive frames fill the square evenly, which
++// leaves far less noise after the denoiser than chance would. Each use starts at another place, as uses that go in step
++// would favor some pairs over others.
 +vec2 rt_random(ivec2 p_pixel, uint p_use) {
 +	if ((params.flags & RT_FLAG_WHITE_NOISE) != 0u) {
 +		uint first = rt_hash(uint(p_pixel.x) + rt_hash(uint(p_pixel.y) + rt_hash(p_use + rt_hash(params.frame))));
 +		return vec2(first >> 8u, rt_hash(first) >> 8u) / 16777216.0;
 +	}
-+	uint seed = rt_hash(uint(p_pixel.x) + rt_hash(uint(p_pixel.y) + rt_hash(p_use)));
-+	vec2 start = vec2(seed & 0xFFFFu, seed >> 16u) / 65536.0;
-+	return fract(start + float(params.frame & 1023u) * vec2(0.7548776662, 0.5698402910));
++	uint move = rt_hash(p_use);
++	uint place = rt_hilbert((uvec2(p_pixel) + uvec2(move, move >> 6u)) & 63u);
++	// The step from one frame to the next is that of Intel's XeGTAO.
++	uvec2 fixed_point = (place + 288u * (params.frame & 63u)) * uvec2(3242174889u, 2447445414u);
++	return vec2(fixed_point >> 8u) / 16777216.0;
 +}
 diff --git a/servers/rendering/renderer_rd/shaders/effects/rt_denoise.glsl b/servers/rendering/renderer_rd/shaders/effects/rt_denoise.glsl
 new file mode 100644
-index 0000000000..2d98d67f8b
+index 0000000000..7edd452a02
 --- /dev/null
 +++ b/servers/rendering/renderer_rd/shaders/effects/rt_denoise.glsl
-@@ -0,0 +1,282 @@
+@@ -0,0 +1,350 @@
 +#[compute]
 +
 +#version 450
@@ -56538,14 +56713,14 @@ index 0000000000..2d98d67f8b
 +push;
 +
 +#ifndef MODE_GEOMETRY
-+layout(set = 0, binding = 1) uniform sampler2D geometry;
++layout(set = 0, binding = 1) uniform usampler2D geometry;
 +#endif
 +
 +#ifdef MODE_GEOMETRY
 +
 +layout(set = 0, binding = 2) uniform sampler2D depth_buffer;
 +layout(set = 0, binding = 3) uniform sampler2D normal_roughness_buffer;
-+layout(rgba32f, set = 0, binding = 4) uniform restrict writeonly image2D dest;
++layout(rg32ui, set = 0, binding = 4) uniform restrict writeonly uimage2D dest;
 +
 +void main() {
 +	ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
@@ -56554,7 +56729,7 @@ index 0000000000..2d98d67f8b
 +	}
 +	float depth = texelFetch(depth_buffer, pixel, 0).r;
 +	if (depth <= 0.0) {
-+		imageStore(dest, pixel, vec4(0.0));
++		imageStore(dest, pixel, uvec4(0u));
 +		return;
 +	}
 +	vec4 position = params.inv_projection * vec4((vec2(pixel) + 0.5) / vec2(params.screen_size) * 2.0 - 1.0, depth, 1.0);
@@ -56562,7 +56737,7 @@ index 0000000000..2d98d67f8b
 +	vec3 normal = packed_normal.xyz * 2.0 - 1.0;
 +	normal = dot(normal, normal) > 0.01 ? normalize(normal) : vec3(0.0, 0.0, 1.0);
 +	float roughness = packed_normal.w > 0.5 ? 1.0 - packed_normal.w : packed_normal.w;
-+	imageStore(dest, pixel, vec4(-position.z / position.w, rt_oct_encode(normal), min(roughness * (255.0 / 127.0), 1.0)));
++	imageStore(dest, pixel, uvec4(rt_pack_surface(-position.z / position.w, normal, min(roughness * (255.0 / 127.0), 1.0)), 0u, 0u));
 +}
 +
 +#endif // MODE_GEOMETRY
@@ -56572,9 +56747,75 @@ index 0000000000..2d98d67f8b
 +layout(set = 0, binding = 2) uniform sampler2D current;
 +layout(set = 0, binding = 3) uniform sampler2D history;
 +layout(set = 0, binding = 4) uniform sampler2D history_frames;
-+layout(set = 0, binding = 5) uniform sampler2D last_geometry;
++layout(set = 0, binding = 5) uniform usampler2D last_geometry;
 +layout(rgba16f, set = 0, binding = 6) uniform restrict writeonly image2D dest;
 +layout(r16f, set = 0, binding = 7) uniform restrict writeonly image2D dest_frames;
++
++layout(set = 0, binding = 8) uniform sampler2D reflection_distance;
++layout(set = 0, binding = 9) uniform sampler2D last_reflection_distance;
++
++// How far the rays of this pixel and those around it went: at the edge of something a pixel shows now this, now what is
++// behind it.
++float around_away[9];
++const ivec2 AROUND[9] = ivec2[](ivec2(0, 0), ivec2(-1, -1), ivec2(0, -1), ivec2(1, -1), ivec2(-1, 0), ivec2(1, 0), ivec2(-1, 1), ivec2(0, 1), ivec2(1, 1));
++
++// What was remembered at a place of the last frame, by the four cells around it. Only those count that show the surface
++// through `p_place` with this normal and roughness, so nothing smears across an edge, and in a mirror only those that
++// showed something as far away as `around_away` has it. Returns their share.
++float recall(vec3 p_last, vec3 p_target, vec3 p_place, vec3 p_normal, float p_roughness, float p_allowed, vec3 p_view_normal, out vec4 r_value, out float r_frames) {
++	r_value = vec4(0.0);
++	r_frames = 0.0;
++	if (p_last.z <= 0.0) {
++		return 0.0;
++	}
++	vec2 at = (p_last.xy * vec2(params.screen_size) - 0.5) / float(push.scale);
++	ivec2 base = ivec2(floor(at));
++	vec2 part = at - vec2(base);
++	ivec2 cells = (params.screen_size + int(push.scale) - 1) / int(push.scale);
++	float weights = 0.0;
++	for (int i = 0; i < 4; i++) {
++		ivec2 corner = ivec2(i & 1, i >> 1);
++		ivec2 from = base + corner;
++		if (any(lessThan(from, ivec2(0))) || any(greaterThanEqual(from, cells))) {
++			continue;
++		}
++		vec4 there = rt_unpack_surface(texelFetch(last_geometry, min(from * int(push.scale), params.screen_size - 1), 0).rg);
++		if (there.x <= 0.0) {
++			continue;
++		}
++		if (push.kind == OUTPUT_REFLECTION) {
++			// The way to what a mirror shows went through the mirror.
++			vec3 seen = mix(params.last_camera.xyz, p_target, there.x / p_last.z);
++			if (abs(dot(seen - p_place, p_normal)) > p_allowed || abs(there.w - p_roughness) > 0.1 || dot(rt_oct_decode(there.yz), p_view_normal) < 0.8) {
++				continue;
++			}
++			if (p_roughness < 0.2) { // On rougher ones each ray goes its own way.
++				float last_away = min(texelFetch(last_reflection_distance, from, 0).r, params.max_distance);
++				bool found = false;
++				// A perfect mirror always sends its ray the same way, so there its own is the only one that counts.
++				for (int j = 0; j < (p_roughness <= RT_MIRROR ? 1 : 9); j++) {
++					found = found || abs(last_away - around_away[j]) < 0.05 + 0.1 * last_away;
++				}
++				if (!found) {
++					continue;
++				}
++			}
++		} else if (abs(there.x - p_last.z) > p_allowed) {
++			continue;
++		}
++		vec2 share = mix(1.0 - part, part, vec2(corner));
++		float weight = share.x * share.y;
++		r_value += texelFetch(history, from, 0) * weight;
++		r_frames += texelFetch(history_frames, from, 0).r * weight;
++		weights += weight;
++	}
++	if (weights <= 0.01) {
++		return 0.0;
++	}
++	r_value /= weights;
++	r_frames /= weights;
++	return weights;
++}
 +
 +void main() {
 +	ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
@@ -56583,43 +56824,41 @@ index 0000000000..2d98d67f8b
 +		return;
 +	}
 +	vec4 now = texelFetch(current, cell, 0);
-+	vec4 surface = texelFetch(geometry, pixel, 0);
++	vec4 surface = rt_unpack_surface(texelFetch(geometry, pixel, 0).rg);
++	if (push.kind == OUTPUT_REFLECTION && surface.w >= RT_ROUGHEST_REFLECTION) {
++		imageStore(dest, cell, vec4(0.0));
++		imageStore(dest_frames, cell, vec4(0.0));
++		return;
++	}
 +	float frames = 0.0;
 +	vec4 before = now;
++	vec4 around = now;
 +
 +	if (surface.x > 0.0 && (params.flags & RT_FLAG_HISTORY) != 0u) {
 +		vec3 view = rt_view_position(vec2(pixel), surface.x);
-+		vec3 last = rt_reproject(rt_to_world(view));
++		vec3 place = rt_to_world(view);
 +		vec3 normal = rt_oct_decode(surface.yz);
-+		vec2 at = (last.xy * vec2(params.screen_size) - 0.5) / float(push.scale);
-+		ivec2 base = ivec2(floor(at));
-+		vec2 part = at - vec2(base);
-+		ivec2 cells = (params.screen_size + int(push.scale) - 1) / int(push.scale);
-+		vec4 total = vec4(0.0);
-+		float total_frames = 0.0;
-+		float weights = 0.0;
-+		// Only neighbors that belong to the same surface count, so nothing smears across an edge.
-+		float slant = max(dot(normal, normalize(-view)), 0.1);
-+		float allowed = surface.x * (0.005 + params.pixel_angle * float(push.scale) * 4.0 / slant) + 0.005;
-+		for (int i = 0; i < 4; i++) {
-+			ivec2 corner = ivec2(i & 1, i >> 1);
-+			ivec2 from = base + corner;
-+			if (last.z <= 0.0 || any(lessThan(from, ivec2(0))) || any(greaterThanEqual(from, cells))) {
-+				continue;
++		float allowed = surface.x * params.pixel_angle * float(push.scale) * 4.0;
++		vec3 target = place;
++		if (push.kind == OUTPUT_REFLECTION) {
++			// What a mirror shows moves as if it were behind the mirror, as far as it is in front of it. The rougher the
++			// surface, the more it moves with the surface instead.
++			float away = min(texelFetch(reflection_distance, cell, 0).r, params.max_distance);
++			ivec2 last_cell = (params.screen_size - 1) / int(push.scale);
++			for (int i = 0; i < 9; i++) {
++				around_away[i] = min(texelFetch(reflection_distance, clamp(cell + AROUND[i], ivec2(0), last_cell), 0).r, params.max_distance);
 +			}
-+			vec4 there = texelFetch(last_geometry, min(from * int(push.scale), params.screen_size - 1), 0);
-+			if (there.x <= 0.0 || abs(there.x - last.z) > allowed) {
-+				continue;
-+			}
-+			vec2 share = mix(1.0 - part, part, vec2(corner));
-+			float weight = share.x * share.y;
-+			total += texelFetch(history, from, 0) * weight;
-+			total_frames += texelFetch(history_frames, from, 0).r * weight;
-+			weights += weight;
++			float smooth_part = 1.0 - surface.w;
++			vec3 eye = params.cam_transform[3].xyz;
++			target += normalize(place - eye) * away * smooth_part * (sqrt(smooth_part) + surface.w);
++			allowed += surface.x * 0.002;
++		} else {
++			allowed = allowed / max(dot(normal, normalize(-view)), 0.1) + surface.x * 0.005;
 +		}
-+		if (weights > 0.01) {
-+			before = total / weights;
-+			frames = total_frames / weights;
++		allowed += 0.005;
++		recall(rt_reproject(target), target, place, normalize(mat3(params.cam_transform) * normal), surface.w, allowed, normal, before, frames);
++		if (frames == 0.0) {
++			before = now;
 +		}
 +	}
 +
@@ -56637,10 +56876,11 @@ index 0000000000..2d98d67f8b
 +		mean /= 25.0;
 +		vec4 spread = sqrt(max(square / 25.0 - mean * mean, vec4(0.0))) * push.clamp_range + 0.01;
 +		before = clamp(before, mean - spread, mean + spread);
++		around = mean;
 +	}
 +	for (int i = 0; i < 4; i++) {
 +		if ((push.reset_channels & (1u << uint(i))) != 0u) {
-+			before[i] = now[i];
++			before[i] = around[i]; // The other channels go on, so a single sample here would count as many frames.
 +		}
 +	}
 +	if (push.reset_channels == 15u) {
@@ -56676,8 +56916,8 @@ index 0000000000..2d98d67f8b
 +		return;
 +	}
 +	vec4 center = texelFetch(current, cell, 0);
-+	vec4 surface = texelFetch(geometry, pixel, 0);
-+	if (surface.x <= 0.0) {
++	vec4 surface = rt_unpack_surface(texelFetch(geometry, pixel, 0).rg);
++	if (surface.x <= 0.0 || (push.kind == OUTPUT_REFLECTION && surface.w >= RT_ROUGHEST_REFLECTION)) {
 +		imageStore(dest, cell, center);
 +		return;
 +	}
@@ -56706,8 +56946,9 @@ index 0000000000..2d98d67f8b
 +				continue;
 +			}
 +			ivec2 there = at * int(push.scale);
-+			vec4 other = texelFetch(geometry, there, 0);
-+			if (other.x <= 0.0) {
++			vec4 other = rt_unpack_surface(texelFetch(geometry, there, 0).rg);
++			// Where no reflection was traced there is a hole, not a dark one.
++			if (other.x <= 0.0 || (push.kind == OUTPUT_REFLECTION && other.w >= RT_ROUGHEST_REFLECTION)) {
 +				continue;
 +			}
 +			float plane = abs(dot(rt_view_position(vec2(there), other.x) - view, normal));
@@ -56742,9 +56983,11 @@ index 0000000000..2d98d67f8b
 +	if (any(greaterThanEqual(pixel, params.screen_size))) {
 +		return;
 +	}
-+	vec4 surface = texelFetch(geometry, pixel, 0);
++	vec4 surface = rt_unpack_surface(texelFetch(geometry, pixel, 0).rg);
 +	vec4 result;
-+	if (push.scale == 1u) {
++	if (push.kind == OUTPUT_REFLECTION && surface.w >= RT_ROUGHEST_REFLECTION) {
++		result = vec4(0.0);
++	} else if (push.scale == 1u) {
 +		result = texelFetch(current, pixel, 0);
 +	} else {
 +		// Each full pixel takes from the four coarse ones around it, by how well they match its surface.
@@ -56759,11 +57002,11 @@ index 0000000000..2d98d67f8b
 +		for (int i = 0; i < 4; i++) {
 +			ivec2 corner = ivec2(i & 1, i >> 1);
 +			ivec2 from = min(base + corner, last_cell);
-+			vec4 other = texelFetch(geometry, from * int(push.scale), 0);
++			vec4 other = rt_unpack_surface(texelFetch(geometry, from * int(push.scale), 0).rg);
 +			vec2 share = mix(1.0 - part, part, vec2(corner));
 +			float plane = abs(dot(rt_view_position(vec2(from * int(push.scale)), other.x) - view, normal));
 +			float weight = (share.x * share.y + 0.01) * exp(-plane / (surface.x * params.pixel_angle * 4.0 + 0.002));
-+			weight *= other.x > 0.0 ? pow(max(dot(rt_oct_decode(other.yz), normal), 0.0), 8.0) + 0.001 : 0.0;
++			weight *= other.x > 0.0 && !(push.kind == OUTPUT_REFLECTION && other.w >= RT_ROUGHEST_REFLECTION) ? pow(max(dot(rt_oct_decode(other.yz), normal), 0.0), 8.0) + 0.001 : 0.0;
 +			total += texelFetch(current, from, 0) * weight;
 +			weights += weight;
 +		}
@@ -56788,10 +57031,10 @@ index 0000000000..2d98d67f8b
 +#endif // MODE_RESOLVE
 diff --git a/servers/rendering/renderer_rd/shaders/effects/rt_effects.glsl b/servers/rendering/renderer_rd/shaders/effects/rt_effects.glsl
 new file mode 100644
-index 0000000000..011b3d7511
+index 0000000000..0f1c4c45e3
 --- /dev/null
 +++ b/servers/rendering/renderer_rd/shaders/effects/rt_effects.glsl
-@@ -0,0 +1,243 @@
+@@ -0,0 +1,236 @@
 +#[compute]
 +
 +#version 460
@@ -56802,8 +57045,7 @@ index 0000000000..011b3d7511
 +//
 +// MODE_DIFFUSE: one ray per pixel around the surface normal. rgb = light arriving from there, a = ambient occlusion.
 +// MODE_REFLECTION: one ray per pixel mirrored about a normal picked by roughness. rgb = light, a = 1 where it hit. Flames
-+// add light without a hit.
-+// MODE_REFLECTION_DISTANCE: the same, and also how far each ray went.
++// add light without a hit. Also how far each ray went.
 +// MODE_LIGHTS: one ray per pixel to each chosen lamp. Eight visibilities in two images.
 +
 +#extension GL_EXT_ray_query : enable
@@ -56813,13 +57055,12 @@ index 0000000000..011b3d7511
 +#include "rt_common_inc.glsl"
 +#include "rt_scene_inc.glsl"
 +
-+layout(set = 0, binding = 1) uniform sampler2D geometry;
++layout(set = 0, binding = 1) uniform usampler2D geometry;
 +layout(rgba16f, set = 0, binding = 2) uniform restrict writeonly image2D dest;
 +#ifdef MODE_LIGHTS
 +layout(rgba16f, set = 0, binding = 3) uniform restrict writeonly image2D dest_more;
 +#endif
-+#ifdef MODE_REFLECTION_DISTANCE
-+#define MODE_REFLECTION
++#ifdef MODE_REFLECTION
 +#define NO_HIT_DISTANCE 65504.0 // The most the image can hold.
 +layout(r16f, set = 0, binding = 3) uniform restrict writeonly image2D dest_distance;
 +#endif
@@ -56833,7 +57074,7 @@ index 0000000000..011b3d7511
 +push;
 +
 +vec4 geometry_at(ivec2 p_pixel) {
-+	return texelFetch(geometry, clamp(p_pixel, ivec2(0), params.screen_size - 1), 0);
++	return rt_unpack_surface(texelFetch(geometry, clamp(p_pixel, ivec2(0), params.screen_size - 1), 0).rg);
 +}
 +
 +// The change in position over one pixel, taken from whichever neighbor is nearer in depth so it does not cross an edge.
@@ -56954,12 +57195,9 @@ index 0000000000..011b3d7511
 +		return;
 +	}
 +	Surface surface;
-+	// The scene shader fades reflections out between 0.6 and 0.7, past which the sky and probes look the same.
-+	if (!read_surface(pixel, surface) || surface.roughness >= 0.7) {
++	if (!read_surface(pixel, surface) || surface.roughness >= RT_ROUGHEST_REFLECTION) {
 +		imageStore(dest, cell, vec4(0.0));
-+#ifdef MODE_REFLECTION_DISTANCE
 +		imageStore(dest_distance, cell, vec4(NO_HIT_DISTANCE));
-+#endif
 +		return;
 +	}
 +
@@ -56969,7 +57207,7 @@ index 0000000000..011b3d7511
 +	vec3 view = vec3(dot(surface.view, tangent), dot(surface.view, bitangent), max(dot(surface.view, surface.normal), 1e-3));
 +	// Rare wide samples cost more noise than they are worth, so keep to the middle of the lobe.
 +	vec2 random = rt_random(cell, 8u) * vec2(0.8, 1.0);
-+	vec3 facet = surface.roughness > 0.02 ? sample_visible_normal(normalize(view), surface.roughness * surface.roughness, random) : vec3(0.0, 0.0, 1.0);
++	vec3 facet = surface.roughness > RT_MIRROR ? sample_visible_normal(normalize(view), surface.roughness * surface.roughness, random) : vec3(0.0, 0.0, 1.0);
 +	vec3 half_way = tangent * facet.x + bitangent * facet.y + surface.normal * facet.z;
 +	vec3 direction = reflect(-surface.view, half_way);
 +	float below = dot(direction, surface.normal);
@@ -56985,9 +57223,7 @@ index 0000000000..011b3d7511
 +	vec4 veil = rt_veil(surface.origin, direction, found ? hit.distance : params.max_distance, rt_random(cell, 10u).x);
 +	result = vec4(max(veil.rgb + result.rgb * veil.a, vec3(0.0)), 1.0 - (1.0 - result.a) * veil.a);
 +	imageStore(dest, cell, result);
-+#ifdef MODE_REFLECTION_DISTANCE
 +	imageStore(dest_distance, cell, vec4(found ? min(hit.distance, NO_HIT_DISTANCE) : NO_HIT_DISTANCE));
-+#endif
 +}
 +
 +#endif // MODE_REFLECTION
@@ -57005,7 +57241,8 @@ index 0000000000..011b3d7511
 +		visible[i] = 1.0;
 +	}
 +	if (read_surface(pixel, surface)) {
-+		for (int i = 0; i < RT_MAX_LIGHTS; i++) {
++		vec2 random = rt_random(pixel, 16u); // Their shadows never meet, so all can use the same.
++		for (uint i = 0u; i < min(params.light_count, uint(RT_MAX_LIGHTS)); i++) {
 +			RTLight light = params.lights[i];
 +			vec3 to_light = light.position_range.xyz - surface.origin;
 +			float range = length(to_light);
@@ -57021,7 +57258,6 @@ index 0000000000..011b3d7511
 +				vec3 tangent;
 +				vec3 bitangent;
 +				make_basis(to_light / range, tangent, bitangent);
-+				vec2 random = rt_random(pixel, 16u + uint(i));
 +				float angle = random.x * RT_PI * 2.0;
 +				float radius = sqrt(random.y) * light.size;
 +				target += tangent * (cos(angle) * radius) + bitangent * (sin(angle) * radius);
@@ -57037,10 +57273,10 @@ index 0000000000..011b3d7511
 +#endif // MODE_LIGHTS
 diff --git a/servers/rendering/renderer_rd/shaders/effects/rt_scene_inc.glsl b/servers/rendering/renderer_rd/shaders/effects/rt_scene_inc.glsl
 new file mode 100644
-index 0000000000..97140ec598
+index 0000000000..d4ccd190dd
 --- /dev/null
 +++ b/servers/rendering/renderer_rd/shaders/effects/rt_scene_inc.glsl
-@@ -0,0 +1,646 @@
+@@ -0,0 +1,662 @@
 +// The scene as rays see it, and what they bring back. See rt_scene.h. Needs GL_EXT_ray_query and rt_common_inc.glsl.
 +// With RT_CUTOUTS_ONLY defined there is only what it takes to test cut-outs, and rt_common_inc.glsl is not needed.
 +
@@ -57089,7 +57325,7 @@ index 0000000000..97140ec598
 +
 +struct RTCacheCell {
 +	uint key;
-+	uint age; // Frames since light last reached it.
++	uint age; // 60ths of a second since light last reached it.
 +	uint light; // rgb9e5
 +	uint frames; // How many frames went into it.
 +};
@@ -57119,7 +57355,7 @@ index 0000000000..97140ec598
 +layout(set = RT_SCENE_SET, binding = 6) uniform sampler2D rt_sky_map;
 +#endif
 +layout(set = RT_SCENE_SET, binding = 7) uniform sampler2D rt_last_frame;
-+layout(set = RT_SCENE_SET, binding = 8) uniform sampler2D rt_last_geometry;
++layout(set = RT_SCENE_SET, binding = 8) uniform usampler2D rt_last_geometry;
 +
 +// An omni or spot light near the camera, on screen or not.
 +struct RTHitLight {
@@ -57211,8 +57447,19 @@ index 0000000000..97140ec598
 +
 +// How much of the way to a light is clear of casters on the given layers.
 +bool rt_is_clear(vec3 p_origin, vec3 p_direction, float p_near, float p_distance, uint p_layers) {
++	// Any caster will do, and the search can end with the first one that rays come across.
++	{
++		rayQueryEXT query;
++		RT_TRACE(query, gl_RayFlagsTerminateOnFirstHitEXT, RT_MASK_CASTER, p_origin, p_near, p_direction, p_distance, p_layers)
++		if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) {
++			return true;
++		}
++		if ((rt_instances.data[uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true))].layer_mask & p_layers) != 0u) {
++			return false;
++		}
++	}
++	// It is on a layer that does not count, which few are. Step past those, one after the other.
 +	float from = p_near;
-+	// Most scenes keep every caster on a layer that counts, so the first ray decides. The others step past those that do not.
 +	for (int i = 0; i < 4; i++) {
 +		rayQueryEXT query;
 +		RT_TRACE(query, gl_RayFlagsNoneEXT, RT_MASK_CASTER, p_origin, from, p_direction, p_distance, p_layers)
@@ -57642,15 +57889,20 @@ index 0000000000..97140ec598
 +	if ((params.flags & RT_FLAG_HISTORY) != 0u) {
 +		vec3 before = rt_reproject(p_hit.position);
 +		if (before.z > 0.0 && all(greaterThan(before.xy, vec2(0.0))) && all(lessThan(before.xy, vec2(1.0)))) {
-+			vec4 seen = textureLod(rt_last_geometry, before.xy, 0.0);
-+			if (seen.x > 0.0 && abs(seen.x - before.z) < before.z * 0.01 + 0.02) {
++			float seen = uintBitsToFloat(textureLod(rt_last_geometry, before.xy, 0.0).r);
++			if (seen > 0.0 && abs(seen - before.z) < before.z * 0.01 + 0.02) {
++				vec3 light = textureLod(rt_last_frame, before.xy, 0.0).rgb;
++				vec3 opaque = params.veil_count > 0u ? textureLod(rt_last_opaque, before.xy, 0.0).rgb : light;
++				if (light == opaque) {
++					return min(rt_clear_haze(light, p_hit.position), vec3(32.0)); // Nothing see-through was drawn there.
++				}
 +				// A flame or a pane between the camera and the place is not on the surface.
 +				vec3 way = p_hit.position - params.cam_transform[3].xyz;
 +				float reach = max(length(way), 1e-4);
 +				if (rt_is_veiled(params.cam_transform[3].xyz, way / reach, reach)) {
-+					return min(rt_clear_haze(textureLod(rt_last_opaque, before.xy, 0.0).rgb, p_hit.position), vec3(32.0));
++					light = opaque;
 +				}
-+				return min(rt_clear_haze(textureLod(rt_last_frame, before.xy, 0.0).rgb, p_hit.position), vec3(32.0));
++				return min(rt_clear_haze(light, p_hit.position), vec3(32.0));
 +			}
 +		}
 +	}
@@ -57689,10 +57941,10 @@ index 0000000000..97140ec598
 +#endif // RT_CUTOUTS_ONLY
 diff --git a/servers/rendering/renderer_rd/shaders/effects/rt_scene_update.glsl b/servers/rendering/renderer_rd/shaders/effects/rt_scene_update.glsl
 new file mode 100644
-index 0000000000..9554da4758
+index 0000000000..f4d21e750a
 --- /dev/null
 +++ b/servers/rendering/renderer_rd/shaders/effects/rt_scene_update.glsl
-@@ -0,0 +1,272 @@
+@@ -0,0 +1,280 @@
 +#[compute]
 +
 +#version 450
@@ -57829,7 +58081,7 @@ index 0000000000..9554da4758
 +
 +struct RTCacheCell {
 +	uint key;
-+	uint age;
++	uint age; // In 60ths of a second.
 +	uint light;
 +	uint frames;
 +};
@@ -57851,8 +58103,8 @@ index 0000000000..9554da4758
 +
 +#include "rt_common_inc.glsl"
 +
-+layout(set = 0, binding = 1) uniform sampler2D geometry;
-+layout(set = 0, binding = 2) uniform sampler2D last_geometry;
++layout(set = 0, binding = 1) uniform usampler2D geometry;
++layout(set = 0, binding = 2) uniform usampler2D last_geometry;
 +layout(set = 0, binding = 3) uniform sampler2D last_frame;
 +layout(set = 0, binding = 4) uniform sampler2D last_opaque;
 +
@@ -57875,7 +58127,7 @@ index 0000000000..9554da4758
 +	if (any(greaterThanEqual(pixel, params.screen_size)) || (params.flags & RT_FLAG_HISTORY) == 0u) {
 +		return;
 +	}
-+	vec4 surface = texelFetch(geometry, pixel, 0);
++	vec4 surface = rt_unpack_surface(texelFetch(geometry, pixel, 0).rg);
 +	if (surface.x <= 0.0 || surface.x > params.max_distance) {
 +		return;
 +	}
@@ -57884,7 +58136,7 @@ index 0000000000..9554da4758
 +	if (before.z <= 0.0 || any(lessThanEqual(before.xy, vec2(0.0))) || any(greaterThanEqual(before.xy, vec2(1.0)))) {
 +		return;
 +	}
-+	float seen = textureLod(last_geometry, before.xy, 0.0).x;
++	float seen = uintBitsToFloat(textureLod(last_geometry, before.xy, 0.0).r);
 +	if (abs(seen - before.z) > before.z * 0.01 + 0.01) {
 +		return;
 +	}
@@ -57925,6 +58177,14 @@ index 0000000000..9554da4758
 +
 +layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
 +
++layout(push_constant, std430) uniform PushConstant {
++	uint elapsed; // In 60ths of a second, so that what is remembered does not depend on the frame rate.
++	uint pad0;
++	uint pad1;
++	uint pad2;
++}
++push;
++
 +vec3 unpack_light(uint p_light) {
 +	return vec3(p_light & 0x1FFu, (p_light >> 9u) & 0x1FFu, (p_light >> 18u) & 0x1FFu) * exp2(float(p_light >> 27u) - 24.0);
 +}
@@ -57956,7 +58216,7 @@ index 0000000000..9554da4758
 +		cell.age = 0u;
 +		gathered.data[at] = uvec4(0u);
 +	} else {
-+		cell.age++;
++		cell.age += push.elapsed;
 +		if (cell.age > 1800u) {
 +			cell = RTCacheCell(0u, 0u, 0u, 0u);
 +		}
@@ -60354,7 +60614,7 @@ index 1d2cec36ee..a3ab54dd32 100644
  		friend class MaterialStorage;
  
 diff --git a/servers/rendering/renderer_rd/storage_rd/mesh_storage.cpp b/servers/rendering/renderer_rd/storage_rd/mesh_storage.cpp
-index 8577ffb718..f8ef779283 100644
+index 8577ffb718..081be88d49 100644
 --- a/servers/rendering/renderer_rd/storage_rd/mesh_storage.cpp
 +++ b/servers/rendering/renderer_rd/storage_rd/mesh_storage.cpp
 @@ -30,6 +30,9 @@
@@ -60477,7 +60737,7 @@ index 8577ffb718..f8ef779283 100644
  
  	Vector<RD::Uniform> uniforms;
  	{
-@@ -1176,6 +1209,134 @@ void MeshStorage::mesh_instance_set_canvas_item_transform(RID p_mesh_instance, c
+@@ -1176,6 +1209,133 @@ void MeshStorage::mesh_instance_set_canvas_item_transform(RID p_mesh_instance, c
  	mi->canvas_item_transform_2d = p_transform;
  }
  
@@ -60533,9 +60793,8 @@ index 8577ffb718..f8ef779283 100644
 +	}
 +
 +	if (s->blas.is_null()) {
-+		BitField<RD::AccelerationStructureFlagBits> flags = RD::ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT;
-+		flags.set_flag(RD::ACCELERATION_STRUCTURE_LOW_MEMORY_BIT);
-+		s->blas = _mesh_surface_create_blas(s, s->vertex_buffer, flags);
++		// Not asking for low memory use as well: drivers may trade the speed of rays for it.
++		s->blas = _mesh_surface_create_blas(s, s->vertex_buffer, RD::ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT);
 +	}
 +	if (s->blas.is_null() || RD::get_singleton()->blas_build(s->blas) != OK) {
 +		s->blas_unsupported = true;
@@ -60612,7 +60871,7 @@ index 8577ffb718..f8ef779283 100644
  void MeshStorage::update_mesh_instances() {
  	while (dirty_mesh_instance_weights.first()) {
  		MeshInstance *mi = dirty_mesh_instance_weights.first()->self();
-@@ -1623,6 +1784,7 @@ void MeshStorage::_multimesh_allocate_data(RID p_multimesh, int p_instances, RSE
+@@ -1623,6 +1783,7 @@ void MeshStorage::_multimesh_allocate_data(RID p_multimesh, int p_instances, RSE
  
  	//print_line("allocate, elements: " + itos(p_instances) + " 2D: " + itos(p_transform_format == RSE::MULTIMESH_TRANSFORM_2D) + " colors " + itos(multimesh->uses_colors) + " data " + itos(multimesh->uses_custom_data) + " stride " + itos(multimesh->stride_cache) + " total size " + itos(multimesh->stride_cache * multimesh->instances));
  	multimesh->data_cache = Vector<float>();
@@ -60620,7 +60879,7 @@ index 8577ffb718..f8ef779283 100644
  	multimesh->aabb = AABB();
  	multimesh->aabb_dirty = false;
  	multimesh->visible_instances = MIN(multimesh->visible_instances, multimesh->instances);
-@@ -2183,6 +2345,10 @@ void MeshStorage::_multimesh_set_buffer(RID p_multimesh, const Vector<float> &p_
+@@ -2183,6 +2344,10 @@ void MeshStorage::_multimesh_set_buffer(RID p_multimesh, const Vector<float> &p_
  		multimesh->buffer_set = true;
  	}
  
@@ -60631,7 +60890,7 @@ index 8577ffb718..f8ef779283 100644
  	if (multimesh->data_cache.size()) {
  		float *cache_data = multimesh->data_cache.ptrw();
  		memcpy(cache_data + (multimesh->motion_vectors_current_offset * multimesh->stride_cache), p_buffer.ptr(), p_buffer.size() * sizeof(float));
-@@ -2459,6 +2625,19 @@ void MeshStorage::skeleton_bone_set_transform(RID p_skeleton, int p_bone, const
+@@ -2459,6 +2624,19 @@ void MeshStorage::skeleton_bone_set_transform(RID p_skeleton, int p_bone, const
  	_skeleton_make_dirty(skeleton);
  }
  
@@ -61385,7 +61644,7 @@ index 3afde4eb4e..0788904f0c 100644
  
  	virtual void render_material(const Transform3D &p_cam_transform, const Projection &p_cam_projection, bool p_cam_orthogonal, const PagedArray<RenderGeometryInstance *> &p_instances, RID p_framebuffer, const Rect2i &p_region) = 0;
 diff --git a/servers/rendering/renderer_viewport.cpp b/servers/rendering/renderer_viewport.cpp
-index ad8093b1de..e129fc2305 100644
+index ad8093b1de..d9664ea764 100644
 --- a/servers/rendering/renderer_viewport.cpp
 +++ b/servers/rendering/renderer_viewport.cpp
 @@ -36,9 +36,12 @@
@@ -61418,7 +61677,7 @@ index ad8093b1de..e129fc2305 100644
  			if ((scaling_3d_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR || scaling_3d_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR2 || scaling_3d_mode == RSE::VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL) && OS::get_singleton()->get_current_rendering_method() == "mobile") {
  				scaling_3d_mode = RSE::VIEWPORT_SCALING_3D_MODE_BILINEAR;
  				scaling_type = RSE::scaling_3d_mode_type(scaling_3d_mode);
-@@ -253,11 +266,23 @@ void RendererViewport::_configure_3d_render_buffers(Viewport *p_viewport) {
+@@ -253,11 +266,25 @@ void RendererViewport::_configure_3d_render_buffers(Viewport *p_viewport) {
  				case RSE::VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL:
  				case RSE::VIEWPORT_SCALING_3D_MODE_FSR:
  				case RSE::VIEWPORT_SCALING_3D_MODE_FSR2:
@@ -61438,11 +61697,13 @@ index ad8093b1de..e129fc2305 100644
 +					}
 +					render_width = render_size.width;
 +					render_height = render_size.height;
++					// Textures have to be as sharp as what is drawn needs, not as what was asked for.
++					scaling_3d_scale = float(render_width) / target_width;
 +				} break;
  				case RSE::VIEWPORT_SCALING_3D_MODE_OFF:
  					target_width = p_viewport->size.width;
  					target_height = p_viewport->size.height;
-@@ -352,6 +377,7 @@ void RendererViewport::_draw_viewport(Viewport *p_viewport) {
+@@ -352,6 +379,7 @@ void RendererViewport::_draw_viewport(Viewport *p_viewport) {
  
  	/* Camera should always be BEFORE any other 3D */
  
@@ -61450,7 +61711,7 @@ index ad8093b1de..e129fc2305 100644
  	bool can_draw_2d = !p_viewport->disable_2d && p_viewport->view_count == 1; // Stereo rendering does not support 2D, no depth data
  	bool scenario_draw_canvas_bg = false; //draw canvas, or some layer of it, as BG for 3D instead of in front
  	int scenario_canvas_max_layer = 0;
-@@ -450,7 +476,7 @@ void RendererViewport::_draw_viewport(Viewport *p_viewport) {
+@@ -450,7 +478,7 @@ void RendererViewport::_draw_viewport(Viewport *p_viewport) {
  					if (!RSG::canvas->_interpolation_data.interpolation_enabled || !F->interpolated) {
  						F->xform_cache = xf * F->xform_curr;
  					} else {
@@ -61459,7 +61720,7 @@ index ad8093b1de..e129fc2305 100644
  						TransformInterpolator::interpolate_transform_2d(F->xform_prev, F->xform_curr, F->xform_cache, f);
  						F->xform_cache = xf * F->xform_cache;
  					}
-@@ -496,7 +522,7 @@ void RendererViewport::_draw_viewport(Viewport *p_viewport) {
+@@ -496,7 +524,7 @@ void RendererViewport::_draw_viewport(Viewport *p_viewport) {
  					if (!RSG::canvas->_interpolation_data.interpolation_enabled || !cl->interpolated) {
  						cl->xform_cache = xf * cl->xform_curr;
  					} else {
@@ -61468,7 +61729,7 @@ index ad8093b1de..e129fc2305 100644
  						TransformInterpolator::interpolate_transform_2d(cl->xform_prev, cl->xform_curr, cl->xform_cache, f);
  						cl->xform_cache = xf * cl->xform_cache;
  					}
-@@ -532,7 +558,7 @@ void RendererViewport::_draw_viewport(Viewport *p_viewport) {
+@@ -532,7 +560,7 @@ void RendererViewport::_draw_viewport(Viewport *p_viewport) {
  					if (!RSG::canvas->_interpolation_data.interpolation_enabled || !cl->interpolated) {
  						cl->xform_cache = xf * cl->xform_curr;
  					} else {
@@ -61477,7 +61738,7 @@ index ad8093b1de..e129fc2305 100644
  						TransformInterpolator::interpolate_transform_2d(cl->xform_prev, cl->xform_curr, cl->xform_cache, f);
  						cl->xform_cache = xf * cl->xform_cache;
  					}
-@@ -573,7 +599,7 @@ void RendererViewport::_draw_viewport(Viewport *p_viewport) {
+@@ -573,7 +601,7 @@ void RendererViewport::_draw_viewport(Viewport *p_viewport) {
  					if (!RSG::canvas->_interpolation_data.interpolation_enabled || !F->interpolated) {
  						F->xform_cache = xf * F->xform_curr;
  					} else {
@@ -61486,7 +61747,7 @@ index ad8093b1de..e129fc2305 100644
  						TransformInterpolator::interpolate_transform_2d(F->xform_prev, F->xform_curr, F->xform_cache, f);
  						F->xform_cache = xf * F->xform_cache;
  					}
-@@ -659,7 +685,7 @@ void RendererViewport::_draw_viewport(Viewport *p_viewport) {
+@@ -659,7 +687,7 @@ void RendererViewport::_draw_viewport(Viewport *p_viewport) {
  						if (!RSG::canvas->_interpolation_data.interpolation_enabled || !F->interpolated) {
  							F->xform_cache = xf * F->xform_curr;
  						} else {
@@ -61495,7 +61756,7 @@ index ad8093b1de..e129fc2305 100644
  							TransformInterpolator::interpolate_transform_2d(F->xform_prev, F->xform_curr, F->xform_cache, f);
  							F->xform_cache = xf * F->xform_cache;
  						}
-@@ -695,8 +721,14 @@ void RendererViewport::_draw_viewport(Viewport *p_viewport) {
+@@ -695,8 +723,14 @@ void RendererViewport::_draw_viewport(Viewport *p_viewport) {
  			scenario_draw_canvas_bg = false;
  		}
  
@@ -61510,7 +61771,7 @@ index ad8093b1de..e129fc2305 100644
  			RendererCanvasCull::Canvas *canvas = static_cast<RendererCanvasCull::Canvas *>(E.value->canvas);
  
  			Transform2D xform = _canvas_get_transform(p_viewport, canvas, E.value, clip_rect.size);
-@@ -816,6 +848,33 @@ void RendererViewport::draw_viewports(bool p_swap_buffers) {
+@@ -816,6 +850,33 @@ void RendererViewport::draw_viewports(bool p_swap_buffers) {
  		sorted_active_viewports_dirty = false;
  	}
  
@@ -61544,7 +61805,7 @@ index ad8093b1de..e129fc2305 100644
  	HashMap<DisplayServerEnums::WindowID, Vector<RenderingServerTypes::BlitToScreen>> blit_to_screen_list;
  	//draw viewports
  	RENDER_TIMESTAMP("> Render Viewports");
-@@ -1060,6 +1119,14 @@ void RendererViewport::viewport_set_scaling_3d_mode(RID p_viewport, RSE::Viewpor
+@@ -1060,6 +1121,14 @@ void RendererViewport::viewport_set_scaling_3d_mode(RID p_viewport, RSE::Viewpor
  			WARN_PRINT_ONCE_ED("FSR2 3D scaling is only available when using the Forward+ renderer.");
  			return;
  		}
@@ -61559,7 +61820,7 @@ index ad8093b1de..e129fc2305 100644
  		if (p_mode == RSE::VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL) {
  			WARN_PRINT_ONCE_ED("MetalFX Temporal 3D scaling is only available when using the Forward+ renderer.");
  			return;
-@@ -1093,6 +1160,22 @@ void RendererViewport::viewport_set_fsr_sharpness(RID p_viewport, float p_sharpn
+@@ -1093,6 +1162,22 @@ void RendererViewport::viewport_set_fsr_sharpness(RID p_viewport, float p_sharpn
  	_configure_3d_render_buffers(viewport);
  }
  
@@ -61761,7 +62022,7 @@ index bf0154bdcb..cac64d0fb3 100644
 +	static uint32_t get_device_type_score(const Device &p_device);
  };
 diff --git a/servers/rendering/rendering_device.cpp b/servers/rendering/rendering_device.cpp
-index 398bafa63f..48d5af1ee2 100644
+index 398bafa63f..13784ddff0 100644
 --- a/servers/rendering/rendering_device.cpp
 +++ b/servers/rendering/rendering_device.cpp
 @@ -61,62 +61,6 @@
@@ -61849,15 +62110,16 @@ index 398bafa63f..48d5af1ee2 100644
  		ERR_FAIL_COND_V(!p_acceleration_structure->scratch_buffer, ERR_CANT_CREATE);
  
  		buffer_memory.add(scratch_size);
-@@ -417,6 +355,7 @@ RID RenderingDevice::blas_create(Span<AccelerationStructureGeometry> p_geometrie
+@@ -417,6 +355,8 @@ RID RenderingDevice::blas_create(Span<AccelerationStructureGeometry> p_geometrie
  	AccelerationStructure acceleration_structure;
  	acceleration_structure.type = RDD::ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL;
  	acceleration_structure.driver_id = driver->blas_create(rdd_geometries, p_flags);
-+	acceleration_structure.releases_scratch_buffer = p_flags.has_flag(ACCELERATION_STRUCTURE_LOW_MEMORY_BIT);
++	// What is made for fast rays is built seldom. The rest may be built every frame, and keeps its working memory for that.
++	acceleration_structure.releases_scratch_buffer = p_flags.has_flag(ACCELERATION_STRUCTURE_LOW_MEMORY_BIT) || p_flags.has_flag(ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT);
  	ERR_FAIL_COND_V_MSG(!acceleration_structure.driver_id, RID(), "Failed to create BLAS.");
  
  	acceleration_structure.draw_tracker = RDG::resource_tracker_create();
-@@ -507,6 +446,15 @@ Error RenderingDevice::blas_build(RID p_blas) {
+@@ -507,6 +447,15 @@ Error RenderingDevice::blas_build(RID p_blas) {
  
  	draw_graph.add_blas_build(blas->driver_id, blas->scratch_buffer, blas->draw_tracker, blas->draw_trackers);
  
@@ -61873,7 +62135,7 @@ index 398bafa63f..48d5af1ee2 100644
  	blas->invalidated = false;
  	_blas_remove_tlas_dependencies(blas, p_blas);
  
-@@ -551,7 +499,7 @@ Error RenderingDevice::tlas_build(RID p_tlas, Span<AccelerationStructureInstance
+@@ -551,7 +500,7 @@ Error RenderingDevice::tlas_build(RID p_tlas, Span<AccelerationStructureInstance
  	}
  
  	if (instance_buffer_index == UINT32_MAX) {
@@ -61882,7 +62144,7 @@ index 398bafa63f..48d5af1ee2 100644
  		ERR_FAIL_COND_V(!instance_buffer_driver_id, ERR_CANT_CREATE);
  
  		uint8_t *data_ptr = driver->buffer_map(instance_buffer_driver_id);
-@@ -576,7 +524,9 @@ Error RenderingDevice::tlas_build(RID p_tlas, Span<AccelerationStructureInstance
+@@ -576,7 +525,9 @@ Error RenderingDevice::tlas_build(RID p_tlas, Span<AccelerationStructureInstance
  
  	_tlas_remove_blas_dependencies(tlas, p_tlas);
  
@@ -61892,7 +62154,7 @@ index 398bafa63f..48d5af1ee2 100644
  	draw_trackers.clear();
  
  	for (uint32_t i = 0; i < p_instances.size(); i++) {
-@@ -590,7 +540,8 @@ Error RenderingDevice::tlas_build(RID p_tlas, Span<AccelerationStructureInstance
+@@ -590,7 +541,8 @@ Error RenderingDevice::tlas_build(RID p_tlas, Span<AccelerationStructureInstance
  		rdd_instance.flags = rd_instance.flags;
  
  		if (rd_instance.blas.is_valid()) {
@@ -61902,7 +62164,7 @@ index 398bafa63f..48d5af1ee2 100644
  
  			AccelerationStructure *blas = acceleration_structure_owner.get_or_null(rd_instance.blas);
  			ERR_FAIL_NULL_V(blas, ERR_INVALID_PARAMETER);
-@@ -602,6 +553,8 @@ Error RenderingDevice::tlas_build(RID p_tlas, Span<AccelerationStructureInstance
+@@ -602,6 +554,8 @@ Error RenderingDevice::tlas_build(RID p_tlas, Span<AccelerationStructureInstance
  				tlas->acceleration_structure_dependencies.insert(rd_instance.blas);
  				blas->acceleration_structure_dependencies.insert(p_tlas);
  
@@ -61911,7 +62173,7 @@ index 398bafa63f..48d5af1ee2 100644
  				if (blas->draw_tracker != nullptr) {
  					draw_trackers.push_back(blas->draw_tracker);
  				}
-@@ -611,7 +564,7 @@ Error RenderingDevice::tlas_build(RID p_tlas, Span<AccelerationStructureInstance
+@@ -611,7 +565,7 @@ Error RenderingDevice::tlas_build(RID p_tlas, Span<AccelerationStructureInstance
  		driver->acceleration_structure_instance_write(instance_buffer.data_ptr + instance_buffer_offset + (instance_size * i), rdd_instance);
  	}
  
@@ -61920,7 +62182,7 @@ index 398bafa63f..48d5af1ee2 100644
  
  	tlas->invalidated = false;
  
-@@ -623,7 +576,7 @@ Error RenderingDevice::tlas_build(RID p_tlas, Span<AccelerationStructureInstance
+@@ -623,7 +577,7 @@ Error RenderingDevice::tlas_build(RID p_tlas, Span<AccelerationStructureInstance
  /**********************************/
  
  RDD::BufferID RenderingDevice::_hit_sbt_buffer_create(uint32_t p_buffer_size) {
@@ -61929,7 +62191,7 @@ index 398bafa63f..48d5af1ee2 100644
  	if (buffer) {
  		buffer_memory.add(p_buffer_size);
  	}
-@@ -962,7 +915,7 @@ Error RenderingDevice::_buffer_initialize(Buffer *p_buffer, Span<uint8_t> p_data
+@@ -962,7 +916,7 @@ Error RenderingDevice::_buffer_initialize(Buffer *p_buffer, Span<uint8_t> p_data
  Error RenderingDevice::_insert_staging_block(StagingBuffers &p_staging_buffers) {
  	StagingBufferBlock block;
  
@@ -61938,7 +62200,7 @@ index 398bafa63f..48d5af1ee2 100644
  	ERR_FAIL_COND_V(!block.driver_id, ERR_CANT_CREATE);
  #if DEV_ENABLED
  	driver->set_object_name(RDD::OBJECT_TYPE_BUFFER, block.driver_id, "Staging");
-@@ -1159,8 +1112,7 @@ Error RenderingDevice::_buffer_update(Buffer *p_buffer, RID p_buffer_id, uint32_
+@@ -1159,8 +1113,7 @@ Error RenderingDevice::_buffer_update(Buffer *p_buffer, RID p_buffer_id, uint32_
  	copy_bytes_count += p_size;
  
  	if (p_buffer->usage.has_flag(RDD::BUFFER_USAGE_DYNAMIC_PERSISTENT_BIT)) {
@@ -61948,7 +62210,7 @@ index 398bafa63f..48d5af1ee2 100644
  		memcpy(dst_data + p_offset, p_data, p_size);
  		direct_copy_count++;
  		buffer_flush(p_buffer_id);
-@@ -1248,6 +1200,12 @@ Error RenderingDevice::buffer_update(RID p_buffer, uint32_t p_offset, uint32_t p
+@@ -1248,6 +1201,12 @@ Error RenderingDevice::buffer_update(RID p_buffer, uint32_t p_offset, uint32_t p
  	return _buffer_update(buffer, p_buffer, p_offset, p_size, p_data);
  }
  
@@ -61961,7 +62223,7 @@ index 398bafa63f..48d5af1ee2 100644
  Error RenderingDevice::driver_callback_add(RDD::DriverCallback p_callback, void *p_userdata, VectorView<CallbackResource> p_resources) {
  	ERR_RENDER_THREAD_GUARD_V(ERR_UNAVAILABLE);
  
-@@ -1371,7 +1329,7 @@ Vector<uint8_t> RenderingDevice::buffer_get_data(RID p_buffer, uint32_t p_offset
+@@ -1371,7 +1330,7 @@ Vector<uint8_t> RenderingDevice::buffer_get_data(RID p_buffer, uint32_t p_offset
  
  	_check_transfer_worker_buffer(buffer);
  
@@ -61970,7 +62232,7 @@ index 398bafa63f..48d5af1ee2 100644
  	ERR_FAIL_COND_V(!tmp_buffer, Vector<uint8_t>());
  
  	RDD::BufferCopyRegion region;
-@@ -1493,13 +1451,13 @@ uint64_t RenderingDevice::buffer_get_device_address(RID p_buffer) {
+@@ -1493,13 +1452,13 @@ uint64_t RenderingDevice::buffer_get_device_address(RID p_buffer) {
  	return driver->buffer_get_device_address(buffer->driver_id);
  }
  
@@ -61986,7 +62248,7 @@ index 398bafa63f..48d5af1ee2 100644
  }
  
  void RenderingDevice::buffer_flush(RID p_buffer) {
-@@ -1546,7 +1504,7 @@ RID RenderingDevice::storage_buffer_create(uint32_t p_size_bytes, Span<uint8_t>
+@@ -1546,7 +1505,7 @@ RID RenderingDevice::storage_buffer_create(uint32_t p_size_bytes, Span<uint8_t>
  
  	buffer.alloc_type = _get_buffer_alloc_type(!p_data.is_empty(), Thread::get_caller_id());
  
@@ -61995,7 +62257,7 @@ index 398bafa63f..48d5af1ee2 100644
  	ERR_FAIL_COND_V(!buffer.driver_id, RID());
  
  	// Storage buffers are assumed to be mutable.
-@@ -1576,7 +1534,7 @@ RID RenderingDevice::texture_buffer_create(uint32_t p_size_elements, DataFormat
+@@ -1576,7 +1535,7 @@ RID RenderingDevice::texture_buffer_create(uint32_t p_size_elements, DataFormat
  	Buffer texture_buffer;
  	texture_buffer.size = size_bytes;
  	BitField<RDD::BufferUsageBits> usage = (RDD::BUFFER_USAGE_TRANSFER_FROM_BIT | RDD::BUFFER_USAGE_TRANSFER_TO_BIT | RDD::BUFFER_USAGE_TEXEL_BIT);
@@ -62004,7 +62266,7 @@ index 398bafa63f..48d5af1ee2 100644
  	ERR_FAIL_COND_V(!texture_buffer.driver_id, RID());
  
  	// Texture buffers are assumed to be immutable unless they don't have initial data.
-@@ -2628,7 +2586,7 @@ void RenderingDevice::_texture_create_reinterpret_buffer(Texture *p_texture) {
+@@ -2628,7 +2587,7 @@ void RenderingDevice::_texture_create_reinterpret_buffer(Texture *p_texture) {
  	uint32_t pixel_bytes = get_image_format_pixel_size(p_texture->format);
  	uint32_t row_pitch = STEPIFY(p_texture->width * pixel_bytes, row_pitch_step);
  	uint64_t buffer_size = STEPIFY(pixel_bytes * row_pitch * p_texture->height * p_texture->depth, transfer_alignment);
@@ -62013,7 +62275,7 @@ index 398bafa63f..48d5af1ee2 100644
  	buffer_memory.add(driver->buffer_get_allocation_size(p_texture->shared_fallback->buffer));
  
  	RDG::ResourceTracker *tracker = RDG::resource_tracker_create();
-@@ -2786,7 +2744,7 @@ Vector<uint8_t> RenderingDevice::texture_get_data(RID p_texture, uint32_t p_laye
+@@ -2786,7 +2745,7 @@ Vector<uint8_t> RenderingDevice::texture_get_data(RID p_texture, uint32_t p_laye
  			copy_region.texture_region_size.z = MAX(1u, tex->depth >> i);
  		}
  
@@ -62022,7 +62284,7 @@ index 398bafa63f..48d5af1ee2 100644
  		ERR_FAIL_COND_V(!tmp_buffer, Vector<uint8_t>());
  
  		if (_texture_make_mutable(tex, p_texture)) {
-@@ -3944,7 +3902,7 @@ RID RenderingDevice::vertex_buffer_create(uint32_t p_size_bytes, Span<uint8_t> p
+@@ -3944,7 +3903,7 @@ RID RenderingDevice::vertex_buffer_create(uint32_t p_size_bytes, Span<uint8_t> p
  
  	buffer.alloc_type = _get_buffer_alloc_type(!p_data.is_empty(), Thread::get_caller_id());
  
@@ -62031,7 +62293,7 @@ index 398bafa63f..48d5af1ee2 100644
  	ERR_FAIL_COND_V(!buffer.driver_id, RID());
  
  	// Vertex buffers are assumed to be immutable unless they don't have initial data or they've been marked for storage explicitly.
-@@ -4162,7 +4120,7 @@ RID RenderingDevice::index_buffer_create(uint32_t p_index_count, IndexBufferForm
+@@ -4162,7 +4121,7 @@ RID RenderingDevice::index_buffer_create(uint32_t p_index_count, IndexBufferForm
  
  	index_buffer.alloc_type = _get_buffer_alloc_type(!p_data.is_empty(), Thread::get_caller_id());
  
@@ -62040,7 +62302,7 @@ index 398bafa63f..48d5af1ee2 100644
  	ERR_FAIL_COND_V(!index_buffer.driver_id, RID());
  
  	// Index buffers are assumed to be immutable unless they don't have initial data.
-@@ -4428,7 +4386,7 @@ RID RenderingDevice::uniform_buffer_create(uint32_t p_size_bytes, Span<uint8_t>
+@@ -4428,7 +4387,7 @@ RID RenderingDevice::uniform_buffer_create(uint32_t p_size_bytes, Span<uint8_t>
  
  	buffer.alloc_type = _get_buffer_alloc_type(!p_data.is_empty(), Thread::get_caller_id());
  
@@ -62049,7 +62311,7 @@ index 398bafa63f..48d5af1ee2 100644
  	ERR_FAIL_COND_V(!buffer.driver_id, RID());
  
  	// Uniform buffers are assumed to be immutable unless they don't have initial data.
-@@ -5234,7 +5192,7 @@ Error RenderingDevice::_raytracing_pipeline_create_sbt_buffer(RDD::RaytracingPip
+@@ -5234,7 +5193,7 @@ Error RenderingDevice::_raytracing_pipeline_create_sbt_buffer(RDD::RaytracingPip
  	uint32_t miss_sbt_size = p_miss_shader_count * shader_group_stride;
  
  	r_sbt_buffer.size = miss_sbt_offset + miss_sbt_size;
@@ -62058,7 +62320,7 @@ index 398bafa63f..48d5af1ee2 100644
  	ERR_FAIL_COND_V(!r_sbt_buffer.driver_id, ERR_CANT_CREATE);
  
  	thread_local LocalVector<uint8_t> sbt_data;
-@@ -5671,9 +5629,6 @@ RenderingDevice::DrawListID RenderingDevice::draw_list_begin_for_screen(DisplayS
+@@ -5671,9 +5630,6 @@ RenderingDevice::DrawListID RenderingDevice::draw_list_begin_for_screen(DisplayS
  	RDD::RenderPassID render_pass = driver->swap_chain_get_render_pass(sc_it->value);
  	draw_graph.add_draw_list_begin(render_pass, fb_it->value, viewport, RDG::ATTACHMENT_OPERATION_CLEAR, clear_value, RDD::PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, RDD::BreadcrumbMarker::BLIT_PASS, split_swapchain_into_its_own_cmd_buffer);
  
@@ -62068,7 +62330,7 @@ index 398bafa63f..48d5af1ee2 100644
  	return int64_t(ID_TYPE_DRAW_LIST) << ID_BASE_SHIFT;
  }
  
-@@ -5799,10 +5754,6 @@ RenderingDevice::DrawListID RenderingDevice::draw_list_begin(RID p_framebuffer,
+@@ -5799,10 +5755,6 @@ RenderingDevice::DrawListID RenderingDevice::draw_list_begin(RID p_framebuffer,
  	draw_list_current_subpass = 0;
  	draw_list_subpass_count = framebuffer_key->passes.size();
  
@@ -62079,7 +62341,7 @@ index 398bafa63f..48d5af1ee2 100644
  	return int64_t(ID_TYPE_DRAW_LIST) << ID_BASE_SHIFT;
  }
  
-@@ -7382,7 +7333,7 @@ RenderingDevice::TransferWorker *RenderingDevice::_acquire_transfer_worker(uint3
+@@ -7382,7 +7334,7 @@ RenderingDevice::TransferWorker *RenderingDevice::_acquire_transfer_worker(uint3
  
  			uint32_t new_staging_buffer_size = Math::next_power_of_2(expected_buffer_size);
  			transfer_worker->staging_buffer_size_allocated = new_staging_buffer_size;
@@ -62088,7 +62350,7 @@ index 398bafa63f..48d5af1ee2 100644
  		}
  	}
  
-@@ -8097,7 +8048,7 @@ void RenderingDevice::draw_command_end_label() {
+@@ -8097,7 +8049,7 @@ void RenderingDevice::draw_command_end_label() {
  }
  
  String RenderingDevice::get_device_vendor_name() const {
@@ -62097,7 +62359,7 @@ index 398bafa63f..48d5af1ee2 100644
  }
  
  String RenderingDevice::get_device_name() const {
-@@ -8597,36 +8548,8 @@ Error RenderingDevice::initialize(RenderingContextDriver *p_context, DisplayServ
+@@ -8597,36 +8549,8 @@ Error RenderingDevice::initialize(RenderingContextDriver *p_context, DisplayServ
  	context = p_context;
  	driver = context->driver_create();
  
@@ -62136,7 +62398,7 @@ index 398bafa63f..48d5af1ee2 100644
  
  	uint32_t frame_count = 1;
  	if (main_surface != 0) {
-@@ -8650,7 +8573,7 @@ Error RenderingDevice::initialize(RenderingContextDriver *p_context, DisplayServ
+@@ -8650,7 +8574,7 @@ Error RenderingDevice::initialize(RenderingContextDriver *p_context, DisplayServ
  		}
  
  		// Output our device version.
@@ -62145,7 +62407,7 @@ index 398bafa63f..48d5af1ee2 100644
  	}
  
  	// Pick the main queue family. It is worth noting we explicitly do not request the transfer bit, as apparently the specification defines
-@@ -8796,7 +8719,7 @@ Error RenderingDevice::initialize(RenderingContextDriver *p_context, DisplayServ
+@@ -8796,7 +8720,7 @@ Error RenderingDevice::initialize(RenderingContextDriver *p_context, DisplayServ
  	_configure_draw_graph_flags();
  #endif
  

@@ -396,12 +396,19 @@ public readonly partial struct GameWindowSettings
 		};
 	}
 
+	/// <summary>The smallest share of the window FSR 2.2, FSR 4 and DLSS (Ultra Performance) scale up from.</summary>
+	internal const float TemporalUpscalerMinScale = 1.0f / 3.0f;
+
 	/// <summary>
 	/// Computes the 3D internal resolution scale and mesh LOD threshold for the live OS window size,
 	/// keeping 3D pixel count anchored to <see cref="Size"/> when maximized, resized larger, or fullscreen
 	/// unless <see cref="MatchWindowResolution"/> is enabled.
 	/// </summary>
 	/// <param name="actualWindowSize">Live root viewport / OS window dimensions in pixels.</param>
+	/// <remarks>
+	/// The upscalers that rebuild the picture from several frames take a third of the window at least. A smaller share, as
+	/// Performance at 1080p on a 4K screen comes to, is raised to that.
+	/// </remarks>
 	/// <returns>Clamped <c>Scaling3DScale</c> and height-proportional <c>MeshLodThreshold</c>.</returns>
 	public (float Scaling3D, float MeshLodThreshold) ComputeViewport3DParameters(Vector2I actualWindowSize) =>
 		ComputeViewport3DParameters(actualWindowSize, isMobileRenderer: false);
@@ -419,7 +426,8 @@ public readonly partial struct GameWindowSettings
 		float baseScale = isMobileRenderer ? (RenderScalePercent / 100.0f)
 			: DynamicScalePercent > 0 ? DynamicScalePercent / 100.0f
 			: RenderScale;
-		float scaling3D = Mathf.Clamp(baseScale * windowScale, 0.25f, 2.0f);
+		bool temporalUpscaler = !isMobileRenderer && Scaler is "fsr2" or Engine_Rtx.DlssScaler or Engine_Rtx.Fsr4Scaler;
+		float scaling3D = Mathf.Clamp(baseScale * windowScale, temporalUpscaler ? TemporalUpscalerMinScale : 0.25f, 2.0f);
 		float hostHeight = actualWindowSize.Y > 0 ? actualWindowSize.Y : Size.Y;
 		float effective3DHeight = !MatchWindowResolution && Size.Y > 0 && hostHeight > Size.Y
 			? Size.Y
@@ -523,7 +531,11 @@ public readonly partial struct GameWindowSettings
 	/// <see cref="RenderScalePercent"/>.
 	/// </summary>
 	public float RenderScale =>
-		Scaler is "fsr" or "fsr2" or Engine_Rtx.DlssScaler or Engine_Rtx.Fsr4Scaler ? FsrQuality switch
+		UpscalerScale(Scaler, FsrQuality) ?? RenderScalePercent / 100.0f;
+
+	/// <summary>The share of the window's width and height that an upscaler draws in a quality mode; null where the render scale says it. Pure.</summary>
+	internal static float? UpscalerScale(string scaler, string quality) =>
+		scaler is "fsr" or "fsr2" or Engine_Rtx.DlssScaler or Engine_Rtx.Fsr4Scaler ? quality switch
 		{
 			"native" => 1.0f,
 			"ultra_quality" => 1.0f / 1.3f,
@@ -531,9 +543,9 @@ public readonly partial struct GameWindowSettings
 			"balanced" => 1.0f / 1.7f,
 			"performance" => 0.5f,
 			"ultra_performance" => 1.0f / 3.0f,
-			_ => RenderScalePercent / 100.0f,
+			_ => null,
 		}
-		: RenderScalePercent / 100.0f;
+		: null;
 
 	private static int ParseUnfocusedMaxFps(int raw) =>
 		raw <= 0 ? 0 : Math.Clamp(raw, 1, 500);

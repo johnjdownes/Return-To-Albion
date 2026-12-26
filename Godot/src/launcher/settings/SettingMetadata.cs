@@ -156,6 +156,9 @@ public static partial class SettingMetadata
         _ => true,
     };
 
+    /// <summary>Whether <c>low_latency_mode</c> also means NVIDIA Reflex here: our engine, with NVIDIA's files beside it.</summary>
+    public static bool HasReflex => (ActiveCapabilities & SettingCapabilities.RtxEngine) != 0;
+
     /// <summary>True when touch controls and handheld progressive disclosure are active.</summary>
     public static bool IsTouchLayout => (ActiveCapabilities & SettingCapabilities.Touch) != 0;
 

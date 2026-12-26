@@ -110,6 +110,15 @@ public static class VramEstimate
     /// <summary>The 2D layer at the output size: 8 bytes in HDR 2D, 4 otherwise.</summary>
     public const int Hdr2DBytesPerPixel = 8;
 
+    /// <summary>Ray tracing whatever the resolution: its textures (53 MB measured) and the shapes of the meshes nearby.</summary>
+    public const long RayTracingBytes = 250 * Mb;
+
+    /// <summary>Per 3D pixel: what every ray tracing effect needs, then lamp shadows, then the light and the reflections at full and at half size.</summary>
+    public const int RaysBytesPerPixel = 33, LampRaysBytesPerPixel = 60, FullRaysBytesPerPixel = 42, HalfRaysBytesPerPixel = 25;
+
+    /// <summary>The last frame's picture, which bounced light, reflections and water look at.</summary>
+    public const int LastFrameBytesPerPixel = 16;
+
     /// <summary>Above this share of the budget the bar reads Tight.</summary>
     public const double TightShare = 0.85;
 
@@ -144,6 +153,11 @@ public static class VramEstimate
             scale = Refii.Core.Engine_DynamicResolution.ClampRange(
                 (int)Number(values, Refii.Core.Engine_DynamicResolution.MinKey, Refii.Core.Engine_DynamicResolution.DefaultMinScale),
                 (int)Number(values, Refii.Core.Engine_DynamicResolution.MaxKey, Refii.Core.Engine_DynamicResolution.DefaultMaxScale)).Max / 100.0;
+        }
+
+        else if (Refii.Game.GameWindowSettings.UpscalerScale(Text(values, "render_scaler", "bilinear"), Text(values, "fsr_quality", "custom")) is { } share)
+        {
+            scale = share;
         }
 
         long outputPixels = (long)width * height;
@@ -208,6 +222,7 @@ public static class VramEstimate
             lighting += scenePixels / 4 * 8;
         }
 
+        lighting += RayTracingMemory(values, scenePixels);
         if (Bool(values, "volumetric_fog", true))
         {
             lighting += VolumetricFogBytes;
@@ -236,6 +251,35 @@ public static class VramEstimate
             width > 0 && height > 0
             ? (width, height)
             : (fallbackWidth, fallbackHeight);
+    }
+
+    /// <summary>
+    /// What the ray tracing effects that are on hold: what they share, then the pictures each remembers, a quarter of the
+    /// pixels on Low for those that trace at half size. Measured in the engine's own test scene, but for the shapes of the
+    /// world's meshes, which are part of <see cref="RayTracingBytes"/> as a first reading.
+    /// </summary>
+    private static long RayTracingMemory(IReadOnlyDictionary<string, string> values, long pixels)
+    {
+        bool On(string key) => Refii.Core.Engine_Rtx.NeedsLaunchSwitch(key, Text(values, key, "off"));
+        bool Low(string key) => Text(values, key, "off") == "low";
+        if (!Array.Exists(Refii.Core.Engine_Rtx.RayTracingKeys, On))
+        {
+            return 0;
+        }
+
+        bool bounced = On(Refii.Core.Engine_Rtx.BouncedLightKey), reflections = On(Refii.Core.Engine_Rtx.ReflectionsKey);
+        bool occlusion = On(Refii.Core.Engine_Rtx.AmbientOcclusionKey);
+        long perPixel = RaysBytesPerPixel;
+        perPixel += On(Refii.Core.Engine_Rtx.LampShadowsKey) ? LampRaysBytesPerPixel : 0;
+        if (bounced || occlusion)
+        {
+            bool half = (!bounced || Low(Refii.Core.Engine_Rtx.BouncedLightKey)) && (!occlusion || Low(Refii.Core.Engine_Rtx.AmbientOcclusionKey));
+            perPixel += half ? HalfRaysBytesPerPixel : FullRaysBytesPerPixel;
+        }
+
+        perPixel += !reflections ? 0 : Low(Refii.Core.Engine_Rtx.ReflectionsKey) ? HalfRaysBytesPerPixel : FullRaysBytesPerPixel;
+        perPixel += bounced || reflections || On(Refii.Core.Engine_Rtx.WaterKey) ? LastFrameBytesPerPixel : 0;
+        return RayTracingBytes + (pixels * perPixel);
     }
 
     /// <summary>Water reflection and refraction buffers per 3D pixel: none on Low, a quarter-size reflection on Balanced, half on High, full with refraction on Ultra.</summary>

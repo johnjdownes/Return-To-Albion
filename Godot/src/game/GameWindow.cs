@@ -1057,7 +1057,8 @@ public partial class GameWindow : Node
 			settings.GeneratedFrames,
 			settings.Rays,
 			settings.RayReconstruction,
-			settings.LatePost);
+			settings.LatePost,
+			Engine_LowLatency.ReflexMode(settings.LowLatencyMode));
 
 		bool canvasLayout = GameCanvasResolution.Apply(
 			root,
@@ -1376,6 +1377,7 @@ public partial class GameWindow : Node
 		// already set, the size below is the client area we asked for.
 		DisplayServer.WindowSetFlag(
 			DisplayServer.WindowFlags.Borderless, settings.Borderless, Main);
+		root.MinSize = Vector2I.Zero; // The launcher's, where the game takes its window over.
 		DisplayServer.WindowSetSize(settings.Size, Main);
 
 		// Centre on the configured monitor; an out-of-range index falls back to the primary.

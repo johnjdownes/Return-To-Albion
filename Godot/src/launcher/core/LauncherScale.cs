@@ -98,4 +98,53 @@ public static class LauncherScale
 	/// <summary>Scaled font size with a legibility floor.</summary>
 	public static int Font(float designPx) =>
 		Mathf.Max(10, Mathf.RoundToInt(designPx * Unit));
+
+	/// <summary>The smallest launcher window whose text can still be read: two thirds of the design size.</summary>
+	public static readonly Vector2I MinWindow = new(960, 560);
+
+	/// <summary>
+	/// The size the launcher opens at on a screen with <paramref name="usable"/> pixels free: the design size (1440x840)
+	/// where it fits, less on a small screen so that nothing hangs over the edge, and on a large one the share of the
+	/// screen it has at 1080p, or it would be a stamp on a 4K screen. Pure.
+	/// </summary>
+	public static Vector2I OpeningWindow(Vector2I usable)
+	{
+		if (usable.X <= 0 || usable.Y <= 0)
+		{
+			return new Vector2I((int)BaseWidth, (int)BaseHeight);
+		}
+
+		// The room left over is for the title bar.
+		float fits = Mathf.Min(usable.X * 0.98f / BaseWidth, usable.Y * 0.92f / BaseHeight);
+		float share = Mathf.Min(usable.X * 0.75f / BaseWidth, usable.Y * 0.8f / BaseHeight);
+		float scale = Mathf.Max(Mathf.Min(1.0f, fits), share);
+		return new Vector2I(Mathf.RoundToInt(BaseWidth * scale), Mathf.RoundToInt(BaseHeight * scale));
+	}
+
+	/// <summary>
+	/// Sizes <paramref name="window"/> for the screen it is on (<see cref="OpeningWindow"/>), centred, and keeps it from
+	/// being dragged smaller than <see cref="MinWindow"/>. A window that something else sized already keeps its size.
+	/// </summary>
+	public static void OpenWindow(Window window)
+	{
+		if (DisplayServer.GetName() == "headless" || window.Mode != Window.ModeEnum.Windowed)
+		{
+			return;
+		}
+
+		Rect2I usable = DisplayServer.ScreenGetUsableRect(window.CurrentScreen);
+		if (usable.Size.X <= 0 || usable.Size.Y <= 0)
+		{
+			return;
+		}
+
+		if (window.Size == new Vector2I((int)BaseWidth, (int)BaseHeight))
+		{
+			Vector2I size = OpeningWindow(usable.Size);
+			window.Size = size;
+			window.Position = usable.Position + ((usable.Size - size) / 2);
+		}
+
+		window.MinSize = MinWindow.Min(window.Size);
+	}
 }

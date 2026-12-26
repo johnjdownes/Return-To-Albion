@@ -71,7 +71,7 @@ public partial class LauncherApp
 			choices.Add(new ChoiceDialog.Choice(LauncherText.Get("launcher.stopped.turn_off"), () =>
 			{
 				_settingsPanel.ApplyChanges(off);
-				Log("Ray tracing, DLSS, FSR 4 and Frame Generation are off now. Settings, Actions, Undo turns them back on.");
+				Log("Ray tracing, DLSS, FSR 4, Frame Generation and NVIDIA Reflex are off now. Settings, Actions, Undo turns them back on.");
 			}));
 		}
 

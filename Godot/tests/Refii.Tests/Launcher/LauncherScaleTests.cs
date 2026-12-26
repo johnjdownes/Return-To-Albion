@@ -125,4 +125,21 @@ public sealed class LauncherScaleTests
 		AssertThat(range.Suffix).IsEqual("%");
 		AssertThat(SettingMetadata.ApplyTimingOf(LauncherScale.UserScaleKey)).IsEqual(SettingApplyTiming.Live);
 	}
+
+	/// <summary>The launcher opens at its design size at 1080p, inside a small screen, and in proportion on a large one.</summary>
+	[TestCase]
+	public void TheLauncherOpensAtASizeThatSuitsTheScreen()
+	{
+		AssertThat(LauncherScale.OpeningWindow(new Vector2I(1920, 1040))).IsEqual(new Vector2I(1440, 840));
+		AssertThat(LauncherScale.OpeningWindow(Vector2I.Zero)).IsEqual(new Vector2I(1440, 840));
+		foreach (Vector2I screen in new Vector2I[] { new(1024, 728), new(1280, 680), new(1280, 760), new(1366, 728), new(1600, 860), new(2560, 1400), new(3440, 1400), new(3840, 2120), new(1080, 1880) })
+		{
+			Vector2I size = LauncherScale.OpeningWindow(screen);
+			AssertThat(size.X < screen.X && size.Y < screen.Y * 0.93f).OverrideFailureMessage($"{size} on {screen}").IsTrue();
+			AssertThat(size.X >= LauncherScale.MinWindow.X && size.Y >= LauncherScale.MinWindow.Y).OverrideFailureMessage($"{size} on {screen}").IsTrue();
+			AssertThat(Mathf.Abs(((float)size.X / size.Y) - (1440f / 840f)) < 0.01f).IsTrue();
+		}
+
+		AssertThat(LauncherScale.OpeningWindow(new Vector2I(3840, 2120)).X).IsGreater(2700);
+	}
 }

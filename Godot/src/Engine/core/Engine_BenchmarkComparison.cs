@@ -119,6 +119,11 @@ public sealed class Engine_BenchmarkComparison
 			string engine = key == Engine_Rtx.SunShadowsKey || key == Engine_Rtx.LeafShadowsKey && can.SunRays != Engine_Rtx.Running
 				? can.SunRays : can.SceneRays;
 			string missing = Engine_Rtx.DescribeNeeds(key, asked => key == Engine_Rtx.LeafShadowsKey && asked == Engine_Rtx.SunShadowsKey ? sun : value(asked));
+			if (missing.Length == 0 && key == Engine_Rtx.LeafShadowsKey)
+			{
+				missing = Engine_Rtx.DescribeNeeds(Engine_Rtx.SunShadowsKey, value); // Without the sun's own shadows its leaves have none.
+			}
+
 			if (engine != Engine_Rtx.Running || missing.Length != 0)
 			{
 				skipped.Add(new(name, engine != Engine_Rtx.Running ? engine : missing));

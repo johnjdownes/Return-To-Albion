@@ -59,6 +59,10 @@ public partial class GamePerfOverlay : CanvasLayer
 	private bool _measuring;
 	private readonly StringBuilder _text = new(768);
 
+	private const int FontSize = 15, OutlineSize = 3;
+	private static readonly Vector2 GraphSize = new(420, 140);
+	private float _scale = 1f;
+
 	/// <summary>A stored layout as one of the three; anything else is <see cref="Detailed"/>.</summary>
 	public static string ModeOf(string? stored) => (stored ?? string.Empty).Trim().Trim('"').ToLowerInvariant() switch
 	{
@@ -97,16 +101,15 @@ public partial class GamePerfOverlay : CanvasLayer
 		panel.AddThemeStyleboxOverride("panel", style);
 
 		_label = new Label { MouseFilter = Control.MouseFilterEnum.Ignore };
-		_label.AddThemeFontSizeOverride("font_size", 15);
+		GameOverlayScale.Size(_label, FontSize, OutlineSize, _scale);
 		_label.AddThemeColorOverride("font_color", new Color(0.92f, 0.95f, 0.92f));
-		_label.AddThemeConstantOverride("outline_size", 3);
 		_label.AddThemeColorOverride("font_outline_color", new Color(0, 0, 0, 0.9f));
 		var column = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
 		column.AddChild(_label);
 		_graph = new GameDevGraph
 		{
 			MouseFilter = Control.MouseFilterEnum.Ignore,
-			CustomMinimumSize = new Vector2(420, 140),
+			CustomMinimumSize = GraphSize,
 			Visible = false,
 		};
 		_graph.Lines.Add(new GameDevGraph.Series { Name = "frame", Colour = new Color(0.55f, 0.9f, 0.55f) });
@@ -204,6 +207,15 @@ public partial class GamePerfOverlay : CanvasLayer
 			Graph => LowsLine(_stats),
 			_ => Compose(viewport),
 		};
+		float scale = GameOverlayScale.For(viewport.GetVisibleRect().Size.Y);
+		if (scale != _scale)
+		{
+			_scale = scale;
+			GameOverlayScale.Size(_label, FontSize, OutlineSize, scale);
+			_graph!.CustomMinimumSize = GraphSize * scale;
+			_graph.TextScale = scale;
+		}
+
 		_panel!.ResetSize();
 		PlaceInSafeArea(viewport);
 	}

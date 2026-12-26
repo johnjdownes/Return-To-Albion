@@ -19,6 +19,8 @@ public partial class GameBatteryBadge : CanvasLayer
 	private static readonly Color Normal = new(1f, 1f, 1f, 0.85f);
 	private static readonly Color Warning = new(1f, 0.45f, 0.4f, 0.95f);
 
+	private const int FontSize = 16, OutlineSize = 5;
+
 	private Label? _label;
 	private double _clock;
 	private bool _wanted;
@@ -30,10 +32,9 @@ public partial class GameBatteryBadge : CanvasLayer
 		ProcessMode = ProcessModeEnum.Always;
 		Visible = false;
 		_label = new Label { MouseFilter = Control.MouseFilterEnum.Ignore };
-		_label.AddThemeFontSizeOverride("font_size", 16);
+		GameOverlayScale.Size(_label, FontSize, OutlineSize, 1f);
 		_label.AddThemeColorOverride("font_color", Normal);
 		_label.AddThemeColorOverride("font_outline_color", new Color(0f, 0f, 0f, 0.7f));
-		_label.AddThemeConstantOverride("outline_size", 5);
 		AddChild(_label);
 
 		RefreshFromConfig();
@@ -79,8 +80,9 @@ public partial class GameBatteryBadge : CanvasLayer
 		Visible = reading.Known;
 		_label.Text = Line(reading);
 		_label.AddThemeColorOverride("font_color", reading.Low ? Warning : Normal);
-		_label.ResetSize();
 		Vector2 canvas = GetViewport().GetVisibleRect().Size;
+		GameOverlayScale.Size(_label, FontSize, OutlineSize, GameOverlayScale.For(canvas.Y));
+		_label.ResetSize();
 		_label.Position = new Vector2(canvas.X - _label.Size.X - Inset.X, Inset.Y);
 	}
 

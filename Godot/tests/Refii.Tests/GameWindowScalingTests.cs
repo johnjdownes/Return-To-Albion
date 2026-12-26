@@ -65,6 +65,26 @@ public sealed class GameWindowScalingTests
 		AssertThat(Mathf.Abs(scale - (1.0f / 1.3f)) < 1e-4f).IsTrue();
 	}
 
+	/// <summary>A chosen size on a much larger screen, times a quality mode, stays in what the upscalers take.</summary>
+	[TestCase]
+	public void AnUpscalerNeverStartsFromLessThanAThirdOfTheWindow()
+	{
+		foreach (string scaler in new[] { "fsr2", "fsr4", "dlss", "fsr" })
+		{
+			var settings = GameWindowSettings.FromValues(new Dictionary<string, string>
+			{
+				["display_resolution"] = "1920x1080",
+				["fullscreen"] = "true",
+				["render_scaler"] = scaler,
+				["fsr_quality"] = "performance",
+			}, "refii.toml");
+
+			(float scale, _) = settings.ComputeViewport3DParameters(new Vector2I(3840, 2160));
+			AssertThat(Mathf.Abs(scale - (scaler == "fsr" ? 0.25f : 1f / 3f)) < 1e-4f).OverrideFailureMessage(scaler).IsTrue();
+			AssertThat(Mathf.Abs(settings.ComputeViewport3DParameters(new Vector2I(1920, 1080)).Scaling3D - 0.5f) < 1e-4f).IsTrue();
+		}
+	}
+
 	/// <summary>DLSS where the card has it, FSR 2.2 where not: a stock engine never gets a mode it does not know.</summary>
 	[TestCase]
 	public void DlssFallsBackToFsr2WhereItIsNotAvailable()

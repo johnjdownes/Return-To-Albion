@@ -268,11 +268,11 @@ public partial class Engine_PostFxEffect
     }
 
     /// <summary>The fixed gaussian (0166 / 0167): seven normalised taps either side of the texel.</summary>
-    private void ClassicGauss(Rid src, Rid dst, Vector2I direction, float[] weights)
+    private void ClassicGauss(Rid src, Rid dst, Vector2I direction, float sigma)
     {
         Engine_ClassicPostPass pass = direction.X != 0 ? _cGaussH! : _cGaussV!;
         System.Array.Clear(_cWeights);
-        System.Array.Copy(weights, _cWeights, Math.Min(weights.Length, 7));
+        Engine_PostFxModel.FixedGaussianWeights(sigma, _cWeights);
         pass.Set("ps_g_FixedGuassBlurWeights", _cWeights);
         _cTextures[0] = (Filter(pass, 0, _linearSampler), src);
         pass.Run(_rd!, dst, _quarterSize, _stateBuffer, _cTextures.AsSpan(0, 1));

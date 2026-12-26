@@ -267,6 +267,43 @@ public sealed class EngineRtxTests
 		AssertThat(Engine_Rtx.StatusLines(hdr, "on", 1, "on: 2x", "off", "off").Single()).IsEqual("Frame Generation: 2x");
 	}
 
+	/// <summary>Low and Ultra latency start NVIDIA Reflex, with or without DLSS, and only an engine that has it says so.</summary>
+	[TestCase]
+	public void LowLatencyTurnsReflexOn()
+	{
+		AssertThat(new[] { "standard", "low", "ultra", "junk" }.Select(Engine_LowLatency.ReflexMode).ToArray()).IsEqual(new[] { 0, 1, 2, 0 });
+		string Launch(string mode) => Engine_Rtx.LaunchSettings(new Dictionary<string, string> { [Engine_LowLatency.Key] = mode }, classicLighting: true);
+		AssertThat(Launch("standard")).IsEqual(string.Empty);
+		AssertThat(Launch("low")).IsEqual("streamline/enabled=true\n");
+		AssertThat(Launch("ultra")).IsEqual("streamline/enabled=true\n");
+
+		var ultra = Settings((Engine_LowLatency.Key, "ultra"));
+		AssertThat(Engine_Rtx.StatusLines(ultra, "on", 0, "off", "off", "off").Count).IsEqual(0);
+		string Line(string status) => Engine_Rtx.StatusLines(ultra, "on", 0, "off", "off", "off", reflexStatus: status).Single();
+		AssertThat(Line("on")).IsEqual("NVIDIA Reflex: on");
+		AssertThat(Line("off")).IsEqual("NVIDIA Reflex: not running, starts at the next launch");
+		AssertThat(Engine_Rtx.Describe(false, "on", 0, 0, "off", default, "off", "off", reflexStatus: "on"))
+			.IsEqual("[rtx] DLSS not chosen; frame generation off; Reflex on; ray-traced sun shadows off");
+
+		SettingCapabilities? was = SettingMetadata.CapabilitiesOverride;
+		try
+		{
+			AssertThat(RuntimeCVarSet.TryGet(Engine_LowLatency.Key, out RuntimeCVarDefinition? latency)).IsTrue();
+			SettingMetadata.CapabilitiesOverride = SettingMetadata.DesktopForwardPlus;
+			AssertThat(HelpOf(latency!)).NotContains("Reflex");
+			AssertThat(SettingMetadata.NeedsRestartAt(Engine_LowLatency.Key, "low")).IsFalse();
+			SettingMetadata.CapabilitiesOverride = SettingMetadata.DesktopForwardPlus | SettingCapabilities.RtxEngine;
+			AssertThat(HelpOf(latency!)).Contains("NVIDIA Reflex");
+			AssertThat(SettingMetadata.NeedsRestartAt(Engine_LowLatency.Key, "low")).IsTrue();
+			AssertThat(SettingMetadata.NeedsRestartAt(Engine_LowLatency.Key, "standard")).IsFalse();
+			AssertThat(Refii.Ui.Engine_UiDisplayOptions.DescriptionKey(Engine_LowLatency.Key)).IsEqual("REFII_DISPLAY_LOW_LATENCY_REFLEX_DESC");
+		}
+		finally
+		{
+			SettingMetadata.CapabilitiesOverride = was;
+		}
+	}
+
 	/// <summary>
 	/// Reflections take a surface for metal by the sum that packs the metallic map, and never by the exponent alone: the
 	/// shipped materials all state the same one, so that made mirrors of skin, cloth and wood.

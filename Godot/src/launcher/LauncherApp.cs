@@ -308,6 +308,11 @@ public partial class LauncherApp : Control
 		{
 			DisplayServer.WindowSetTitle(_screen.WindowTitle);
 			ApplyWindowIcon();
+			if (!Unattended && !Refii.Core.Engine_AppRoot.IsAnyTestRunner)
+			{
+				LauncherScale.OpenWindow(GetWindow());
+			}
+
 			WindowEffects.Apply();
 			CallDeferred(MethodName.ReapplyWindowTitle);
 		}

@@ -78,6 +78,33 @@ public class VramEstimateTests
 		AssertThat(VramEstimate.Estimate(balanced, 3840, 2160).Total > VramEstimate.Estimate(balanced, 1920, 1080).Total).IsTrue();
 	}
 
+	/// <summary>An upscaler's quality mode decides how many pixels are drawn, and so does every ray tracing effect how much each keeps.</summary>
+	[TestCase]
+	public void UpscalingSavesMemoryAndRayTracingTakesIt()
+	{
+		Dictionary<string, string> values = Preset(GraphicsPresets.Balanced);
+		values["render_scale_percent"] = "100";
+		values["drs_enabled"] = "false";
+		values["render_scaler"] = "bilinear";
+		values["fsr_quality"] = "performance";
+		long native = VramEstimate.Estimate(values, 3840, 2160).Total;
+		values["render_scaler"] = "dlss";
+		long performance = VramEstimate.Estimate(values, 3840, 2160).Total;
+		values["fsr_quality"] = "quality";
+		long quality = VramEstimate.Estimate(values, 3840, 2160).Total;
+		AssertThat(performance < quality && quality < native).IsTrue();
+
+		long last = quality;
+		foreach (string preset in new[] { "low", "medium", "high" })
+		{
+			RayTracingPresets.Apply(preset, values);
+			long traced = VramEstimate.Estimate(values, 3840, 2160).Total;
+			AssertThat(traced >= last).OverrideFailureMessage(preset).IsTrue();
+			AssertThat(traced - quality > VramEstimate.RayTracingBytes).IsTrue();
+			last = traced;
+		}
+	}
+
 	[TestCase]
 	public void ThePresetsComeOutInOrderAtEverySize()
 	{

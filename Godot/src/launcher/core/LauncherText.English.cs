@@ -247,7 +247,7 @@ public static partial class LauncherText
         ["launcher.stopped.driver"] = "The graphics driver stopped responding or was reset, so the game could not go on. Usual reasons are an overclocked or overheated graphics card, a faulty driver, or a fault in one of the game's newer graphics effects. The next time you play, the game notes what the graphics card is doing, so that a second stop says more.",
         ["launcher.stopped.memory"] = "The PC or the graphics card ran out of memory. A lower graphics preset, a lower resolution, or closing other programs helps.",
         ["launcher.stopped.error"] = "The game closed because of an error. Progress since your last save may be lost.",
-        ["launcher.stopped.experimental"] = "Ray tracing, DLSS, FSR 4 or Frame Generation is on. Turning them off shows whether they are the cause. You can turn them back on with Undo in Settings, under Actions.",
+        ["launcher.stopped.experimental"] = "Ray tracing, DLSS, FSR 4, Frame Generation or NVIDIA Reflex is on. Turning them off shows whether they are the cause. You can turn them back on with Undo in Settings, under Actions.",
         ["launcher.stopped.turn_off"] = "Turn Them Off",
         ["launcher.stopped.code"] = "Code: {0}",
         ["launcher.dock.stopping"] = "Stopping…",

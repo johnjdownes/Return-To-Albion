@@ -97,14 +97,8 @@ public partial class Engine_PostFxEffect
             }
         }
 
-        Engine_PostFxModel.FixedGaussianWeights(
-            _quarterSize.X * SigmaPerQuarterWidth * BloomSigmaScale, _bloomWeightsH);
-        Engine_PostFxModel.FixedGaussianWeights(
-            _quarterSize.Y * SigmaPerQuarterHeight * BloomSigmaScale, _bloomWeightsV);
-        Engine_PostFxModel.FixedGaussianWeights(
-            _quarterSize.X * SigmaPerQuarterWidth * DofSigmaScale, _dofWeightsH);
-        Engine_PostFxModel.FixedGaussianWeights(
-            _quarterSize.Y * SigmaPerQuarterHeight * DofSigmaScale, _dofWeightsV);
+        _bloomBlur = Engine_PostFxModel.GaussianFor(_quarterSize, BloomSigmaScale);
+        _dofBlur = Engine_PostFxModel.GaussianFor(_quarterSize, DofSigmaScale);
 
         _histogramSet = _rd!.UniformSet(new RDUniform[]
         {
@@ -569,17 +563,18 @@ public partial class Engine_PostFxEffect
             (_quarterSize.X + 7) / 8, (_quarterSize.Y + 7) / 8);
     }
 
-    private void Gauss(Rid set, Rid src, Rid dst, Vector2I direction, float[] weights)
+    private void Gauss(Rid set, Rid src, Rid dst, Vector2I direction, (float Sigma, int Reach) blur)
     {
-        if (ClassicPost)
+        // The title's own pass looks six texels to either side, which is all of the blur up to 720p.
+        if (ClassicPost && blur.Reach < Engine_PostFxModel.GaussianTaps)
         {
-            ClassicGauss(src, dst, direction, weights);
+            ClassicGauss(src, dst, direction, blur.Sigma);
             return;
         }
         Dispatch(
             _gaussPipeline,
             set,
-            PushGauss(_quarterSize, direction, weights),
+            PushGauss(_quarterSize, direction, blur),
             (_quarterSize.X + 7) / 8,
             (_quarterSize.Y + 7) / 8);
     }

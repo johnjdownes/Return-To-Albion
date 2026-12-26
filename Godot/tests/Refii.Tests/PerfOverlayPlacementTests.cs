@@ -155,4 +155,21 @@ public sealed class PerfOverlayPlacementTests
         AssertThat(GameInput.Pressed(GameInput.PerfOverlayAction, new InputEventKey { Pressed = true, Keycode = Key.F3 })).IsFalse();
         AssertThat(GameInput.Pressed(GameInput.PerfOverlayAction, new InputEventKey { Pressed = false, Keycode = Key.F5 })).IsFalse();
     }
+
+	/// <summary>The readouts are as designed up to 1080p and grow with the screen above it, so they read the same at 4K.</summary>
+	[TestCase]
+	[RequireGodotRuntime]
+	public void TheReadoutsGrowWithTheScreen()
+	{
+		AssertThat(GameOverlayScale.For(600f)).IsEqual(1f);
+		AssertThat(GameOverlayScale.For(1080f)).IsEqual(1f);
+		AssertThat(GameOverlayScale.For(1440f)).IsBetween(1.33f, 1.34f);
+		AssertThat(GameOverlayScale.For(2160f)).IsEqual(2f);
+		AssertThat(GameOverlayScale.For(0f)).IsEqual(1f);
+
+		var label = AutoFree(new Godot.Label())!;
+		GameOverlayScale.Size(label, 18, 5, 2f);
+		AssertThat(label.GetThemeFontSize("font_size")).IsEqual(36);
+		AssertThat(label.GetThemeConstant("outline_size")).IsEqual(10);
+	}
 }

@@ -19,6 +19,9 @@ namespace Refii.Core;
 /// <para>ULTRA ALSO DRAWS ON THE MAIN THREAD from the next launch. Godot's separate render thread
 /// draws frame N while the game prepares N+1, which buys throughput for up to one frame of latency.
 /// Worth it only where the main thread has headroom.</para>
+/// <para>LOW AND ULTRA ALSO TURN NVIDIA REFLEX ON (<see cref="ReflexMode"/>) where our engine has NVIDIA's files and a
+/// card that can: it holds the next frame back until the graphics card is nearly ready for it, so input is read later.
+/// It gains most where the card, not the processor, is the limit. Frame generation turns it on by itself.</para>
 /// <para>`draw_latency_ticks` above 0 overrides the mode's cap, in ticks (at most 0.40).</para>
 /// </remarks>
 public static class Engine_LowLatency
@@ -65,6 +68,14 @@ public static class Engine_LowLatency
 			_ => Engine_PairPlayhead.MaxMarginTicks,
 		};
 	}
+
+	/// <summary>What the engine's Reflex is asked for: 0 off, 1 on, 2 on with the card kept at a high clock (boost). Pure.</summary>
+	public static int ReflexMode(string? mode) => Normalize(mode) switch
+	{
+		Low => 1,
+		Ultra => 2,
+		_ => 0,
+	};
 
 	/// <summary>Whether a change from <paramref name="before"/> to <paramref name="after"/> enters or leaves Ultra, and so the render thread.</summary>
 	public static bool ChangesRenderThread(string? before, string? after) =>

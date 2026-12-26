@@ -131,6 +131,8 @@ To send somebody the result of a test, choose **File > Save Test Report** in the
 
 If the game or the graphics driver crashes, the launcher says what it can about the cause, offers to turn these effects off in one step, and has the game note what the graphics card is doing the next time you play.
 
+The effects follow the resolution, including ultrawide and 4K. With DLSS or FSR, rays are traced at the lower size the world is drawn at, which is what makes them affordable at 4K. The memory bar in the settings counts both.
+
 Without the right card, the game uses its ordinary shadows, reflections and lighting, and FSR 2.2.
 
 So far these have only been tested in software, never on a real graphics card. NVIDIA's and AMD's files don't come with the game. For DLSS, Ray Reconstruction and Frame Generation, press **Install DLSS Files...** next to the Upscaler setting in the launcher: it downloads them from NVIDIA's own release page (58 MB), checks them and puts them beside the game. **Install FSR 4 Files...** does the same with AMD's (58 MB). On a GeForce card it appears once NVIDIA's files are there; on any other card only AMD's is offered.
@@ -143,7 +145,7 @@ Photo mode can render at a higher resolution than the screen (supersampling), an
 
 - Keyboard and mouse, Xbox, PlayStation and Steam Deck controls, with on-screen button glyphs to match the device
 - Vibration strength, gyro aiming on DualSense, and a gamepad camera response curve
-- A low-latency mode
+- A low-latency mode, which is NVIDIA Reflex on an RTX card with NVIDIA's files installed
 - Field of view, camera distance and camera shake settings
 - HUD scale and safe zone, subtitles, and a colour-blind filter with adjustable strength
 - An audio tab with a dynamic range setting

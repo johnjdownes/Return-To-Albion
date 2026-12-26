@@ -28,6 +28,9 @@ public partial class GameDevGraph : Control
 	/// <summary>The unit the legend prints after a value.</summary>
 	public string Unit { get; set; } = "ms";
 
+	/// <summary>How much larger than designed the words are (<see cref="GameOverlayScale"/>).</summary>
+	public float TextScale { get; set; } = 1f;
+
 	public List<Series> Lines { get; } = new();
 
 	private int _head;
@@ -83,7 +86,7 @@ public partial class GameDevGraph : Control
 
 		top *= 1.1f;
 		Font font = ThemeDB.FallbackFont;
-		const int fontSize = 12;
+		int fontSize = Mathf.RoundToInt(12 * TextScale);
 		float Y(float value) => size.Y - (Mathf.Clamp(value, 0f, top) / top * size.Y);
 
 		foreach ((float ms, string label) in Budgets)
@@ -122,12 +125,12 @@ public partial class GameDevGraph : Control
 			string text = $"{Lines[i].Name} {Sample(Lines[i], 0):0.0}";
 			float width = font.GetStringSize(text, HorizontalAlignment.Left, -1, fontSize).X;
 			x -= width;
-			DrawString(font, new Vector2(x, 14), text, HorizontalAlignment.Left, -1, fontSize,
+			DrawString(font, new Vector2(x, 14 * TextScale), text, HorizontalAlignment.Left, -1, fontSize,
 				Lines[i].Colour);
-			x -= 14f;
+			x -= 14f * TextScale;
 		}
 
-		DrawString(font, new Vector2(size.X - 60, size.Y - 4), $"max {top / 1.1f:0.0}",
+		DrawString(font, new Vector2(size.X - (60 * TextScale), size.Y - 4), $"max {top / 1.1f:0.0}",
 			HorizontalAlignment.Left, -1, fontSize, new Color(1, 1, 1, 0.45f));
 	}
 }

@@ -102,6 +102,7 @@ public partial class GameDevMenu : CanvasLayer
 		}
 
 		Vector2I screen = (Vector2I)GetViewport().GetVisibleRect().Size;
+		float scale = GameOverlayScale.For(screen.Y);
 
 		_clickCatcher = new Control
 		{
@@ -131,7 +132,8 @@ public partial class GameDevMenu : CanvasLayer
 			Transient = false,
 			Exclusive = false,
 			WrapControls = false,
-			MinSize = new Vector2I(520, 320),
+			ContentScaleFactor = scale,
+			MinSize = (Vector2I)(new Vector2(520, 320) * scale),
 			Size = new Vector2I(
 				System.Math.Max(900, (int)(screen.X * 0.6f)), System.Math.Max(560, (int)(screen.Y * 0.6f))),
 			Position = new Vector2I(40, 60),

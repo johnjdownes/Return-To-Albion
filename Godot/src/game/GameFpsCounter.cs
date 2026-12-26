@@ -23,7 +23,10 @@ public partial class GameFpsCounter : CanvasLayer
     /// <summary>How far in from the top left corner: a share of the screen's width across, canvas units down.</summary>
     private static readonly Vector2 Inset = new(0.0235f, 6f);
 
+    private const int FontSize = 18, OutlineSize = 5;
+
     private Label? _label;
+    private float _scale = 1f;
     private double _clock;
     private Action<string, string>? _onConfigChanged;
 
@@ -34,10 +37,9 @@ public partial class GameFpsCounter : CanvasLayer
         ProcessMode = ProcessModeEnum.Always;
         Visible = false;
         _label = new Label { MouseFilter = Control.MouseFilterEnum.Ignore };
-        _label.AddThemeFontSizeOverride("font_size", 18);
+        GameOverlayScale.Size(_label, FontSize, OutlineSize, _scale);
         _label.AddThemeColorOverride("font_color", new Color(1f, 1f, 1f, 0.85f));
         _label.AddThemeColorOverride("font_outline_color", new Color(0f, 0f, 0f, 0.7f));
-        _label.AddThemeConstantOverride("outline_size", 5);
         AddChild(_label);
 
         RefreshFromConfig();
@@ -74,6 +76,14 @@ public partial class GameFpsCounter : CanvasLayer
         _clock -= delta;
         if (_clock > 0.0) return;
         _clock = Every;
+        float scale = GameOverlayScale.For(GetViewport().GetVisibleRect().Size.Y);
+        if (scale != _scale)
+        {
+            _scale = scale;
+            GameOverlayScale.Size(_label, FontSize, OutlineSize, scale);
+            _label.ResetSize();
+        }
+
         _label.Position = Corner();
         _label.Text = Count(Engine.GetFramesPerSecond(), Shown());
     }

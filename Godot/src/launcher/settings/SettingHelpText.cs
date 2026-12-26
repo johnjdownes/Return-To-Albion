@@ -270,7 +270,12 @@ public static class SettingHelpText
 		if (OptionTables.TryGetValue(definition.Name, out OptionHelp[]? explicitList))
 		{
 			// The ones this engine offers, as the setting's own list does.
-			return Array.FindAll(explicitList, option => SettingMetadata.OffersOption(definition.Name, option.Value));
+			OptionHelp[] offered = Array.FindAll(explicitList, option => SettingMetadata.OffersOption(definition.Name, option.Value));
+			return definition.Name == Refii.Core.Engine_LowLatency.Key && SettingMetadata.HasReflex
+				? Array.ConvertAll(offered, option => Refii.Core.Engine_LowLatency.ReflexMode(option.Value) == 0
+					? option
+					: option with { Explanation = option.Explanation + " Also uses NVIDIA Reflex on GeForce cards, which helps most when the card is the limit." })
+				: offered;
 		}
 
 		if (definition.Name == "display_resolution")

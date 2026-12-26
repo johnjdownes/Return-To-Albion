@@ -217,6 +217,19 @@ public static class Engine_PostFxModel
         o.DofFarBlur = v[(int)ToneMapParam.DofFarBlur];
     }
 
+    /// <summary>
+    /// The blur of the bloom and the depth of field on a picture <paramref name="quarter"/> large: <paramref name="sigma"/>
+    /// and six texels to either side at the title's 320x180, both in proportion on any other size, so that a glow covers
+    /// the same part of the screen at every resolution. Round on every shape of screen, by the side that is shorter for 16:9.
+    /// </summary>
+    public static (float Sigma, int Reach) GaussianFor(Godot.Vector2I quarter, float sigma)
+    {
+        float grow = MathF.Min(quarter.X / 320f, quarter.Y / 180f);
+        const int Reach = GaussianTaps - 1;
+        return (MathF.Max(sigma * grow, 1e-2f), Math.Max(Reach, (int)MathF.Round(Reach * grow)));
+    }
+
+    /// <summary>The title's seven weights, the middle one first.</summary>
     public static void FixedGaussianWeights(float sigma, float[] outWeights)
     {
         float sg = MathF.Max(sigma, 1e-4f);

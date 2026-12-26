@@ -45,6 +45,11 @@ the rest can change at any time. Without a suitable card the ordinary effects ar
 Quality is 0 (off) to 3. Sun shadows have their own settings, under
 `rendering/lights_and_shadows/directional_shadow/ray_traced/`: `enabled`, `quality`, `sun_angle_degrees`, `bias`, `status`.
 
+Reflections follow what they show, not the surface, so they stay sharp while the camera moves. The rougher the surface, the
+wider the search in the last frame. Above a roughness of 0.7 the ordinary reflections take over. What the effects keep between
+frames is counted per effect, about 190 bytes a pixel with all of them at Medium or High; it follows the size the scene is
+drawn at, not the window's.
+
 A material tells rays about itself by the names of its uniforms:
 
 | Uniform | Meaning |
@@ -88,6 +93,9 @@ A material that calls `screen_occlusion()` or `screen_reflection()` applies the 
   `Engine.GetSingleton("Streamline").Call(...)`.
 - Frame Generation follows one 3D view of the main window, pauses while no 3D is drawn, and needs Reflex, which is switched
   on with it. With HDR output the window switches to HDR10 while frames are generated.
+- `low_latency` (0 off, 1 on, 2 with boost) runs Reflex without Frame Generation too. `is_low_latency_available()` and
+  `is_low_latency_running()` say whether it can and does.
+- The render size follows what DLSS accepts for the window, and so does the sharpness of textures.
 - `ray_reconstruction` (off by default) hands the unfiltered light of the ray tracing effects to DLSS Ray Reconstruction, which
   cleans it and upscales in one step. `is_ray_reconstruction_available()` and `get_ray_reconstruction_status()` say whether it
   can run and does. It needs DLSS, at least one traced effect that is noisy, and no VoxelGI; otherwise the engine's own
@@ -152,6 +160,10 @@ Run each from its folder with a built editor: `<engine> --rendering-driver d3d12
 | `tests/d3d12-rays` | 55 ray tracing results against values worked out on the CPU. Exits with 1 if any failed |
 | `tests/rays` | Every ray tracing effect in one room; saves a picture of each |
 | `tests/rays`, scene `veils.tscn` | 62 checks of flames, smoke, glass, water, haze, many lamps and shadows from a flame in a bowl, against worked-out colours. Exits with 1 if any failed |
+| `tests/rays`, scene `sizes.tscn` | The effects at odd, tiny, wide and 4K sizes, with each upscaler, and while the size changes, against a settled picture. `-- only=sizes,scales,resize,large`. Exits with 1 if any failed |
+| `tests/rays`, scene `switch.tscn` | Changing an effect's quality while running ends in the picture that quality gives from the start. Exits with 1 if any failed |
+| `tests/rays`, scene `moving.tscn` | How far the picture is from the settled one while the camera moves, one line per effect. `-- rough=0.1` sets the floor's roughness |
+| `tests/rays`, scene `speed.tscn` | Time per frame and bytes of images per pixel of each effect |
 | `tests/refresh` | The two calls above: late geometry and camera cuts. Exits with 1 if any failed |
 | `tests/upscale` | A compositor effect after upscaling, with each scaling mode. Exits with 1 if it missed the shown picture |
 | `tests/sun` | Traced sun shadows against shadow maps, with `-- stress`: bending, new and freed meshes, copies, a second view |

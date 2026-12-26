@@ -84,7 +84,8 @@ public sealed class Engine_UiDisplayOptions : Engine_UiSettingsPage
 		"display_resolution" => "REFII_DISPLAY_RESOLUTION_DESC",
 		"vsync_mode" => "REFII_DISPLAY_VSYNC_DESC",
 		"max_fps" => "REFII_DISPLAY_FRAME_LIMIT_DESC",
-		Refii.Core.Engine_LowLatency.Key => "REFII_DISPLAY_LOW_LATENCY_DESC",
+		Refii.Core.Engine_LowLatency.Key => Refii.Launcher.Core.SettingMetadata.HasReflex
+			? "REFII_DISPLAY_LOW_LATENCY_REFLEX_DESC" : "REFII_DISPLAY_LOW_LATENCY_DESC",
 		_ => "REFII_SET_" + Token(settingKey) + "_DESC",
 	};
 

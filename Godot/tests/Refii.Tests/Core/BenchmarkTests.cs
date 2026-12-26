@@ -398,6 +398,19 @@ public class BenchmarkTests
 		AssertThat(On(10)).IsEqual(0);
 	}
 
+	/// <summary>Leaf shadows show in the sun's traced ones, so without the sun's shadows neither is measured.</summary>
+	[TestCase]
+	public void TheComparisonLeavesOutTheLeavesWithoutTheSunsShadows()
+	{
+		var plan = Engine_BenchmarkComparison.Plan(Settings(("sun_shadows", "false")), Everything);
+		AssertThat(plan.Steps.Count).IsLess(1 + Engine_Rtx.RayTracingKeys.Length + 1);
+		foreach (Engine_BenchmarkComparison.Step step in plan.Steps)
+		{
+			AssertThat(Engine_Rtx.NeedsLaunchSwitch(Engine_Rtx.SunShadowsKey, step.Settings[Engine_Rtx.SunShadowsKey])).IsFalse();
+			AssertThat(Engine_Rtx.NeedsLaunchSwitch(Engine_Rtx.LeafShadowsKey, step.Settings[Engine_Rtx.LeafShadowsKey])).IsFalse();
+		}
+	}
+
 	[TestCase]
 	public void TheComparisonAddsDlssAndFramesOnlyForThoseWhoUseThem()
 	{
